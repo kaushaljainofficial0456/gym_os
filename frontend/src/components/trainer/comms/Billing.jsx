@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { api } from '../../../api.js';
 import { Card, ErrorState, Modal, PageSkeleton, Seg, Toast } from '../../UI.jsx';
 import PaymentCheckout from '../../PaymentCheckout.jsx';
+import { AppPurchaseNotice, sellsBarbellHere } from '../../billing/appStore.jsx';
 import { CHANNEL, PRODUCT_HUE, SectionHead, Stepper, Tag, Tile, inr, num, when, useApi } from './shared.jsx';
 
 const SHELVES = [
@@ -33,6 +34,13 @@ export default function Billing() {
 }
 
 function Buy() {
+  // Inside the Android app nothing here is for sale (see billing/appStore.jsx);
+  // what was bought on the website still shows under Usage and Numbers.
+  if (!sellsBarbellHere) return <AppPurchaseNotice what="Calls, messages and numbers" />;
+  return <BuyShelves />;
+}
+
+function BuyShelves() {
   const cat = useApi('/followups/catalogue');
   const [shelf, setShelf] = useState('voice');
   const [qty, setQty] = useState(1);

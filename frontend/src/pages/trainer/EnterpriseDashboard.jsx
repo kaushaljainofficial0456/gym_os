@@ -10,6 +10,7 @@ import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { Card, Bar, ErrorState, PageSkeleton } from '../../components/UI.jsx';
 import { SettingsBack } from './SettingsGym.jsx';
+import { AppPurchaseNotice, sellsBarbellHere } from '../../components/billing/appStore.jsx';
 
 function daysUntil(iso) {
   if (!iso) return null;
@@ -23,6 +24,18 @@ export default function EnterpriseDashboard() {
   if (status.loading) return <PageSkeleton variant="detail" label="Loading your gym's billing status" />;
   if (status.error) return <ErrorState error={status.error} onRetry={status.reload} />;
   const d = status.data;
+
+  if (d.billingStatus === 'PAYMENT_PENDING' && !sellsBarbellHere) {
+    return (
+      <div className="max-w-lg mx-auto space-y-3">
+        <Card className="p-8 text-center">
+          <div className="font-grotesk font-bold text-lg mb-1">Your gym’s plan isn’t active yet</div>
+          <p className="text-sm" style={{ color: 'var(--mute)' }}>Your setup is saved. The gym goes live as soon as its plan is active.</p>
+        </Card>
+        <AppPurchaseNotice what="Plans" />
+      </div>
+    );
+  }
 
   if (d.billingStatus !== 'ACTIVE') {
     return (

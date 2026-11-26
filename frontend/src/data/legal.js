@@ -29,4 +29,5 @@ export const FOOTER_LINKS = [
   { label: 'Privacy Policy', to: '/privacy' },
   { label: 'Refund & Cancellation Policy', to: '/refund-policy' },
   { label: 'Shipping Policy', to: '/shipping-policy' },
+  { label: 'Delete your account', to: '/account-deletion' },
 ];

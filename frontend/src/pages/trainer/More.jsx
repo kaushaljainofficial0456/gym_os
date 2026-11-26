@@ -71,6 +71,13 @@ export default function More() {
             <span className="ws-row-main"><span className="ws-row-title">Appearance</span></span>
             <ThemeSwitch compact />
           </div>
+          <Link to="/account-deletion" className="ws-row">
+            <span className="ws-row-main">
+              <span className="ws-row-title">Delete account</span>
+              <span className="ws-row-sub">How to close your account and what happens to your data</span>
+            </span>
+            <ChevronRight className="ws-row-chev" size={18} strokeWidth={2} aria-hidden="true" />
+          </Link>
           <button type="button" className="ws-row ws-row--danger" onClick={logout}>Sign out</button>
         </div>
       </section>

@@ -108,6 +108,7 @@ const Contact = lazy(() => import('./pages/legal/Contact.jsx'));
 const Terms = lazy(() => import('./pages/legal/Terms.jsx'));
 const Privacy = lazy(() => import('./pages/legal/Privacy.jsx'));
 const RefundPolicy = lazy(() => import('./pages/legal/RefundPolicy.jsx'));
+const AccountDeletion = lazy(() => import('./pages/legal/AccountDeletion.jsx'));
 const ShippingPolicy = lazy(() => import('./pages/legal/ShippingPolicy.jsx'));
 // Dev-only: onboarding wizard preview for testing scroll-wheel selectors.
 // Gated on import.meta.env.DEV so it tree-shakes out of production builds.
@@ -303,6 +304,8 @@ export default function App() {
       <Route path="/terms" element={page(Terms)} />
       <Route path="/privacy" element={page(Privacy)} />
       <Route path="/refund-policy" element={page(RefundPolicy)} />
+      <Route path="/account-deletion" element={page(AccountDeletion)} />
+      <Route path="/delete-account" element={<Navigate to="/account-deletion" replace />} />
       <Route path="/shipping-policy" element={page(ShippingPolicy)} />
       {/* Dev-only onboarding preview — gated by Vite's import.meta.env.DEV.
           Does NOT exist in production builds (tree-shaken away). */}

@@ -12,6 +12,7 @@ import PaymentCheckout from '../../components/PaymentCheckout.jsx';
 import PaymentResult from '../../components/PaymentResult.jsx';
 import Select from '../../components/Select.jsx';
 import { CouponField, PriceSummary, inr } from '../../components/billing/CouponCheckout.jsx';
+import { AppPurchaseNotice, sellsBarbellHere } from '../../components/billing/appStore.jsx';
 
 /** Receipt lines for a purchase: the price before any coupon, then one
  *  negative line per coupon, so the receipt adds up to what was paid. */
@@ -292,6 +293,7 @@ export default function EnterpriseBilling() {
         </div>
       </Card>
 
+      {!sellsBarbellHere ? <AppPurchaseNotice what="Plan renewals, upgrades and add-ons" /> : (<>
       <Card className="p-5 space-y-3">
         <div className="kicker">Upgrade / renew package</div>
         {/* Packages that failed to load are not "nothing to upgrade to": the
@@ -328,6 +330,7 @@ export default function EnterpriseBilling() {
         </div>
         <div className="text-[11px]" style={{ color: 'var(--faint)' }}>Billed for the remaining period of your current package — not prorated.</div>
       </Card>
+      </>)}
 
       {/* RECEIPT HISTORY (Part 27).
           Reachable from the payment result screen ("View receipt" scrolls

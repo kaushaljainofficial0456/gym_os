@@ -24,6 +24,7 @@ import { useFetch } from '../../utils.js';
 import { ErrorState, Spinner } from '../../components/UI.jsx';
 import PaymentCheckout from '../../components/PaymentCheckout.jsx';
 import { CouponField, PriceSummary } from '../../components/billing/CouponCheckout.jsx';
+import { AppPurchaseNotice, sellsBarbellHere } from '../../components/billing/appStore.jsx';
 import AuthShell from '../../components/auth/AuthShell.jsx';
 import '../../components/auth/auth-flow.css';
 import { AuthTitle, Cta, ErrorNote, Steps } from '../../components/auth/authKit.jsx';
@@ -303,8 +304,14 @@ export default function EnterpriseOnboarding() {
         )}
         {s === PLAN && (
           <>
+            {!sellsBarbellHere ? (
+              <>
+                <AuthTitle eyebrow={`Step 6 of ${STEP_COUNT}`} title="Your setup is saved" sub="Your gym goes live as soon as its plan is active." onBack={back} />
+                <AppPurchaseNotice what="Plans" />
+              </>
+            ) : <>
             <AuthTitle eyebrow={`Step 6 of ${STEP_COUNT}`} title="Choose your plan" sub="Priced by how many clients you coach." onBack={back} />
-            {packages.loading ? <div className="py-10 grid place-items-center"><Spinner /></div> : packages.error ? (
+            {packages.loading ?<div className="py-10 grid place-items-center"><Spinner /></div> : packages.error ? (
               // Without this the plan list simply rendered empty, leaving an
               // owner mid-setup with nothing to choose and no reason why.
               <ErrorState error={packages.error} onRetry={packages.reload} />
@@ -358,6 +365,7 @@ export default function EnterpriseOnboarding() {
                 <Cta busy={saving} disabled={!priced?.ok} onClick={proceedToCheckout}>Continue to payment</Cta>
               </>
             )}
+            </>}
           </>
         )}
       </>

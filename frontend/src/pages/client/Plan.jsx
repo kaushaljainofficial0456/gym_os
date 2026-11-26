@@ -19,6 +19,7 @@ import { useFetch } from '../../utils.js';
 import { Card, PageHeader, Modal, PageSkeleton, ErrorState } from '../../components/UI.jsx';
 import PaymentCheckout from '../../components/PaymentCheckout.jsx';
 import { CouponField, PriceSummary, inr } from '../../components/billing/CouponCheckout.jsx';
+import { AppPurchaseNotice, sellsBarbellHere } from '../../components/billing/appStore.jsx';
 
 const money = inr;
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -125,6 +126,7 @@ export default function Plan({ locked = false }) {
         <p className="t-sub">{sub}</p>
       </Card>
 
+      {!sellsBarbellHere ? <AppPurchaseNotice what="Barbell plans" /> : (
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {s.plans.map((p) => (
           <Card key={p.id} className="p-4 flex flex-col">
@@ -139,6 +141,7 @@ export default function Plan({ locked = false }) {
           </Card>
         ))}
       </div>
+      )}
 
       {done && <div className="row" role="status" style={{ background: 'rgb(var(--good-rgb) / .10)' }}><span className="t-sub" style={{ color: 'var(--ink)' }}>{done}</span></div>}
       {err && !checkout && <div className="field-error" role="alert">{err}</div>}

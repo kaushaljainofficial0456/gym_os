@@ -13,7 +13,7 @@ test.describe('signed out', () => {
   // pages a payment reviewer must read without an account, and the links
   // people share. A provider fetching a private endpoint on every route
   // once turned its 401 into a redirect that bounced all of them to /login.
-  for (const path of ['/signup', '/signup/trainer', '/privacy', '/terms', '/contact', '/about', '/refund-policy', '/shipping-policy']) {
+  for (const path of ['/signup', '/signup/trainer', '/privacy', '/terms', '/contact', '/about', '/refund-policy', '/shipping-policy', '/account-deletion']) {
     test(`${path} stays readable without signing in`, async ({ page }) => {
       await page.goto(path);
       await page.waitForLoadState('networkidle');
