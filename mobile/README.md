@@ -93,6 +93,9 @@ Android project. Every `apk:*` script runs it first.
 
 ### Release signing
 
+Publishing on Google Play (upload key, `.aab`, Play Console answers,
+store listing) is in [PLAY_STORE.md](PLAY_STORE.md).
+
 Signing material never lives in the repo. Create `mobile/keystore.properties`
 (gitignored), or point `GYMOS_KEYSTORE_PROPERTIES` at a file elsewhere:
 

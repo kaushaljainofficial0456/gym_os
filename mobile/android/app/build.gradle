@@ -20,6 +20,16 @@ if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
 }
 
+// Google Play only accepts a bundle signed with the app's upload key, and an
+// unsigned one fails on upload with an unhelpful message. Stop here instead.
+gradle.taskGraph.whenReady { graph ->
+    def buildsPlayBundle = graph.allTasks.any { it.project == project && it.name == 'bundleRelease' }
+    if (buildsPlayBundle && !keystoreProperties['storeFile']) {
+        throw new GradleException("bundleRelease needs the upload key: create mobile/keystore.properties " +
+            "(copy keystore.properties.example) or set GYMOS_KEYSTORE_PROPERTIES. See mobile/PLAY_STORE.md.")
+    }
+}
+
 android {
     // The Java code keeps its original package (namespace); the app's public
     // identity on the Play Store and on phones is applicationId. Android lets
@@ -30,6 +40,9 @@ android {
         applicationId "com.barbell.gymapp"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
+        // Every bundle uploaded to Google Play needs a higher versionCode than
+        // the last one, even if that one was never released. Raise both
+        // before building the next upload.
         versionCode 1
         versionName "1.0.0"
         manifestPlaceholders = [gymosHost: gymosHost]
