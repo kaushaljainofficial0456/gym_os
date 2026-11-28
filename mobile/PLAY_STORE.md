@@ -81,8 +81,8 @@ Free. Accept the declarations. Keep **Play App Signing** on, which is the defaul
 
 | Section | Answer |
 | --- | --- |
-| Privacy policy | `https://barbell.co.in/privacy` |
-| Delete account URL (asked in Data safety) | `https://barbell.co.in/account-deletion` |
+| Privacy policy | `https://www.barbell.co.in/privacy` |
+| Delete account URL (asked in Data safety) | `https://www.barbell.co.in/account-deletion` |
 | App access | *All or some functionality is restricted.* Add two reviewer logins you create yourself: a **member** account and a **gym owner** account whose gym is active. Use email sign-in, not Google. Never reuse a real person's password. |
 | Ads | No, the app has no ads. |
 | Content rating | Fill the IARC questionnaire honestly. Users can message each other, post in gym communities and share content, so answer **yes** to user interaction and user-generated content. There is no violence, gambling or mature content. |
@@ -160,7 +160,7 @@ advertising SDKs, and it does not collect location or contacts.
 > Barbell is a fitness and coaching tool. It does not give medical advice.
 
 **Category:** Health & Fitness. **Contact email:** `skventures1111@gmail.com`.
-**Website:** `https://barbell.co.in`.
+**Website:** `https://www.barbell.co.in`.
 
 **Graphics** (in `mobile/play-store/graphics/`):
 
@@ -222,7 +222,10 @@ India also allows an alternative billing option alongside Play billing.
 
 ## Production domain
 
-The app opens `https://barbell.co.in` (set in `capacitor.config.js`). Its
+The app opens `https://www.barbell.co.in` (set in `capacitor.config.js`),
+the address Vercel serves; `barbell.co.in` redirects to it. The app must use
+the final address, because Capacitor opens a redirect to another host in the
+phone's browser instead of the app. Its
 link verification, the store listing and the Google sign-in origin all use
 that address, so the domain must be serving Barbell before a bundle is built
 or sent for review. `gym-os-nikhaar-fashions-connect.vercel.app` keeps

@@ -7,7 +7,7 @@
 // share link behave exactly as they do in a browser, with no backend change
 // and no second copy of the UI to keep in sync. mobile/README.md has the full
 // reasoning and the build steps.
-const PRODUCTION_URL = 'https://barbell.co.in';
+const PRODUCTION_URL = 'https://www.barbell.co.in';
 
 // The Android emulator's alias for the host machine. The only cleartext
 // origin a build may point at, and only debug builds allow it at all
