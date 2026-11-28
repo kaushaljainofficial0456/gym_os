@@ -81,8 +81,8 @@ Free. Accept the declarations. Keep **Play App Signing** on, which is the defaul
 
 | Section | Answer |
 | --- | --- |
-| Privacy policy | `https://gym-os-nikhaar-fashions-connect.vercel.app/privacy` |
-| Delete account URL (asked in Data safety) | `https://gym-os-nikhaar-fashions-connect.vercel.app/account-deletion` |
+| Privacy policy | `https://barbell.co.in/privacy` |
+| Delete account URL (asked in Data safety) | `https://barbell.co.in/account-deletion` |
 | App access | *All or some functionality is restricted.* Add two reviewer logins you create yourself: a **member** account and a **gym owner** account whose gym is active. Use email sign-in, not Google. Never reuse a real person's password. |
 | Ads | No, the app has no ads. |
 | Content rating | Fill the IARC questionnaire honestly. Users can message each other, post in gym communities and share content, so answer **yes** to user interaction and user-generated content. There is no violence, gambling or mature content. |
@@ -160,7 +160,7 @@ advertising SDKs, and it does not collect location or contacts.
 > Barbell is a fitness and coaching tool. It does not give medical advice.
 
 **Category:** Health & Fitness. **Contact email:** `skventures1111@gmail.com`.
-**Website:** the production URL.
+**Website:** `https://barbell.co.in`.
 
 **Graphics** (in `mobile/play-store/graphics/`):
 
@@ -222,8 +222,9 @@ India also allows an alternative billing option alongside Play billing.
 
 ## Production domain
 
-The app's start URL, its link verification and the Google sign-in origins
-all use `gym-os-nikhaar-fashions-connect.vercel.app`, and it appears on the
-store as the website and privacy policy address. If Barbell is moving to its
-own domain, move **before** the first release. Afterwards, every installed app
-keeps opening the old address until people update.
+The app opens `https://barbell.co.in` (set in `capacitor.config.js`). Its
+link verification, the store listing and the Google sign-in origin all use
+that address, so the domain must be serving Barbell before a bundle is built
+or sent for review. `gym-os-nikhaar-fashions-connect.vercel.app` keeps
+working as a second address: the admin console proxies its API calls there,
+and older test APKs still open it.
