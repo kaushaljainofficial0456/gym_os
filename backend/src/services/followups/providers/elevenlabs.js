@@ -23,6 +23,7 @@ function providerError(status, body, what) {
   try { const j = JSON.parse(body); msg = j?.detail?.message || j?.detail?.[0]?.msg || j?.message || j?.detail || ''; } catch { msg = String(body || '').slice(0, 200); }
   const e = new Error(`${what} failed (${status})${msg ? `: ${typeof msg === 'string' ? msg : JSON.stringify(msg).slice(0, 200)}` : ''}`);
   e.status = status === 401 || status === 403 ? 502 : (status === 429 ? 429 : 502);
+  e.upstream = status;   // the provider's own status: 5xx/429 is an outage, 4xx is this contact
   e.provider = 'elevenlabs';
   return e;
 }
@@ -271,6 +272,34 @@ export const conversation = {
     return { ref: r.conversationId || r.callSid };
   },
   verifyWebhook: (rawBody, hdrs) => verifyWebhook(rawBody, hdrs['elevenlabs-signature']),
+  /**
+   * The result of a call whose post-call webhook never arrived, read from
+   * GET /v1/convai/conversations/{id} (the same `data` object the webhook
+   * carries). { final: false } while the call is still running or being
+   * analysed; null when the provider has no such conversation (for example
+   * when only a call SID was returned). Throws on a provider error, so the
+   * sweep tries again later. NOT verified against a live account: status
+   * values are read defensively.
+   */
+  async fetchResult(ref) {
+    if (!ref) return null;
+    let data;
+    try {
+      data = await call(`/v1/convai/conversations/${encodeURIComponent(ref)}`, { what: 'Reading the AI call' });
+    } catch (e) {
+      if (e.upstream === 404 || e.upstream === 422) return null;
+      throw e;
+    }
+    const status = String(data?.status || '').toLowerCase();
+    if (status === 'done') return { final: true, result: this.parseResult(JSON.stringify({ type: 'post_call_transcription', data })) };
+    if (status === 'failed') {
+      const secs = Number(data?.metadata?.call_duration_secs) || 0;
+      // A call that connected and then failed still used the line: bill what it used.
+      if (secs > 0) return { final: true, result: this.parseResult(JSON.stringify({ type: 'post_call_transcription', data })) };
+      return { final: true, result: { provider: 'elevenlabs', ref: data?.conversation_id || ref, status: 'failed', duration: 0 } };
+    }
+    return { final: false };
+  },
   parseResult(rawBody) {
     const evt = JSON.parse(rawBody);
     const data = evt.data || {};

@@ -257,6 +257,21 @@ Crash recovery: a job claimed but never placed (process died) is released by the
 30 minutes with nothing charged; queued jobs are simply placed by the next tick on the same day.
 Retries are the campaign's own attempts per day, spaced by its gap; there is no blind retry loop.
 
+Lost AI-call results: when an AI call's result webhook has not arrived 30 minutes after
+dialing, the sweep reads the result back from the provider (`fetchResult` on the
+conversation adapter: ElevenLabs `GET /v1/convai/conversations/{id}`, or `GET {url}/calls/{id}`
+on your own agent server) and applies it exactly as the webhook would: minutes billed,
+transcript and summary kept. While the provider says the call is still running, cannot be
+reached, or does not show it yet, it is asked again on later ticks. After 6 hours with no
+answer the call is closed with nothing charged and counted in the founder's "no result" alert.
+The ElevenLabs read-back follows its public API and is not yet verified on a live account.
+
+Provider outages: when a contact fails because the provider is down (a timeout, a network
+error, or the provider answering 5xx or 429), the rest of that channel's queue is left for
+the next tick instead of failing one member after another. A provider's 4xx (a bad number, a
+rejected template) fails only that contact. The failed contact itself is not retried in the
+same tick, because the provider may have placed it before timing out.
+
 Measured on PostgreSQL 17 (docs/AI_COMMUNICATION_PRODUCTION_READINESS.md): planning a gym of
 8,000 members across 3 campaigns takes ~1.5-1.8 s, a dispatch pass ~0.15 s with a simulated
 provider. At 25 per tick a gym places up to ~300 contacts an hour.

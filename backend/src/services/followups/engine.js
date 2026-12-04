@@ -497,6 +497,7 @@ async function placeJob(db, job, ctx) {
     } catch (e) {
       await refundJob(db, job, 'Send failed');
       await patchJob(db, job.id, { status: 'failed', error: String(e.message).slice(0, 300), ended_at: now() });
+      return { outage: isProviderOutage(e) };
     }
     return;
   }
@@ -520,6 +521,7 @@ async function placeJob(db, job, ctx) {
     } catch (e) {
       await refundJob(db, job, 'Send failed');
       await patchJob(db, job.id, { status: 'failed', error: String(e.message).slice(0, 300), ended_at: now() });
+      return { outage: isProviderOutage(e) };
     }
     return;
   }
@@ -561,6 +563,7 @@ async function placeJob(db, job, ctx) {
       await settleJob(db, held, { used: 0 });
       await patchJob(db, job.id, { status: 'failed', error: String(e.message).slice(0, 300), ended_at: now() });
       if (await db.q1('SELECT id FROM followup_conversations WHERE job_id = ?', [job.id])) await closeConversation(db, job, { status: 'failed', duration: 0, error: String(e.message).slice(0, 200) }, { kind });
+      return { outage: isProviderOutage(e) };
     }
     return;
   }
@@ -596,7 +599,24 @@ async function placeJob(db, job, ctx) {
   } catch (e) {
     await settleJob(db, held, { used: 0 });
     await patchJob(db, job.id, { status: 'failed', error: String(e.message).slice(0, 300), ended_at: now() });
+    return { outage: isProviderOutage(e) };
   }
+}
+
+/**
+ * A provider that is down or overloaded, as opposed to a problem with this
+ * one contact or with configuration: a timeout or network error (no status),
+ * or the provider itself answering 5xx or 429 (`upstream`, set by the
+ * adapters). A provider's 4xx (a bad number, a rejected template, a revoked
+ * key) is not an outage, and 503 without `upstream` is how adapters say
+ * "not configured".
+ */
+export function isProviderOutage(e) {
+  if (!e) return false;
+  if (e.name === 'TimeoutError' || e.name === 'AbortError') return true;
+  const up = Number(e.upstream);
+  if (up) return up === 429 || up >= 500;
+  return !Number(e.status);   // a network failure (fetch threw before any response)
 }
 
 /**
@@ -699,8 +719,17 @@ export async function dispatchOrg(db, orgId, { max = 25, budgetMs = 20_000, at =
     members: new Map((await loadMembers(db, orgId, tz, { clientIds: queued.map((j) => j.client_id) })).map((m) => [m.id, m])),
   };
   let placed = 0;
+  // A provider outage on one contact would otherwise fail every queued
+  // contact behind it, using up each member's attempt for the day. After the
+  // first outage-type failure on a channel this tick, the rest of that
+  // channel's queue is left as it is for the next tick (never sent late: the
+  // sweep drops anything queued for over 6 hours). The failed contact itself
+  // is not retried here -- the provider may have placed it before timing out.
+  const down = new Set();
+  let held = 0;
   for (const job of queued) {
     if (Date.now() - started > budgetMs) break;
+    if (down.has(job.channel)) { held += 1; continue; }
     if (platform.channels.has(job.channel)) { await skipJob(db, job.id, 'This channel is paused by the platform'); continue; }
     if (!platform.promo && !job.callback_id && gate.rules.get(job.rule_id)?.purpose === 'promotional') { await skipJob(db, job.id, 'Promotional contact is not switched on by Barbell yet'); continue; }
     const g = await sendGate(db, job, gate);
@@ -708,10 +737,11 @@ export async function dispatchOrg(db, orgId, { max = 25, budgetMs = 20_000, at =
     if (g?.skip) { await skipJob(db, job.id, g.skip); continue; }
     const claimed = await db.run(`UPDATE followup_jobs SET status = 'dialing', dialed_at = ?, updated_at = ? WHERE id = ? AND status = 'queued'`, [now(), now(), job.id]);
     if (claimed.changes !== 1) continue;
-    await placeJob(db, { ...job, status: 'dialing' }, ctx);
+    const r = await placeJob(db, { ...job, status: 'dialing' }, ctx);
     placed += 1;
+    if (r?.outage) down.add(job.channel);
   }
-  return { placed };
+  return down.size ? { placed, held_for_outage: held, outage_channels: [...down] } : { placed };
 }
 
 /**
@@ -728,7 +758,7 @@ export async function dispatchOrg(db, orgId, { max = 25, budgetMs = 20_000, at =
  *     provider's record when it has one, else failed with nothing charged;
  *   - anything still queued after 6 hours is skipped (never sent late).
  */
-export async function sweep(db, orgId, { telephony = providers.telephony(), at = Date.now() } = {}) {
+export async function sweep(db, orgId, { telephony = providers.telephony(), conversation = (pid) => providers.conversationProvider(pid), at = Date.now() } = {}) {
   const iso = (ms) => new Date(ms).toISOString();
   const stale = iso(at - 30 * 60_000);
   let closed = 0;
@@ -739,9 +769,9 @@ export async function sweep(db, orgId, { telephony = providers.telephony(), at =
       ORDER BY COALESCE(dialed_at, created_at) LIMIT 100`, [orgId, stale, iso(at - 3 * 60_000)]);   // the oldest first; the rest next tick
   for (const j of pending) {
     if (j.channel === 'call') { if (await reconcileCall(db, j, telephony, at)) closed += 1; continue; }
-    await settleJob(db, j, { used: 0 });   // AI conversation / message with no result: nothing charged; reconciliation can correct
+    if (j.channel === 'agent') { if (await reconcileAgent(db, j, conversation, at)) closed += 1; continue; }
+    await settleJob(db, j, { used: 0 });   // a message with no result: nothing charged; reconciliation can correct
     await patchJob(db, j.id, { status: 'failed', error: 'No result from the provider (pending reconciliation)', ended_at: now() });
-    if (j.channel === 'agent') await closeConversation(db, j, { status: 'failed', duration: 0, error: 'The provider never reported how the call went' });
     closed += 1;
   }
   const b = await db.run(`UPDATE followup_jobs SET status = 'skipped', error = 'Not placed in time', ended_at = ?, updated_at = ? WHERE org_id = ? AND status = 'queued' AND created_at < ?`, [now(), now(), orgId, iso(at - 6 * 3600_000)]);
@@ -771,6 +801,40 @@ async function reconcileCall(db, j, telephony, at) {
   if (record?.status === 'answered' && at - since < 6 * 3600_000) return false;   // the provider says it is still on
   await settleJob(db, j, { used: 0 });
   await patchJob(db, j.id, { status: 'failed', error: 'No result from the provider (pending reconciliation)', ended_at: now() });
+  return true;
+}
+
+export const AGENT_LOST_NOTE = 'The provider never reported how the call went (pending reconciliation)';
+
+/**
+ * One AI call whose result webhook never arrived. The result is read back
+ * from the provider (adapter fetchResult) and applied exactly as the webhook
+ * would have been: minutes charged, transcript and summary kept. Without it
+ * a lost webhook meant the platform paid the provider while the gym paid
+ * nothing. While the provider says the call is still running, or cannot be
+ * reached, it is asked again on later ticks; after 6 hours with no answer
+ * the call is closed with nothing charged (the old behaviour) and stays
+ * visible to the founder's "no result" alert. True when the job is closed.
+ */
+async function reconcileAgent(db, j, conversation, at) {
+  const since = Date.parse(j.dialed_at || j.created_at) || at;
+  const giveUp = at - since >= 6 * 3600_000;
+  let looked = null;
+  if (j.provider_ref && j.provider) {
+    try {
+      const conv = conversation(j.provider);
+      if (typeof conv?.fetchResult === 'function') looked = await conv.fetchResult(j.provider_ref);
+    } catch { looked = giveUp ? null : 'retry'; }   // provider unreachable: ask again next tick
+  }
+  if (looked && looked !== 'retry' && looked.final && looked.result) {
+    await applyAgentResult(db, j, looked.result);
+    return true;
+  }
+  if (!giveUp && (looked === 'retry' || looked?.final === false)) return false;
+  if (!giveUp && looked === null && j.provider_ref && at - since < 60 * 60_000) return false;   // not visible at the provider yet
+  await settleJob(db, j, { used: 0 });
+  await patchJob(db, j.id, { status: 'failed', error: AGENT_LOST_NOTE, ended_at: now() });
+  await closeConversation(db, j, { status: 'failed', duration: 0, error: 'The provider never reported how the call went' });
   return true;
 }
 

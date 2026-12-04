@@ -29,6 +29,9 @@
 //          summary, renewal_interest?: yes|maybe|no|unknown, unanswered_question?, objection?, understood?: boolean,
 //          transcript?: [{ role: agent|member, text, secs? }] }
 //        and header X-Followup-Signature: hex HMAC-SHA256 of the raw body with FOLLOWUP_HTTP_TOKEN.
+//   GET  {url}/calls/{id}     (so a result whose webhook was lost is not lost)
+//        -> the same JSON as the result above while the call has ended, or
+//           { status: "in_progress" } while it is still running; 404 if unknown.
 // ============================================================
 import crypto from 'node:crypto';
 import { toolKey } from '../config.js';
@@ -40,7 +43,7 @@ const headers = (json = true) => ({ Authorization: `Bearer ${token()}`, ...(json
 async function call(base, path, { method = 'GET', body, raw = false, what }) {
   if (!base) throw Object.assign(new Error(`${what}: your server is not configured`), { status: 503 });
   const res = await fetch(`${base}${path}`, { method, headers: headers(!!body), body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000) });
-  if (!res.ok) throw Object.assign(new Error(`${what} failed on your server (${res.status})`), { status: 502 });
+  if (!res.ok) throw Object.assign(new Error(`${what} failed on your server (${res.status})`), { status: 502, upstream: res.status });
   return raw ? Buffer.from(await res.arrayBuffer()) : res.json();
 }
 
@@ -75,6 +78,18 @@ export const conversation = {
   async startCall({ agentId, lineRef, to, variables }) {
     const r = await call(env('FOLLOWUP_AGENT_HTTP_URL'), '/calls', { method: 'POST', body: { agent_id: agentId, line: lineRef, to, variables }, what: 'Placing the AI call' });
     return { ref: String(r.id) };
+  },
+  /** A lost result, read back from your agent server. See the contract above. */
+  async fetchResult(ref) {
+    const base = env('FOLLOWUP_AGENT_HTTP_URL');
+    if (!ref || !base) return null;
+    const res = await fetch(`${base}/calls/${encodeURIComponent(ref)}`, { headers: headers(false), signal: AbortSignal.timeout(30_000) });
+    if (res.status === 404) return null;
+    if (!res.ok) throw Object.assign(new Error(`Reading the AI call failed on your server (${res.status})`), { status: 502 });
+    const body = await res.text();
+    const e = JSON.parse(body);
+    if (!['completed', 'no_answer', 'busy', 'failed'].includes(e.status)) return { final: false };
+    return { final: true, result: this.parseResult(body) };
   },
   verifyWebhook(rawBody, hdrs) {
     const sig = String(hdrs['x-followup-signature'] || '');

@@ -31,6 +31,7 @@ async function readError(res, what) {
   try { const j = JSON.parse(text); msg = j?.RestException?.Message || j?.message || j?.response?.error_data?.message || ''; } catch { msg = text.replace(/<[^>]+>/g, ' ').trim().slice(0, 200); }
   const e = new Error(`${what} failed (${res.status})${msg ? `: ${msg}` : ''}`);
   e.status = res.status === 429 ? 429 : 502;
+  e.upstream = res.status;   // the provider's own status: 5xx/429 is an outage, 4xx is this contact
   e.provider = 'exotel';
   return e;
 }

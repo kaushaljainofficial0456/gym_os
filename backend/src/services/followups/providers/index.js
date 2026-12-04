@@ -23,6 +23,7 @@
 //     startCall({ agentId, lineRef, to, variables }) -> { ref, simulated? }
 //     verifyWebhook(rawBody, headers) -> boolean
 //     parseResult(rawBody) -> { token, ref, status, duration, outcome, summary } | null
+//     fetchResult(ref) -> { final, result? } | null   (a lost webhook, read back by the sweep)
 //
 //   SMS           send(...) -> { ref, segments, simulated? };  parseStatus(payload)
 //   WHATSAPP      sendTemplate(...) -> { ref, simulated? }; createTemplate(...); templateStatus(...)

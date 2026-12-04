@@ -38,7 +38,7 @@ export const speech = {
     });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
-      throw Object.assign(new Error(`Making the voice message failed (${res.status})${j?.error?.message ? `: ${j.error.message}` : ''}`), { status: res.status === 429 ? 429 : 502 });
+      throw Object.assign(new Error(`Making the voice message failed (${res.status})${j?.error?.message ? `: ${j.error.message}` : ''}`), { status: res.status === 429 ? 429 : 502, upstream: res.status });
     }
     const j = await res.json();
     const parts = (j.audios || []).map((b) => Buffer.from(b, 'base64'));

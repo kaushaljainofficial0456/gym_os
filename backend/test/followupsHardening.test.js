@@ -643,6 +643,112 @@ test('contract: ElevenLabs and self-hosted agent results; an unknown status cann
   });
 });
 
+test('AI calls: a lost result webhook is read back from the provider and billed, not written off', async () => {
+  const db = await memDb();
+  await seedGym(db, 'gr');
+  await wallet.creditUnits(db, 'gr', { 'agent:standard': 12 }, { values: { 'agent:standard': 120 }, reason: 'purchase' });
+  const done = { final: true, result: { provider: 'http', ref: 'conv_done', status: 'completed', duration: 125, outcome: 'coming_back', summary: 'Back on Monday.', transcript: [{ role: 'member', text: 'I will come Monday' }] } };
+  const answers = { conv_done: done, conv_running: { final: false }, conv_down: 'throw', conv_unknown: null };
+  const conversation = () => ({ async fetchResult(ref) { const a = answers[ref]; if (a === 'throw') throw Object.assign(new Error('upstream 503'), { status: 502, upstream: 503 }); return a; } });
+  const mk = async (id, ref, minAgo) => {
+    const j = await job(db, { id, org: 'gr', channel: 'agent', unit: 'agent:standard', provider: 'http', ref, dialedMinAgo: minAgo });
+    await wallet.holdUnits(db, 'gr', 'agent:standard', 3, { jobId: id });
+    return j;
+  };
+  await mk('ra', 'conv_done', 40);
+  await mk('rb', 'conv_running', 40);
+  await mk('rc', 'conv_down', 40);
+  await mk('rd', 'conv_unknown', 40);
+
+  await engine.sweep(db, 'gr', { conversation });
+  const ua = await ledger(db, 'ra', 'usage');
+  assert.equal(num(ua[0]?.delta), -3, '125 s billed as 3 minutes');
+  const ra = await db.q1(`SELECT status, outcome, summary FROM followup_jobs WHERE id = 'ra'`);
+  assert.equal(ra.status, 'completed');
+  assert.ok(ra.summary, 'summary kept');
+  const conv = await db.q1(`SELECT status, transcript_json FROM followup_conversations WHERE job_id = 'ra'`);
+  assert.equal(conv.status, 'completed');
+  for (const id of ['rb', 'rc', 'rd']) {
+    const j = await db.q1('SELECT status, units_held FROM followup_jobs WHERE id = ?', [id]);
+    assert.deepEqual({ ...j, units_held: num(j.units_held) }, { status: 'dialing', units_held: 3 }, `${id}: still running, provider down or not visible yet -> asked again later`);
+  }
+
+  // A late duplicate of the real webhook after recovery changes nothing.
+  await engine.applyAgentResult(db, await db.q1(`SELECT * FROM followup_jobs WHERE id = 'ra'`), done.result);
+  assert.equal((await ledger(db, 'ra', 'usage')).length, 1);
+
+  // After 6 hours with no answer: closed, nothing charged, labelled for the founder's alert.
+  await engine.sweep(db, 'gr', { conversation, at: Date.now() + 7 * 3600_000 });
+  for (const id of ['rb', 'rc', 'rd']) {
+    const j = await db.q1('SELECT status, error, units_held FROM followup_jobs WHERE id = ?', [id]);
+    assert.equal(j.status, 'failed', id);
+    assert.equal(j.error, engine.AGENT_LOST_NOTE);
+    assert.equal(num(j.units_held), 0);
+  }
+  assert.equal((await wallet.getWallet(db, 'gr'))['agent:standard'], 12 - 3, 'only the recovered call was charged');
+});
+
+test('AI calls: ElevenLabs read-back maps done, failed-after-connecting, running and unknown conversations', async () => {
+  await withEnv({ ELEVENLABS_API_KEY: 'xi_test' }, async () => {
+    const tok = jobToken('job_x');
+    const replies = {
+      c_done: { status: 'done', conversation_id: 'c_done', metadata: { call_duration_secs: 70 }, analysis: { data_collection_results: { outcome: { value: 'renewing' } } }, transcript: [], conversation_initiation_client_data: { dynamic_variables: { followup_job: tok } } },
+      c_dropped: { status: 'failed', conversation_id: 'c_dropped', metadata: { call_duration_secs: 30 }, transcript: [] },
+      c_never: { status: 'failed', conversation_id: 'c_never', metadata: {} },
+      c_live: { status: 'in-progress', conversation_id: 'c_live' },
+    };
+    await withFetch(async (url) => {
+      const ref = decodeURIComponent(String(url).split('/').pop());
+      if (ref === 'c_down') return new Response('busy', { status: 503 });
+      return replies[ref] ? new Response(JSON.stringify(replies[ref]), { status: 200 }) : new Response('{}', { status: 404 });
+    }, async () => {
+      const f = (ref) => elevenlabs.conversation.fetchResult(ref);
+      const done = await f('c_done');
+      assert.equal(done.final, true);
+      assert.deepEqual({ status: done.result.status, duration: done.result.duration, outcome: done.result.outcome, token: done.result.token }, { status: 'completed', duration: 70, outcome: 'renewing', token: tok });
+      assert.equal((await f('c_dropped')).result.duration, 30, 'connected then failed: the minutes it used are billed');
+      assert.deepEqual((await f('c_never')).result.status, 'failed');
+      assert.deepEqual(await f('c_live'), { final: false });
+      assert.equal(await f('c_missing'), null);
+      await assert.rejects(f('c_down'), (e) => e.upstream === 503);
+    });
+  });
+});
+
+test('outages: one provider failure pauses that channel for the rest of the tick; a bad number does not', async () => {
+  assert.equal(engine.isProviderOutage(Object.assign(new Error('x'), { name: 'TimeoutError' })), true);
+  assert.equal(engine.isProviderOutage(new TypeError('fetch failed')), true);
+  assert.equal(engine.isProviderOutage(Object.assign(new Error('x'), { status: 502, upstream: 503 })), true);
+  assert.equal(engine.isProviderOutage(Object.assign(new Error('x'), { status: 429, upstream: 429 })), true);
+  assert.equal(engine.isProviderOutage(Object.assign(new Error('x'), { status: 502, upstream: 400 })), false, 'a provider 4xx is this contact');
+  assert.equal(engine.isProviderOutage(Object.assign(new Error('Exotel is not configured'), { status: 503 })), false, 'configuration');
+  assert.equal(engine.isProviderOutage(Object.assign(new Error('Pick a voice'), { status: 422 })), false);
+
+  const db = await memDb();
+  await seedGym(db, 'go');
+  await enableGym(db, 'go');
+  await wallet.creditUnits(db, 'go', { 'voice:standard': 20 }, { reason: 'purchase' });
+  for (let i = 0; i < 4; i++) await addMember(db, 'go', { lastVisit: 9 });
+  await voiceCampaign(db, 'go');
+  assert.equal((await engine.planOrg(db, 'go', { at: noon })).queued, 4);
+
+  let calls = 0;
+  const down = async () => { calls += 1; throw Object.assign(new Error('Placing the call failed (503)'), { status: 502, upstream: 503 }); };
+  const r = await withStub(mock.telephony, 'placeMessageCall', down, () => engine.dispatchOrg(db, 'go', { at: noon }));
+  assert.equal(calls, 1, 'only the first contact hit the failing provider');
+  assert.deepEqual({ placed: r.placed, held: r.held_for_outage, channels: r.outage_channels }, { placed: 1, held: 3, channels: ['call'] });
+  const states = await db.q(`SELECT status, units_held FROM followup_jobs WHERE org_id = 'go' ORDER BY status`);
+  assert.deepEqual(states.map((s) => s.status).sort(), ['failed', 'queued', 'queued', 'queued']);
+  assert.equal((await wallet.getWallet(db, 'go'))['voice:standard'], 20, 'nothing held or charged for the failure');
+
+  // A bad number (provider 4xx) fails that contact only; the rest go out.
+  const bad = async ({ seed }) => { calls += 1; if (calls === 2) throw Object.assign(new Error('Invalid number (400)'), { status: 502, upstream: 400 }); return { ref: `ok_${seed}`, simulated: { status: 'no_answer', duration: 0 } }; };
+  const r2 = await withStub(mock.telephony, 'placeMessageCall', bad, () => engine.dispatchOrg(db, 'go', { at: noon }));
+  assert.equal(r2.placed, 3);
+  assert.equal(r2.outage_channels, undefined);
+  assert.equal(Number((await db.q1(`SELECT COUNT(*) AS n FROM followup_jobs WHERE org_id = 'go' AND status = 'queued'`)).n), 0);
+});
+
 /* ═══════════════════════ consent & compliance ═══════════════════════ */
 
 test('consent: "press 9" persists -- the owner cannot re-grant it, no campaign reaches the member, only the member can undo it', async () => {

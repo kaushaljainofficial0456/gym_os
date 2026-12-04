@@ -88,4 +88,5 @@ export const conversation = {
   async startCall({ seed }) { return { ref: mockRef('ai', seed), simulate: true }; },
   verifyWebhook: () => false,
   parseResult: () => null,
+  async fetchResult() { return null; },   // simulated calls report their result at once
 };

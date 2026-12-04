@@ -106,7 +106,7 @@ export default function consoleFollowupRoutes(db, { writeAuditLog }) {
     const tickAgeMin = ticks?.last ? Math.round((nowMs - Date.parse(ticks.last)) / 60_000) : null;
     const queueAgeMin = queue?.oldest ? Math.round((nowMs - Date.parse(queue.oldest)) / 60_000) : null;
     const credentialErrors = failures.filter((f) => /\b(401|403)\b|not configured|unauthori[sz]ed|authentication|invalid (api )?key/i.test(String(f.error))).reduce((s, f) => s + n(f.n), 0);
-    const noResult = failures.filter((f) => /^No result from the provider/.test(String(f.error))).reduce((s, f) => s + n(f.n), 0);
+    const noResult = failures.filter((f) => /^No result from the provider|^The provider never reported how the call went/.test(String(f.error))).reduce((s, f) => s + n(f.n), 0);
     const alerts = [];
     const alert = (level, code, text, action) => alerts.push({ level, code, text, action });
     if (n(platformRow?.paused)) alert('info', 'platform_paused', 'All automated contact is paused by the platform switch.', 'Turn it off in Setup when the incident is over.');
