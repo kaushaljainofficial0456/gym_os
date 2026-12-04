@@ -274,13 +274,16 @@ export default function consoleFollowupRoutes(db, { writeAuditLog }) {
 
   r.get('/platform', wrap(async (req, res) => {
     const row = await db.q1(`SELECT * FROM followup_platform WHERE id = 'current'`);
-    res.json({ paused: !!Number(row?.paused), paused_channels: row?.paused_channels ? JSON.parse(row.paused_channels) : [] });
+    res.json({ paused: !!Number(row?.paused), paused_channels: row?.paused_channels ? JSON.parse(row.paused_channels) : [], promo_enabled: !!Number(row?.promo_enabled) });
   }));
-  r.put('/platform', validate(z.object({ paused: z.boolean(), paused_channels: z.array(z.enum(['call', 'agent', 'sms', 'whatsapp'])).max(4) })), wrap(async (req, res) => {
+  // promo_enabled is optional so an older admin screen that sends only the
+  // pause switches never turns promotional contact off (or on) by accident.
+  r.put('/platform', validate(z.object({ paused: z.boolean(), paused_channels: z.array(z.enum(['call', 'agent', 'sms', 'whatsapp'])).max(4), promo_enabled: z.boolean().optional() })), wrap(async (req, res) => {
     const row = await db.q1(`SELECT * FROM followup_platform WHERE id = 'current'`);
-    if (row) await db.run(`UPDATE followup_platform SET paused = ?, paused_channels = ?, updated_by = ?, updated_at = ? WHERE id = 'current'`, [req.body.paused ? 1 : 0, JSON.stringify(req.body.paused_channels), req.user.sub, now()]);
-    else await db.run(`INSERT INTO followup_platform (id, paused, paused_channels, updated_by, updated_at) VALUES ('current', ?, ?, ?, ?)`, [req.body.paused ? 1 : 0, JSON.stringify(req.body.paused_channels), req.user.sub, now()]);
-    await writeAuditLog(db, req, { action: 'ai_comms_platform_switch', entityType: 'followup_platform', entityId: 'current', before: row ? { paused: !!Number(row.paused) } : null, after: req.body });
+    const promo = req.body.promo_enabled === undefined ? Number(row?.promo_enabled) || 0 : (req.body.promo_enabled ? 1 : 0);
+    if (row) await db.run(`UPDATE followup_platform SET paused = ?, paused_channels = ?, promo_enabled = ?, updated_by = ?, updated_at = ? WHERE id = 'current'`, [req.body.paused ? 1 : 0, JSON.stringify(req.body.paused_channels), promo, req.user.sub, now()]);
+    else await db.run(`INSERT INTO followup_platform (id, paused, paused_channels, promo_enabled, updated_by, updated_at) VALUES ('current', ?, ?, ?, ?, ?)`, [req.body.paused ? 1 : 0, JSON.stringify(req.body.paused_channels), promo, req.user.sub, now()]);
+    await writeAuditLog(db, req, { action: 'ai_comms_platform_switch', entityType: 'followup_platform', entityId: 'current', before: row ? { paused: !!Number(row.paused), promo_enabled: !!Number(row.promo_enabled) } : null, after: { ...req.body, promo_enabled: !!promo } });
     res.json({ ok: true });
   }));
 

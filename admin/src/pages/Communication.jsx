@@ -856,7 +856,8 @@ function SetupTab({ setup }) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { if (platform.data) setDraft({ paused: platform.data.paused, paused_channels: platform.data.paused_channels }); }, [platform.data]);
+  useEffect(() => { if (platform.data) setDraft({ paused: platform.data.paused, paused_channels: platform.data.paused_channels, promo_enabled: !!platform.data.promo_enabled }); }, [platform.data]);
+  const [confirmPromo, setConfirmPromo] = useState(false);
 
   const copy = async (text) => {
     try { await navigator.clipboard.writeText(text); toast.success('Copied'); } catch { toast.error('Could not copy. Select the text instead.'); }
@@ -868,6 +869,7 @@ function SetupTab({ setup }) {
       await api('/console/communication/platform', { method: 'PUT', body: JSON.stringify(draft) });
       toast.success(draft.paused ? 'All automated contact is paused' : draft.paused_channels.length ? 'Channel switches saved' : 'Automated contact is running');
       setConfirm(false);
+      setConfirmPromo(false);
       platform.reload({ silent: true });
     } catch (e) { toast.error(e.message || 'Could not save'); } finally { setBusy(false); }
   };
@@ -876,7 +878,12 @@ function SetupTab({ setup }) {
   if (setup.error) return <div className="error-text">{setup.error.message}</div>;
   const s = setup.data.status;
   const cap = setup.data.capabilities;
-  const changed = draft && platform.data && (draft.paused !== platform.data.paused || [...draft.paused_channels].sort().join() !== [...platform.data.paused_channels].sort().join());
+  const changed = draft && platform.data && (draft.paused !== platform.data.paused || draft.promo_enabled !== !!platform.data.promo_enabled || [...draft.paused_channels].sort().join() !== [...platform.data.paused_channels].sort().join());
+  const save = () => {
+    if (draft.paused && !platform.data.paused) setConfirm(true);
+    else if (draft.promo_enabled && !platform.data.promo_enabled) setConfirmPromo(true);
+    else saveSwitch();
+  };
 
   return (
     <div>
@@ -924,8 +931,18 @@ function SetupTab({ setup }) {
                   <div><div className="t">Pause {c.label} only</div><div className="d">Anything already queued on this channel is dropped.</div></div>
                 </div>
               ))}
+              <div className="toggle-row">
+                <label className="switch" htmlFor="plat-promo">
+                  <input id="plat-promo" type="checkbox" aria-label="Allow promotional contact" checked={draft.promo_enabled} onChange={(e) => setDraft({ ...draft, promo_enabled: e.target.checked })} />
+                  <span className="track" />
+                </label>
+                <div>
+                  <div className="t">Allow promotional contact</div>
+                  <div className="d">Announcements marked promotional (offers, events). Off until the consent wording and DND/NCPR handling have had a legal review. Service reminders are not affected.</div>
+                </div>
+              </div>
               <div className="form-actions" style={{ marginTop: 12 }}>
-                <button className="btn" disabled={!changed || busy} onClick={() => (draft.paused && !platform.data.paused ? setConfirm(true) : saveSwitch())}>Save</button>
+                <button className="btn" disabled={!changed || busy} onClick={save}>Save</button>
                 {(platform.data.paused || platform.data.paused_channels.length > 0) && <span className="badge bad">{platform.data.paused ? 'Everything paused' : `Paused: ${platform.data.paused_channels.join(', ')}`}</span>}
               </div>
             </>
@@ -960,6 +977,15 @@ function SetupTab({ setup }) {
         busy={busy}
         onConfirm={saveSwitch}
         onCancel={() => setConfirm(false)}
+      />
+      <ConfirmDialog
+        open={confirmPromo}
+        title="Allow promotional contact?"
+        description="Gyms' promotional announcements start reaching members who agreed to offers. Numbers are not checked against the DND/NCPR registry. Turn this on only after the legal review."
+        confirmLabel="Allow promotions"
+        busy={busy}
+        onConfirm={saveSwitch}
+        onCancel={() => setConfirmPromo(false)}
       />
     </div>
   );

@@ -3699,6 +3699,10 @@ CREATE TABLE IF NOT EXISTS followup_platform (
   id              TEXT PRIMARY KEY,
   paused          INTEGER NOT NULL DEFAULT 0,
   paused_channels TEXT,                               -- JSON array, e.g. ["sms"]
+  -- Promotional contact (announcements marked promotional) for every gym.
+  -- Off until the founder confirms the legal review of consent wording and
+  -- DND/NCPR handling: until then promotional campaigns are planned for nobody.
+  promo_enabled   INTEGER NOT NULL DEFAULT 0,
   updated_by      TEXT,
   updated_at      TEXT NOT NULL
 );

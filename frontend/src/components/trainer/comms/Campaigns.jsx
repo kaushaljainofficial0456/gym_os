@@ -75,7 +75,7 @@ export default function Campaigns({ go }) {
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-semibold truncate" style={{ color: 'var(--ink)' }}>{c.name}</span>
                   <Tag tone={modeOf(c.sequence) === 'interactive' ? 'good' : 'mute'}>{MODE_LABEL[modeOf(c.sequence)]}</Tag>
-                  {c.purpose === 'promotional' && <Tag tone="warn">Promotional</Tag>}
+                  {c.purpose === 'promotional' && <Tag tone="warn">{rules.data.promo_enabled ? 'Promotional' : 'Promotional · on hold'}</Tag>}
                   {c.status !== 'active' && <Tag>Paused</Tag>}
                 </div>
                 <div className="text-[13px]" style={{ color: 'var(--mute)' }}>{c.sequence.map((s) => CHANNEL[s.channel].short).join(' → ')} · {c.schedule}</div>
@@ -88,7 +88,7 @@ export default function Campaigns({ go }) {
         </Card>
       )}
       {editing && (
-        <CampaignEditor initial={editing} defaults={defaults} go={go} onClose={() => setEditing(null)}
+        <CampaignEditor initial={editing} defaults={defaults} go={go} promoEnabled={!!rules.data.promo_enabled} onClose={() => setEditing(null)}
           onSaved={(msg) => { setEditing(null); rules.reload(); setToast({ msg, tone: 'success' }); }} />
       )}
       {toast.msg && <Toast message={toast.msg} tone={toast.tone} onDone={() => setToast({ msg: '' })} />}
@@ -96,7 +96,7 @@ export default function Campaigns({ go }) {
   );
 }
 
-function CampaignEditor({ initial, defaults, onClose, onSaved, go }) {
+function CampaignEditor({ initial, defaults, onClose, onSaved, go, promoEnabled }) {
   const [c, setC] = useState(() => ({ ...blank(initial.kind), ...initial, budget: initial.budget || {} }));
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
@@ -180,7 +180,7 @@ function CampaignEditor({ initial, defaults, onClose, onSaved, go }) {
               </button>
             ))}
           </div>
-          <ScheduleControls kind={c.kind} config={c.config} onChange={cfg} purpose={c.purpose} onPurpose={(p) => set({ purpose: p })} />
+          <ScheduleControls kind={c.kind} config={c.config} onChange={cfg} purpose={c.purpose} onPurpose={(p) => set({ purpose: p })} promoEnabled={promoEnabled} />
           {preview?.schedule && <p className="text-[14px] rounded-xl p-3" style={{ background: 'rgb(var(--tint-rgb) / .05)', color: 'var(--ink)' }}>{preview.schedule}.</p>}
         </section>
 
@@ -366,7 +366,7 @@ function Step({ n, title, hint }) {
   );
 }
 
-function ScheduleControls({ kind, config, onChange, purpose, onPurpose }) {
+function ScheduleControls({ kind, config, onChange, purpose, onPurpose, promoEnabled = true }) {
   const c = config || {};
   if (kind === 'announcement') {
     const today = new Date().toISOString().slice(0, 10);
@@ -382,7 +382,7 @@ function ScheduleControls({ kind, config, onChange, purpose, onPurpose }) {
           <div className="flex flex-wrap gap-1.5">{AUDIENCE.map(([k, l]) => <Pill key={k} on={(c.audience || 'active') === k} onClick={() => onChange({ audience: k })}>{l}</Pill>)}</div>
         </Field>
         <Field label="What kind of message" hint={purpose === 'promotional'
-          ? 'Offers and events reach only members who agreed to offers (a separate permission). A call back they asked for never counts.'
+          ? `Offers and events reach only members who agreed to offers (a separate permission). A call back they asked for never counts.${promoEnabled ? '' : ' Barbell has not switched on promotional contact yet, so this announcement is saved but nobody is contacted until it does.'}`
           : 'Service news every member needs, such as a holiday closure or a change in timings.'}>
           <div className="flex flex-wrap gap-1.5">
             <Pill on={purpose !== 'promotional'} onClick={() => onPurpose('service')}>Service: closures, timings</Pill>

@@ -308,7 +308,7 @@ export default function followupRoutes(db) {
       setup: status, settings: publicSettings(settings), wallet, holds, usage, lines, today, products: productList(book),
       // The founder's platform switch (admin console): owners are told when
       // Barbell has paused sending, so silence is never a mystery.
-      platform: { paused: platform.paused, channels: [...platform.channels] },
+      platform: { paused: platform.paused, channels: [...platform.channels], promo_enabled: platform.promo },
       campaigns: rules.map(publicRule), callbacks_open: Number(callbacks[0]?.n || 0), callbacks_booked: Number(booked[0]?.n || 0),
       actions_open: Number(actions[0]?.n || 0), reach, purchases: Number(orders[0]?.n || 0),
       in_hours: engine.inCallingHours(settings, tz), tick: tick ? { queued: tick.queued, placed: tick.placed } : null,
@@ -465,7 +465,11 @@ export default function followupRoutes(db) {
     agent_id: b.agent_id || null, ends_on: b.ends_on || null, budget_json: b.budget ? JSON.stringify(b.budget) : null,
     recording_id: b.recording_id || null, purpose: b.kind === 'announcement' && b.purpose === 'promotional' ? 'promotional' : 'service',
   });
-  o.get('/rules', wrap(async (req, res) => res.json({ campaigns: (await engine.loadRules(db, req.orgId)).map(publicRule), defaults: RULE_DEFAULTS })));
+  o.get('/rules', wrap(async (req, res) => res.json({
+    campaigns: (await engine.loadRules(db, req.orgId)).map(publicRule), defaults: RULE_DEFAULTS,
+    // Promotional campaigns wait for Barbell's platform switch (legal review of consent and DND).
+    promo_enabled: (await engine.platformSwitches(db)).promo,
+  })));
   o.post('/rules', validate(campaign), wrap(async (req, res) => {
     const problem = await checkCampaign(req.orgId, req.body);
     if (problem) return res.status(422).json({ error: problem });

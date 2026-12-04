@@ -160,6 +160,12 @@ The tick's budget must stay under the hosting function's time limit
 - A legal review of the consent wording and of the promotional rules (DND/NCPR
   scrubbing for promotional calls is not built in; see the test report) is still
   needed before promotional announcements are used on real members.
+- **Promotional contact is off for every gym until the founder switches it on**
+  (admin console, AI Communication → Setup → "Allow promotional contact", with a
+  confirmation; audited). While it is off, promotional announcements are planned
+  for nobody, any already queued are dropped before dispatch, and owners see the
+  campaign as "Promotional · on hold". Service reminders and service
+  announcements are not affected. Switch it on only after the legal review.
 
 ## 8. Go-live order
 

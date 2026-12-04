@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { memDb } from './helpers/followupsDb.js';
-import { seedGym, addMember, enableGym, voiceCampaign, owner, startApi, today, noon, K } from './helpers/followupsSeed.js';
+import { seedGym, addMember, enableGym, voiceCampaign, owner, admin, startApi, today, noon, K } from './helpers/followupsSeed.js';
 
 const wallet = await import('../src/services/followups/wallet.js');
 const engine = await import('../src/services/followups/engine.js');
@@ -217,6 +217,7 @@ test('promotions need the member\'s own, separate permission; a call back never 
   await db.run(`UPDATE followup_callbacks SET status = 'cancelled' WHERE client_id = ?`, [no.cid]);
   assert.equal((await db.q1('SELECT promo_consent FROM followup_member_prefs WHERE client_id = ?', [no.cid])).promo_consent, null);
 
+  await promoSwitch(db, true);
   const rid = await voiceCampaign(db, 'pm', { kind: 'announcement', config: { send_on: today, audience: 'all' }, extra: { purpose: 'promotional' } });
   const plan = await engine.planOrg(db, 'pm', { at: noon });
   assert.equal(plan.queued, 1);
@@ -229,6 +230,58 @@ test('promotions need the member\'s own, separate permission; a call back never 
   assert.deepEqual({ ...after }, { status: 'skipped', error: 'Member stopped offers and promotions' });
   const log = await db.q1(`SELECT channel, purpose FROM followup_consent_log WHERE client_id = ? AND action = 'opted_out'`, [yes.cid]);
   assert.deepEqual({ ...log }, { channel: 'all', purpose: 'promotional' });
+});
+
+/** The founder's platform switch for promotional contact (off on a new platform). */
+async function promoSwitch(db, on) {
+  const row = await db.q1(`SELECT id FROM followup_platform WHERE id = 'current'`);
+  if (row) await db.run(`UPDATE followup_platform SET promo_enabled = ? WHERE id = 'current'`, [on ? 1 : 0]);
+  else await db.run(`INSERT INTO followup_platform (id, paused, paused_channels, promo_enabled, updated_at) VALUES ('current', 0, '[]', ?, ?)`, [on ? 1 : 0, new Date().toISOString()]);
+}
+
+test('promotions wait for the platform switch: nobody is planned, a queued offer is dropped, service announcements still go', async () => {
+  const db = await memDb();
+  await seedGym(db, 'ps');
+  await enableGym(db, 'ps');
+  await wallet.creditUnits(db, 'ps', { 'voice:standard': 20 }, { reason: 'purchase' });
+  const m = await addMember(db, 'ps', { name: 'Offers On', lastVisit: 1 });
+  await recordConsent(db, { orgId: 'ps', clientId: m.cid, channels: ['promo'], action: 'opted_in', source: 'member', evidence: 'Turned on offers in the app' });
+  const promo = await voiceCampaign(db, 'ps', { kind: 'announcement', config: { send_on: today, audience: 'all' }, extra: { purpose: 'promotional' } });
+
+  assert.equal((await engine.platformSwitches(db)).promo, false, 'off on a new platform');
+  const off = await engine.planOrg(db, 'ps', { at: noon });
+  assert.equal(off.queued, 0);
+  assert.ok(!(await db.q1('SELECT id FROM followup_jobs WHERE rule_id = ?', [promo])), 'no job queued');
+
+  // Queued while it was on, then switched off before dispatch: dropped, never placed.
+  await promoSwitch(db, true);
+  assert.equal((await engine.planOrg(db, 'ps', { at: noon })).queued, 1);
+  await promoSwitch(db, false);
+  await engine.dispatchOrg(db, 'ps', { at: noon });
+  const job = await db.q1('SELECT status, error FROM followup_jobs WHERE rule_id = ?', [promo]);
+  assert.deepEqual({ ...job }, { status: 'skipped', error: 'Promotional contact is not switched on by Barbell yet' });
+
+  // A service announcement is not affected by the switch.
+  const service = await voiceCampaign(db, 'ps', { kind: 'announcement', config: { send_on: today, audience: 'all' } });
+  await engine.planOrg(db, 'ps', { at: noon });
+  assert.ok(await db.q1('SELECT id FROM followup_jobs WHERE rule_id = ?', [service]));
+});
+
+test('founder console: the promotional switch is saved, audited, kept when an older screen omits it, and shown to owners', async () => {
+  const api = await startApi();
+  try {
+    await seedGym(api.db, 'pc');
+    const put = (b) => api.call('PUT', '/api/console/communication/platform', admin(), b);
+    assert.equal((await api.call('GET', '/api/console/communication/platform', admin())).json.promo_enabled, false);
+    assert.equal((await put({ paused: false, paused_channels: [], promo_enabled: true })).status, 200);
+    assert.equal((await api.call('GET', '/api/console/communication/platform', admin())).json.promo_enabled, true);
+    await put({ paused: false, paused_channels: ['sms'] });
+    assert.equal((await api.call('GET', '/api/console/communication/platform', admin())).json.promo_enabled, true, 'kept when omitted');
+    assert.equal((await api.call('GET', '/api/followups/rules', owner('pc'))).json.promo_enabled, true);
+    assert.equal((await api.call('PUT', '/api/console/communication/platform', owner('pc'), { paused: false, paused_channels: [], promo_enabled: false })).status, 403);
+    const audit = await api.db.q1(`SELECT COUNT(*) AS n FROM admin_audit_logs WHERE action = 'ai_comms_platform_switch'`);
+    assert.equal(Number(audit.n), 2);
+  } finally { await api.close(); }
 });
 
 test('campaign rules: only announcements can be promotional; an announcement needs a future day; a call needs something to play', async () => {

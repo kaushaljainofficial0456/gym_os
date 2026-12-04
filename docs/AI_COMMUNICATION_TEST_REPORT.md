@@ -125,6 +125,10 @@ goes through the same server tools a live agent calls.
   the national do-not-call registry. Doing that needs a registry or telecom
   operator integration; until then promotional announcements should not be used
   on real members without the legal review listed in the deployment guide.
+  Enforced in code: promotional contact is off platform-wide until the founder
+  switches it on (`followup_platform.promo_enabled`); tested in
+  `followupsRecordings.test.js` (not planned, queued offers dropped, service
+  announcements unaffected, switch kept when an older screen omits it, 403 for owners).
 - **A language model inside Barbell for summaries.** Summaries are written by
   the server from the facts recorded during and after the call (deterministic,
   testable, never invented). The provider's own free-text summary is kept

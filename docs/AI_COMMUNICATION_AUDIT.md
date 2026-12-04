@@ -77,7 +77,7 @@ None found. Every owner, member and founder screen calls a working endpoint.
 
 | Feature | Where | Notes |
 |---|---|---|
-| Campaign analytics (contacts, connections, responses, visits/renewals after contact) | `GET /api/followups/analytics` | No screen uses it. |
+| Campaign analytics (contacts, connections, responses, visits/renewals after contact) | `GET /api/followups/analytics` | No screen used it. **Done:** the owner's Results tab (`comms/Results.jsx`). |
 | Self-hosted speech and agent servers | `providers/http.js` | Configured by environment only, by design. |
 
 ### Mocked / simulated

@@ -114,8 +114,8 @@ export function inCallingHours(settings, tz, at = new Date()) {
 }
 
 export async function platformSwitches(db) {
-  const row = await db.q1(`SELECT paused, paused_channels FROM followup_platform WHERE id = 'current'`);
-  return { paused: !!Number(row?.paused), channels: new Set(parse(row?.paused_channels, [])) };
+  const row = await db.q1(`SELECT * FROM followup_platform WHERE id = 'current'`);
+  return { paused: !!Number(row?.paused), channels: new Set(parse(row?.paused_channels, [])), promo: !!Number(row?.promo_enabled) };
 }
 
 async function gymDetails(db, orgId, settings) {
@@ -385,6 +385,7 @@ export async function planOrg(db, orgId, { at = new Date() } = {}) {
   for (const member of members) {
     for (const rule of rules) {
       if (rule.branch_id && member.branchId !== rule.branch_id) continue;
+      if (rule.purpose === 'promotional' && !platform.promo) continue;
       const d = decide({ rule, member, settings, todayKey, history, nowMs, localMinutes, inHours });
       if (d.skip) { if (d.skip !== 'not_due') bump(d.skip); continue; }
       if (platform.channels.has(d.channel)) { bump('channel_paused'); continue; }
@@ -701,6 +702,7 @@ export async function dispatchOrg(db, orgId, { max = 25, budgetMs = 20_000, at =
   for (const job of queued) {
     if (Date.now() - started > budgetMs) break;
     if (platform.channels.has(job.channel)) { await skipJob(db, job.id, 'This channel is paused by the platform'); continue; }
+    if (!platform.promo && !job.callback_id && gate.rules.get(job.rule_id)?.purpose === 'promotional') { await skipJob(db, job.id, 'Promotional contact is not switched on by Barbell yet'); continue; }
     const g = await sendGate(db, job, gate);
     if (g?.defer) continue;
     if (g?.skip) { await skipJob(db, job.id, g.skip); continue; }
