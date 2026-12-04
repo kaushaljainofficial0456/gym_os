@@ -59,7 +59,21 @@ provider is not configured is shown as "coming soon" and cannot be bought.
   attempt failed is still activated by a verified payment for it, exactly once.
 - **An answered call is never billed at zero.** A "completed" callback without a duration keeps its hold;
   the duration is taken from the provider's own record (Exotel Call Details API) by the sweep. If the
-  provider never reports one within an hour, the 1-minute minimum pulse is charged and the job says so.
+  provider never reports one within an hour, the 1-minute minimum pulse is charged, the job says so,
+  and a reconciliation item stays open for the rest. An AI call reported completed without a length
+  keeps its hold too (its conversation is recorded) until the length is known or Barbell decides.
+- **Never more than was authorised.** Every call carries its maximum (`max_secs`: 120 s for a voice
+  message, sent to Exotel as `TimeLimit`; the agent's minute limit for an AI call). A reported length up
+  to the maximum plus `FOLLOWUP_DURATION_GRACE_SECS` is billed, capped at the maximum; anything longer is
+  impossible and is not charged automatically (`duration_rejected`). The raw and billable lengths are
+  kept separately (`duration_secs`, `billable_secs`).
+- **A result is checked against its call.** The signed job token, when the provider echoes it, or else
+  the provider reference recorded at placement must match; a result for another call is never billed
+  (`mismatch`).
+- **Released is not settled.** When a result cannot be confirmed within the reconciliation window the
+  hold goes back to the gym as a `release`, with no usage row, and the contact's reconciliation item
+  stays open; a late result is still charged, once (`settleLate`; on top of a minimum already charged,
+  one `adjustment` row for the difference). See "Reconciliation and provider health".
 - The admin console's Operations tab reconciles every balance against the sum of its ledger rows and
   raises a critical alert on any difference.
 
@@ -232,6 +246,16 @@ real account:
 - Whether Exotel's inbound WhatsApp payload names the business number replied to (we read
   `to`). With it, a STOP is applied to the gym whose number the member replied to; without it,
   to the gym that messaged the member last.
+- **Searching for a call whose placement outcome is unknown** (`findCall`), all unverified:
+  Exotel Bulk Call Details (`GET /v1/Accounts/{sid}/Calls.json?DateCreated=gte:..;lte:..`, times in
+  IST, `Metadata.NextPageUri` paging, whether `CustomField` is returned per call); ElevenLabs
+  `GET /v1/convai/conversations?agent_id=&call_start_after_unix=&call_start_before_unix=` and
+  whether the conversation detail returns our `followup_job` dynamic variable. Until checked, an
+  unknown outcome that cannot be matched waits for its own status callback or for Barbell.
+- Whether Exotel ever answers 2xx to `Calls/connect` without a `Call.Sid` (we treat it as accepted:
+  an unknown outcome, never a failure) and that `TimeLimit` caps the call as documented.
+- That Exotel and ElevenLabs answer a revoked or wrong key with 401/403 (that pauses the provider for
+  every gym until Barbell resumes it or the key changes); anything else is treated as an outage.
 
 ## Queue operation
 
@@ -241,8 +265,9 @@ Every 5 minutes the scheduler calls `runAll`: gyms that are switched on are visi
 (default 50 s -- keep it below the hosting function's time limit). For one gym, `tickOrg`:
 
 1. **sweep** -- calls silent for 30 minutes and answered calls still waiting for a duration are
-   reconciled from the provider's record (oldest 100 per tick); messages with no result are closed
-   with nothing charged; anything queued for over 6 hours is skipped (never sent late);
+   reconciled from the provider's record (oldest 100 per tick) on each item's backoff; contacts
+   whose hold already went back are looked up again for a late result; anything queued for over
+   6 hours is skipped (never sent late) and any money it held is given back;
 2. **plan** -- who is due today, through every consent and cap gate -> `followup_jobs` rows
    (`dedupe_key` is unique, so overlapping ticks cannot double-queue);
 3. **dispatch** -- up to `FOLLOWUP_DISPATCH_PER_TICK` (default 25) queued jobs are **claimed**
@@ -253,24 +278,67 @@ switch and calling hours (09:00-21:00 at most, its days), the job's day, the mem
 stop, human-only, pause, own window and pending call-back, **and that the step is still due** --
 a visit, renewal or payment since planning skips it. Capacity is then held or charged atomically.
 
-Crash recovery: a job claimed but never placed (process died) is released by the sweep after
-30 minutes with nothing charged; queued jobs are simply placed by the next tick on the same day.
-Retries are the campaign's own attempts per day, spaced by its gap; there is no blind retry loop.
+Crash recovery: a job claimed but never placed (process died, or the request timed out) has an
+**unknown outcome**: it is searched for at the provider and only queued again -- with its hold --
+on evidence it was never placed (see below). Queued jobs are simply placed by the next tick on
+the same day. Retries are the campaign's own attempts per day, spaced by its gap; there is no
+blind retry loop, and no retry at all while an earlier attempt's outcome is unknown.
 
 Lost AI-call results: when an AI call's result webhook has not arrived 30 minutes after
 dialing, the sweep reads the result back from the provider (`fetchResult` on the
 conversation adapter: ElevenLabs `GET /v1/convai/conversations/{id}`, or `GET {url}/calls/{id}`
 on your own agent server) and applies it exactly as the webhook would: minutes billed,
 transcript and summary kept. While the provider says the call is still running, cannot be
-reached, or does not show it yet, it is asked again on later ticks. After 6 hours with no
-answer the call is closed with nothing charged and counted in the founder's "no result" alert.
+reached, or does not show it yet, it is asked again on the item's backoff. After the
+reconciliation window the hold is released (not settled), the conversation is closed as
+"the provider never reported", and a late result reopens that same record and is charged once.
 The ElevenLabs read-back follows its public API and is not yet verified on a live account.
 
-Provider outages: when a contact fails because the provider is down (a timeout, a network
-error, or the provider answering 5xx or 429), the rest of that channel's queue is left for
-the next tick instead of failing one member after another. A provider's 4xx (a bad number, a
-rejected template) fails only that contact. The failed contact itself is not retried in the
-same tick, because the provider may have placed it before timing out.
+Provider failures (engine `classifyFailure`), by what they say about the contact and its money:
+
+| Failure | Meaning | The contact | Provider health |
+|---|---|---|---|
+| 401 / 403 | our credentials were refused | back in the queue, hold kept | every service of that provider paused for every gym |
+| 429, connection refused / DNS, or any failure while preparing | the provider is down; nothing was sent | back in the queue, hold kept | that service paused for every gym, with a cooldown |
+| timeout, network error mid-request, 5xx, 2xx without a call id | it may have been placed | **unknown outcome**: kept dialing, hold kept, never retried blindly | a timeout, network error or 5xx also pauses the service |
+| other 4xx, our own validation | this contact only (a bad number, a rejected template) | failed, money given back | unaffected |
+
+## Reconciliation and provider health
+
+`followup_reconciliations` has one row per contact whose charge is not certain
+(`backend/src/services/followups/reconcile.js`): `unknown_outcome`, `result_missing`, `lookup_failed`,
+`duration_missing`, `duration_rejected`, `mismatch`. Each records its provider reference, the look-ups
+so far, what it may owe (its authorised maximum at the value it was held at) and the provider cost,
+and an event trail.
+
+- **Look-ups** run on a bounded backoff (5, 10, 20, 40, 80, then every 120 minutes). A failed look-up
+  is never treated as "did not happen".
+- **"Not found" is not proof.** A placement with no reference is searched for (`findCall`): one match is
+  adopted and reconciled; several are left to a person; nothing found counts only after
+  `FOLLOWUP_LOOKUP_CONSISTENCY_MIN`, from a complete search, twice in a row -- and only then is the
+  contact queued again, with its hold. A call that has a reference is never called "never happened".
+- **The hold is kept** for `FOLLOWUP_RECON_WINDOW_HOURS`, then released (not settled); the item stays open
+  and look-ups continue until `FOLLOWUP_RECON_MAX_HOURS`, after which it waits for Barbell.
+- **A call back** whose call has an open unknown-outcome item is handed to the gym's staff when the job
+  closes, never placed again automatically.
+- **The founder** sees every open item in AI Communication > Reconciliation (and one item already raises
+  the `reconciliation_open` alert). Charge: the total the contact used, capped at its authorised maximum,
+  with what was already charged counted; Write off: nothing more is charged. Both are audited in
+  `admin_audit_logs`, and the sweep never reopens a decided item.
+
+`followup_provider_health` is platform-level (no gym owns it; no RLS policy): one row per provider service
+(`exotel:call`, `exotel:sms`, `exotel:whatsapp`, `elevenlabs:agent`, `elevenlabs:speech`, `sarvam:speech`,
+`http:agent`, `http:speech`). An outage opens the service for 1, 2, 4 ... up to 30 minutes, then exactly one
+contact, from whichever gym gets there first, is the trial request: success reopens it for everyone. Refused
+credentials open every service of the provider until the founder resumes it (Reconciliation, "Resume") or
+the configured key changes (only a short hash of it is stored). Nothing a gym sets overrides it.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `FOLLOWUP_RECON_WINDOW_HOURS` | 6 | hold kept while a result is unknown (1-72) |
+| `FOLLOWUP_RECON_MAX_HOURS` | 72 | automatic look-ups stop; the item waits for Barbell (6-720) |
+| `FOLLOWUP_LOOKUP_CONSISTENCY_MIN` | 30 | "not found" means nothing before this (5-720) |
+| `FOLLOWUP_DURATION_GRACE_SECS` | 30 | a reported length may exceed the authorised maximum by this much (0-600) |
 
 Measured on PostgreSQL 17 (docs/AI_COMMUNICATION_PRODUCTION_READINESS.md): planning a gym of
 8,000 members across 3 campaigns takes ~1.5-1.8 s, a dispatch pass ~0.15 s with a simulated
@@ -297,7 +365,8 @@ log (`backend/src/utils/redactUrl.js`).
   check every id taken from the URL or body belongs to that gym; members and trainers have their
   own narrow routes. The admin console API sits behind the console's SUPER_ADMIN gate and rate limit.
 - Every follow-up table with `org_id` has a forced row-level-security policy (`database/rls.sql`);
-  transactions run with `app.org_id` set. Platform-level tables (price book, platform switch) have none.
+  transactions run with `app.org_id` set. Platform-level tables (price book, platform switch, provider
+  health) have none.
 - Secrets live only in the environment. The browser gets booleans about what is configured, never keys.
 - Owner changes (settings, compliance checklist, campaigns, number labels) are audited in
   `followup_audit`; founder changes in `admin_audit_logs`; consent in `followup_consent_log`.
@@ -307,7 +376,8 @@ log (`backend/src/utils/redactUrl.js`).
 ```bash
 npm test --prefix backend                                         # everything, SQLite
 TEST_DATABASE_URL=postgres://... node --test --test-concurrency=1 \
-  backend/test/followups.test.js backend/test/followupsHardening.test.js backend/test/followupsPg.test.js
+  backend/test/followups.test.js backend/test/followupsHardening.test.js \
+  backend/test/followupsReconciliation.test.js backend/test/followupsPg.test.js
 ```
 
 With `TEST_DATABASE_URL` the follow-up suites run unchanged on PostgreSQL, each test in its own

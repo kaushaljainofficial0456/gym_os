@@ -269,7 +269,35 @@ export const conversation = {
   async startCall({ agentId, lineRef, to, variables }) {
     if (!lineRef) throw Object.assign(new Error('This caller line is not connected to ElevenLabs yet'), { status: 503 });
     const r = await exotelOutboundCall({ agentId, agentPhoneId: lineRef, to, variables });
-    return { ref: r.conversationId || r.callSid };
+    const ref = r.conversationId || r.callSid;
+    // Accepted without an id: the call may be ringing -- an unknown outcome, not a failure.
+    if (!ref) throw Object.assign(new Error('ElevenLabs accepted the AI call but returned no conversation id'), { status: 502, ambiguous: true, provider: 'elevenlabs' });
+    return { ref };
+  },
+  /**
+   * Find an AI call whose placement outcome is unknown: the agent's
+   * conversations started in the window (GET /v1/convai/conversations), each
+   * read until one carries this job's signed token in its dynamic variables.
+   * Returns { complete, calls: [{ ref, token, status }] }; `complete` false
+   * when there were more conversations than we read (then "none" is not
+   * evidence). NOT verified against a live account.
+   */
+  async findCall({ agentId, afterMs, beforeMs, token }) {
+    if (!agentId) return null;
+    const q = new URLSearchParams({ agent_id: agentId, call_start_after_unix: String(Math.floor(afterMs / 1000)), call_start_before_unix: String(Math.ceil(beforeMs / 1000)), page_size: '30' });
+    const list = await call(`/v1/convai/conversations?${q}`, { what: 'Searching for the AI call' });
+    const convs = Array.isArray(list?.conversations) ? list.conversations : [];
+    const calls = [];
+    let complete = !list?.has_more && convs.length <= 10;
+    for (const c of convs.slice(0, 10)) {
+      const ref = c?.conversation_id;
+      if (!ref) { complete = false; continue; }
+      const d = await call(`/v1/convai/conversations/${encodeURIComponent(ref)}`, { what: 'Reading the AI call' });
+      const tok = d?.conversation_initiation_client_data?.dynamic_variables?.followup_job || null;
+      if (token && tok && tok !== token) continue;      // another job's call
+      calls.push({ ref, token: tok, status: String(d?.status || '').toLowerCase() || null });
+    }
+    return { complete, calls };
   },
   verifyWebhook: (rawBody, hdrs) => verifyWebhook(rawBody, hdrs['elevenlabs-signature']),
   /**
@@ -317,8 +345,11 @@ export const conversation = {
       .map((t) => ({ role: t.role === 'agent' ? 'agent' : 'member', text: t.message, ...(Number.isFinite(Number(t.time_in_call_secs)) ? { secs: Number(t.time_in_call_secs) } : {}) }));
     const m = data.metadata || {};
     const cost = m.cost !== undefined || m.charging ? { credits: m.cost ?? null, llm_charge: m.charging?.llm_charge ?? null, call_charge: m.charging?.call_charge ?? null } : null;
+    // A missing length is null -- "unknown" -- never 0: the engine will not
+    // settle a connected call at zero (reconcile.js, duration_missing).
+    const secs = m.call_duration_secs === undefined || m.call_duration_secs === null || m.call_duration_secs === '' || !Number.isFinite(Number(m.call_duration_secs)) ? null : Math.max(0, Math.round(Number(m.call_duration_secs)));
     return {
-      provider: 'elevenlabs', token, ref: data.conversation_id || null, status: 'completed', duration: Number(m.call_duration_secs) || 0,
+      provider: 'elevenlabs', token, ref: data.conversation_id || null, status: 'completed', duration: secs,
       outcome: val('outcome') || null, summary: val('reason') || data.analysis?.transcript_summary || null,
       renewal_interest: val('renewal_interest') || null, unanswered_question: val('unanswered_question') || null, objection: val('objection') || null,
       understood: understood === false || understood === 'false' ? false : understood === true || understood === 'true' ? true : null,

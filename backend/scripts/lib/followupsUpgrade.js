@@ -50,6 +50,8 @@ export const FOLLOWUP_NEW_COLUMNS = [
   ['followup_callbacks', 'events_json', 'events_json TEXT'],
   ['followup_callbacks', 'completed_at', 'completed_at TEXT'],
   ['followup_platform', 'promo_enabled', 'promo_enabled INTEGER NOT NULL DEFAULT 0'],
+  ['followup_jobs', 'billable_secs', 'billable_secs INTEGER'],
+  ['followup_jobs', 'max_secs', 'max_secs INTEGER'],
 ];
 
 const KINDS = "'missed_visits','membership_ending','payment_due','onboarding','announcement'";

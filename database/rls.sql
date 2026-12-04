@@ -506,8 +506,9 @@ ALTER TABLE risk_events             FORCE ROW LEVEL SECURITY;
 ALTER TABLE support_tickets         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE support_tickets         FORCE ROW LEVEL SECURITY;
 -- AI Communication / follow-ups (docs/FOLLOWUPS.md): every table with org_id.
--- followup_price_versions and followup_platform are platform-level (the
--- founder's price book and switches), like coupons: no policy.
+-- followup_price_versions, followup_platform and followup_provider_health are
+-- platform-level (the founder's price book, switches and the provider breaker
+-- shared by every gym), like coupons: no policy.
 ALTER TABLE followup_settings         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE followup_settings         FORCE ROW LEVEL SECURITY;
 ALTER TABLE followup_numbers          ENABLE ROW LEVEL SECURITY;
@@ -552,6 +553,8 @@ ALTER TABLE followup_recordings       ENABLE ROW LEVEL SECURITY;
 ALTER TABLE followup_recordings       FORCE ROW LEVEL SECURITY;
 ALTER TABLE followup_conversations    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE followup_conversations    FORCE ROW LEVEL SECURITY;
+ALTER TABLE followup_reconciliations  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE followup_reconciliations  FORCE ROW LEVEL SECURITY;
 
 
 DO $$
@@ -562,7 +565,7 @@ BEGIN
     'invoices','membership_status_history','org_billing_state','org_capacity_purchases',
     'org_subscriptions','payment_accounts','payment_orders','reconciliation_issues',
     'refunds','risk_events','support_tickets',
-    'followup_settings','followup_numbers','followup_line_terms','followup_scripts','followup_script_versions','followup_templates','followup_sms_templates','followup_agents','followup_agent_versions','followup_voices','followup_rules','followup_member_prefs','followup_consent_log','followup_jobs','followup_callbacks','followup_audio','followup_balances','followup_ledger','followup_orders','followup_audit','followup_recordings','followup_conversations'
+    'followup_settings','followup_numbers','followup_line_terms','followup_scripts','followup_script_versions','followup_templates','followup_sms_templates','followup_agents','followup_agent_versions','followup_voices','followup_rules','followup_member_prefs','followup_consent_log','followup_jobs','followup_callbacks','followup_audio','followup_balances','followup_ledger','followup_orders','followup_audit','followup_recordings','followup_conversations','followup_reconciliations'
   ] LOOP
     EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
     EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (

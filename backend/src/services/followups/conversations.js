@@ -301,12 +301,23 @@ const PROVIDER_OUTCOME = {
  * a booked call back, a stop or a wrong number is never overwritten by a
  * model's later guess. Idempotent per job.
  */
+/**
+ * A conversation the sweep closed as "the provider never reported", whose
+ * real result has now arrived late: open it again so closeConversation can
+ * record what really happened -- on the same row, never a second record.
+ */
+export async function reopenLostConversation(db, jobId) {
+  await db.run(`UPDATE followup_conversations SET status = 'in_progress', updated_at = ? WHERE job_id = ? AND status = 'failed'`, [now(), jobId]);
+}
+
 export async function closeConversation(db, job, result, { kind = null } = {}) {
   const conv = await ensureConversation(db, job, { provider: result.provider, providerRef: result.ref, simulated: result.simulated });
   if (conv.status !== 'in_progress') return conv;
   const settings = await getSettings(db, job.org_id);
   const duration = Math.max(0, Math.round(Number(result.duration) || 0));
-  const connected = result.status === 'completed' && duration > 0;
+  // `connected` is set when the provider says the call completed but did not
+  // say how long it was: the conversation is real, only its charge is pending.
+  const connected = result.status === 'completed' && (duration > 0 || result.connected === true);
   let outcome = conv.outcome && ['opted_out', 'wrong_number'].includes(conv.outcome) ? conv.outcome : null;
   if (!outcome && conv.callback_id) {
     const cb = await db.q1('SELECT status FROM followup_callbacks WHERE id = ?', [conv.callback_id]);

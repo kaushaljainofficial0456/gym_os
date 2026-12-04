@@ -14,16 +14,25 @@
 //     designVoice?, saveDesignedVoice?, cloneVoice?, deleteVoice?
 //
 //   TELEPHONY     place a voice-message call into the keypad flow
-//     id, placeMessageCall({ to, callerId, token, statusUrl }) -> { ref, simulated? }
+//     id, placeMessageCall({ to, callerId, token, statusUrl, timeLimit }) -> { ref, simulated? }
 //     parseCallStatus(payload) -> { ref, status, duration, customField }
 //     parseDigits(raw) -> '0'..'9' | null
+//     fetchCall(ref) -> { ref, status, duration } | null   (a lost callback, read back by the sweep)
+//     findCall({ to, callerId, afterMs, beforeMs }) -> { complete, calls } | null
+//                                                    (a placement whose outcome is unknown)
 //
 //   CONVERSATION  two-way AI phone agents
 //     id, upsertAgent({ agentId, name, prompt, firstMessage, language, voiceId, maxSecs }) -> providerAgentId
 //     startCall({ agentId, lineRef, to, variables }) -> { ref, simulated? }
 //     verifyWebhook(rawBody, headers) -> boolean
-//     parseResult(rawBody) -> { token, ref, status, duration, outcome, summary } | null
+//     parseResult(rawBody) -> { token, ref, status, duration (null = unknown), outcome, summary } | null
 //     fetchResult(ref) -> { final, result? } | null   (a lost webhook, read back by the sweep)
+//     findCall({ token, agentId, afterMs, beforeMs }) -> { complete, calls } | null
+//
+// ERRORS carry `upstream` (the provider's own HTTP status) and, when the
+// provider ACCEPTED a request but returned no reference, `ambiguous: true`:
+// the engine then treats the contact as an unknown outcome -- kept, looked
+// for, never retried blindly (engine.classifyFailure).
 //
 //   SMS           send(...) -> { ref, segments, simulated? };  parseStatus(payload)
 //   WHATSAPP      sendTemplate(...) -> { ref, simulated? }; createTemplate(...); templateStatus(...)

@@ -34,6 +34,10 @@
 //   usage     settled consumption: charge_inr is the revenue it earned (at the
 //             average value of the units left), cost_estimate what it cost us
 //   refund    a provider-confirmed failure given back
+//   adjustment  the founder's grant or removal; with a job_id, a further
+//             charge decided after reconciliation (once per job)
+// A result that arrives after its hold was released is charged by
+// settleLate -- still at most one usage row per job (reconcile.js).
 // ============================================================
 import { id, now } from '../../ids.js';
 
@@ -320,6 +324,24 @@ async function take(t, orgId, unit, n) {
   return r.changes === 1 ? value : null;
 }
 
+/**
+ * Take up to `want` units -- what is left when the balance is short. Another
+ * job can spend from the same balance between the read and the conditional
+ * take; when the take finds less than it read, read again. The caller's
+ * ledger row records exactly what was taken, so the ledger and the balance
+ * can never disagree.
+ */
+async function takeUpTo(t, orgId, unit, want) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const w = await t.q1('SELECT balance FROM followup_balances WHERE org_id = ? AND unit = ?', [orgId, unit]);
+    const can = Math.min(want, Math.max(0, num(w?.balance)));
+    if (can <= 0) break;
+    const v = await take(t, orgId, unit, can);
+    if (v !== null) return { charged: can, value: v };
+  }
+  return { charged: 0, value: 0 };
+}
+
 /** Add units with the pre-tax value paid for them (0 for trials/adjustments). */
 export async function creditUnits(db, orgId, units, { values = {}, reason, orderId = null, pricingVersion = null, note = null, tx = null } = {}) {
   return inTx(db, orgId, tx, async (t) => {
@@ -337,7 +359,12 @@ export async function creditUnits(db, orgId, units, { values = {}, reason, order
 export async function holdUnits(db, orgId, unit, n, { jobId, ruleId = null, tx = null } = {}) {
   return once(() => inTx(db, orgId, tx, async (t) => {
     await lockJob(t, jobId);
-    if (await t.q1(`SELECT id FROM followup_ledger WHERE job_id = ? AND reason = 'hold' LIMIT 1`, [jobId])) return true;   // already held
+    if (await t.q1(`SELECT id FROM followup_ledger WHERE job_id = ? AND reason = 'hold' LIMIT 1`, [jobId])) {
+      // Already held (a contact sent back to the queue keeps its hold) -- unless
+      // that hold was already settled: a job is never placed again on a hold
+      // it no longer has (one hold row per job: it could not be taken twice).
+      return !(await t.q1(`SELECT id FROM followup_ledger WHERE job_id = ? AND reason IN ('release','usage') LIMIT 1`, [jobId]));
+    }
     const value = await take(t, orgId, unit, n);
     if (value === null) return false;
     await ledgerRow(t, { orgId, unit, delta: -n, reason: 'hold', jobId, ruleId, charge: value, note: 'Reserved while the call is in progress' });
@@ -369,17 +396,7 @@ export async function settleJob(db, job, { used, cost = null, provider = null, p
     let value = 0;
     const want = num(used);
     if (want > 0) {
-      // Another job can spend from the same balance between the read and the
-      // conditional take; when the take finds less than it read, read again.
-      // The usage row always records exactly what was taken, so the ledger and
-      // the balance can never disagree.
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const w = await t.q1('SELECT balance FROM followup_balances WHERE org_id = ? AND unit = ?', [job.org_id, unit]);
-        const can = Math.min(want, Math.max(0, num(w?.balance)));
-        if (can <= 0) break;
-        const v = await take(t, job.org_id, unit, can);
-        if (v !== null) { charged = can; value = v; break; }
-      }
+      ({ charged, value } = await takeUpTo(t, job.org_id, unit, want));
       await ledgerRow(t, {
         orgId: job.org_id, unit, delta: -charged, reason: 'usage', jobId: job.id, ruleId: job.rule_id, provider, providerRef,
         charge: value, cost, pricingVersion, note: charged < want ? `Used ${want}; balance covered ${charged}` : null,
@@ -390,11 +407,67 @@ export async function settleJob(db, job, { used, cost = null, provider = null, p
   }, { orgId: job.org_id }), async () => num((await db.q1('SELECT units FROM followup_jobs WHERE id = ?', [job.id]))?.units));
 }
 
+/**
+ * A result that arrived AFTER its hold was given back unsettled (the
+ * reconciliation window passed; reconcile.js), or a charge the founder
+ * decided on. Charges what was used, up to what is left -- once: a job has at
+ * most one usage row, so a duplicate late result changes nothing. Returns the
+ * units charged; null when this job cannot be settled late (it still holds
+ * units -- settleJob's path -- or it was already charged).
+ */
+export async function settleLate(db, job, { used, cost = null, provider = null, providerRef = null, pricingVersion = null, note = 'Late result reconciled' }) {
+  return once(() => db.tx(async (t) => {
+    await lockJob(t, job.id);
+    const f = await t.q1('SELECT units_held, unit FROM followup_jobs WHERE id = ?', [job.id]);
+    if (!f || num(f.units_held) > 0) return null;
+    if (await t.q1(`SELECT id FROM followup_ledger WHERE job_id = ? AND reason = 'usage' LIMIT 1`, [job.id])) return null;
+    const want = num(used);
+    if (want <= 0) return 0;
+    const unit = f.unit || job.unit;
+    const { charged, value } = await takeUpTo(t, job.org_id, unit, want);
+    await ledgerRow(t, {
+      orgId: job.org_id, unit, delta: -charged, reason: 'usage', jobId: job.id, ruleId: job.rule_id, provider, providerRef,
+      charge: value, cost, pricingVersion, note: charged < want ? `${note}. Used ${want}; balance covered ${charged}` : note,
+    });
+    await t.run('UPDATE followup_jobs SET units = ?, updated_at = ? WHERE id = ?', [charged, now(), job.id]);
+    return charged;
+  }, { orgId: job.org_id }), () => null);
+}
+
+/**
+ * A further charge on a contact that was already charged (the founder,
+ * after reconciliation: say a call charged the 1-minute minimum that really
+ * ran two). One adjustment per job, recorded against it. Returns the units
+ * charged, or null when this job already has one.
+ */
+export async function chargeAdjustment(db, job, n, { note, cost = null, pricingVersion = null } = {}) {
+  return once(() => db.tx(async (t) => {
+    await lockJob(t, job.id);
+    const f = await t.q1('SELECT unit FROM followup_jobs WHERE id = ?', [job.id]);
+    if (!f) return null;
+    if (await t.q1(`SELECT id FROM followup_ledger WHERE job_id = ? AND reason = 'adjustment' LIMIT 1`, [job.id])) return null;
+    const want = num(n);
+    if (want <= 0) return 0;
+    const unit = f.unit || job.unit;
+    const { charged, value } = await takeUpTo(t, job.org_id, unit, want);
+    await ledgerRow(t, {
+      orgId: job.org_id, unit, delta: -charged, reason: 'adjustment', jobId: job.id, ruleId: job.rule_id, charge: value, cost, pricingVersion,
+      note: charged < want ? `${note}. Wanted ${want}; balance covered ${charged}` : note,
+    });
+    await t.run('UPDATE followup_jobs SET units = units + ?, updated_at = ? WHERE id = ?', [charged, now(), job.id]);
+    return charged;
+  }, { orgId: job.org_id }), () => null);
+}
+
 /** Charge a message on provider acceptance. False when short. */
 export async function chargeMessage(db, job, unit, n, { cost = null, provider = null, pricingVersion = null } = {}) {
   return once(() => db.tx(async (t) => {
     await lockJob(t, job.id);
-    if (await t.q1(`SELECT id FROM followup_ledger WHERE job_id = ? AND reason = 'usage' LIMIT 1`, [job.id])) return true;   // already charged
+    if (await t.q1(`SELECT id FROM followup_ledger WHERE job_id = ? AND reason = 'usage' LIMIT 1`, [job.id])) {
+      // Already charged (a message sent back to the queue keeps its charge) --
+      // unless it was refunded: never sent again on a charge given back.
+      return !(await t.q1(`SELECT id FROM followup_ledger WHERE job_id = ? AND reason = 'refund' LIMIT 1`, [job.id]));
+    }
     const value = await take(t, job.org_id, unit, n);
     if (value === null) return false;
     await ledgerRow(t, { orgId: job.org_id, unit, delta: -n, reason: 'usage', jobId: job.id, ruleId: job.rule_id, provider, charge: value, cost, pricingVersion });
@@ -470,9 +543,12 @@ export async function grantLines(tx, orgId, { lines, days, orderId }) {
 
 /** Usage, spend and cost since `sinceIso`, per unit. */
 export async function usageSince(db, orgId, sinceIso, book = null) {
+  // A job-linked adjustment is a charge settled after reconciliation: usage.
   const rows = await db.q(
-    `SELECT unit, reason, SUM(delta) AS d, SUM(charge_inr) AS v, SUM(COALESCE(cost_estimate, 0)) AS c
-       FROM followup_ledger WHERE org_id = ? AND created_at >= ? AND reason IN ('usage','refund') GROUP BY unit, reason`, [orgId, sinceIso]);
+    `SELECT unit, CASE WHEN reason = 'adjustment' THEN 'usage' ELSE reason END AS reason, SUM(delta) AS d, SUM(charge_inr) AS v, SUM(COALESCE(cost_estimate, 0)) AS c
+       FROM followup_ledger WHERE org_id = ? AND created_at >= ?
+        AND (reason IN ('usage','refund') OR (reason = 'adjustment' AND job_id IS NOT NULL AND delta < 0))
+      GROUP BY unit, CASE WHEN reason = 'adjustment' THEN 'usage' ELSE reason END`, [orgId, sinceIso]);
   const out = Object.fromEntries(unitKeys(book || DEFAULT_PRICE_BOOK).map((u) => [u, { used: 0, spent: 0, cost: 0 }]));
   for (const r of rows) {
     if (!out[r.unit]) out[r.unit] = { used: 0, spent: 0, cost: 0 };

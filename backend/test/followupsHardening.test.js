@@ -256,7 +256,7 @@ test('calls: an answered call with no reported duration keeps its hold, then set
   await seedGym(db, 'gd');
   await wallet.creditUnits(db, 'gd', { 'voice:standard': 10 }, { values: { 'voice:standard': 100 }, reason: 'purchase' });
 
-  // A: the callback says completed without a duration; Call Details later says 125 s.
+  // A: the callback says completed without a duration; Call Details later says 115 s.
   let j = await job(db, { id: 'ja', org: 'gd', ref: 'CA_a', dialedMinAgo: 10 });
   await wallet.holdUnits(db, 'gd', 'voice:standard', 1, { jobId: 'ja' });
   await engine.applyCallStatus(db, j, exotel.parseCallStatus({ CallSid: 'CA_a', Status: 'completed' }));
@@ -267,11 +267,11 @@ test('calls: an answered call with no reported duration keeps its hold, then set
   assert.equal((await wallet.pendingHolds(db, 'gd'))['voice:standard'], 1, 'shown as on hold');
   await engine.applyCallStatus(db, j, { status: 'no_answer', duration: 0 });
   assert.equal((await ledger(db, 'ja', 'usage')).length, 0, 'a late contradictory status is ignored');
-  const telephony = { fetchCall: async (ref) => (ref === 'CA_a' ? { status: 'completed', duration: 125 } : null) };
+  const telephony = { fetchCall: async (ref) => (ref === 'CA_a' ? { status: 'completed', duration: 115 } : null) };
   await engine.sweep(db, 'gd', { telephony, at: Date.now() + 5 * 60_000 });
   const ua = await ledger(db, 'ja', 'usage');
   assert.equal(ua.length, 1);
-  assert.equal(num(ua[0].delta), -3, '125 s = 3 minutes');
+  assert.equal(num(ua[0].delta), -2, '115 s = 2 minutes');
   assert.equal(ua[0].provider_ref, 'CA_a');
 
   // B: the provider never reports a duration -> nothing for an hour, then the 1-minute minimum, labelled.
@@ -289,20 +289,35 @@ test('calls: an answered call with no reported duration keeps its hold, then set
   // C: a duplicate completed callback after settlement changes nothing.
   await engine.applyCallStatus(db, await db.q1(`SELECT * FROM followup_jobs WHERE id = 'ja'`), { status: 'completed', duration: 900 });
   assert.equal((await ledger(db, 'ja', 'usage')).length, 1);
-  assert.equal((await wallet.getWallet(db, 'gd'))['voice:standard'], 10 - 3 - 1);
+  assert.equal((await wallet.getWallet(db, 'gd'))['voice:standard'], 10 - 2 - 1);
+  // B stays visible to the founder: a minimum was charged, the rest is unknown.
+  const ib = await db.q1(`SELECT kind, status, est_units FROM followup_reconciliations WHERE job_id = 'jb'`);
+  assert.deepEqual({ ...ib, est_units: num(ib.est_units) }, { kind: 'duration_missing', status: 'open', est_units: 1 });
 });
 
-test('queue: a call lost in a crash (claimed, never placed) is released by the sweep -- nothing charged, nothing stuck', async () => {
+test('queue: a call lost in a crash (claimed, never placed) is found never placed, queued again with its hold, and given back if it can no longer go', async () => {
   const db = await memDb();
   await seedGym(db, 'gc');
   await wallet.creditUnits(db, 'gc', { 'voice:standard': 5 }, { reason: 'purchase' });
   await job(db, { id: 'jl', org: 'gc', ref: null, dialedMinAgo: 31 });
   await wallet.holdUnits(db, 'gc', 'voice:standard', 1, { jobId: 'jl' });
   assert.equal((await wallet.getWallet(db, 'gc'))['voice:standard'], 4);
+  // One empty search is not evidence: the outcome stays unknown, the hold kept.
   await engine.sweep(db, 'gc', { telephony: mock.telephony });
-  const j = await db.q1(`SELECT * FROM followup_jobs WHERE id = 'jl'`);
-  assert.equal(j.status, 'failed');
-  assert.match(j.error, /No result from the provider/);
+  let j = await db.q1(`SELECT * FROM followup_jobs WHERE id = 'jl'`);
+  assert.equal(j.status, 'dialing');
+  assert.equal(num(j.units_held), 1);
+  assert.equal((await db.q1(`SELECT kind FROM followup_reconciliations WHERE job_id = 'jl'`)).kind, 'unknown_outcome');
+  // A second complete, empty search after the consistency window: it was never placed.
+  await engine.sweep(db, 'gc', { telephony: mock.telephony, at: Date.now() + 10 * 60_000 });
+  j = await db.q1(`SELECT * FROM followup_jobs WHERE id = 'jl'`);
+  assert.equal(j.status, 'queued', 'queued again, not failed: the member\'s attempt is kept');
+  assert.equal(num(j.units_held), 1, 'with its hold');
+  assert.equal((await db.q1(`SELECT status, resolution FROM followup_reconciliations WHERE job_id = 'jl'`)).resolution, 'auto:not_placed');
+  // Too old to be placed now: dropped, and the hold given back.
+  await engine.sweep(db, 'gc', { telephony: mock.telephony, at: Date.now() + 7 * 3600_000 });
+  j = await db.q1(`SELECT * FROM followup_jobs WHERE id = 'jl'`);
+  assert.equal(j.status, 'skipped');
   assert.equal(num(j.units_held), 0);
   assert.equal((await wallet.getWallet(db, 'gc'))['voice:standard'], 5, 'hold given back');
   // A job still queued from long ago (e.g. before a long outage) is never sent late.
@@ -455,7 +470,7 @@ test('dispatch: a visit, a renewal or a payment after planning stops the contact
   assert.notEqual((await st(stays.cid, 'missed_visits')).status, 'queued', 'the member who stayed away is still contacted');
 });
 
-test('dispatch: retries stop at the campaign\'s attempts per day, spaced by its gap; a provider timeout releases the hold', async () => {
+test('dispatch: retries stop at the campaign\'s attempts per day, spaced by its gap; a provider timeout is an unknown outcome -- hold kept, never retried', async () => {
   const db = await memDb();
   await seedGym(db, 'gr');
   await enableGym(db, 'gr');
@@ -484,11 +499,17 @@ test('dispatch: retries stop at the campaign\'s attempts per day, spaced by its 
   await withStub(mock.telephony, 'placeMessageCall', timeout, async () => {
     await engine.planOrg(db, 'gr', { at: at('15:00') }); await engine.dispatchOrg(db, 'gr', { at: at('15:00') });
   });
+  // The request may have reached the provider before timing out: the call
+  // may be ringing. Not failed (no second call), not refunded.
   const j = await db.q1(`SELECT * FROM followup_jobs WHERE client_id = ?`, [m2.cid]);
-  assert.equal(j.status, 'failed');
+  assert.equal(j.status, 'dialing');
   assert.match(j.error, /timeout/);
-  assert.equal(num(j.units_held), 0);
-  assert.equal((await wallet.getWallet(db, 'gr'))['voice:standard'], 10, 'hold released on a provider timeout');
+  assert.equal(num(j.units_held), 1, 'hold kept while the outcome is unknown');
+  assert.equal((await wallet.getWallet(db, 'gr'))['voice:standard'], 9);
+  assert.equal((await db.q1('SELECT kind FROM followup_reconciliations WHERE job_id = ?', [j.id])).kind, 'unknown_outcome');
+  // Even long after the gap, no second attempt is planned while it is unknown.
+  await db.run(`UPDATE followup_jobs SET status = 'failed', ended_at = ? WHERE id = ?`, [at('15:00').toISOString(), j.id]);
+  assert.equal((await engine.planOrg(db, 'gr', { at: at('18:00') })).queued, 0, 'no automatic retry of an unknown outcome');
 });
 
 test('dispatch: a queue left by a restart is placed by the next tick, once', async () => {
@@ -576,7 +597,8 @@ test('contract: Exotel requests -- the call into the flow, and the Call Details 
     assert.ok(!init.body.includes('t_test'), 'the token travels only in the auth header');
 
     await withFetch(async () => new Response('{}', { status: 200 }), async () => {
-      await assert.rejects(exotel.placeFlowCall({ to: '+91', callerId: '+91', customField: 'x', statusUrl: 'https://x' }), /no call id/);
+      // Accepted without an id: the call may be ringing -- ambiguous, never "failed".
+      await assert.rejects(exotel.placeFlowCall({ to: '+91', callerId: '+91', customField: 'x', statusUrl: 'https://x' }), (e) => /no call id/.test(e.message) && e.ambiguous === true);
     });
     await withFetch(async () => new Response('{"RestException":{"Message":"Invalid From"}}', { status: 400 }), async () => {
       await assert.rejects(exotel.placeFlowCall({ to: '+91', callerId: '+91', customField: 'x', statusUrl: 'https://x' }), /Invalid From/);
@@ -584,11 +606,11 @@ test('contract: Exotel requests -- the call into the flow, and the Call Details 
 
     let detailsUrl = '';
     await withFetch(async (u) => { detailsUrl = String(u); return new Response(JSON.stringify({ Call: { Sid: 'CA_a', Status: 'completed', Duration: '75', Details: { ConversationDuration: 70 } } }), { status: 200 }); }, async () => {
-      assert.deepEqual(await exotel.fetchCall('CA_a'), { status: 'completed', duration: 70 });
+      assert.deepEqual(await exotel.fetchCall('CA_a'), { ref: 'CA_a', status: 'completed', duration: 70 });
     });
     assert.match(detailsUrl, /\/Calls\/CA_a\.json\?details=true$/);
     await withFetch(async () => new Response(JSON.stringify({ Call: { Status: 'completed', Duration: '' } }), { status: 200 }), async () => {
-      assert.deepEqual(await exotel.fetchCall('CA_b'), { status: 'completed', duration: null }, 'duration not filled in yet');
+      assert.deepEqual(await exotel.fetchCall('CA_b'), { ref: null, status: 'completed', duration: null }, 'duration not filled in yet');
     });
     await withFetch(async () => new Response('', { status: 404 }), async () => { assert.equal(await exotel.fetchCall('CA_gone'), null); });
     await withFetch(async () => new Response('down', { status: 503 }), async () => { await assert.rejects(exotel.fetchCall('CA_c'), /503/); });
@@ -715,7 +737,20 @@ test('AI calls: ElevenLabs read-back maps done, failed-after-connecting, running
   });
 });
 
-test('outages: one provider failure pauses that channel for the rest of the tick; a bad number does not', async () => {
+test('outages: one provider failure pauses that channel platform-wide until a trial request succeeds; a bad number does not', async () => {
+  // What a failure means for the contact and its money (engine.classifyFailure).
+  const E = (fields, msg = 'x') => Object.assign(new Error(msg), fields);
+  assert.equal(engine.classifyFailure(E({ status: 502, upstream: 401 })), 'auth');
+  assert.equal(engine.classifyFailure(E({ status: 502, upstream: 403 }), 'prepare'), 'auth', 'refused credentials, at any stage');
+  assert.equal(engine.classifyFailure(E({ status: 502, upstream: 503 }), 'prepare'), 'outage', 'before anything was sent');
+  assert.equal(engine.classifyFailure(E({ status: 502, upstream: 503 })), 'unknown', 'a 5xx after sending may have placed it');
+  assert.equal(engine.classifyFailure(E({ name: 'TimeoutError' })), 'unknown');
+  assert.equal(engine.classifyFailure(new TypeError('fetch failed')), 'unknown', 'a network error mid-request');
+  assert.equal(engine.classifyFailure(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } })), 'outage', 'never connected: nothing sent');
+  assert.equal(engine.classifyFailure(E({ status: 502, upstream: 429 })), 'outage');
+  assert.equal(engine.classifyFailure(E({ status: 502, upstream: 400 })), 'failed', 'this contact only');
+  assert.equal(engine.classifyFailure(E({ status: 502, ambiguous: true })), 'unknown', 'accepted without a reference');
+  assert.equal(engine.classifyFailure(E({ status: 422 }, 'Pick a voice')), 'failed');
   assert.equal(engine.isProviderOutage(Object.assign(new Error('x'), { name: 'TimeoutError' })), true);
   assert.equal(engine.isProviderOutage(new TypeError('fetch failed')), true);
   assert.equal(engine.isProviderOutage(Object.assign(new Error('x'), { status: 502, upstream: 503 })), true);
@@ -738,15 +773,27 @@ test('outages: one provider failure pauses that channel for the rest of the tick
   assert.equal(calls, 1, 'only the first contact hit the failing provider');
   assert.deepEqual({ placed: r.placed, held: r.held_for_outage, channels: r.outage_channels }, { placed: 1, held: 3, channels: ['call'] });
   const states = await db.q(`SELECT status, units_held FROM followup_jobs WHERE org_id = 'go' ORDER BY status`);
-  assert.deepEqual(states.map((s) => s.status).sort(), ['failed', 'queued', 'queued', 'queued']);
-  assert.equal((await wallet.getWallet(db, 'go'))['voice:standard'], 20, 'nothing held or charged for the failure');
+  // The 503 came after the request was sent: that call may be ringing, so it
+  // is an unknown outcome (hold kept), not a failure to retry.
+  assert.deepEqual(states.map((s) => s.status).sort(), ['dialing', 'queued', 'queued', 'queued']);
+  assert.equal((await wallet.getWallet(db, 'go'))['voice:standard'], 19, 'only the unknown contact holds');
+  const h = await db.q1(`SELECT * FROM followup_provider_health WHERE service = 'test:call'`);
+  assert.deepEqual({ state: h.state, reason: h.reason, failures: Number(h.failures) }, { state: 'open', reason: 'outage', failures: 1 });
 
-  // A bad number (provider 4xx) fails that contact only; the rest go out.
+  // Inside the cooldown nothing goes, even on the next tick.
+  const early = await withStub(mock.telephony, 'placeMessageCall', down, () => engine.dispatchOrg(db, 'go', { at: new Date(noon.getTime() + 30_000) }));
+  assert.equal(early.placed, 0);
+  assert.equal(calls, 1, 'no request while the breaker is open');
+
+  // After the cooldown one trial goes. Here it hits a bad number (provider
+  // 4xx): that contact fails, the provider answered, so it is healthy again
+  // and the rest go out.
   const bad = async ({ seed }) => { calls += 1; if (calls === 2) throw Object.assign(new Error('Invalid number (400)'), { status: 502, upstream: 400 }); return { ref: `ok_${seed}`, simulated: { status: 'no_answer', duration: 0 } }; };
-  const r2 = await withStub(mock.telephony, 'placeMessageCall', bad, () => engine.dispatchOrg(db, 'go', { at: noon }));
+  const r2 = await withStub(mock.telephony, 'placeMessageCall', bad, () => engine.dispatchOrg(db, 'go', { at: new Date(noon.getTime() + 2 * 60_000) }));
   assert.equal(r2.placed, 3);
   assert.equal(r2.outage_channels, undefined);
   assert.equal(Number((await db.q1(`SELECT COUNT(*) AS n FROM followup_jobs WHERE org_id = 'go' AND status = 'queued'`)).n), 0);
+  assert.equal((await db.q1(`SELECT state FROM followup_provider_health WHERE service = 'test:call'`)).state, 'healthy');
 });
 
 /* ═══════════════════════ consent & compliance ═══════════════════════ */

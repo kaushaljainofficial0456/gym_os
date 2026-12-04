@@ -119,8 +119,14 @@ export function followupPublicRoutes(db) {
     const job = await jobFromReq(req);
     if (!job) return res.status(200).json({ ok: false });
     const s = exotel.parseCallStatus({ ...req.query, ...(req.body || {}) });
-    if (s.ref && job.provider_ref && s.ref !== job.provider_ref) return res.status(200).json({ ok: false });
-    await engine.applyCallStatus(db, job, { status: s.status, duration: s.duration });
+    // Signed to this job but about another call: never applied, never billed;
+    // recorded for the founder's reconciliation view.
+    if (s.ref && job.provider_ref && s.ref !== job.provider_ref) {
+      await engine.recordMismatch(db, job, { ref: s.ref });
+      return res.status(200).json({ ok: false });
+    }
+    // `ref` names the call when its placement timed out before Exotel replied.
+    await engine.applyCallStatus(db, job, { status: s.status, duration: s.duration, ref: s.ref });
     res.json({ ok: true });
   }));
 
@@ -161,8 +167,10 @@ export function followupPublicRoutes(db) {
     const job = jobId ? await db.q1('SELECT * FROM followup_jobs WHERE id = ?', [jobId])
       : (result.ref ? await db.q1(`SELECT * FROM followup_jobs WHERE provider_ref = ? AND channel = 'agent'`, [result.ref]) : null);
     if (!job) return res.json({ ok: false });
-    await engine.applyAgentResult(db, job, result);
-    res.json({ ok: true });
+    // applyAgentResult checks the result really is this job's (token and
+    // reference) and records a mismatch instead of billing it.
+    const applied = await engine.applyAgentResult(db, job, result);
+    res.json({ ok: applied !== 'mismatch' });
   });
   r.post('/hooks/elevenlabs', hookLimit, agentHook('elevenlabs'));
   r.post('/hooks/agent/:provider', hookLimit, (req, res, next) => (['http'].includes(req.params.provider) ? agentHook(req.params.provider)(req, res, next) : res.status(404).end()));

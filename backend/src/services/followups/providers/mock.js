@@ -63,6 +63,9 @@ export const telephony = {
   parseCallStatus: () => ({ ref: null, status: null, duration: 0, customField: null }),
   parseDigits: (raw) => (/^[0-9]$/.test(String(raw || '')) ? String(raw) : null),
   async fetchCall() { return null; },   // simulated calls always report their outcome at once
+  // A simulated call is placed the moment it is asked for, and reports at
+  // once: a job with no reference was never placed.
+  async findCall() { return { complete: true, calls: [] }; },
 };
 
 export const sms = {
@@ -89,4 +92,5 @@ export const conversation = {
   verifyWebhook: () => false,
   parseResult: () => null,
   async fetchResult() { return null; },   // simulated calls report their result at once
+  async findCall() { return { complete: true, calls: [] }; },
 };

@@ -276,14 +276,23 @@ test('AI 16: the provider fails during the call, or never reports -- failed, not
   assert.match(c.summary, /could not be completed/);
   assert.equal((await wallet.getWallet(db, 'r16'))['agent:standard'], 100, 'the hold is released');
 
-  // Silence from the provider: the sweep closes it honestly.
+  // Silence from the provider: never written off at the first look -- the
+  // hold is kept and the call asked about again. After the reconciliation
+  // window the hold goes back and the call is closed honestly, its
+  // reconciliation item left open for a late result.
   const lost = await aiJob(db, g);
-  await db.run('UPDATE followup_jobs SET dialed_at = ? WHERE id = ?', [new Date(Date.now() - 40 * 60_000).toISOString(), lost.id]);
+  await db.run(`UPDATE followup_jobs SET dialed_at = ?, provider = 'test', provider_ref = ? WHERE id = ?`, [new Date(Date.now() - 40 * 60_000).toISOString(), `test_ai_${lost.id}`, lost.id]);
   await engine.sweep(db, 'r16');
+  assert.equal((await db.q1('SELECT status FROM followup_conversations WHERE job_id = ?', [lost.id])).status, 'in_progress', 'not written off at 40 minutes');
+  assert.equal((await wallet.getWallet(db, 'r16'))['agent:standard'], 97, 'its hold kept');
+  await engine.sweep(db, 'r16', { at: Date.now() + 7 * 3600_000 });
   const c2 = await db.q1('SELECT * FROM followup_conversations WHERE job_id = ?', [lost.id]);
   assert.equal(c2.status, 'failed');
   assert.match(c2.summary, /provider never reported/);
   assert.equal((await wallet.getWallet(db, 'r16'))['agent:standard'], 100);
+  const item = await db.q1('SELECT status, hold_released_at FROM followup_reconciliations WHERE job_id = ?', [lost.id]);
+  assert.equal(item.status, 'open', 'still open: a late result can settle it');
+  assert.ok(item.hold_released_at);
 });
 
 /* ═══════════════════════ the call-back engine ═══════════════════════ */

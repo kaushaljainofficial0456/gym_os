@@ -3463,7 +3463,9 @@ CREATE TABLE IF NOT EXISTS followup_jobs (
   units_held      REAL NOT NULL DEFAULT 0,
   units           REAL NOT NULL DEFAULT 0,
   segments        INTEGER,
-  duration_secs   INTEGER,
+  duration_secs   INTEGER,                           -- as the provider reported it (raw)
+  billable_secs   INTEGER,                           -- what was billed: never above max_secs
+  max_secs        INTEGER,                           -- the longest this contact was authorised to run
   error           TEXT,
   variables_json  TEXT,
   callback_id     TEXT,                              -- set when this job carries out a scheduled call back
@@ -3703,6 +3705,66 @@ CREATE TABLE IF NOT EXISTS followup_platform (
   -- Off until the founder confirms the legal review of consent wording and
   -- DND/NCPR handling: until then promotional campaigns are planned for nobody.
   promo_enabled   INTEGER NOT NULL DEFAULT 0,
+  updated_by      TEXT,
+  updated_at      TEXT NOT NULL
+);
+
+-- MONEY RECONCILIATION. One row per contact whose charge is not certain: a
+-- result that could not be read from the provider, a placement whose outcome
+-- is unknown (a timeout after the request was sent), a duration that is
+-- missing or longer than the call was allowed to run, a result that does not
+-- match its job. The hold is kept while the sweep keeps asking the provider
+-- (bounded backoff); after the reconciliation window it is released and the
+-- row stays open, so a late result can still be settled exactly once and the
+-- founder sees every unresolved contact with what it may be owed.
+CREATE TABLE IF NOT EXISTS followup_reconciliations (
+  id              TEXT PRIMARY KEY,
+  org_id          TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  job_id          TEXT NOT NULL UNIQUE,
+  channel         TEXT NOT NULL,
+  provider        TEXT,
+  provider_ref    TEXT,
+  kind            TEXT NOT NULL CHECK (kind IN ('lookup_failed','result_missing','unknown_outcome','duration_rejected','duration_missing','mismatch')),
+  status          TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved','written_off')),
+  attempts        INTEGER NOT NULL DEFAULT 0,        -- provider look-ups made
+  misses          INTEGER NOT NULL DEFAULT 0,        -- look-ups that found nothing (one is never proof)
+  next_check_at   TEXT,                              -- NULL: automatic look-ups have stopped
+  hold_released_at TEXT,                             -- when the reservation was given back unsettled
+  last_error      TEXT,
+  raw_duration_secs INTEGER,
+  billable_secs   INTEGER,
+  est_units       REAL,                              -- the most this contact could owe
+  est_charge_inr  REAL,
+  est_cost_inr    REAL,
+  lookup_json     TEXT,                              -- what is needed to find the call again (no secrets)
+  resolution      TEXT,
+  resolved_by     TEXT,
+  events_json     TEXT,                              -- what happened, in order (the audit trail)
+  opened_at       TEXT NOT NULL,
+  resolved_at     TEXT,
+  updated_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_followup_recon_org ON followup_reconciliations(org_id, status);
+CREATE INDEX IF NOT EXISTS idx_followup_recon_due ON followup_reconciliations(status, next_check_at);
+
+-- PROVIDER HEALTH, shared by every gym (platform-level, like followup_platform:
+-- no org_id, no tenant policy). One row per provider service, e.g.
+-- "exotel:call", "elevenlabs:agent". An outage or a credentials failure in one
+-- gym's contact opens the breaker for ALL gyms; after a cooldown one trial
+-- request is let through (half_open). Credentials failures wait for the
+-- founder (or for the configured key to change). No secret is stored here.
+CREATE TABLE IF NOT EXISTS followup_provider_health (
+  service         TEXT PRIMARY KEY,
+  provider        TEXT NOT NULL,
+  state           TEXT NOT NULL DEFAULT 'healthy' CHECK (state IN ('healthy','open','half_open')),
+  reason          TEXT CHECK (reason IS NULL OR reason IN ('outage','auth')),
+  failures        INTEGER NOT NULL DEFAULT 0,
+  opened_at       TEXT,
+  retry_at        TEXT,
+  probe_at        TEXT,
+  key_hash        TEXT,                              -- a short hash of the key in use when it failed: a new key re-tests
+  last_error      TEXT,
+  last_org_id     TEXT,
   updated_by      TEXT,
   updated_at      TEXT NOT NULL
 );

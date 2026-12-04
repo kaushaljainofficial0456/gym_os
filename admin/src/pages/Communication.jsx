@@ -1,11 +1,15 @@
 // ============================================================
 // AI COMMUNICATION -- the founder's side of the follow-ups add-on
-// (docs/FOLLOWUPS.md). Three tabs over /api/console/communication
+// (docs/FOLLOWUPS.md). Tabs over /api/console/communication
 // (backend/src/routes/consoleFollowups.js):
 //
 //   Gyms        per gym: balances, unearned value, usage revenue, provider
 //               cost and contribution; opens one gym (numbers, sender,
 //               adjustments, ledger)
+//   Reconciliation  every contact whose charge is not certain, one by one:
+//               what the provider said, what it may owe, its look-ups; the
+//               founder charges (capped by the server) or writes it off.
+//               Provider health shared by every gym, with a Resume button.
 //   Price book  the versioned price book: real provider costs, margin, tax,
 //               quality tiers and packs, with every pack's cost and markup
 //               recomputed as you type. Saving writes a NEW version;
@@ -33,6 +37,7 @@ const TABS = [
   { id: 'gyms', label: 'Gyms' },
   { id: 'usage', label: 'Usage' },
   { id: 'ops', label: 'Operations' },
+  { id: 'recon', label: 'Reconciliation' },
   { id: 'pricing', label: 'Price book' },
   { id: 'setup', label: 'Setup' },
 ];
@@ -81,6 +86,7 @@ export default function Communication() {
       {tab === 'gyms' && <GymsTab />}
       {tab === 'usage' && <UsageTab />}
       {tab === 'ops' && <OperationsTab />}
+      {tab === 'recon' && <ReconciliationTab />}
       {tab === 'pricing' && <PriceBookTab />}
       {tab === 'setup' && <SetupTab setup={setup} />}
     </div>
@@ -321,9 +327,230 @@ function OperationsTab() {
   );
 }
 
+/* ═════════════════════════ Reconciliation ═════════════════════════ */
+
+const KIND_LABEL = {
+  unknown_outcome: 'Placement not confirmed',
+  result_missing: 'No result from the provider',
+  lookup_failed: 'Look-up failing',
+  duration_missing: 'Length not reported',
+  duration_rejected: 'Impossible length',
+  mismatch: 'Result named another call',
+};
+const RECON_VIEWS = [{ id: 'open', label: 'Open' }, { id: 'resolved', label: 'Settled' }, { id: 'written_off', label: 'Written off' }, { id: 'all', label: 'All' }];
+const HEALTH_TONE = { healthy: 'good', half_open: 'warn', open: 'bad' };
+const EVENT_LABEL = {
+  opened: 'Opened', hold_released: 'Hold released (window passed)', lookups_stopped: 'Automatic look-ups stopped', late_result: 'Late result settled',
+  call_found: 'Call found at the provider', reference_found: 'Provider reference found', minimum_charged: '1-minute minimum charged',
+  requeued: 'Never placed: queued again', not_placed: 'Never placed', mismatch: 'Result for another call', placement_unknown: 'Placement not confirmed',
+  founder_charge: 'Charged by Barbell', founder_write_off: 'Written off by Barbell', founder_action_failed: 'Barbell action failed',
+};
+
+function ReconciliationTab() {
+  const toast = useToast();
+  const [view, setView] = useState('open');
+  const data = useFetch(() => api(`/console/communication/reconciliation?status=${view}`), [view]);
+  const [acting, setActing] = useState(null);     // { item, action }
+  const [units, setUnits] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [expanded, setExpanded] = useState(null);
+  const [resetting, setResetting] = useState(null);
+  useEffect(() => { const t = setInterval(() => data.reload({ silent: true }), 60_000); return () => clearInterval(t); }, [data.reload]);
+
+  const start = (item, action) => { setActing({ item, action }); setUnits(''); setNote(''); };
+  const resolve = async () => {
+    const { item, action } = acting;
+    const n = Number(units);
+    if (action === 'charge' && (!Number.isInteger(n) || n < 1 || n > item.max_units)) { toast.error(`Enter whole units from 1 to ${item.max_units}`); return; }
+    if (note.trim().length < 5) { toast.error('Say why, in a few words: it goes in the audit log'); return; }
+    setBusy(true);
+    try {
+      const r = await api(`/console/communication/reconciliation/${item.id}/resolve`, { method: 'POST', body: JSON.stringify(action === 'charge' ? { action, units: n, note: note.trim() } : { action, note: note.trim() }) });
+      toast.success(action === 'charge' ? `Charged ${r.charged} unit${r.charged === 1 ? '' : 's'}` : 'Written off: nothing more is charged');
+      setActing(null);
+      data.reload({ silent: true });
+    } catch (e) { toast.error(e.message || 'Could not settle it'); } finally { setBusy(false); }
+  };
+  const resume = async () => {
+    setBusy(true);
+    try {
+      await api(`/console/communication/providers/${encodeURIComponent(resetting)}/reset`, { method: 'POST', body: '{}' });
+      toast.success(`${resetting} resumed for every gym`);
+      setResetting(null);
+      data.reload({ silent: true });
+    } catch (e) { toast.error(e.message || 'Could not resume it'); } finally { setBusy(false); }
+  };
+
+  if (data.loading && !data.data) return <><SkeletonCards count={4} /><div className="card"><SkeletonRows rows={4} cols={6} /></div></>;
+  if (data.error) return <div className="error-text">{data.error.message}</div>;
+  const { summary: s, items, providers: services, missing_transcripts: noTranscript, policy } = data.data;
+  const paused = services.filter((p) => p.state !== 'healthy');
+  const byProvider = [...new Set(paused.map((p) => p.provider))];
+
+  return (
+    <div>
+      <div className="kpi-grid">
+        <StatCard label="Open" value={s.open} description={s.open ? Object.entries(s.by_kind).filter(([, n]) => n).map(([k, n]) => `${KIND_LABEL[k] || k} ${n}`).join(' · ') : 'Every charge is certain'} />
+        <StatCard label="May be owed" value={s.potential_owed_inr} format={moneyExact} description={`Provider cost up to ${moneyExact(s.est_provider_cost_inr)}`} />
+        <StatCard label="Need your decision" value={s.needs_decision} description={`${s.holds_released} hold${s.holds_released === 1 ? '' : 's'} already given back`} />
+        <StatCard label="Late results, 7 days" value={s.late_results_7d} description={`${s.adjustments_7d.count} adjustment${s.adjustments_7d.count === 1 ? '' : 's'} · ${moneyExact(s.adjustments_7d.inr)}`} />
+      </div>
+
+      {paused.length > 0 && (
+        <div className="card">
+          <h2>Providers paused for every gym</h2>
+          <div className="table-scroll">
+            <table>
+              <thead><tr><th>Service</th><th>State</th><th>Why</th><th>Since</th><th>Next trial</th></tr></thead>
+              <tbody>
+                {paused.map((p) => (
+                  <tr key={p.service}>
+                    <td>{p.service}</td>
+                    <td><span className={`badge ${HEALTH_TONE[p.state] || 'mute'}`}>{p.state === 'half_open' ? 'trial running' : p.state}</span></td>
+                    <td>{p.reason === 'auth' ? 'Credentials refused' : `Failing (${p.failures} in a row)`}<div className="faint">{p.last_error}</div></td>
+                    <td className="faint">{p.opened_at ? formatDateTime(p.opened_at) : ''}</td>
+                    <td className="faint">{p.reason === 'auth' ? 'After you fix the key' : p.retry_at ? formatDateTime(p.retry_at) : ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="form-actions" style={{ marginTop: 12 }}>
+            {byProvider.map((pr) => <button key={pr} className="btn ghost sm" onClick={() => setResetting(pr)}>Resume {pr}</button>)}
+          </div>
+        </div>
+      )}
+
+      <div className="card">
+        <div className="page-header-row" style={{ alignItems: 'center' }}>
+          <h2 style={{ margin: 0 }}>Contacts whose charge is not certain</h2>
+          <div className="seg" role="tablist" aria-label="Which items">
+            {RECON_VIEWS.map((v) => (
+              <label key={v.id}>
+                <input type="radio" name="recon-view" role="tab" aria-selected={view === v.id} checked={view === v.id} onChange={() => setView(v.id)} />
+                <span>{v.label}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+        <p className="faint" style={{ margin: '8px 0 12px' }}>
+          A hold is kept for {policy.window_hours} h while the result is unknown, then given back (not settled) and looked up until {policy.lookups_stop_hours} h. “Not found” only counts after {policy.not_found_after_minutes} min, twice in a row. Nothing here is charged until the provider answers or you decide.
+        </p>
+        {items.length === 0 ? <p className="faint" style={{ margin: 0 }}>{view === 'open' ? 'Nothing open: every contact is settled.' : 'None.'}</p> : (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr><th>Opened</th><th>Gym</th><th>Contact</th><th>What happened</th><th>Look-ups</th><th className="num">May owe</th><th>Money</th><th /></tr>
+              </thead>
+              <tbody>
+                {items.map((i) => (
+                  <ReconRow key={i.id} i={i} expanded={expanded === i.id} onToggle={() => setExpanded(expanded === i.id ? null : i.id)} onAct={start} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {noTranscript.length > 0 && (
+        <div className="card">
+          <h2>Connected AI calls with no transcript (7 days)</h2>
+          <p className="faint" style={{ marginTop: -8 }}>The gym keeps transcripts, but the provider's result came without one. Check the post-call webhook's transcript setting at the provider.</p>
+          <div className="table-scroll">
+            <table>
+              <thead><tr><th>Ended</th><th>Gym</th><th>Provider</th><th>Reference</th></tr></thead>
+              <tbody>{noTranscript.map((t) => <tr key={t.job_id}><td className="faint">{formatDateTime(t.ended_at)}</td><td><Link to={`/communication/gyms/${t.org_id}`}>{t.gym_name || t.org_id}</Link></td><td>{t.provider || ''}</td><td><code>{t.provider_ref || ''}</code></td></tr>)}</tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={!!acting}
+        title={acting?.action === 'charge' ? 'Charge this contact?' : 'Write this contact off?'}
+        description={acting?.action === 'charge'
+          ? `Enter what the contact used in total, from the provider's own record. Already charged: ${Number(acting?.item.units_charged || 0)}. Only the difference is taken, and never more than ${acting?.item.max_units}.`
+          : 'Nothing more is charged to the gym; any hold or unconfirmed message charge goes back to it. A charge already settled from the provider\'s own record stands.'}
+        confirmLabel={acting?.action === 'charge' ? 'Charge' : 'Write off'}
+        danger={acting?.action === 'charge'}
+        busy={busy}
+        onConfirm={resolve}
+        onCancel={() => setActing(null)}
+      >
+        {acting?.action === 'charge' && (
+          <div className="field">
+            <label htmlFor="recon-units">Units used in total (at most {acting.item.max_units})</label>
+            <input id="recon-units" className="input" type="number" min={1} max={acting.item.max_units} step={1} value={units} onChange={(e) => setUnits(e.target.value)} />
+          </div>
+        )}
+        <div className="field">
+          <label htmlFor="recon-note">Why (kept in the audit log)</label>
+          <textarea id="recon-note" className="input" rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Exotel Call Details shows 1 min 40 s" />
+        </div>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={!!resetting}
+        title={`Resume ${resetting} for every gym?`}
+        description="Contacts waiting for it go out on the next ticks. If its credentials are still wrong, the first request fails and it pauses again."
+        confirmLabel="Resume"
+        busy={busy}
+        onConfirm={resume}
+        onCancel={() => setResetting(null)}
+      />
+    </div>
+  );
+}
+
+function ReconRow({ i, expanded, onToggle, onAct }) {
+  const open = i.status === 'open';
+  return (
+    <>
+      <tr>
+        <td className="faint">{formatDateTime(i.opened_at)}</td>
+        <td><Link to={`/communication/gyms/${i.org_id}`}>{i.gym_name || i.org_id}</Link></td>
+        <td>{CHANNEL_LABEL[i.channel] || i.channel}<div className="faint"><code>{i.provider_ref || 'no reference'}</code>{i.is_test ? ' · test' : ''}</div></td>
+        <td>
+          <span className={`badge ${open ? 'warn' : 'mute'}`}>{KIND_LABEL[i.kind] || i.kind}</span>
+          {i.last_error && <div className="faint" style={{ marginTop: 4, maxWidth: 360 }}>{i.last_error}</div>}
+          {i.raw_duration_secs != null && <div className="faint">Reported {i.raw_duration_secs} s{i.max_secs ? `; allowed ${i.max_secs} s` : ''}</div>}
+        </td>
+        <td className="faint">
+          {i.attempts} look-up{i.attempts === 1 ? '' : 's'}
+          <div>{open ? (i.lookups_stopped ? <b>Needs you</b> : `Next ${formatDateTime(i.next_check_at)}`) : (i.resolution || i.status)}</div>
+        </td>
+        <td className="num">{i.est_charge_inr != null ? moneyExact(i.est_charge_inr) : ''}<div className="faint">{i.est_units != null ? `${i.est_units} unit${Number(i.est_units) === 1 ? '' : 's'}` : ''}</div></td>
+        <td className="faint">
+          {Number(i.units_held) > 0 ? `${i.units_held} held` : i.hold_released_at ? 'Hold given back' : 'Nothing held'}
+          <div>{Number(i.units_charged) > 0 ? `${i.units_charged} charged` : 'Not charged'}</div>
+        </td>
+        <td style={{ whiteSpace: 'nowrap' }}>
+          <button className="btn ghost sm" onClick={onToggle} aria-expanded={expanded}>{expanded ? 'Hide' : 'History'}</button>
+          {open && <button className="btn ghost sm" onClick={() => onAct(i, 'charge')}>Charge</button>}
+          {open && <button className="btn ghost sm" onClick={() => onAct(i, 'write_off')}>Write off</button>}
+        </td>
+      </tr>
+      {expanded && (
+        <tr>
+          <td colSpan={8}>
+            <ol style={{ margin: 0, paddingLeft: 18 }}>
+              {i.events.map((e, n) => (
+                <li key={n} className="faint">
+                  {formatDateTime(e.at)} · <b>{EVENT_LABEL[e.type] || e.type.replace(/_/g, ' ')}</b>
+                  {e.detail ? ` · ${e.detail}` : ''}{e.units != null ? ` · ${e.units} unit${e.units === 1 ? '' : 's'}` : ''}{e.note ? ` · ${e.note}` : ''}
+                </li>
+              ))}
+            </ol>
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
 /* ═════════════════════════ Gyms ═════════════════════════ */
 
-const WINDOWS = [{ days: 30, label: 'Last 30 days' }, { days: 90, label: 'Last 90 days' }, { days: 365, label: 'Last 12 months' }];
+const WINDOWS =[{ days: 30, label: 'Last 30 days' }, { days: 90, label: 'Last 90 days' }, { days: 365, label: 'Last 12 months' }];
 
 function GymsTab() {
   const nav = useNavigate();

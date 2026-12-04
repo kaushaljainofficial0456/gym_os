@@ -49,6 +49,20 @@ async function move(db, cb, patch, event, { by = null, note = null, onlyIf = nul
 export const getCallback = (db, orgId, cbId) => db.q1('SELECT * FROM followup_callbacks WHERE id = ? AND org_id = ?', [cbId, orgId]);
 
 /**
+ * A call back whose automated call Barbell settled by hand (reconciliation):
+ * whether the member got what they asked for is not known, so a person at the
+ * gym takes it -- it is never placed again automatically. No-op unless the
+ * call back is still waiting on that very job.
+ */
+export async function handCallbackToStaff(db, jobId, { by = null, note }) {
+  const j = await db.q1('SELECT callback_id FROM followup_jobs WHERE id = ?', [jobId]);
+  if (!j?.callback_id) return false;
+  const cb = await db.q1('SELECT * FROM followup_callbacks WHERE id = ?', [j.callback_id]);
+  if (!cb || cb.status !== 'processing' || cb.last_job_id !== jobId) return false;
+  return move(db, cb, { mode: 'human', status: 'new', priority: 'high', last_error: 'Could not confirm whether the automated call reached the member' }, 'handed_to_staff', { by, note, onlyIf: ['processing'] });
+}
+
+/**
  * Book an automated call back. One booked call back per member: a newer
  * request replaces an older one. The same conversation booking twice (the
  * member changed their mind mid-call) moves its own booking.
@@ -203,6 +217,14 @@ export async function syncCallbackFromJob(db, jobId, { at = new Date() } = {}) {
     return 'completed';
   }
   const why = String(j.error || j.status || '');
+  // Barbell could not confirm whether the call reached the member (a
+  // placement that timed out, a result that never came). Calling again
+  // automatically could ring them twice: a person takes it from here.
+  if (await db.q1(`SELECT id FROM followup_reconciliations WHERE job_id = ? AND status = 'open' AND kind IN ('unknown_outcome','result_missing','lookup_failed')`, [j.id])) {
+    await move(db, cb, { mode: 'human', status: 'new', priority: 'high', last_error: 'Could not confirm whether the automated call reached the member' }, 'handed_to_staff',
+      { note: 'Barbell could not confirm whether the automated call reached the member, so it was not repeated automatically. Please call them yourself.', onlyIf: ['processing'] });
+    return 'handed_to_staff';
+  }
   if (j.status === 'skipped' && /no longer due|visited|renewed|paid|stopped|no longer reachable|someone else|person|no longer active|number changed|permission/i.test(why)) {
     await move(db, cb, { status: 'cancelled', closed_at: now(), last_error: why }, 'cancelled', { note: why, onlyIf: ['processing'] });
     return 'cancelled';

@@ -36,12 +36,14 @@ import { dueStep, normalizeConfig, situationKey } from './schedule.js';
 import { quickRepliesFor, spokenLines, isLanguage, LANGUAGE_CODES } from './languages.js';
 import { normalizePhone, firstName, buildVoiceMessage, buildText, formatVariables, missingDetails, smsSegments, fill, toMetaBody } from './render.js';
 import { evaluate, recordConsent, consentKey, REASONS } from './consent.js';
-import { getWallet, holdUnits, settleJob, chargeMessage, refundJob, attachProviderRef, unitCosts, getPriceBook, spentSince, tierOf } from './wallet.js';
+import { getWallet, holdUnits, settleJob, settleLate, chargeAdjustment, chargeMessage, refundJob, attachProviderRef, unitCosts, getPriceBook, spentSince, tierOf } from './wallet.js';
 import { lineFor } from './numbers.js';
 import { ensureAudio } from './audio.js';
 import { pickVariant, agentPrompt, agentHash, openCallback } from './studio.js';
 import { queueDueCallbacks, syncCallbackFromJob } from './callbacks.js';
-import { agentTools, closeConversation, ensureConversation, pruneTranscripts, DATA_COLLECTION } from './conversations.js';
+import { agentTools, closeConversation, ensureConversation, pruneTranscripts, reopenLostConversation, DATA_COLLECTION } from './conversations.js';
+import { reconConfig, billableDuration, backoffMs, itemFor, openItem, noteItem, resolveItem } from './reconcile.js';
+import { admit, tripProvider, recordSuccess, releaseProbe, serviceKey } from './health.js';
 import { simulateConversation } from './simulator.js';
 import { callAudio } from './recordings.js';
 
@@ -50,6 +52,10 @@ const HARD_END = 21 * 60;
 export const AGENT_MAX_MIN = 3;                    // default AI call length limit (and its minute hold)
 /** An agent's own length limit, 1-5 minutes; the hold placed for its calls. */
 export const agentMinutes = (agent) => Math.min(5, Math.max(1, Math.round(Number(agent?.max_minutes) || AGENT_MAX_MIN)));
+/** The longest a voice-message call can run: the flow call's TimeLimit (providers/exotel.js). */
+export const CALL_TIME_LIMIT_SECS = 120;
+/** The authorised maximum a contact may be billed for (jobs placed before max_secs existed: the hard limits). */
+const jobMaxSecs = (j) => (Number(j?.max_secs) > 0 ? Number(j.max_secs) : j?.channel === 'agent' ? 5 * 60 : CALL_TIME_LIMIT_SECS);
 const POSITIVE = new Set(['on_it', 'coming_back', 'renewing', 'will_pay']);
 const FINAL = new Set(['completed', 'no_answer', 'busy', 'failed', 'skipped', 'sent', 'delivered', 'read']);
 const CALLISH = new Set(['call', 'agent']);
@@ -279,7 +285,11 @@ async function loadHistory(db, orgId, todayKey) {
     const k = `${r.rule_id}:${productOf(r.unit)}`;
     budgetUsed.set(k, (budgetUsed.get(k) || 0) + (Number(r.n) || 0));
   }
-  return { rows, callbacks: new Set(callbacks.map((c) => c.client_id)), booked: new Set(booked.map((c) => c.client_id)), budgetUsed, weekStart: shiftDayKey(todayKey, -6) };
+  // Contacts whose outcome is still unknown (reconcile.js): the member may
+  // already have been called. They count as in flight, so no automatic
+  // retry is planned until the outcome is known.
+  const unsure = await db.q(`SELECT job_id FROM followup_reconciliations WHERE org_id = ? AND status = 'open' AND kind IN ('unknown_outcome','result_missing','lookup_failed')`, [orgId]);
+  return { rows, callbacks: new Set(callbacks.map((c) => c.client_id)), booked: new Set(booked.map((c) => c.client_id)), budgetUsed, weekStart: shiftDayKey(todayKey, -6), unresolved: new Set(unsure.map((u) => u.job_id)) };
 }
 
 /** Promotional campaigns need the member's own, separate permission for offers. */
@@ -322,7 +332,7 @@ export function decide({ rule, member, settings, todayKey, history, nowMs, local
     const { channel, after_hours: afterHours } = rule.sequence[i];
     const jobs = stepJobs.filter((j) => j.seq_index === i);
     const callLike = CALLISH.has(channel);
-    const inFlight = jobs.some((j) => !FINAL.has(j.status));
+    const inFlight = jobs.some((j) => !FINAL.has(j.status) || history.unresolved?.has(j.id));
     if (inFlight) return { skip: 'in_progress', step };
     const finished = callLike ? jobs.length >= rule.per_day || jobs.some((j) => j.status === 'skipped') : jobs.length > 0;
     if (finished) continue;
@@ -428,7 +438,23 @@ async function patchJob(db, jobId, patch) {
   // A scheduled call back moves on (completed, retry, failed...) when its job ends.
   if (patch.status && FINAL.has(patch.status)) await syncCallbackFromJob(db, jobId);
 }
-const skipJob = (db, jobId, reason) => patchJob(db, jobId, { status: 'skipped', error: reason, ended_at: now() });
+
+/**
+ * Give back whatever a contact that never went out still holds: a call's
+ * hold, a message's charge. A job sent back to the queue (provider down)
+ * keeps its money, so a job skipped from the queue may have some.
+ */
+async function giveBack(db, jobId, note) {
+  const j = await fresh(db, jobId);
+  if (!j) return;
+  if (Number(j.units_held) > 0) await settleJob(db, j, { used: 0 });
+  else if (!CALLISH.has(j.channel) && Number(j.units) > 0) await refundJob(db, j, note);
+}
+
+async function skipJob(db, jobId, reason) {
+  await giveBack(db, jobId, 'Not sent');
+  await patchJob(db, jobId, { status: 'skipped', error: reason, ended_at: now() });
+}
 
 /** Build (or rebuild, when the agent changed) the agent on its provider. */
 async function ensureProviderAgent(db, agent, kind, settings, gymName, conv, plans = []) {
@@ -479,51 +505,68 @@ async function placeJob(db, job, ctx) {
       : contentFor({ channel: job.channel, rule, member: { prefs: { ...member.prefs, language: job.language } }, settings, content });
   if (!c || c.missing) return skipJob(db, job.id, job.callback_id ? 'The AI agent or recording for this call back is no longer available' : 'The message for this language is no longer available');
 
+  // Every request below goes to one provider service ("exotel:call",
+  // "elevenlabs:agent" ...). A failure is told apart by WHERE it happened:
+  //   prepare  before anything was sent (making audio, building the agent):
+  //            nothing was placed;
+  //   request  the place-call / send request itself: a timeout or a 5xx may
+  //            have been placed anyway (an UNKNOWN outcome), a 4xx was
+  //            refused (this contact), a 401/403 is our credentials;
+  //   after    the provider took it and only our record-keeping failed: the
+  //            contact is NOT failed (that would give back a call that happened).
+  // See onFailure().
+  const at = ctx.atMs || Date.now();
+
   /* ---- WhatsApp ---- */
   if (job.channel === 'whatsapp') {
     const wa = ctx.whatsapp;
+    const service = serviceKey(wa.id, 'whatsapp');
     const text = buildText(c.body, c.language, vars);
     if (!(await chargeMessage(db, job, 'whatsapp', 1, { cost: costs.whatsapp, provider: wa.id, pricingVersion: book.version }))) return skipJob(db, job.id, 'No WhatsApp capacity left');
+    let stage = 'prepare';
+    let from = null;
     try {
-      const from = settings.whatsapp_from || exotelEnv().whatsappFrom || (live ? null : 'test');
+      from = settings.whatsapp_from || exotelEnv().whatsappFrom || (live ? null : 'test');
       if (!from) throw err('No WhatsApp sender is set up for this gym', 503);
       const f = formatVariables(vars, c.language);
       const params = toMetaBody(c.body).order.map((k) => f[k] || '');
+      stage = 'request';
       const r = await wa.sendTemplate({ from, to: job.to_number, templateName: c.ref.provider_name, language: c.language, params, seed: job.id });
+      stage = 'after';
       const status = r.simulated ? r.simulated.status : 'sent';
       await patchJob(db, job.id, { status, provider: wa.id, provider_ref: r.ref, from_number: from, message_text: text, ...(r.simulated ? { ended_at: now() } : {}) });
       await attachProviderRef(db, job.id, r.ref);
       if (status === 'failed') await refundJob(db, job, 'Not delivered');
+      return { reached: [service] };
     } catch (e) {
-      await refundJob(db, job, 'Send failed');
-      await patchJob(db, job.id, { status: 'failed', error: String(e.message).slice(0, 300), ended_at: now() });
-      return { outage: isProviderOutage(e) };
+      return onFailure(db, { ...job, provider: wa.id }, e, { stage, service, at, lookup: { to: job.to_number, from } });
     }
-    return;
   }
 
   /* ---- SMS ---- */
   if (job.channel === 'sms') {
     const sms = ctx.sms;
+    const service = serviceKey(sms.id, 'sms');
     const text = buildText(c.body, c.language, vars);
     const seg = smsSegments(text).segments;
     if (!(await chargeMessage(db, job, 'sms', seg, { cost: seg * costs.sms, provider: sms.id, pricingVersion: book.version }))) return skipJob(db, job.id, 'No SMS capacity left');
+    let stage = 'prepare';
     try {
       if (live && (!settings.sms_header || !settings.dlt_entity_id || !c.ref?.dlt_template_id)) throw err('SMS needs a DLT header, entity id and template id', 503);
+      stage = 'request';
       const r = await sms.send({
         from: settings.sms_header, to: job.to_number, body: text, dltEntityId: settings.dlt_entity_id, dltTemplateId: c.ref?.dlt_template_id,
         smsType: c.ref?.sms_type, statusUrl: `${publicBase()}/api/followups/hooks/exotel/sms?j=${encodeURIComponent(jobToken(job.id))}`, seed: job.id,
       });
+      stage = 'after';
       const status = r.simulated ? r.simulated.status : 'sent';
       await patchJob(db, job.id, { status, provider: sms.id, provider_ref: r.ref, from_number: settings.sms_header || null, message_text: text, segments: r.segments || seg, ...(r.simulated ? { ended_at: now() } : {}) });
       await attachProviderRef(db, job.id, r.ref);
       if (status === 'failed') await refundJob(db, job, 'Not delivered');
+      return { reached: [service] };
     } catch (e) {
-      await refundJob(db, job, 'Send failed');
-      await patchJob(db, job.id, { status: 'failed', error: String(e.message).slice(0, 300), ended_at: now() });
-      return { outage: isProviderOutage(e) };
+      return onFailure(db, { ...job, provider: sms.id }, e, { stage, service, at, lookup: { to: job.to_number, from: settings.sms_header || null } });
     }
-    return;
   }
 
   /* ---- calls (voice message or AI conversation) ---- */
@@ -536,16 +579,25 @@ async function placeJob(db, job, ctx) {
   if (!(await holdUnits(db, job.org_id, unit, hold, { jobId: job.id, ruleId: job.rule_id }))) {
     return skipJob(db, job.id, job.channel === 'agent' ? 'Not enough AI conversation minutes left' : 'No voice minutes left');
   }
-  const held = { ...job, unit, units_held: hold };
+  // The most this contact may ever be billed for: the length the provider is
+  // told to stop at. A reported length beyond it is rejected, never charged.
+  const maxSecs = job.channel === 'agent' ? agentMinutes(c.agent) * 60 : CALL_TIME_LIMIT_SECS;
+  await patchJob(db, job.id, { max_secs: maxSecs });
+  const held = { ...job, unit, units_held: hold, max_secs: maxSecs };
   const kind = rule?.kind || null;
 
   if (job.channel === 'agent') {
+    let service = serviceKey(live ? tier?.provider || 'elevenlabs' : 'test', 'agent');
+    let stage = 'prepare';
+    let agentId = null;
     try {
       const conv = providers.conversationProvider(live ? tier.provider : 'test');
+      service = serviceKey(conv.id, 'agent');
       const plans = Number(c.agent.answer_plans ?? 1) ? await gymPlans(db, job.org_id) : [];
-      const agentId = await ensureProviderAgent(db, c.agent, kind, settings, gymInfo.gym, conv, plans);
+      agentId = await ensureProviderAgent(db, c.agent, kind, settings, gymInfo.gym, conv, plans);
       const f = formatVariables(vars, c.language);
       const clock = new Date();
+      stage = 'request';
       const r = await conv.startCall({
         agentId, lineRef: line.agentPhoneId, to: job.to_number, seed: job.id, kind,
         variables: {
@@ -556,20 +608,22 @@ async function placeJob(db, job, ctx) {
           followup_job: jobToken(job.id),
         },
       });
+      stage = 'after';
       await patchJob(db, job.id, { provider: conv.id, provider_ref: r.ref, from_number: line.number });
       await ensureConversation(db, { ...job, provider: conv.id, provider_ref: r.ref }, { agentId: c.agent.id, provider: conv.id, providerRef: r.ref, simulated: !!r.simulate });
-      if (r.simulate) await applyAgentResult(db, held, await simulateConversation(db, job, { kind, plans }));
+      if (r.simulate) await applyAgentResult(db, { ...held, provider: conv.id, provider_ref: r.ref }, await simulateConversation(db, job, { kind, plans }));
+      return { reached: [service] };
     } catch (e) {
-      await settleJob(db, held, { used: 0 });
-      await patchJob(db, job.id, { status: 'failed', error: String(e.message).slice(0, 300), ended_at: now() });
-      if (await db.q1('SELECT id FROM followup_conversations WHERE job_id = ?', [job.id])) await closeConversation(db, job, { status: 'failed', duration: 0, error: String(e.message).slice(0, 200) }, { kind });
-      return { outage: isProviderOutage(e) };
+      return onFailure(db, { ...held, provider: service.split(':')[0] }, e, { stage, service, at, lookup: { to: job.to_number, from: line.number, agent_id: agentId } });
     }
-    return;
   }
 
+  const tel = ctx.telephony;
+  const speech = serviceKey(live ? tier?.provider || 'elevenlabs' : 'test', 'speech');
+  const callService = serviceKey(tel.id, 'call');
+  let service = speech;
+  let stage = 'prepare';
   try {
-    const tel = ctx.telephony;
     const msg = buildVoiceMessage({ script: c.body, language: c.language, kind: kind || 'missed_visits', overrides: settings.lines, vars });
     let audio = null;
     if (live) {
@@ -586,20 +640,24 @@ async function placeJob(db, job, ctx) {
       audio = { main, menu: await say(msg.menu), after: {} };
       for (const k of ['1', '2', '9']) audio.after[k] = await say(msg.after[k]);
     }
+    stage = 'request';
+    service = callService;
     const r = await tel.placeMessageCall({
-      to: job.to_number, callerId: line.number, token: jobToken(job.id), seed: job.id,
+      to: job.to_number, callerId: line.number, token: jobToken(job.id), seed: job.id, timeLimit: CALL_TIME_LIMIT_SECS,
       statusUrl: `${publicBase()}/api/followups/hooks/exotel/status?j=${encodeURIComponent(jobToken(job.id))}`,
     });
+    stage = 'after';
     const spoken = c.recording ? `${msg.notice} [Recording: ${c.recording.name}, ${Math.round(Number(c.recording.duration_secs) || 0)}s] ${msg.menu}` : msg.full;
     await patchJob(db, job.id, { provider: tel.id, provider_ref: r.ref, from_number: line.number, audio_json: audio ? JSON.stringify(audio) : null, message_text: spoken });
     if (r.simulated) {
       await applyCallStatus(db, held, { status: r.simulated.status, duration: r.simulated.duration });
       if (r.simulated.digits) await applyKeypress(db, held, r.simulated.digits);
     }
+    return { reached: live ? [speech, callService] : [callService] };
   } catch (e) {
-    await settleJob(db, held, { used: 0 });
-    await patchJob(db, job.id, { status: 'failed', error: String(e.message).slice(0, 300), ended_at: now() });
-    return { outage: isProviderOutage(e) };
+    return onFailure(db, { ...held, provider: service.split(':')[0] }, e, {
+      stage, service, at, lookup: { to: job.to_number, from: line.number }, reached: stage === 'prepare' || !live ? [] : [speech],
+    });
   }
 }
 
@@ -617,6 +675,116 @@ export function isProviderOutage(e) {
   const up = Number(e.upstream);
   if (up) return up === 429 || up >= 500;
   return !Number(e.status);   // a network failure (fetch threw before any response)
+}
+
+/** Network errors raised before a request could leave this server: nothing was sent. */
+const NOT_SENT = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
+
+/**
+ * What a failed provider step means for the contact and its money:
+ *   'auth'     our credentials were refused (401/403): nothing was placed;
+ *              every gym stops using the provider (health.js)
+ *   'outage'   the provider is down or rate-limiting, and nothing was placed
+ *              (a failure while preparing, a 429, a connection that never
+ *              opened): the contact waits in the queue
+ *   'unknown'  the request may have gone through (a timeout or a 5xx after
+ *              sending, a network error mid-request, accepted without a
+ *              reference): kept as an unknown outcome, never retried blindly
+ *   'failed'   this contact only (a provider 4xx such as a bad number, or
+ *              our own validation): failed, money given back
+ */
+export function classifyFailure(e, stage = 'request') {
+  const up = Number(e?.upstream) || 0;
+  if (up === 401 || up === 403) return 'auth';
+  if (stage === 'prepare') return isProviderOutage(e) ? 'outage' : 'failed';
+  if (e?.ambiguous) return 'unknown';
+  if (up === 429) return 'outage';
+  if (up >= 400 && up < 500) return 'failed';
+  if (up >= 500) return 'unknown';
+  const code = e?.cause?.code || e?.code;
+  if (code && NOT_SENT.has(code)) return 'outage';
+  if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return 'unknown';
+  if (!Number(e?.status)) return 'unknown';
+  return 'failed';
+}
+
+export const UNKNOWN_OUTCOME_NOTE = 'Not confirmed whether the provider placed this (pending reconciliation)';
+
+/** Open (or reopen) the item for a contact whose placement outcome is unknown. Its money stays as it is. */
+async function openUnknown(db, job, msg, lookup, at) {
+  await patchJob(db, job.id, { provider: job.provider || null, error: `${UNKNOWN_OUTCOME_NOTE}: ${msg}`.slice(0, 300) });
+  await openItem(db, job, {
+    kind: 'unknown_outcome', error: msg, at, reopen: true, est: await estimate(db, job),
+    lookup: { ...lookup, provider: job.provider || null, placed_at: new Date(at).toISOString() }, event: { type: 'placement_unknown', detail: String(msg).slice(0, 200) },
+  });
+}
+
+/**
+ * One failed placement, handled as classifyFailure() says. Returns what the
+ * dispatcher needs: { outage, service } when the provider is the problem,
+ * `reached` for the services that did answer (a breaker's trial request).
+ */
+async function onFailure(db, job, e, { stage, service, at, lookup = {}, reached = [] }) {
+  const msg = String(e?.message || e).slice(0, 300);
+  const answered = Number(e?.upstream) > 0;
+  if (stage === 'after') {
+    const j = await fresh(db, job.id);
+    if (!j?.provider_ref) await openUnknown(db, job, `Placed, but not recorded: ${msg}`, lookup, at);
+    return { reached: [...reached, service] };
+  }
+  const what = classifyFailure(e, stage);
+  if (what === 'auth' || what === 'outage') {
+    await tripProvider(db, { service, reason: what, error: msg, orgId: job.org_id, atMs: at });
+    if (!Number(job.is_test)) {
+      // Nothing was placed: back in the queue until the provider is healthy
+      // again, its hold or charge kept -- placing it again takes nothing twice,
+      // and dropping it (sweep, skip) gives it back.
+      await db.run(`UPDATE followup_jobs SET status = 'queued', dialed_at = NULL, error = ?, updated_at = ? WHERE id = ? AND status = 'dialing'`,
+        [`Waiting for ${service.split(':')[0]}: ${msg}`.slice(0, 300), now(), job.id]);
+      return { outage: true, service, requeued: true, reached };
+    }
+  }
+  if (what === 'unknown') {
+    const outage = isProviderOutage(e);
+    if (outage) await tripProvider(db, { service, reason: 'outage', error: msg, orgId: job.org_id, atMs: at });
+    await openUnknown(db, job, msg, lookup, at);
+    return { outage, service, reached: answered && !outage ? [...reached, service] : reached };
+  }
+  // This contact only (a bad number, a rejected template, our validation),
+  // or the owner's own test contact during an outage: failed, money given back.
+  await giveBack(db, job.id, 'Send failed');
+  await patchJob(db, job.id, { status: 'failed', error: msg, ended_at: now() });
+  if (job.channel === 'agent' && await db.q1('SELECT id FROM followup_conversations WHERE job_id = ?', [job.id])) await closeConversation(db, job, { status: 'failed', duration: 0, error: msg.slice(0, 200) }, {});
+  const outage = what === 'auth' || what === 'outage';
+  return outage ? { outage, service, reached } : { reached: answered ? [...reached, service] : reached };
+}
+
+/**
+ * The most a contact may ever be charged, in units: a call's authorised
+ * length in minutes (its own max_secs, else the channel's limit), or a
+ * message's segments. The founder's manual charge is capped at this.
+ */
+export function authorisedUnits(j, usedUnits = 0) {
+  if (CALLISH.has(j.channel)) return Math.max(1, Math.ceil(jobMaxSecs(j) / 60));
+  return Math.max(1, Number(j.segments) || 0, Number(usedUnits) || 0);
+}
+
+/** What an open item may be owed: the contact's authorised maximum, at the value it was held at. */
+async function estimate(db, job) {
+  const j = (await fresh(db, job.id)) || job;
+  const unit = j.unit || job.unit;
+  const book = await getPriceBook(db);
+  const charged = Number(j.units) || 0;
+  const most = CALLISH.has(j.channel) ? Math.max(1, Math.ceil(jobMaxSecs(j) / 60)) : Math.max(1, charged || Number(j.segments) || 1);
+  const units = CALLISH.has(j.channel) ? Math.max(0, most - charged) : most;
+  const paid = await db.q1(`SELECT SUM(-delta) AS n, SUM(charge_inr) AS v FROM followup_ledger WHERE job_id = ? AND reason IN ('hold','usage') AND delta < 0`, [j.id]);
+  let perUnit = Number(paid?.n) > 0 ? Number(paid.v) / Number(paid.n) : null;
+  if (perUnit === null) {
+    const w = await db.q1('SELECT balance, value FROM followup_balances WHERE org_id = ? AND unit = ?', [j.org_id, unit]);
+    perUnit = Number(w?.balance) > 0 ? Number(w.value) / Number(w.balance) : 0;
+  }
+  const r2 = (v) => Math.round(v * 100) / 100;
+  return { units, charge: r2(units * perUnit), cost: r2(units * (unitCosts(book)[unit] || 0)) };
 }
 
 /**
@@ -711,6 +879,7 @@ export async function dispatchOrg(db, orgId, { max = 25, budgetMs = 20_000, at =
   const queued = await db.q(`SELECT * FROM followup_jobs WHERE org_id = ? AND status = 'queued' ORDER BY created_at LIMIT ?`, [orgId, max]);
   if (!queued.length) return { placed: 0 };
   const ctx = await dispatchContext(db, orgId, mode);
+  ctx.atMs = at.getTime();
   const gate = {
     todayKey: dayKey(at, tz),
     localMinutes: localClock(tz, at).minutes,
@@ -719,123 +888,356 @@ export async function dispatchOrg(db, orgId, { max = 25, budgetMs = 20_000, at =
     members: new Map((await loadMembers(db, orgId, tz, { clientIds: queued.map((j) => j.client_id) })).map((m) => [m.id, m])),
   };
   let placed = 0;
-  // A provider outage on one contact would otherwise fail every queued
-  // contact behind it, using up each member's attempt for the day. After the
-  // first outage-type failure on a channel this tick, the rest of that
-  // channel's queue is left as it is for the next tick (never sent late: the
-  // sweep drops anything queued for over 6 hours). The failed contact itself
-  // is not retried here -- the provider may have placed it before timing out.
+  // PROVIDER HEALTH IS PLATFORM-WIDE (health.js). A provider that is down, or
+  // refusing our credentials, for one gym is down for every gym: before a
+  // contact is claimed, every provider service it needs must be open. If one
+  // is closed the contact stays queued, untouched, for a later tick (never
+  // sent late: the sweep drops anything queued for over 6 hours and gives its
+  // money back). After a cooldown exactly one contact, from whichever gym gets
+  // there first, is the trial request. Nothing a gym sets overrides this.
+  const closed = new Map();
   const down = new Set();
   let held = 0;
   for (const job of queued) {
     if (Date.now() - started > budgetMs) break;
-    if (down.has(job.channel)) { held += 1; continue; }
     if (platform.channels.has(job.channel)) { await skipJob(db, job.id, 'This channel is paused by the platform'); continue; }
     if (!platform.promo && !job.callback_id && gate.rules.get(job.rule_id)?.purpose === 'promotional') { await skipJob(db, job.id, 'Promotional contact is not switched on by Barbell yet'); continue; }
     const g = await sendGate(db, job, gate);
     if (g?.defer) continue;
     if (g?.skip) { await skipJob(db, job.id, g.skip); continue; }
+    const ok = await admit(db, servicesFor(job, ctx), closed, ctx.atMs);
+    if (!ok.ok) { held += 1; down.add(job.channel); continue; }
     const claimed = await db.run(`UPDATE followup_jobs SET status = 'dialing', dialed_at = ?, updated_at = ? WHERE id = ? AND status = 'queued'`, [now(), now(), job.id]);
-    if (claimed.changes !== 1) continue;
+    if (claimed.changes !== 1) {
+      for (const s of ok.probes) { await releaseProbe(db, s, ctx.atMs); closed.delete(s); }
+      continue;
+    }
     const r = await placeJob(db, { ...job, status: 'dialing' }, ctx);
     placed += 1;
-    if (r?.outage) down.add(job.channel);
+    if (r?.outage) { down.add(job.channel); if (r.service) closed.set(r.service, 'blocked'); }
+    // A trial request: the provider answered -> healthy again for everyone;
+    // the contact never reached it (skipped) -> the next contact may try.
+    for (const s of ok.probes) {
+      if (r?.outage && r.service === s) continue;
+      if (r?.reached?.includes(s)) await recordSuccess(db, s, ctx.atMs);
+      else await releaseProbe(db, s, ctx.atMs);
+      closed.delete(s);
+    }
   }
   return down.size ? { placed, held_for_outage: held, outage_channels: [...down] } : { placed };
 }
 
+/** The provider services a contact needs, e.g. ["exotel:call", "sarvam:speech"]. */
+function servicesFor(job, ctx) {
+  const live = ctx.mode === 'live';
+  if (job.channel === 'sms') return [serviceKey(ctx.sms.id, 'sms')];
+  if (job.channel === 'whatsapp') return [serviceKey(ctx.whatsapp.id, 'whatsapp')];
+  const rule = job.rule_id ? ctx.rules.get(job.rule_id) : null;
+  const unit = job.unit || unitFor(job.channel, rule);
+  const tier = tierOf(ctx.book, productOf(unit), unit.split(':')[1]);
+  if (job.channel === 'agent') return [serviceKey(live ? tier?.provider || 'elevenlabs' : 'test', 'agent')];
+  return [serviceKey(ctx.telephony.id, 'call'), ...(live ? [serviceKey(tier?.provider || 'elevenlabs', 'speech')] : [])];
+}
+
 /**
- * Close out calls and messages that never heard back, and stale queue.
+ * Close out contacts the providers never closed, and stale queue.
  *
- * Provider callbacks can be late, lost or incomplete (Exotel's docs say so and
- * recommend its Call Details API as the fallback). So before a call is written
- * off, the provider's own record is asked:
- *   - a voice call whose callback said "completed" but gave no duration keeps
- *     its hold, and is settled here from the provider's record; if after an
- *     hour the provider still has no duration, the 1-minute minimum pulse is
- *     charged (it connected, so it cost at least that) and the job says so;
- *   - a call that never reported after 30 minutes is settled from the
- *     provider's record when it has one, else failed with nothing charged;
- *   - anything still queued after 6 hours is skipped (never sent late).
+ * Provider callbacks can be late, lost or incomplete (Exotel's docs say so
+ * and recommend its Call Details API as the fallback), and a look-up can
+ * fail too. NOTHING HERE TREATS "COULD NOT FIND OUT" AS "DID NOT HAPPEN":
+ *   - a contact still holding units is asked about again on a bounded
+ *     backoff (reconcile.js), its hold KEPT, and gets a reconciliation item
+ *     the founder can see the moment it cannot be settled;
+ *   - a provider error while looking it up is retried, never written off;
+ *   - "not found" counts only after the consistency window and twice in a
+ *     row -- and even then a call with a reference is not called "never
+ *     happened", only a placement whose outcome was unknown is re-queued;
+ *   - a voice call that connected but whose length never came is charged the
+ *     1-minute minimum after an hour (it certainly cost that), labelled, with
+ *     an item for the rest;
+ *   - after the reconciliation window the hold is given back and the item
+ *     stays OPEN: a late result is still settled, exactly once;
+ *   - anything still queued after 6 hours is skipped (never sent late), and
+ *     any money it held is given back.
  */
 export async function sweep(db, orgId, { telephony = providers.telephony(), conversation = (pid) => providers.conversationProvider(pid), at = Date.now() } = {}) {
   const iso = (ms) => new Date(ms).toISOString();
-  const stale = iso(at - 30 * 60_000);
+  const ctx = { telephony, conversation, at, cfg: reconConfig() };
   let closed = 0;
   const pending = await db.q(
     `SELECT * FROM followup_jobs WHERE org_id = ? AND (
         (status IN ('dialing','answered') AND dialed_at < ?)
      OR (status = 'completed' AND units_held > 0 AND ended_at < ?))
-      ORDER BY COALESCE(dialed_at, created_at) LIMIT 100`, [orgId, stale, iso(at - 3 * 60_000)]);   // the oldest first; the rest next tick
+      ORDER BY COALESCE(dialed_at, created_at) LIMIT 100`, [orgId, iso(at - 30 * 60_000), iso(at - 3 * 60_000)]);   // the oldest first; the rest next tick
+  const seen = new Set();
   for (const j of pending) {
-    if (j.channel === 'call') { if (await reconcileCall(db, j, telephony, at)) closed += 1; continue; }
-    if (j.channel === 'agent') { if (await reconcileAgent(db, j, conversation, at)) closed += 1; continue; }
-    await settleJob(db, j, { used: 0 });   // a message with no result: nothing charged; reconciliation can correct
-    await patchJob(db, j.id, { status: 'failed', error: 'No result from the provider (pending reconciliation)', ended_at: now() });
-    closed += 1;
+    seen.add(j.id);
+    if ((await reconcileJob(db, j, ctx)) === 'closed') closed += 1;
   }
-  const b = await db.run(`UPDATE followup_jobs SET status = 'skipped', error = 'Not placed in time', ended_at = ?, updated_at = ? WHERE org_id = ? AND status = 'queued' AND created_at < ?`, [now(), now(), orgId, iso(at - 6 * 3600_000)]);
-  return closed + b.changes;
+  // Contacts whose hold already went back unsettled: keep asking, on the
+  // backoff, until a late result settles them or look-ups stop (the founder).
+  const due = await db.q(
+    `SELECT job_id FROM followup_reconciliations WHERE org_id = ? AND status = 'open' AND hold_released_at IS NOT NULL
+        AND next_check_at IS NOT NULL AND next_check_at <= ? ORDER BY next_check_at LIMIT 50`, [orgId, iso(at)]);
+  for (const { job_id: jobId } of due) {
+    if (seen.has(jobId)) continue;
+    const j = await fresh(db, jobId);
+    if (j) await recheckReleased(db, j, ctx);
+  }
+  const old = await db.q(`SELECT id FROM followup_jobs WHERE org_id = ? AND status = 'queued' AND created_at < ? ORDER BY created_at LIMIT 200`, [orgId, iso(at - 6 * 3600_000)]);
+  for (const { id: jobId } of old) if (await dropQueued(db, jobId, 'Not placed in time')) closed += 1;
+  return closed;
 }
 
 export const UNKNOWN_DURATION_NOTE = 'The provider never reported how long this call lasted; charged the 1-minute minimum';
+export const CALL_LOST_NOTE = 'No result from the provider (pending reconciliation)';
+export const AGENT_LOST_NOTE = 'The provider never reported how the call went (pending reconciliation)';
+export const LATE_NOTE = 'Late result reconciled';
 
-/** One voice call the callbacks left open. True when it is now closed. */
-async function reconcileCall(db, j, telephony, at) {
-  let record = null;
-  if (j.provider_ref && typeof telephony?.fetchCall === 'function') {
-    try { record = await telephony.fetchCall(j.provider_ref); } catch { record = null; }   // try again next tick
-  }
-  if (record?.status && FINAL.has(record.status) && (record.status !== 'completed' || record.duration !== null)) {
-    await applyCallStatus(db, j, { status: record.status, duration: record.duration });
-    return true;
-  }
-  const since = Date.parse(j.ended_at || j.dialed_at || j.created_at) || at;
-  if (j.status === 'completed' || record?.status === 'completed') {
-    if (at - since < 60 * 60_000) return false;                     // details arrive late; look again next tick
-    const book = await getPriceBook(db);
-    await settleJob(db, j, { used: 1, cost: unitCosts(book)[j.unit] || 0, provider: j.provider, providerRef: j.provider_ref, pricingVersion: book.version });
-    await patchJob(db, j.id, { status: 'completed', error: UNKNOWN_DURATION_NOTE, ended_at: j.ended_at || now() });
-    return true;
-  }
-  if (record?.status === 'answered' && at - since < 6 * 3600_000) return false;   // the provider says it is still on
-  await settleJob(db, j, { used: 0 });
-  await patchJob(db, j.id, { status: 'failed', error: 'No result from the provider (pending reconciliation)', ended_at: now() });
+const rejectNote = (raw, max) => `The provider reported ${raw} s; this call was allowed at most ${max} s. Not charged automatically.`;
+
+/** A queued contact dropped by the sweep: skipped, and any money it still holds given back. */
+async function dropQueued(db, jobId, reason) {
+  const r = await db.run(`UPDATE followup_jobs SET status = 'skipped', error = ?, ended_at = ?, updated_at = ? WHERE id = ? AND status = 'queued'`, [reason, now(), now(), jobId]);
+  if (r.changes !== 1) return false;
+  await giveBack(db, jobId, 'Not sent');
+  await syncCallbackFromJob(db, jobId);
   return true;
 }
 
-export const AGENT_LOST_NOTE = 'The provider never reported how the call went (pending reconciliation)';
+/** One contact still holding its reservation. 'closed' when it no longer does. */
+async function reconcileJob(db, j, ctx) {
+  const { at, cfg } = ctx;
+  const item = await itemFor(db, j.id);
+  const since = Date.parse(j.dialed_at || j.created_at) || at;
+  const pastWindow = at - since >= cfg.windowMs;
+  const due = !item || item.status !== 'open' || !item.next_check_at || Date.parse(item.next_check_at) <= at;
+  let r = 'waiting';
+  if (!CALLISH.has(j.channel)) {
+    // A message claimed but never confirmed sent: there is nothing to look up
+    // without a reference. Its charge stays until its delivery report, or
+    // the window.
+    if (!item) await openItem(db, j, { kind: 'unknown_outcome', error: 'The provider never confirmed this message was sent', at, nextCheckAt: null, est: await estimate(db, j) });
+  } else if (due) {
+    if (!j.provider_ref) {
+      r = await findPlacement(db, j, item, ctx);
+      if (r === 'found') r = await lookupHeld(db, await fresh(db, j.id), ctx);
+    } else {
+      r = await lookupHeld(db, j, ctx);
+    }
+  }
+  if (r === 'settled' || r === 'requeued') return 'closed';
+  if (pastWindow) { await releaseUnsettled(db, await fresh(db, j.id), ctx); return 'closed'; }
+  return 'waiting';
+}
+
+const lookupHeld = (db, j, ctx) => (j.channel === 'call' ? lookupCall(db, j, ctx) : lookupAgent(db, j, ctx));
+
+/** A voice call still holding units, asked about at the provider. */
+async function lookupCall(db, j, { telephony, at }) {
+  if (typeof telephony?.fetchCall !== 'function') {
+    await openItem(db, j, { kind: 'result_missing', error: 'This provider cannot be asked for a call\'s result', at, look: true, est: await estimate(db, j) });
+    return 'waiting';
+  }
+  let record;
+  try { record = await telephony.fetchCall(j.provider_ref); } catch (e) {
+    await openItem(db, j, { kind: 'lookup_failed', error: `Looking the call up failed: ${e.message}`, at, look: true, est: await estimate(db, j) });
+    return 'waiting';                                                // asked again on the backoff; the hold stays
+  }
+  if (record?.ref && record.ref !== j.provider_ref) {
+    await openItem(db, j, { kind: 'mismatch', error: `Asked for call ${j.provider_ref}, the provider answered about ${record.ref}`, at, look: true, est: await estimate(db, j) });
+    return 'waiting';
+  }
+  const item = await itemFor(db, j.id);
+  if (record?.status && FINAL.has(record.status) && (record.status !== 'completed' || record.duration !== null)) {
+    const r = await applyCallStatus(db, j, { status: record.status, duration: record.duration });
+    if (r !== 'settled') await openItem(db, j, { kind: (await itemFor(db, j.id))?.kind || 'result_missing', at, look: true });
+    return r === 'settled' ? 'settled' : 'waiting';
+  }
+  const ended = Date.parse(j.ended_at || j.dialed_at || j.created_at) || at;
+  if (j.status === 'completed' || record?.status === 'completed') {
+    if (item?.status === 'open' && item.kind === 'duration_rejected') { await openItem(db, j, { kind: 'duration_rejected', at, look: true }); return 'waiting'; }
+    if (at - ended < 60 * 60_000) {                                  // details arrive late; look again
+      await openItem(db, j, { kind: 'duration_missing', error: 'Connected; the provider has not reported how long yet', at, look: true, est: await estimate(db, j) });
+      return 'waiting';
+    }
+    // It connected, so it cost at least the 1-minute pulse: charge that,
+    // labelled. Anything more stays open for a late duration or the founder.
+    const book = await getPriceBook(db);
+    const fj = await fresh(db, j.id);
+    await settleJob(db, fj, { used: 1, cost: unitCosts(book)[fj.unit] || 0, provider: fj.provider, providerRef: fj.provider_ref, pricingVersion: book.version });
+    await patchJob(db, j.id, { status: 'completed', error: UNKNOWN_DURATION_NOTE, ended_at: j.ended_at || now() });
+    await openItem(db, fj, { kind: 'duration_missing', error: UNKNOWN_DURATION_NOTE, at, look: true, est: await estimate(db, fj) });
+    await noteItem(db, j.id, { type: 'minimum_charged', units: 1 }, { at, patch: { hold_released_at: new Date(at).toISOString() } });
+    return 'settled';
+  }
+  if (record === null) {
+    await openItem(db, j, { kind: 'result_missing', error: 'The provider has no record of this call yet', at, look: true, miss: true, est: await estimate(db, j) });
+    return 'waiting';
+  }
+  await openItem(db, j, { kind: 'result_missing', error: record?.status === 'answered' ? 'The provider says the call is still on' : 'The provider has no final status for this call yet', at, look: true, est: await estimate(db, j) });
+  return 'waiting';
+}
 
 /**
- * One AI call whose result webhook never arrived. The result is read back
- * from the provider (adapter fetchResult) and applied exactly as the webhook
- * would have been: minutes charged, transcript and summary kept. Without it
- * a lost webhook meant the platform paid the provider while the gym paid
- * nothing. While the provider says the call is still running, or cannot be
- * reached, it is asked again on later ticks; after 6 hours with no answer
- * the call is closed with nothing charged (the old behaviour) and stays
- * visible to the founder's "no result" alert. True when the job is closed.
+ * An AI call still holding units, whose result webhook never arrived: the
+ * result is read back (adapter fetchResult) and applied exactly as the
+ * webhook would have been -- minutes charged, transcript and summary kept.
  */
-async function reconcileAgent(db, j, conversation, at) {
-  const since = Date.parse(j.dialed_at || j.created_at) || at;
-  const giveUp = at - since >= 6 * 3600_000;
-  let looked = null;
-  if (j.provider_ref && j.provider) {
+async function lookupAgent(db, j, { conversation, at }) {
+  let conv = null;
+  try { conv = conversation(j.provider); } catch { conv = null; }
+  if (typeof conv?.fetchResult !== 'function') {
+    await openItem(db, j, { kind: 'result_missing', error: 'This provider cannot be asked for a call\'s result', at, look: true, est: await estimate(db, j) });
+    return 'waiting';
+  }
+  let looked;
+  try { looked = await conv.fetchResult(j.provider_ref); } catch (e) {
+    await openItem(db, j, { kind: 'lookup_failed', error: `Looking the AI call up failed: ${e.message}`, at, look: true, est: await estimate(db, j) });
+    return 'waiting';
+  }
+  if (looked?.final && looked.result) {
+    const r = await applyAgentResult(db, j, looked.result);
+    if (r === 'settled' || r === 'late') return 'settled';
+    await openItem(db, j, { kind: (await itemFor(db, j.id))?.kind || 'result_missing', at, look: true });
+    return 'waiting';
+  }
+  if (looked === null) {
+    await openItem(db, j, { kind: 'result_missing', error: 'The provider has no record of this call yet', at, look: true, miss: true, est: await estimate(db, j) });
+    return 'waiting';
+  }
+  await openItem(db, j, { kind: 'result_missing', error: 'The provider says the call is still running', at, look: true, est: await estimate(db, j) });
+  return 'waiting';
+}
+
+/**
+ * A contact claimed for placement with no provider reference: the request
+ * timed out, the provider accepted it without an id, or the process stopped
+ * mid-way. It is searched for at the provider (adapter findCall). Found once
+ * -> adopted and reconciled like any call. Several matches -> a person
+ * decides. Re-queued ONLY on evidence it was never placed: a complete search
+ * that finds nothing, twice in a row, after the consistency window.
+ */
+async function findPlacement(db, j, item, { telephony, conversation, at, cfg }) {
+  const it = item && item.status === 'open' ? item
+    : await openItem(db, j, { kind: 'unknown_outcome', error: 'Claimed for placement, but no provider reference was recorded', at, reopen: !!item, est: await estimate(db, j) });
+  const lookup = parse(it.lookup_json, {});
+  let adapter = null;
+  if (j.channel === 'call') adapter = telephony;
+  else { try { adapter = conversation(j.provider || lookup.provider || null); } catch { adapter = null; } }
+  const since = Date.parse(lookup.placed_at || j.dialed_at || j.created_at) || at;
+  const token = jobToken(j.id);
+  let found = null;
+  if (typeof adapter?.findCall === 'function') {
     try {
-      const conv = conversation(j.provider);
-      if (typeof conv?.fetchResult === 'function') looked = await conv.fetchResult(j.provider_ref);
-    } catch { looked = giveUp ? null : 'retry'; }   // provider unreachable: ask again next tick
+      found = await adapter.findCall({ to: j.to_number, callerId: lookup.from || j.from_number || null, agentId: lookup.agent_id || null, token, afterMs: since - 2 * 60_000, beforeMs: since + 20 * 60_000 });
+    } catch (e) {
+      await openItem(db, j, { kind: 'unknown_outcome', error: `Searching the provider failed: ${e.message}`, at, look: true });
+      return 'waiting';
+    }
   }
-  if (looked && looked !== 'retry' && looked.final && looked.result) {
-    await applyAgentResult(db, j, looked.result);
-    return true;
+  if (!found) {
+    await openItem(db, j, { kind: 'unknown_outcome', error: 'This provider cannot be searched for the call; it waits for the provider\'s own callback or a person', at, look: true });
+    return 'waiting';
   }
-  if (!giveUp && (looked === 'retry' || looked?.final === false)) return false;
-  if (!giveUp && looked === null && j.provider_ref && at - since < 60 * 60_000) return false;   // not visible at the provider yet
-  await settleJob(db, j, { used: 0 });
-  await patchJob(db, j.id, { status: 'failed', error: AGENT_LOST_NOTE, ended_at: now() });
-  await closeConversation(db, j, { status: 'failed', duration: 0, error: 'The provider never reported how the call went' });
-  return true;
+  const candidates = [];
+  for (const c of found.calls || []) {
+    if (!c?.ref) continue;
+    if (c.token && c.token !== token) continue;                                        // another contact's call
+    if (await db.q1('SELECT id FROM followup_jobs WHERE provider_ref = ? AND id != ?', [String(c.ref), j.id])) continue;   // already another job's
+    candidates.push(c);
+  }
+  if (candidates.length === 1) {
+    const ref = String(candidates[0].ref).slice(0, 200);
+    await db.run('UPDATE followup_jobs SET provider_ref = ?, updated_at = ? WHERE id = ? AND provider_ref IS NULL', [ref, now(), j.id]);
+    await openItem(db, { ...j, provider_ref: ref }, { kind: 'unknown_outcome', at, look: true, providerRef: ref, event: { type: 'call_found', ref, verified_by_token: !!candidates[0].token } });
+    return 'found';
+  }
+  if (candidates.length > 1) {
+    await openItem(db, j, { kind: 'unknown_outcome', error: `${candidates.length} calls at the provider match this contact; a person must decide which, if any, it was`, at, look: true, nextCheckAt: null });
+    return 'waiting';
+  }
+  if (!found.complete) {
+    await openItem(db, j, { kind: 'unknown_outcome', error: 'The provider search could not cover every call; not taken as evidence', at, look: true });
+    return 'waiting';
+  }
+  const misses = Number(it.misses || 0) + 1;
+  if (at - since >= cfg.consistencyMs && misses >= cfg.notFoundChecks) {
+    const holds = CALLISH.has(j.channel) ? Number(j.units_held) > 0 : true;
+    if (!it.hold_released_at && holds && ['dialing', 'answered'].includes(j.status)) {
+      const r = await db.run(`UPDATE followup_jobs SET status = 'queued', dialed_at = NULL, provider_ref = NULL, error = ?, updated_at = ? WHERE id = ? AND status IN ('dialing','answered') AND provider_ref IS NULL`,
+        ['The provider confirmed it was never placed; queued again', now(), j.id]);
+      if (r.changes === 1) {
+        await resolveItem(db, j.id, { resolution: 'auto:not_placed', at, event: { type: 'requeued', detail: 'No call at the provider after the consistency window, twice: queued again with its hold' } });
+        return 'requeued';
+      }
+      return 'waiting';
+    }
+    await resolveItem(db, j.id, { resolution: 'auto:not_placed', at, event: { type: 'not_placed', detail: 'No call at the provider after the consistency window, twice: nothing is owed' } });
+    return 'waiting';
+  }
+  await openItem(db, j, { kind: 'unknown_outcome', error: 'No matching call at the provider yet', at, look: true, miss: true });
+  return 'waiting';
+}
+
+/**
+ * The reconciliation window passed with the result still unknown: the hold
+ * goes back to the gym -- RELEASED, not settled -- and the contact is closed
+ * as "pending reconciliation". Its item stays open and keeps being looked
+ * up, so a late result is still settled (settleLate), exactly once.
+ */
+async function releaseUnsettled(db, j, { at, cfg }) {
+  if (!j) return;
+  const iso = (ms) => new Date(ms).toISOString();
+  let item = await itemFor(db, j.id);
+  if (!item || item.status !== 'open') {
+    item = await openItem(db, j, { kind: j.provider_ref ? 'result_missing' : 'unknown_outcome', error: 'No result from the provider', at, reopen: !!item, est: await estimate(db, j) });
+  }
+  if (CALLISH.has(j.channel)) await settleJob(db, j, { used: 0 });
+  else await refundJob(db, j, 'Not confirmed by the provider (pending reconciliation)');
+  const note = item.kind === 'unknown_outcome' ? UNKNOWN_OUTCOME_NOTE : j.channel === 'agent' ? AGENT_LOST_NOTE : CALL_LOST_NOTE;
+  const keepCompleted = j.status === 'completed';
+  const since = Date.parse(j.dialed_at || j.created_at) || at;
+  const keepLooking = CALLISH.has(j.channel) && at - since < cfg.maxMs && item.next_check_at !== null;
+  // Before the status change, so a call back's sync sees the open item.
+  await noteItem(db, j.id, { type: 'hold_released', detail: 'Reconciliation window passed: the reservation went back to the gym; the item stays open for a late result or Barbell' },
+    { at, patch: { hold_released_at: iso(at), next_check_at: keepLooking ? iso(at + backoffMs(Number(item.attempts || 0) + 1)) : null } });
+  await patchJob(db, j.id, { status: keepCompleted ? 'completed' : 'failed', error: keepCompleted ? (j.error || note) : note, ended_at: j.ended_at || now() });
+  if (j.channel === 'agent' && !keepCompleted && await db.q1('SELECT id FROM followup_conversations WHERE job_id = ?', [j.id])) {
+    await closeConversation(db, j, { status: 'failed', duration: 0, error: 'The provider never reported how the call went' });
+  }
+}
+
+/** A contact whose hold already went back, still unsettled: one more look on the backoff. */
+async function recheckReleased(db, j, ctx) {
+  const { at, cfg, telephony } = ctx;
+  const item = await itemFor(db, j.id);
+  if (!item || item.status !== 'open') return;
+  const since = Date.parse(j.dialed_at || j.created_at || item.opened_at) || at;
+  if (!CALLISH.has(j.channel) || at - since >= cfg.maxMs) {
+    await noteItem(db, j.id, { type: 'lookups_stopped', detail: 'Automatic look-ups stopped: waiting for Barbell to charge or write it off' }, { at, patch: { next_check_at: null } });
+    return;
+  }
+  if (!j.provider_ref) {
+    if ((await findPlacement(db, j, item, ctx)) !== 'found') return;
+    j = await fresh(db, j.id);
+  }
+  if (j.channel === 'agent') { await lookupAgent(db, j, ctx); return; }
+  if (typeof telephony?.fetchCall !== 'function') { await openItem(db, j, { kind: item.kind, at, look: true }); return; }
+  let record;
+  try { record = await telephony.fetchCall(j.provider_ref); } catch (e) {
+    await openItem(db, j, { kind: item.kind, error: `Looking the call up failed: ${e.message}`, at, look: true });
+    return;
+  }
+  if (record?.ref && record.ref !== j.provider_ref) {
+    await openItem(db, j, { kind: 'mismatch', error: `Asked for call ${j.provider_ref}, the provider answered about ${record.ref}`, at, look: true });
+    return;
+  }
+  if (record?.status && FINAL.has(record.status) && (record.status !== 'completed' || record.duration !== null)) {
+    const r = await applyCallStatus(db, j, { status: record.status, duration: record.duration });
+    if (r === 'late') return;
+  }
+  await openItem(db, j, { kind: (await itemFor(db, j.id))?.kind || item.kind, at, look: true, miss: record === null });
 }
 
 export async function tickOrg(db, orgId, opts = {}) {
@@ -907,33 +1309,123 @@ async function stopChannel(db, job, channel, source, evidence) {
 }
 
 /**
+ * Is this provider result really this job's? The signed job token is the
+ * proof when the provider echoes it; otherwise the provider's own reference
+ * must be the one recorded at placement. A result that names another call is
+ * never billed (it becomes a "mismatch" item). Simulated results are the
+ * engine's own.
+ */
+export function verifyResult(job, result) {
+  if (result?.simulated) return { ok: true };
+  const tok = result?.token ? String(result.token).replace(/^"+|"+$/g, '').trim() : null;
+  if (tok && tok !== jobToken(job.id)) return { ok: false, why: 'The result carries another call\'s job token' };
+  const ref = result?.ref ? String(result.ref).slice(0, 200) : null;
+  // ElevenLabs may have given us a call SID at placement and name the
+  // conversation id in the result: with this job's own token that is fine.
+  if (ref && job.provider_ref && ref !== job.provider_ref && !tok) return { ok: false, why: `The result is for call ${ref}; this contact was placed as ${job.provider_ref}` };
+  return { ok: true, adoptRef: !job.provider_ref && ref ? ref : null };
+}
+
+/** A provider callback that names another call than its job's: recorded, never applied. */
+export async function recordMismatch(db, job, { ref = null, detail = null } = {}) {
+  const j = await fresh(db, job.id);
+  if (!j) return;
+  await openItem(db, j, { kind: 'mismatch', error: detail || `A provider callback for call ${ref} arrived on contact ${j.provider_ref || '(no reference yet)'}`, est: await estimate(db, j), event: { type: 'mismatch', ref: ref ? String(ref).slice(0, 200) : null } });
+}
+
+/**
  * A voice-message call's status. Settles the hold on the final status.
+ * Returns 'settled', 'waiting', 'rejected', 'late' or 'ignored'.
  *
  * `duration` null means the provider did not say how long the call was. A
  * "completed" call with no duration is NOT settled at zero (that would give
  * every answered call away): it is marked completed, keeps its hold, and is
- * settled later from the provider's record (sweep/reconcileCall). Out of
- * order and duplicate statuses change nothing once the call is settled.
+ * settled later from the provider's record (sweep). A length longer than the
+ * call was allowed to run (CALL_TIME_LIMIT_SECS + a small grace) is
+ * rejected: nothing charged automatically, a duration_rejected item opened.
+ * Within the limit the billable length is capped at it. `ref` is the
+ * provider's call id from its own callback: it names a call whose placement
+ * timed out before the provider's reply. Out of order and duplicate statuses
+ * change nothing once the call is settled; a status for a call whose hold
+ * already went back unsettled is a late result (settled once, lateCallStatus).
  */
-export async function applyCallStatus(db, job, { status, duration = null }) {
-  if (!status) return;
-  const j = await fresh(db, job.id);
-  if (!j) return;
+export async function applyCallStatus(db, job, { status, duration = null, ref = null }) {
+  if (!status) return 'ignored';
+  let j = await fresh(db, job.id);
+  if (!j) return 'ignored';
+  if (ref && !j.provider_ref) {
+    await db.run('UPDATE followup_jobs SET provider_ref = ?, updated_at = ? WHERE id = ? AND provider_ref IS NULL', [String(ref).slice(0, 200), now(), j.id]);
+    await noteItem(db, j.id, { type: 'reference_found', ref: String(ref).slice(0, 200), source: 'the provider\'s status callback' });
+    j = await fresh(db, j.id);
+  }
   const awaitingDuration = j.status === 'completed' && Number(j.units_held) > 0;
-  if (FINAL.has(j.status) && !awaitingDuration) return;                     // duplicate or late
-  if (awaitingDuration && status !== 'completed') return;                   // only its duration is still to come
-  if (!FINAL.has(status)) { await patchJob(db, j.id, { status }); return; }
+  if (FINAL.has(j.status) && !awaitingDuration) return lateCallStatus(db, j, { status, duration });
+  if (awaitingDuration && status !== 'completed') return 'ignored';                 // only its duration is still to come
+  if (!FINAL.has(status)) { await patchJob(db, j.id, { status }); return 'waiting'; }
   const known = duration !== null && duration !== undefined && duration !== '' && Number.isFinite(Number(duration));
   if (status === 'completed' && !known) {
     if (!awaitingDuration) await patchJob(db, j.id, { status: 'completed', ended_at: now() });
-    return;
+    return 'waiting';
   }
-  const secs = known ? Math.max(0, Math.round(Number(duration))) : 0;
+  const raw = known ? Math.max(0, Math.round(Number(duration))) : null;
+  let billable = null;
+  let minutes = 0;
+  if (status === 'completed' && raw > 0) {
+    const max = jobMaxSecs(j);
+    const b = billableDuration(raw, max);
+    if (!b.ok) {
+      await patchJob(db, j.id, { status: 'completed', duration_secs: raw, ended_at: j.ended_at || now() });
+      await openItem(db, j, { kind: 'duration_rejected', error: rejectNote(raw, max), rawSecs: raw, est: await estimate(db, j), event: { type: 'duration_rejected', raw, max } });
+      return 'rejected';
+    }
+    billable = b.billable;
+    minutes = Math.max(1, Math.ceil(billable / 60));
+  }
   const book = await getPriceBook(db);
-  const connected = status === 'completed' && secs > 0;
-  const minutes = connected ? Math.max(1, Math.ceil(secs / 60)) : 0;
   await settleJob(db, j, { used: minutes, cost: minutes * (unitCosts(book)[j.unit] || 0), provider: j.provider, providerRef: j.provider_ref, pricingVersion: book.version });
-  await patchJob(db, j.id, { status, duration_secs: known ? secs : null, ended_at: j.ended_at || now() });
+  await patchJob(db, j.id, { status, duration_secs: raw, billable_secs: status === 'completed' ? billable : null, ended_at: j.ended_at || now() });
+  await resolveItem(db, j.id, { resolution: 'auto:result', event: { type: 'settled', status, minutes, raw, billable } });
+  return 'settled';
+}
+
+/**
+ * A voice call's status AFTER its hold went back unsettled (or after it was
+ * charged the 1-minute minimum for a missing length). Applied only while its
+ * reconciliation item is open: charged once (settleLate; or, on top of a
+ * minimum already charged, one adjustment for the difference), never above
+ * the call's limit. Anything else is a duplicate or contradicting status.
+ */
+async function lateCallStatus(db, j, { status, duration }) {
+  const item = await itemFor(db, j.id);
+  if (!item || item.status !== 'open' || !item.hold_released_at || !FINAL.has(status)) return 'ignored';
+  const known = duration !== null && duration !== undefined && duration !== '' && Number.isFinite(Number(duration));
+  const charged = Number(j.units) || 0;
+  if (status !== 'completed' || (known && Math.round(Number(duration)) === 0)) {
+    if (charged > 0) return 'ignored';                                    // it connected (a minimum was charged): a contradiction is left to a person
+    if (await resolveItem(db, j.id, { resolution: 'auto:not_connected', event: { type: 'late_result', status } })) await patchJob(db, j.id, { status: status === 'completed' ? 'failed' : status, error: null });
+    return 'late';
+  }
+  if (!known) return 'ignored';
+  const max = jobMaxSecs(j);
+  const b = billableDuration(duration, max);
+  if (!b.ok) {
+    await openItem(db, j, { kind: 'duration_rejected', error: rejectNote(b.raw, max), rawSecs: b.raw, event: { type: 'late_result_rejected', raw: b.raw, max } });
+    return 'rejected';
+  }
+  const minutes = Math.max(1, Math.ceil(b.billable / 60));
+  const book = await getPriceBook(db);
+  const unitCost = unitCosts(book)[j.unit] || 0;
+  let got;
+  if (charged > 0) {
+    const extra = Math.max(0, minutes - charged);
+    got = extra > 0 ? await chargeAdjustment(db, j, extra, { note: `Late duration reconciled: ${b.raw} s`, cost: extra * unitCost, pricingVersion: book.version }) : 0;
+  } else {
+    got = await settleLate(db, j, { used: minutes, cost: minutes * unitCost, provider: j.provider, providerRef: j.provider_ref, pricingVersion: book.version, note: LATE_NOTE });
+  }
+  if (got === null) return 'ignored';
+  if (!(await resolveItem(db, j.id, { resolution: 'auto:late_result', event: { type: 'late_result', status, raw: b.raw, billable: b.billable, minutes, charged: got } }))) return 'ignored';
+  await patchJob(db, j.id, { status: 'completed', duration_secs: b.raw, billable_secs: b.billable, error: null });
+  return 'late';
 }
 
 /** The key a member pressed: 1 = a person, 2 = I'm on it, 9 = stop calls. */
@@ -953,31 +1445,96 @@ const JOB_OUTCOME = {
   not_understood: null, incomplete: null,
 };
 
-/**
- * An AI conversation's result. Settles to the minutes actually talked, then
- * closes its conversation record (conversations.js), whose outcome and
- * summary the job carries. Facts the agent's tools recorded DURING the call
- * (a booked call back, a stop, a wrong number) win over the after-call
- * analysis. A duplicate webhook changes nothing.
- */
-export async function applyAgentResult(db, job, result) {
-  const j = await fresh(db, job.id);
-  if (!j) return;
-  const done = await db.q1(`SELECT id FROM followup_ledger WHERE job_id = ? AND reason IN ('usage','release') LIMIT 1`, [j.id]);
-  if (done) return;                                         // a duplicate webhook
-  // Whatever a provider (or a self-hosted agent server) calls it, a job holds
-  // one of these -- an unknown status must not fail every retry on a CHECK.
-  const status = ['completed', 'no_answer', 'busy', 'failed'].includes(result?.status) ? result.status : 'failed';
-  const duration = Math.max(0, Math.round(Number(result?.duration) || 0));
-  const minutes = status === 'completed' && duration > 0 ? Math.ceil(duration / 60) : 0;
-  const book = await getPriceBook(db);
-  await settleJob(db, j, { used: minutes, cost: minutes * (unitCosts(book)[j.unit] || 0), provider: j.provider, providerRef: j.provider_ref, pricingVersion: book.version });
-  await patchJob(db, j.id, { status, duration_secs: duration || null, ended_at: now() });
-  const rule = j.rule_id ? await db.q1('SELECT kind FROM followup_rules WHERE id = ?', [j.rule_id]) : null;
-  const conv = await closeConversation(db, j, { ...result, status, duration }, { kind: rule?.kind || null });
+async function recordOutcome(db, j, conv) {
   const outcome = conv?.outcome ? JOB_OUTCOME[conv.outcome] ?? null : null;
   await db.run('UPDATE followup_jobs SET outcome = COALESCE(outcome, ?), summary = ?, updated_at = ? WHERE id = ?', [outcome, conv?.summary || null, now(), j.id]);
   if (conv?.outcome === 'opted_out') await stopChannel(db, j, 'call', 'agent', `Asked the AI to stop calls (${j.id})`);
+}
+
+/**
+ * An AI conversation's result. Settles to the minutes actually talked --
+ * never more than the agent's own limit (a longer reported length is
+ * rejected, not charged) -- then closes its conversation record
+ * (conversations.js), whose outcome and summary the job carries. Facts the
+ * agent's tools recorded DURING the call (a booked call back, a stop, a
+ * wrong number) win over the after-call analysis.
+ *
+ * Returns 'settled', 'late', 'rejected', 'mismatch' or 'ignored':
+ *   - a result for another call (token or reference) is never applied;
+ *   - a duplicate changes nothing (one usage row per job);
+ *   - a completed call with NO length keeps its hold (duration_missing):
+ *     never settled at zero; the conversation is still recorded;
+ *   - a result arriving after the hold went back unsettled is settled late,
+ *     once, on the same conversation record (reopened, never duplicated).
+ */
+export async function applyAgentResult(db, job, result) {
+  let j = await fresh(db, job.id);
+  if (!j) return 'ignored';
+  const v = verifyResult(j, result);
+  if (!v.ok) {
+    await openItem(db, j, { kind: 'mismatch', error: v.why, est: await estimate(db, j), event: { type: 'mismatch', ref: result?.ref ? String(result.ref).slice(0, 200) : null } });
+    return 'mismatch';
+  }
+  if (v.adoptRef) {
+    await db.run('UPDATE followup_jobs SET provider_ref = ?, updated_at = ? WHERE id = ? AND provider_ref IS NULL', [v.adoptRef, now(), j.id]);
+    await noteItem(db, j.id, { type: 'reference_found', ref: v.adoptRef, source: 'the provider\'s result' });
+    j = await fresh(db, j.id);
+  }
+  if (await db.q1(`SELECT id FROM followup_ledger WHERE job_id = ? AND reason = 'usage' LIMIT 1`, [j.id])) return 'ignored';   // a duplicate
+  const released = !(Number(j.units_held) > 0) && !!(await db.q1(`SELECT id FROM followup_ledger WHERE job_id = ? AND reason = 'release' LIMIT 1`, [j.id]));
+  if (released) {
+    const item = await itemFor(db, j.id);
+    if (!item || item.status !== 'open' || !item.hold_released_at) return 'ignored';   // settled already: a duplicate or contradicting result
+  }
+  // Whatever a provider (or a self-hosted agent server) calls it, a job holds
+  // one of these -- an unknown status must not fail every retry on a CHECK.
+  const status = ['completed', 'no_answer', 'busy', 'failed'].includes(result?.status) ? result.status : 'failed';
+  const rule = j.rule_id ? await db.q1('SELECT kind FROM followup_rules WHERE id = ?', [j.rule_id]) : null;
+  const meta = { kind: rule?.kind || null };
+  const max = jobMaxSecs(j);
+  let raw = Math.max(0, Math.round(Number(result?.duration) || 0));
+  let billable = null;
+  let minutes = 0;
+  if (status === 'completed') {
+    const b = billableDuration(result?.duration, max);
+    if (!b.ok) {
+      // It connected, but how long is missing or impossible: the conversation
+      // is recorded, the charge waits (hold kept; an item for the founder).
+      const missing = b.reason === 'missing';
+      await openItem(db, j, {
+        kind: missing ? 'duration_missing' : 'duration_rejected', rawSecs: missing ? null : b.raw, est: await estimate(db, j),
+        error: missing ? 'The provider reported the AI call completed, but not how long it lasted' : rejectNote(b.raw, max),
+        event: { type: missing ? 'duration_missing' : 'duration_rejected', raw: b.raw, max },
+      });
+      if (!released) await patchJob(db, j.id, { status: 'completed', duration_secs: missing ? null : b.raw, ended_at: j.ended_at || now() });
+      const open = await db.q1('SELECT status FROM followup_conversations WHERE job_id = ?', [j.id]);
+      if (!open || open.status === 'in_progress' || (released && open.status === 'failed')) {
+        if (released) await reopenLostConversation(db, j.id);
+        await recordOutcome(db, j, await closeConversation(db, j, { ...result, status: 'completed', duration: 0, connected: true }, meta));
+      }
+      return 'rejected';
+    }
+    raw = b.raw;
+    billable = b.billable;
+    minutes = billable > 0 ? Math.ceil(billable / 60) : 0;
+  }
+  const book = await getPriceBook(db);
+  const money = { cost: minutes * (unitCosts(book)[j.unit] || 0), provider: j.provider, providerRef: j.provider_ref, pricingVersion: book.version };
+  if (released) {
+    const got = await settleLate(db, j, { used: minutes, ...money, note: LATE_NOTE });
+    if (got === null) return 'ignored';
+    if (!(await resolveItem(db, j.id, { resolution: 'auto:late_result', event: { type: 'late_result', status, raw, billable, minutes, charged: got } }))) return 'ignored';
+    await reopenLostConversation(db, j.id);
+  } else {
+    await settleJob(db, j, { used: minutes, ...money });
+    await resolveItem(db, j.id, { resolution: 'auto:result', event: { type: 'settled', status, raw, billable, minutes } });
+  }
+  await patchJob(db, j.id, {
+    status, duration_secs: raw || null, billable_secs: status === 'completed' ? billable : null, ended_at: released ? j.ended_at || now() : now(),
+    ...(released ? { error: null } : {}),
+  });
+  await recordOutcome(db, j, await closeConversation(db, j, { ...result, status, duration: billable ?? raw }, meta));
+  return released ? 'late' : 'settled';
 }
 
 /** Delivery reports for SMS and WhatsApp. Failures are refunded once. */
@@ -989,10 +1546,25 @@ export async function applyMessageStatus(db, job, status) {
     if (j.status !== 'failed') {
       await patchJob(db, j.id, { status: 'failed', ended_at: now() });
       await refundJob(db, j, 'Provider reported it was not delivered');
+      await resolveItem(db, j.id, { resolution: 'auto:not_delivered', event: { type: 'delivery_report', status } });
     }
     return;
   }
-  if (order[status] && order[status] > (order[j.status] || 0)) await patchJob(db, j.id, { status, ended_at: now() });
+  if (!order[status] || order[status] <= (order[j.status] || 0)) return;
+  if (j.status === 'failed') {
+    // A delivery report for a message whose charge went back at the end of
+    // the reconciliation window: it WAS sent. Charged again once (one
+    // adjustment per job), never twice.
+    const item = await itemFor(db, j.id);
+    if (item?.status === 'open' && item.hold_released_at) {
+      const used = await db.q1(`SELECT SUM(-delta) AS n FROM followup_ledger WHERE job_id = ? AND reason = 'usage'`, [j.id]);
+      const got = Number(used?.n) > 0 ? await chargeAdjustment(db, j, Number(used.n), { note: 'Late delivery report reconciled' }) : 0;
+      if (got !== null && await resolveItem(db, j.id, { resolution: 'auto:late_result', event: { type: 'delivery_report', status, charged: got } })) await patchJob(db, j.id, { status, error: null, ended_at: now() });
+      return;
+    }
+  }
+  await patchJob(db, j.id, { status, ended_at: now() });
+  await resolveItem(db, j.id, { resolution: 'auto:result', event: { type: 'delivery_report', status } });
 }
 
 const norm = (s) => String(s || '').trim().toLowerCase();

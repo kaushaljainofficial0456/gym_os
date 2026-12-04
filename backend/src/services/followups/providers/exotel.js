@@ -58,7 +58,17 @@ export async function placeFlowCall({ to, callerId, customField, statusUrl, time
   if (!res.ok) throw await readError(res, 'Placing the call');
   const j = await res.json().catch(() => ({}));
   const sid = j?.Call?.Sid || j?.Sid || null;
-  if (!sid) { const e = new Error('Exotel accepted the call but returned no call id'); e.status = 502; throw e; }
+  if (!sid) {
+    // A 2xx is Exotel ACCEPTING the request: the call may well be ringing.
+    // Without its id this is an unknown outcome, never a failure to retry --
+    // the engine keeps the hold and finds the call (findCall) or waits for
+    // the status callback, which carries our signed CustomField.
+    const e = new Error('Exotel accepted the call but returned no call id');
+    e.status = 502;
+    e.ambiguous = true;
+    e.provider = 'exotel';
+    throw e;
+  }
   return { ref: sid };
 }
 
@@ -215,7 +225,46 @@ export async function fetchCall(callSid) {
   if (!res.ok) throw await readError(res, 'Reading the call');
   const j = await res.json().catch(() => ({}));
   const c = j?.Call || {};
-  return { status: mapStatus(c.Status), duration: seconds(c?.Details?.ConversationDuration, c.Duration) };
+  return { ref: c.Sid || null, status: mapStatus(c.Status), duration: seconds(c?.Details?.ConversationDuration, c.Duration) };
+}
+
+const digits10 = (n) => String(n || '').replace(/\D/g, '').slice(-10);
+/** Exotel's filters take India time, "YYYY-MM-DD HH:mm:ss". */
+const exoTime = (ms) => new Date(ms + 5.5 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+
+/**
+ * Find a call whose placement outcome is unknown (the request timed out, or
+ * Exotel accepted it without returning an id): Bulk Call Details,
+ * GET /v1/Accounts/{sid}/Calls.json filtered by creation time, then matched
+ * on the member's number (either leg) and, when known, our caller line.
+ * Returns { complete, calls: [{ ref, to, from, status, duration }] }:
+ * `complete` false when the provider had more pages than we read, so an
+ * empty answer is not evidence. NOT verified against a live account: the
+ * filter syntax and field names follow Exotel's public v1 docs and are read
+ * defensively (docs/FOLLOWUPS.md, "Things to verify on the live account").
+ */
+export async function findCall({ to, callerId = null, afterMs, beforeMs }) {
+  const { ex, header } = auth();
+  const want = digits10(to);
+  if (!want) return { complete: true, calls: [] };
+  const line = digits10(callerId);
+  const calls = [];
+  let url = `https://${ex.subdomain}/v1/Accounts/${ex.sid}/Calls.json?${new URLSearchParams({ DateCreated: `gte:${exoTime(afterMs)};lte:${exoTime(beforeMs)}`, PageSize: '100' })}`;
+  for (let page = 0; page < 5; page++) {
+    const res = await fetch(url, { headers: { Authorization: header, Accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok) throw await readError(res, 'Searching for the call');
+    const j = await res.json().catch(() => ({}));
+    for (const c of Array.isArray(j?.Calls) ? j.Calls : []) {
+      const legs = [digits10(c.To), digits10(c.From)];
+      if (!legs.includes(want)) continue;
+      if (line && !legs.includes(line) && digits10(c.PhoneNumberSid) !== line) continue;
+      calls.push({ ref: c.Sid || null, to: c.To || null, from: c.From || null, status: mapStatus(c.Status), duration: seconds(c.Duration), token: c.CustomField || null });
+    }
+    const next = j?.Metadata?.NextPageUri;
+    if (!next) return { complete: true, calls };
+    url = /^https?:/.test(next) ? next : `https://${ex.subdomain}${next}`;
+  }
+  return { complete: false, calls };
 }
 
 /**
@@ -257,10 +306,11 @@ export function parseDigits(raw) {
 
 export const telephony = {
   id: 'exotel',
-  placeMessageCall: ({ to, callerId, token, statusUrl }) => placeFlowCall({ to, callerId, customField: token, statusUrl }),
+  placeMessageCall: ({ to, callerId, token, statusUrl, timeLimit }) => placeFlowCall({ to, callerId, customField: token, statusUrl, ...(timeLimit ? { timeLimit } : {}) }),
   parseCallStatus,
   parseDigits,
   fetchCall,
+  findCall,
 };
 
 export const sms = { id: 'exotel', send: sendSms, parseStatus: parseSmsStatus };
