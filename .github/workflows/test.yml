@@ -112,3 +112,9 @@ jobs:
       # Fails if first-paint JS/CSS or any lazy chunk grows past its budget,
       # or if three.js/recharts get preloaded -- see the script's header.
       - run: npm run check:bundle --prefix frontend
+      # The founder console (admin/) is a separate Vite app with its own
+      # lockfile, deployed as its own Vercel project. `npm run setup` does not
+      # install it, so until this step nothing built it before merge: a broken
+      # admin build could land on main green (2026-12 system audit, OPS-02).
+      - run: npm ci --prefix admin
+      - run: npm run build --prefix admin
