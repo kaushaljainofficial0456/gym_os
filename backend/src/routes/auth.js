@@ -3,7 +3,7 @@ import { brandingForOrg } from '../services/branding.js';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { OAuth2Client } from 'google-auth-library';
-import { hashPassword, verifyPassword, verifyLoginPassword, needsRehash, signToken, setAuthCookie, clearAuthCookie, requireAuth } from '../auth.js';
+import { hashPassword, verifyPassword, verifyLoginPassword, needsRehash, signToken, setAuthCookie, clearAuthCookie, requireAuth, reissueToken, invalidateUserActive, isMissingColumnError } from '../auth.js';
 import { rateLimit, getRateLimitStore } from '../rateLimit.js';
 import { validate } from '../validate.js';
 import { id, now } from '../ids.js';
@@ -117,6 +117,28 @@ export const TOKEN_ROLES_FROM_MEMBERSHIP = new Set(['GYM_OWNER', 'MANAGER', 'STA
 
 function isUniqueViolation(e) {
   return e?.code === '23505' || /UNIQUE constraint|duplicate key/i.test(String(e?.message || ''));
+}
+
+/**
+ * Store a password the user chose (change or reset) and stamp
+ * users.password_changed_at, which requireAuth uses to refuse every token
+ * issued before it (SEC-02). Not for the login-time rehash, which keeps
+ * the same password and must not sign anyone out.
+ * Returns true when the stamp was stored; false on a database that does
+ * not have the column yet, where the password still changes and sessions
+ * are simply not revoked (the behaviour before this column existed).
+ */
+export async function storeNewPassword(db, userId, passwordHash) {
+  let stamped = true;
+  try {
+    await db.run('UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?', [passwordHash, now(), userId]);
+  } catch (e) {
+    if (!isMissingColumnError(e)) throw e;
+    stamped = false;
+    await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, userId]);
+  }
+  invalidateUserActive(userId);
+  return stamped;
 }
 
 export default function authRoutes(db) {
@@ -794,18 +816,20 @@ export default function authRoutes(db) {
       // out, so one mistyped password threw the member back to the login page.
       return res.status(403).json({ error: 'Current password is incorrect' });
     }
-    await db.run('UPDATE users SET password_hash = ? WHERE id = ?',
-      [await hashPassword(req.body.new_password), user.id]);
-    // F-10: does NOT clear this session's own cookie (unlike
-    // /reset-password, which does) -- the caller just proved BOTH the
-    // old and new password from an already-authenticated session, so
-    // forcing an immediate re-login here would be a pure UX regression
-    // with no real security benefit for THIS device. Cross-device
-    // session revocation has the same residual-risk limitation noted on
-    // /reset-password above (stateless JWTs, no token-epoch mechanism
-    // yet) -- an attacker who already has a valid token for this
-    // account from another device keeps it until natural expiry.
-    res.json({ ok: true });
+    await storeNewPassword(db, user.id, await hashPassword(req.body.new_password));
+    // F-10 / SEC-02 (2026-12 audit): this device stays signed in -- the
+    // caller just proved both passwords from an authenticated session --
+    // but every OTHER session is signed out: requireAuth refuses tokens
+    // issued before users.password_changed_at. So this device gets a fresh
+    // token (same gym and role as the one it used) as a cookie, and in the
+    // body for Bearer clients (Android), which must swap it in or be signed
+    // out on their next request like every other device.
+    // A demo-session token is never re-minted: reissueToken would drop its
+    // `demo` claim (and requireAuth would refuse the result anyway).
+    if (req.user.demo) return res.json({ ok: true });
+    const token = reissueToken(req.user);
+    setAuthCookie(res, token);
+    res.json({ ok: true, token });
   });
 
   // ---- Phase 2: multi-gym identity ----
@@ -981,19 +1005,17 @@ export default function authRoutes(db) {
       };
       return res.status(422).json({ error: messages[result.reason] || 'This reset link is invalid.', reason: result.reason });
     }
-    await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [await hashPassword(req.body.newPassword), result.userId]);
+    await storeNewPassword(db, result.userId, await hashPassword(req.body.newPassword));
     // Clears THIS browser's own session cookie, if the reset happened to
     // be performed from an already-logged-in tab -- forces a fresh
-    // login with the new password on this device. Does NOT invalidate
-    // any OTHER device's still-live session/cookie: this app's JWTs are
-    // stateless with no server-side session store to revoke against, so
-    // true cross-device revocation on password change would need a
-    // per-user token-epoch check added to requireAuth's own hot path
-    // (which runs on nearly every request across the whole app) -- a
-    // real, load-tested performance-sensitive change in its own right,
-    // deliberately scoped OUT of this pass rather than bolted on
-    // untested. See the security verification report's F-10 section for
-    // this called out explicitly as a residual risk, not an oversight.
+    // login with the new password on this device. Every OTHER device is
+    // signed out too (SEC-02, 2026-12 audit): storeNewPassword stamps
+    // users.password_changed_at and requireAuth refuses any token issued
+    // before it. No extra query on the hot path -- the stamp rides on the
+    // same cached `active` lookup requireAuth already made (30 s TTL, so
+    // another warm instance honours the reset within 30 s). On a database
+    // without the column yet, the reset still works and revocation is
+    // simply not enforced (the previous behaviour).
     clearAuthCookie(res);
     res.json({ ok: true });
   });

@@ -302,6 +302,12 @@ const MIGRATIONS = [
   // --- Legal consent / Terms & Conditions ---
   ['users', 'terms_accepted_at', `terms_accepted_at TEXT`],
   ['users', 'terms_version', `terms_version TEXT`],
+  // --- SEC-02 session revocation (2026-12 system audit): requireAuth
+  // refuses tokens issued before this. Nullable, no backfill: NULL means
+  // "never changed", so every existing session stays valid when it lands.
+  // Code reads it with a fallback, so it is safe in either order, but
+  // db:check (schema.sql) will hold the deploy until it exists. ---
+  ['users', 'password_changed_at', `password_changed_at TEXT`],
   // --- Flexible Calorie Balance: CUSTOM strategy (user-chosen duration +
   // protein target) -- table already exists in production from the
   // feature's first migration, these two columns are additive to it ---

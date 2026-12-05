@@ -143,18 +143,67 @@ const BCRYPT_COST = 12;
 // cached read per request (same shape as the billing gate above) closes
 // that. Only an explicit active = 0 blocks: a missing row or a failed
 // lookup passes, like every other gate in requireAuth.
-const userActiveCache = new Map(); // userId -> { off: boolean, at: ms }
+//
+// The same cached read also carries users.password_changed_at (2026-12
+// system audit, SEC-02): a token issued before the password last changed is
+// refused, so changing or resetting a password signs out every OTHER
+// session within the cache TTL -- previously a stolen 7-day token outlived
+// the reset. On a database that has not had the column added yet, the read
+// falls back to `active` alone, so deactivation keeps working and nothing
+// is revoked (the old behaviour) until the migration lands.
+const userActiveCache = new Map(); // userId -> { off: boolean, changedAtMs: number|null, at: ms }
 const USER_ACTIVE_TTL_MS = 30_000;
-export async function isUserDeactivatedCached(db, userId) {
+let passwordChangedColumn = true; // flips off (and retries later) if the column is absent
+let passwordChangedRetryAt = 0;
+
+/** Postgres 42703 undefined_column, or SQLite's "no such column" /
+ *  "has no column named". Anything else is a real failure and is rethrown. */
+export function isMissingColumnError(e) {
+  return e?.code === '42703' || /no such column|has no column named/i.test(String(e?.message || ''));
+}
+
+export async function getUserSessionStateCached(db, userId) {
   const hit = userActiveCache.get(userId);
-  if (hit && Date.now() - hit.at < USER_ACTIVE_TTL_MS) return hit.off;
-  const row = await db.q1('SELECT active FROM users WHERE id = ?', [userId]);
+  if (hit && Date.now() - hit.at < USER_ACTIVE_TTL_MS) return hit;
+  let row;
+  if (passwordChangedColumn || Date.now() > passwordChangedRetryAt) {
+    try {
+      row = await db.q1('SELECT active, password_changed_at FROM users WHERE id = ?', [userId]);
+      passwordChangedColumn = true;
+    } catch (e) {
+      if (!isMissingColumnError(e)) throw e;
+      passwordChangedColumn = false;
+      passwordChangedRetryAt = Date.now() + 5 * 60_000;
+    }
+  }
+  if (row === undefined) row = await db.q1('SELECT active FROM users WHERE id = ?', [userId]);
   const off = !!row && (row.active === 0 || row.active === '0' || row.active === false);
+  const parsed = row?.password_changed_at ? Date.parse(row.password_changed_at) : NaN;
+  const state = { off, changedAtMs: Number.isFinite(parsed) ? parsed : null, at: Date.now() };
   if (userActiveCache.size > 5000) userActiveCache.clear();
-  userActiveCache.set(userId, { off, at: Date.now() });
-  return off;
+  userActiveCache.set(userId, state);
+  return state;
+}
+export async function isUserDeactivatedCached(db, userId) {
+  return (await getUserSessionStateCached(db, userId)).off;
 }
 export function invalidateUserActive(userId) { userActiveCache.delete(userId); }
+
+/** Was this token issued before the password last changed? JWT `iat` is in
+ *  whole seconds, so a token minted in the same second as the change (the
+ *  one change-password re-issues) counts as after it. */
+export function tokenPredatesPasswordChange(iat, changedAtMs) {
+  if (!changedAtMs || typeof iat !== 'number') return false;
+  return iat < Math.floor(changedAtMs / 1000);
+}
+
+/** A fresh token for the SAME session context (gym, role) -- used after a
+ *  password change so this device stays signed in while every older token
+ *  is refused. Never widens anything: the claims are copied from a token
+ *  requireAuth already verified. */
+export function reissueToken(claims) {
+  return signToken({ id: claims.sub, role: claims.role, org_id: claims.org, name: claims.name, email: claims.email });
+}
 
 export const hashPassword = (plain) => bcrypt.hash(plain, BCRYPT_COST);
 export const verifyPassword = (plain, hash) => bcrypt.compare(plain, hash);
@@ -406,12 +455,19 @@ export async function requireAuth(req, res, next) {
   // A switched-off account loses its open sessions on the next request,
   // not when its token happens to expire (see isUserDeactivatedCached).
   if (db && req.user.sub && !req.user.demo) {
-    try {
-      if (await isUserDeactivatedCached(db, req.user.sub)) {
-        clearAuthCookie(res);
-        return res.status(401).json({ error: 'This account is no longer active.' });
-      }
-    } catch { /* fail open, like the gates around it */ }
+    let state = null;
+    try { state = await getUserSessionStateCached(db, req.user.sub); }
+    catch { /* fail open, like the gates around it */ }
+    if (state?.off) {
+      clearAuthCookie(res);
+      return res.status(401).json({ error: 'This account is no longer active.' });
+    }
+    // Signed in before the password last changed: this session belongs to
+    // whoever had the old password. 401 so every client signs out cleanly.
+    if (state && tokenPredatesPasswordChange(req.user.iat, state.changedAtMs)) {
+      clearAuthCookie(res);
+      return res.status(401).json({ error: 'session_revoked', message: 'Your password was changed. Please sign in again.' });
+    }
   }
 
   // A SUSPENDED gym (SUPER_ADMIN console) blocks every org-scoped request
