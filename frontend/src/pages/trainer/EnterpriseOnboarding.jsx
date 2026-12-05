@@ -11,12 +11,18 @@
 // sign-in screens' stage and is drawn over the workspace (a portal to
 // <body>) rather than inside it: one question per screen, big targets,
 // the gym's answers building up behind the step bar.
+//
+// Every counted step opens with the same header row -- Back on the left
+// (left empty on step 1), "Step n of 6" on the right -- so the question
+// sits at the same height on every screen instead of dropping by a line
+// from step 2 on. Each step also opens scrolled to the top: the brand step
+// is long, and the plan step used to open part-way down the page.
 // ============================================================
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
-  Check, CircleOff, CreditCard, Dumbbell, Fingerprint, Flame, Layers3, Minus, NotebookPen,
+  ArrowLeft, Check, CircleOff, CreditCard, Dumbbell, Fingerprint, Flame, Layers3, Minus, NotebookPen,
   Plus, QrCode, ScanFace, Sparkles, Trophy, UserRound,
 } from 'lucide-react';
 import { api } from '../../api.js';
@@ -47,10 +53,29 @@ const BILLING_CYCLES = [['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['ha
 
 // The questions, the gym's own look, then the plan. Payment and "done" are
 // not counted as steps.
-const QUESTIONS = 4;
 const BRAND = 4;
 const PLAN = 5;
 const STEP_COUNT = 6;
+
+/** One header for every counted step. The row above the question is
+ *  always there, so the question does not move between steps. */
+function StepHead({ at, title, sub, onBack }) {
+  return (
+    <header className="auth-head">
+      <div className="auth-steprow">
+        {onBack && (
+          <button type="button" className="auth-back" onClick={onBack}>
+            <ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" />
+            Back
+          </button>
+        )}
+        <span className="auth-eyebrow">Step {at + 1} of {STEP_COUNT}</span>
+      </div>
+      <h1 className="auth-title">{title}</h1>
+      {sub && <p className="auth-sub">{sub}</p>}
+    </header>
+  );
+}
 
 function Tile({ label, icon: I, on, onClick }) {
   return (
@@ -85,6 +110,15 @@ function Stepper({ label, value, min, onChange }) {
 
 const inr = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
 
+// "₹12,000 /year", not "/365d".
+function per(days) {
+  const d = Number(days);
+  if (d >= 360 && d <= 366) return 'year';
+  if (d >= 28 && d <= 31) return 'month';
+  if (d > 31 && d % 30 === 0) return `${d / 30} months`;
+  return `${d} days`;
+}
+
 export default function EnterpriseOnboarding() {
   const nav = useNavigate();
   const { user } = useAuth();
@@ -101,6 +135,9 @@ export default function EnterpriseOnboarding() {
   });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
+  // The overlay is the page's scroller. A new step starts at the top.
+  const overlayRef = useRef(null);
+  useEffect(() => { if (overlayRef.current) overlayRef.current.scrollTop = 0; }, [step]);
 
   const packages = useFetch(() => api('/enterprise/packages'));
   const [capacity, setCapacity] = useState(75);
@@ -243,7 +280,7 @@ export default function EnterpriseOnboarding() {
         <Steps count={STEP_COUNT} at={s} />
         {s === 0 && (
           <>
-            <AuthTitle eyebrow={`Step 1 of ${STEP_COUNT}`} title="What kind of gym is it?" />
+            <StepHead at={0} title="What kind of gym is it?" />
             <div className="auth-tiles">
               {GYM_TYPES.map(([v, l, I]) => <Tile key={v} label={l} icon={I} on={form.gymType === v} onClick={() => set({ gymType: v })} />)}
             </div>
@@ -252,7 +289,7 @@ export default function EnterpriseOnboarding() {
         )}
         {s === 1 && (
           <>
-            <AuthTitle eyebrow={`Step 2 of ${STEP_COUNT}`} title="How big is it?" onBack={back} />
+            <StepHead at={1} title="How big is your gym?" onBack={back} />
             <div className="auth-label mb-3">Clients</div>
             <div className="auth-chips">
               {CLIENT_RANGES.map((r) => <Chip key={r} label={r} on={form.clientCountRange === r} onClick={() => set({ clientCountRange: r })} />)}
@@ -266,7 +303,7 @@ export default function EnterpriseOnboarding() {
         )}
         {s === 2 && (
           <>
-            <AuthTitle eyebrow={`Step 3 of ${STEP_COUNT}`} title="How do members check in today?" sub="Pick all that apply." onBack={back} />
+            <StepHead at={2} title="How do members check in today?" sub="Pick all that apply." onBack={back} />
             <div className="auth-tiles">
               {ACCESS_OPTIONS.map(([k, l, I]) => (
                 <Tile key={k} label={l} icon={I} on={!!form.access[k]}
@@ -278,7 +315,7 @@ export default function EnterpriseOnboarding() {
         )}
         {s === 3 && (
           <>
-            <AuthTitle eyebrow={`Step 4 of ${STEP_COUNT}`} title="What do you offer?" onBack={back} />
+            <StepHead at={3} title="What do you offer?" sub="Pick all that apply." onBack={back} />
             <div className="auth-chips">
               {OFFERS.map(([k, l]) => (
                 <Chip key={k} label={l} on={!!form.offers[k]}
@@ -295,7 +332,7 @@ export default function EnterpriseOnboarding() {
         )}
         {s === BRAND && (
           <>
-            <AuthTitle eyebrow={`Step 5 of ${STEP_COUNT}`} title="Make it yours"
+            <StepHead at={BRAND} title="Make it yours"
               sub="Your gym’s colours. Your members, trainers and you will see the app in them, with your gym’s name on top." onBack={back} />
             <BrandStudio initial={brand} gymName={user?.orgName} saveLabel="Save and continue"
               onSaved={() => go(PLAN)} onSkip={() => go(PLAN)} />
@@ -303,7 +340,7 @@ export default function EnterpriseOnboarding() {
         )}
         {s === PLAN && (
           <>
-            <AuthTitle eyebrow={`Step 6 of ${STEP_COUNT}`} title="Choose your plan" sub="Priced by how many clients you coach." onBack={back} />
+            <StepHead at={PLAN} title="Choose your plan" sub="Priced by how many clients you coach." onBack={back} />
             {packages.loading ? <div className="py-10 grid place-items-center"><Spinner /></div> : packages.error ? (
               // Without this the plan list simply rendered empty, leaving an
               // owner mid-setup with nothing to choose and no reason why.
@@ -315,12 +352,12 @@ export default function EnterpriseOnboarding() {
                     <button key={p.id} type="button" className="auth-plan" aria-pressed={Number(capacity) === p.client_capacity}
                       onClick={() => setCapacity(p.client_capacity)}>
                       <span className="auth-plan__cap">{p.client_capacity} clients</span>
-                      <span className="auth-plan__price">{inr(p.price)}<small>/{p.duration_days}d</small></span>
+                      <span className="auth-plan__price">{inr(p.price)}<small>/{per(p.duration_days)}</small></span>
                     </button>
                   ))}
                 </div>
                 <label className="auth-custom">
-                  <span className="auth-label">Or a custom capacity</span>
+                  <span className="auth-label">Or enter your own client count</span>
                   <input type="number" min={1} inputMode="numeric" className="input auth-input" value={capacity}
                     onChange={(e) => setCapacity(e.target.value)} />
                 </label>
@@ -365,7 +402,7 @@ export default function EnterpriseOnboarding() {
   }
 
   return createPortal(
-    <div className="auth-overlay">
+    <div className="auth-overlay" ref={overlayRef}>
       <AuthShell variant="compact" headline={HEADLINE} showcase="owner">
         <div key={String(step)} className="auth-view" data-dir={dir}>{body}</div>
       </AuthShell>
