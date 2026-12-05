@@ -87,7 +87,8 @@ export default function brandingRoutes(db) {
         else {
           const parsed = parseLogo(req.body.logo);
           if (parsed.error) return res.status(422).json({ error: parsed.error });
-          patch.logo = req.body.logo;
+          // Stored under the type its bytes are, whatever it was labelled.
+          patch.logo = `data:${parsed.mime};base64,${parsed.bytes.toString('base64')}`;
         }
       }
 

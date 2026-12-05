@@ -36,6 +36,7 @@ import {
 import { validateFoodRecord } from '../services/foodValidation.js';
 import { validate, schemas } from '../validate.js';
 import { rateLimit } from '../rateLimit.js';
+import { sniffBase64Image } from '../imageSniff.js';
 import {
   estimateFoodAI, isFoodAIAvailable, recomputeAdjustedComponents,
   resolveUncertainty, deriveConfidence,
@@ -258,8 +259,13 @@ export default function meRoutes(db) {
     if (!AVATAR_MIME[m[1].toLowerCase()]) return res.status(400).json({ error: 'Only PNG, JPEG, or WebP images are supported' });
     const bytes = Buffer.byteLength(m[2], 'base64');
     if (bytes > AVATAR_MAX_BYTES) return res.status(413).json({ error: 'Image too large (max 1 MB)' });
-    await db.run('UPDATE users SET avatar = ? WHERE id = ?', [image, req.user.sub]);
-    res.json({ avatar: image });
+    // The bytes decide the type, not the label (see imageSniff.js); the
+    // stored data URL carries the real type.
+    const real = sniffBase64Image(m[2]);
+    if (!real || !AVATAR_MIME[real]) return res.status(400).json({ error: 'Only PNG, JPEG, or WebP images are supported' });
+    const avatar = `data:${real};base64,${m[2]}`;
+    await db.run('UPDATE users SET avatar = ? WHERE id = ?', [avatar, req.user.sub]);
+    res.json({ avatar });
   });
 
   r.delete('/avatar', async (req, res) => {

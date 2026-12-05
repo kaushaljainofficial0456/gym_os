@@ -19,6 +19,7 @@
 // brand_updated_at so the image can be cached for a year and still change
 // the moment the owner uploads a new one.
 // ============================================================
+import { sniffImageType } from '../imageSniff.js';
 
 export const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -52,7 +53,12 @@ export function parseLogo(dataUrl) {
   if (!LOGO_MIME.includes(mime)) return { error: 'The logo must be a PNG, JPEG or WebP image' };
   const bytes = Buffer.from(m[2], 'base64');
   if (bytes.length > LOGO_MAX_BYTES) return { error: 'That logo is too large (300 kB at most)' };
-  return { mime, bytes };
+  // The bytes decide the type, not the label (see imageSniff.js). Also
+  // applies when a stored logo is served: one that is not an image is not
+  // served at all.
+  const real = sniffImageType(bytes);
+  if (!real || !LOGO_MIME.includes(real)) return { error: 'The logo must be a PNG, JPEG or WebP image' };
+  return { mime: real, bytes };
 }
 
 const BRAND_SELECT = `
