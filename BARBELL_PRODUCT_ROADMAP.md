@@ -11,7 +11,7 @@ it matters · solution · files · risk · dependencies · testing · impact.
 - **Solution:** strict key grammar before authorisation (`backend/src/routes/uploads.js`).
 - **Testing:** `routeTable.test.js` (raw HTTP, fails on old code). **Impact:** closes a cross-member, cross-gym photo leak.
 
-### FN-01 Managers/staff can use access control — **Done, awaiting approval A-02** (`735de75`)
+### FN-01 Managers/staff can use access control — **Done, approved A-02** (`735de75`)
 - **Problem:** route order sent them to the owner console's 403. **Solution:** mount order. **Risk:** low; widens access exactly to the documented matrix.
 
 ### PERF-01 Index per-member lookups — **Done; production migration awaiting A-01** (`91e6bfa`)
@@ -19,15 +19,15 @@ it matters · solution · files · risk · dependencies · testing · impact.
 - **Files:** `database/schema.sql`, `database/migrations/2026-12-05_hot_path_indexes.sql`.
 - **Risk:** low (`CONCURRENTLY`, `IF NOT EXISTS`, droppable). **Impact:** profile/thread/badge latency flat at any scale.
 
-### SEC-05 Shared rate-limit store — **Visibility done (`03cb791`); connecting Upstash is the owner's step (A-04)**
+### SEC-05 Shared rate-limit store — **Visibility done (`03cb791`), hardened (`78cb68e`); connecting Upstash is the owner's step (A-04)**
 - **Problem:** limits (incl. login lockout) are per serverless instance (`rateLimit.js:61`).
-- **Solution:** set Upstash/Vercel KV env vars (code exists); expose the active store in founder system health (`services/platform/systemHealth.js`).
-- **Risk:** low; fail-open on store outage is already implemented. **Testing:** existing `upstashRateLimitStore.test.js`; add a health-field test. **Impact:** lifts the security launch gate's main blocker.
+- **Solution:** connect Upstash in ap-southeast-1 (either `UPSTASH_REDIS_REST_*` or Vercel's `KV_REST_API_*` variables); System Health shows the store, the variables used and a live check (`services/platform/systemHealth.js`).
+- **Risk:** low; fail-open on store outage, now counted and shown. **Testing:** `upstashRateLimitStore.test.js`, `rateLimitHealth.test.js`, `rateLimitStoreReadiness.test.js`. **Impact:** lifts the security launch gate's main blocker.
 
-### SEC-02 Revoke sessions on password change/reset — **Done, awaiting approval A-05** (`9d9051e`)
+### SEC-02 Revoke sessions on password change/reset — **Done, approved A-05** (`9d9051e`)
 - **Problem:** 7-day JWTs survive a password reset on other devices.
-- **Solution:** `users.password_changed_at`; `getUserSessionStateCached` (`backend/src/auth.js`) reads it in the same cached query as `active` (fallback when the column is absent so an unmigrated DB keeps working); reject `iat` earlier than it; `change-password` re-issues this device's cookie and returns the token for Android.
-- **Files:** `auth.js`, `routes/auth.js`, `scripts/init-db.js`, `database/schema.sql`, `database/migrations/2026-12-05_users_password_changed_at.sql` (not applied), `test/sessionRevocation.test.js`. **Risk:** medium (signs users out elsewhere by design; Android must read the new token). **Dependency:** migration before deploy (`db:check`). **Impact:** a reset actually locks an attacker out (within the 30 s cache TTL).
+- **Solution:** `users.password_changed_at`; `getUserSessionStateCached` (`backend/src/auth.js`) reads it in the same cached query as `active` (fallback when the column is absent so an unmigrated DB keeps working); reject `iat` earlier than it; `change-password` re-issues this device's cookie (web, and the Android app's WebView) and returns the token for any Bearer client.
+- **Files:** `auth.js`, `routes/auth.js`, `scripts/init-db.js`, `database/schema.sql`, `database/migrations/2026-12-05_users_password_changed_at.sql` (not applied), `test/sessionRevocation.test.js`. **Risk:** medium (signs users out elsewhere by design; the Android app uses the cookie, so it needs no change). **Dependency:** migration before deploy (`db:check`). **Impact:** a reset actually locks an attacker out (within the 30 s cache TTL).
 
 ### OPS-01 Scheduler confirmation — **Blocked A-10**
 - **Problem:** no `crons` in `vercel.json`; follow-ups and access sweeps depend on an external caller. **Solution:** Vercel Cron (Pro) or GitHub Actions schedule; alert already exists (`consoleFollowups.js:123`).
@@ -85,8 +85,9 @@ WHOOP/Garmin own the device but not the gym relationship.
 
 ## Sequencing
 
-1. Apply A-01 and A-05's migrations, connect Upstash (A-04), then push, review
-   and merge this branch (A-02, A-03, A-05, A-06, A-07 approved) (week 1).
+1. Follow BARBELL_DEPLOYMENT_CHECKLIST.md: migrations (A-01, A-05, AI
+   Communication), Upstash (A-04), then push, merge with `main` (Manager
+   Portal), review and merge (A-02, A-03, A-05, A-06, A-07 approved) (week 1).
 2. Confirm OPS-01 (week 1–2).
 3. OBS-01, TEST-01, DX-01 (week 2–3) — they make everything after safer.
 4. PERF-02/03, COST-01/02 before scaling AI Communication past pilot gyms.

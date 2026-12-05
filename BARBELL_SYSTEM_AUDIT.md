@@ -8,7 +8,8 @@ deployed or applied to any database.
 
 Companion documents: BARBELL_ARCHITECTURE.md · BARBELL_SECURITY_AUDIT.md ·
 BARBELL_PERFORMANCE_AUDIT.md · BARBELL_PRODUCT_ROADMAP.md ·
-BARBELL_TECHNICAL_DEBT.md · BARBELL_CHANGELOG.md · BARBELL_PENDING_APPROVALS.md.
+BARBELL_TECHNICAL_DEBT.md · BARBELL_CHANGELOG.md · BARBELL_PENDING_APPROVALS.md ·
+BARBELL_DEPLOYMENT_CHECKLIST.md (production readiness review, 2026-12-06).
 
 ## 1. Executive summary
 
@@ -67,7 +68,10 @@ Full detail, evidence and status in the linked documents.
 | SEC-01 | P1 | Security | Private photo path traversal via `..` | **Fixed** `735de75` |
 | FN-01 | P1 | Authorisation | Managers/staff 403 on access control (mount order) | **Fixed** `735de75`, approval A-02 |
 | PERF-01 | P1 | Database | 7 per-member lookups were full scans | **Fixed in schema** `91e6bfa`; prod migration A-01 |
-| SEC-05 | P1 | Security | Rate limits per instance (no shared store configured) | Visibility built `03cb791`; connect Upstash — owner (A-04) |
+| SEC-05 | P1 | Security | Rate limits per instance (no shared store configured) | Visibility built `03cb791`, hardened `78cb68e`; connect Upstash — owner (A-04) |
+| SEC-16/17 | P2 | Security | Upstash from Vercel's dashboard not read; broken store disabled limits silently | **Fixed** `78cb68e` |
+| SEC-18 | P3 | Privacy | IPs and emails in rate-limit keys (third-party store) | **Fixed** `78cb68e` |
+| SEC-19 | P2 | Security | Manager Portal (on `main`) invite bypasses password rule and revocation stamp | Open — fix at merge |
 | SEC-02 | P1 | Security | No session revocation on password change/reset | **Fixed** `9d9051e` (approved A-05); migration before deploy — owner |
 | SEC-09 | P1 | Tenancy | RLS only inside `db.tx()` | Open — separate project A-09 |
 | OPS-01 | P1 | Reliability | Scheduled jobs depend on an unconfirmed external cron | Blocked — A-10 |
@@ -130,18 +134,18 @@ BARBELL_PERFORMANCE_AUDIT.md §5. Consent/opt-out exist; DND scrub does not.
 
 | State | Items |
 |---|---|
-| **Implemented + tested** | SEC-01, FN-01, PERF-01 (schema), SEC-02, SEC-03, SEC-04, SEC-06, SEC-07, SEC-05 visibility, OPS-02 |
+| **Implemented + tested** | SEC-01, FN-01, PERF-01 (schema), SEC-02, SEC-03, SEC-04, SEC-06, SEC-07, SEC-05 visibility, SEC-16, SEC-17, SEC-18, OPS-02 |
 | **Verified** (failing test before, passing after) | SEC-01, FN-01 (`routeTable.test.js` run against the old `index.js`); SEC-02 (`sessionRevocation.test.js` run against the old auth code); PERF-01 (plans + benchmark) |
 | **Approved** (2026-12-05, "DO WHAT IS BEST") | A-02, A-03, A-05 kept; A-04 (visibility), A-06, A-07 built; A-08 investigated, not changed |
 | **Prepared, not executed — owner's step** | `database/migrations/2026-12-05_hot_path_indexes.sql` (A-01); `database/migrations/2026-12-05_users_password_changed_at.sql` (A-05, before deploy); connecting Upstash (A-04) |
 | **Decision needed** | A-09 (separate project) |
-| **Blocked** | A-10 (cron account), A-11 (push/PR is a red action; needs an explicit go-ahead) |
+| **Blocked** | A-10 (cron account), A-11 (push/PR is a red action; needs an explicit go-ahead; branch is 6 commits behind `origin/main`) |
 
 ## 9. Validation (latest run, on `eng/barbell-system-audit`)
 
 | Check | Command | Result |
 |---|---|---|
-| Backend tests | `cd backend && node --test` | 2,265 tests · 2,250 pass · 15 skipped · 0 fail (50 s), after `03cb791` |
+| Backend tests | `cd backend && node --test` | 2,274 tests · 2,257 pass · 15 skipped · 2 fail (53 s), after `78cb68e`. The 2 are date-dependent AI Communication tests that fail on Sundays (TD-16; code unchanged since `f419477`). Previous run, 2026-12-05: 2,265 · 2,250 · 15 · 0 |
 | Frontend tests | `cd frontend && npx vitest run` | 30 files · 293 / 293 pass |
 | Frontend build | `cd frontend && npx vite build` | success (three.js chunk > 500 kB warning, pre-existing, lazy) |
 | Bundle budget | `node frontend/scripts/check-bundle.mjs` | all budgets met (initial JS 93.0 / 95 kB; CSS 20.7 / 21 kB) |

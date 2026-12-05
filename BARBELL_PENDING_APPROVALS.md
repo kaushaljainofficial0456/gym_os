@@ -28,12 +28,16 @@ treated as approved by that answer.
 | A-08 | What a switched-gym MANAGER/STAFF token should carry | Product / auth model | Low | **Not changed** — investigation did not back option (a); reasons below |
 | A-09 | Database-level tenant isolation (RLS on every query) | Architecture, separate project | High | Decision (not started, by your instruction) |
 | A-10 | Confirm the scheduler (cron) that drives follow-ups and access jobs | Infrastructure | Low | Blocked (needs your Vercel/cron account) |
-| A-11 | Push the branch and open a PR | Red: GitHub | — | Waiting for an explicit go-ahead |
+| A-11 | Push the branch and open a PR | Red: GitHub | Medium | Waiting for an explicit go-ahead — the branch is 6 commits behind `origin/main` and carries AI Communication 2.0 (see below) |
 
-**Your steps, in order, when you want this live:** (1) apply A-01's index
-migration; (2) apply A-05's column migration; (3) optionally connect Upstash
-(A-04); (4) say "push" for A-11; (5) review and merge the PR; (6) deploy.
-`db:check` will refuse the deploy until step 2 is done.
+**Your steps, in order, when you want this live** (full checklist with
+commands and checks: BARBELL_DEPLOYMENT_CHECKLIST.md, 2026-12-06 production
+review): (0) Neon backup branch; (1) A-01's index migration; (2) A-05's column
+migration; (3) the AI Communication migration (`../ai-communication-migration.sql`),
+because this branch contains AI Communication 2.0; (4) connect Upstash (A-04);
+(5) say "push" for A-11; (6) merge `main` into the PR (Manager Portal) and fix
+the three points listed in the checklist §1; (7) review and merge; (8) deploy.
+`db:check` will refuse the deploy until steps 2 and 3 are done.
 
 ---
 
@@ -46,7 +50,9 @@ migration; (2) apply A-05's column migration; (3) optionally connect Upstash
   visit count 43 ms → 5 µs at 50,000 members (BARBELL_PERFORMANCE_AUDIT.md §2).
 - **How:** `psql "$PG_ADMIN_URL" -f database/migrations/2026-12-05_hot_path_indexes.sql`
   with autocommit on (no `BEGIN`), as the admin role. `CONCURRENTLY` does not
-  block writes. Apply **before** any `init-db` run so `schema.sql`'s plain
+  block writes. A tool that sends the file as one batch (the Neon SQL
+  Editor) runs it as one transaction and Postgres refuses; there, run the
+  seven statements one at a time. Apply **before** any `init-db` run so `schema.sql`'s plain
   `CREATE INDEX IF NOT EXISTS` is a no-op there.
 - **Check afterwards:** `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`
   must return nothing.
@@ -87,10 +93,18 @@ migration; (2) apply A-05's column migration; (3) optionally connect Upstash
   production counts them per instance in memory
   (`backend/src/services/platform/systemHealth.js` `rateLimitHealth`,
   `admin/src/pages/SystemHealth.jsx`). Test: `backend/test/rateLimitHealth.test.js`.
-- **Still your step:** add Vercel KV / Upstash to the Vercel project (sets the
-  two env vars). Nothing was connected. The new per-account slow-down (A-06)
+- **Hardened in the production review (`78cb68e`):** either variable pair
+  works — `UPSTASH_REDIS_REST_URL/_TOKEN`, or `KV_REST_API_URL/_TOKEN`, which
+  is what Vercel's Upstash integration injects (before, only the first pair
+  was read, so connecting from the Vercel dashboard could have changed
+  nothing). System Health now shows the variables in use, a live check with
+  latency, store errors, and the reason a configuration was ignored. Keys
+  are hashed, so no email address or IP is stored at Upstash.
+- **Still your step:** connect an Upstash Redis database in **ap-southeast-1**
+  to the API project, for Production (not Preview, or a separate database
+  for Preview), and redeploy. Nothing was connected. The new per-account slow-down (A-06)
   uses the same store, so it becomes shared across instances at the same time.
-- **Before:** unless `UPSTASH_REDIS_REST_URL` / `_TOKEN` are set, every limit
+- **Before:** unless one of those pairs is set, every limit
   (login lockout included) is per serverless instance (`backend/src/rateLimit.js:61`,
   `backend/src/index.js:104`). Under concurrent load the effective ceiling is
   limit × instances. The September quality audit kept the security launch gate
@@ -124,7 +138,9 @@ migration; (2) apply A-05's column migration; (3) optionally connect Upstash
     tests fail on the previous code and pass now (verified).
 - **Prepared, not applied:** `database/migrations/2026-12-05_users_password_changed_at.sql`
   (`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TEXT;`,
-  metadata-only in Postgres 11+), or `npm run db:init`.
+  metadata-only in Postgres 11+). Use `psql -f`: `npm run db:init` also
+  applies everything else pending, including A-01's indexes the blocking
+  way if A-01 has not been applied (BARBELL_DEPLOYMENT_CHECKLIST.md §2).
 - **What changes for people:** after a password change or reset, every other
   device is signed out within 30 s (the cache TTL per warm instance). Nobody
   is signed out by the migration itself (NULL = never changed).
@@ -233,6 +249,21 @@ account; please confirm one exists before switching AI Communication on.
 ## A-11 — Push and PR
 
 The branch is local only. On your go-ahead: push `eng/barbell-system-audit`
-and open a PR into `main`. Note it sits on top of `feat/ai-communication-complete`
-(`f419477`), which is itself unpushed and unmerged — so the PR would carry
-that work too unless it is merged first.
+and open a PR into `main`. What that involves (production review, 2026-12-06;
+detail in BARBELL_DEPLOYMENT_CHECKLIST.md §5):
+
+- **It carries AI Communication 2.0.** The branch sits on
+  `feat/ai-communication-complete` (`f419477`, 6 commits, unpushed and
+  unreviewed), so the PR is ~104 files / +12,400 lines, not just the audit.
+- **`main` has moved.** `origin/main` has 6 commits this branch lacks
+  (onboarding/dashboard clean-ups, the Manager Portal). Deploying this branch
+  directly would remove them; it must go through a PR. A trial merge shows
+  one conflict (imports in `backend/scripts/init-db.js`) and three Manager
+  Portal points to fix at merge time.
+- **Security:** pushing publishes the code to GitHub and normally triggers a
+  Vercel **Preview** build. If `DATABASE_URL` is also scoped to Preview, that
+  preview runs new code against the production database (`db:check` blocks
+  it until the migrations exist; after that it would not). Check the Preview
+  scope first.
+- **Why approval:** it is the first step that leaves this machine and is a
+  red action by your rules.

@@ -7,6 +7,46 @@ States: **Implemented + tested** (code and tests on the branch, suite green) ·
 **Prepared, not executed** (file ready, nothing applied) · **Awaiting approval**
 (see BARBELL_PENDING_APPROVALS.md).
 
+## 2026-12-06 — production readiness review (same branch, local only)
+
+Review of every outstanding item before go-live; full report and deployment
+checklist in BARBELL_DEPLOYMENT_CHECKLIST.md. Nothing was pushed, merged,
+deployed or applied; no environment variable was changed.
+
+### `78cb68e` fix(rate-limits): production readiness of the shared store — Implemented + tested
+- `backend/src/upstashRateLimitStore.js`: `upstashEnvConfig()` reads
+  `UPSTASH_REDIS_REST_URL/_TOKEN` or `KV_REST_API_URL/_TOKEN` (what Vercel's
+  Upstash integration injects); never the read-only token, a `redis://` URL
+  or a mixed pair. `get/set/delete/increment` throw on a failed command inside
+  an HTTP-200 pipeline reply (read-only token: `NOPERM`), which used to be
+  ignored (SEC-16, SEC-17).
+- `backend/src/rateLimit.js`: store errors counted (`noteRateLimitStoreError`,
+  short class only); limiter keys hashed (SEC-18).
+- `backend/src/routes/auth.js`, `loginThrottle.js`: fail-open paths counted;
+  email+IP lockout key hashed.
+- `backend/src/services/platform/systemHealth.js`, `admin/src/pages/SystemHealth.jsx`:
+  variables in use, live write probe with latency, store errors, one warning
+  for the worst problem.
+- `backend/src/index.js`: boot log names the variables, or warns in production.
+- Tests: `backend/test/rateLimitStoreReadiness.test.js` (9). The privacy test
+  fails on the previous keys and passes now (verified).
+  `rateLimitHealth.test.js` checks the same fields on the extended result.
+
+### Docs and migration headers (this commit)
+- `BARBELL_DEPLOYMENT_CHECKLIST.md` (new): migration order, behaviour when
+  applied independently, Upstash, checklist, A-11, PostgreSQL tests, readiness
+  report.
+- Migration headers: A-01 must run one statement at a time (not as one batch)
+  and before any `db:init`; A-05 should be applied with `psql -f`, not
+  `db:init`. Statuses corrected across the documents (approved items no longer
+  shown as awaiting approval; Android uses the cookie, not a Bearer token).
+
+### Findings recorded, not changed here
+- `origin/main` is 6 commits ahead (Manager Portal); trial merge: one conflict.
+- Manager Portal invite acceptance bypasses A-07 and the SEC-02 stamp (SEC-19).
+- Two AI Communication tests fail on Sundays (TD-16); the coupons PostgreSQL
+  test runs in no CI job (TD-17).
+
 ## 2026-12-05 — branch `eng/barbell-system-audit` (from `f419477`, local only)
 
 ### Approval round (A-01 … A-11)
@@ -57,7 +97,7 @@ No Bearer token is stored anywhere (checked on the Android branches with
   fixtures in `accountRecovery.test.js` and `bodyWeight.test.js` updated to
   passwords that meet the rule (assertions unchanged).
 
-### `9d9051e` fix(auth): revoke other sessions on password change/reset — Implemented + tested, **awaiting approval (A-05)**; migration **prepared, not executed**
+### `9d9051e` fix(auth): revoke other sessions on password change/reset — Implemented + tested, **approved (A-05)**; migration **prepared, not executed**
 - `database/schema.sql`, `backend/scripts/init-db.js`: `users.password_changed_at`
   (nullable, no backfill).
 - `backend/src/auth.js`: `getUserSessionStateCached` reads `active` and the
@@ -80,7 +120,7 @@ No Bearer token is stored anywhere (checked on the Android branches with
 - Verified locally: `vite build` in `admin/` succeeds. The workflow itself has
   not run (CI triggers on PRs / pushes to main; nothing is pushed).
 
-### `4ff450f` fix(auth): login timing oracle; switch-gym platform role — Implemented + tested, **awaiting approval (A-03)**
+### `4ff450f` fix(auth): login timing oracle; switch-gym platform role — Implemented + tested, **approved (A-03)**
 - `backend/src/auth.js`: `verifyLoginPassword()` and `TIMING_DUMMY_HASH` — an
   unknown email spends one bcrypt comparison, like a wrong password.
 - `backend/src/routes/auth.js`: `/login` uses it; `/switch-gym` refuses a
@@ -97,7 +137,7 @@ No Bearer token is stored anywhere (checked on the Android branches with
 - Tests: `backend/test/hotPathIndexes.test.js` (2) — query plans use the
   indexes; migration and schema stay in sync.
 
-### `735de75` fix(security): uploads dot-segment bypass; access routes unreachable — Implemented + tested; access part **awaiting approval (A-02)**
+### `735de75` fix(security): uploads dot-segment bypass; access routes unreachable — Implemented + tested; access part **approved (A-02)**
 - `backend/src/routes/uploads.js` (new): strict key parsing before the
   ownership check; the handler moved out of `index.js` unchanged otherwise.
 - `backend/src/index.js`: access routes mounted before `/api/admin`;
@@ -109,7 +149,7 @@ No Bearer token is stored anywhere (checked on the Android branches with
 ### Validation after all commits
 | Check | Result |
 |---|---|
-| Backend `node --test` | 2,265 tests: 2,250 pass, 15 skipped, 0 fail after `03cb791` (2,244 / 2,229 after `9d9051e`; baseline 2,223 / 2,208 / 15 / 0) |
+| Backend `node --test` | 2,274 tests: 2,257 pass, 15 skipped, 2 fail after `78cb68e` (2026-12-06, a Sunday: the two date-dependent AI Communication tests, TD-16; 0 fail on 2026-12-05). 2,265 / 2,250 / 15 / 0 after `03cb791` (2,244 / 2,229 after `9d9051e`; baseline 2,223 / 2,208 / 15 / 0) |
 | Frontend `vitest run` | 293 / 293 pass after `34b61d9` (291 before) |
 | Frontend `vite build` + `check:bundle` | builds; all budgets met (initial JS 93.0 / 95 kB) |
 | Admin `vite build` | builds |

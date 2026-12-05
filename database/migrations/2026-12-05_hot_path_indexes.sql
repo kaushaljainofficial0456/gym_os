@@ -39,7 +39,24 @@
 -- blocking writes, and cannot run inside a transaction -- run this file with
 -- autocommit on (psql's default), NOT wrapped in BEGIN/COMMIT, as the admin
 -- role (PG_ADMIN_URL), never the runtime role. IF NOT EXISTS makes a re-run
--- harmless. If a CONCURRENTLY build is interrupted it can leave an INVALID
+-- harmless.
+--   psql "$ADMIN_DATABASE_URL" -f database/migrations/2026-12-05_hot_path_indexes.sql
+-- psql sends each statement on its own. A tool that sends the whole file
+-- as one batch (one query string) runs it as a single implicit transaction,
+-- and Postgres refuses with "CREATE INDEX CONCURRENTLY cannot run inside a
+-- transaction block" -- nothing is created; in that case (or in the Neon
+-- SQL Editor) run the seven statements one at a time.
+-- Apply this BEFORE any `npm run db:init` against production: db:init runs
+-- schema.sql, which carries the same seven indexes without CONCURRENTLY.
+-- (2026-12 production review; full order in BARBELL_DEPLOYMENT_CHECKLIST.md.)
+--
+-- After merging with main: main's Manager Portal (scripts/lib/
+-- managerPortalSchema.js) creates idx_payments_client with this exact name
+-- and definition, so whichever runs first wins and the other is a no-op.
+-- It also adds idx_subs_client ON subscriptions(client_id, start_date),
+-- which overlaps idx_subscriptions_client (client_id, end_date) below:
+-- either serves the per-member lookup; keeping both costs one extra index
+-- write per subscription INSERT/UPDATE. If a CONCURRENTLY build is interrupted it can leave an INVALID
 -- index: check with
 --   SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;
 -- and DROP INDEX CONCURRENTLY that one before re-running.
