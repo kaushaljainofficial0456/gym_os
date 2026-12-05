@@ -33,7 +33,7 @@
 // store outage must not stop everyone signing in.
 // ============================================================
 import crypto from 'node:crypto';
-import { getRateLimitStore } from './rateLimit.js';
+import { getRateLimitStore, noteRateLimitStoreError } from './rateLimit.js';
 
 // Mutable only so tests can shorten the delays; production never changes it.
 export const ACCOUNT_THROTTLE = {
@@ -121,6 +121,7 @@ export async function accountLoginGate(email) {
     return { ok: true, ticket: { count: n } };
   } catch (e) {
     console.error('[auth] account login throttle store error, failing open:', e?.message || e);
+    noteRateLimitStoreError(e);
     return { ok: true, ticket: null };
   }
 }
@@ -135,6 +136,7 @@ export async function recordAccountFailure(email, ticket) {
     else if (ticket.count >= ACCOUNT_THROTTLE.threshold) await writeMarker(store, email, 0, now);
   } catch (e) {
     console.error('[auth] account login throttle store error (recording failure), failing open:', e?.message || e);
+    noteRateLimitStoreError(e);
   }
 }
 
@@ -146,6 +148,7 @@ export async function clearAccountThrottle(email) {
     await store.delete(slowKey(email));
   } catch (e) {
     console.error('[auth] account login throttle store error (clearing), non-fatal:', e?.message || e);
+    noteRateLimitStoreError(e);
   }
 }
 

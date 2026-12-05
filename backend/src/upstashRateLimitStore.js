@@ -6,11 +6,11 @@
 // plain fetch() over vendor SDKs, e.g. emailProvider.js/paymentProvider.js),
 // so adding this required zero new npm dependencies.
 //
-// UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN are the exact two
-// env vars Vercel's own "Vercel KV" integration sets automatically when
-// a project is connected to it (Vercel KV is Upstash-backed) -- so
-// enabling this in production is "add Vercel KV to the project" in the
-// dashboard, not a new vendor account or a code change.
+// Configured by UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN, or by
+// KV_REST_API_URL / KV_REST_API_TOKEN -- the names Vercel's Upstash
+// integration (formerly Vercel KV) injects; see upstashEnvConfig() below.
+// Enabling it in production is connecting an Upstash Redis database to the
+// Vercel project, not a code change.
 //
 // ATOMICITY: increment(key, ttlMs) is the one method rateLimit.js's
 // middleware actually needs for correctness under real concurrent
@@ -68,6 +68,10 @@ export class UpstashRedisStore {
       ['INCR', key],
       ['PEXPIRE', key, String(Math.max(1, Math.ceil(ttlMs))), 'NX'],
     ]);
+    // INCR's own failure (e.g. NOPERM) is an error. A PEXPIRE failure is
+    // left alone, as before: the count is still right, because the key
+    // itself names the window.
+    commandError(results?.slice?.(0, 1));
     const count = Number(results?.[0]?.result);
     if (!Number.isFinite(count)) throw new Error(`Upstash INCR returned a non-numeric result: ${JSON.stringify(results)}`);
     // resetAt is derived, not read from Redis -- see module header.
@@ -80,29 +84,88 @@ export class UpstashRedisStore {
   // rateLimit.js -- production code always takes the increment() path
   // above once this store is wired in, since typeof store.increment ===
   // 'function' is true for every instance of this class.
+  //
+  // A pipeline answers HTTP 200 even when a command inside it fails: the
+  // failure is an {error} entry in place of {result} (a read-only token's
+  // NOPERM, for one). These three used to ignore it, so with a read-only
+  // token the login lockout's set() silently stored nothing. They now
+  // throw, and every caller's existing fail-open catch logs and counts it
+  // (rateLimit.js noteRateLimitStoreError). Only the leading error code is
+  // kept in the message, never the rest of the reply.
   async get(key) {
     const results = await this._pipeline([['GET', key]]);
+    commandError(results);
     const raw = results?.[0]?.result;
     return raw ? JSON.parse(raw) : null;
   }
 
   async set(key, value, ttlMs) {
-    await this._pipeline([['SET', key, JSON.stringify(value), 'PX', String(Math.max(1, Math.ceil(ttlMs)))]]);
+    commandError(await this._pipeline([['SET', key, JSON.stringify(value), 'PX', String(Math.max(1, Math.ceil(ttlMs)))]]));
   }
 
   async delete(key) {
-    await this._pipeline([['DEL', key]]);
+    commandError(await this._pipeline([['DEL', key]]));
   }
 }
 
-/** Builds an UpstashRedisStore from UPSTASH_REDIS_REST_URL/_TOKEN if both
- *  are set; returns null otherwise (caller falls back to MemoryStore --
- *  see index.js's own call site). Never throws on missing config -- an
- *  unconfigured deployment must boot exactly as it did before this
- *  feature existed. */
+function commandError(results) {
+  const failed = Array.isArray(results) ? results.find((r) => r && r.error) : null;
+  if (!failed) return;
+  const code = String(failed.error).match(/^[A-Z][A-Z_]+/)?.[0] || 'ERR';
+  throw new Error(`Upstash command error ${code}`);
+}
+
+// ---- Which environment variables configure it (2026-12 production review) ----
+// Upstash's own names come first. Vercel's Upstash integration (the
+// Marketplace successor of Vercel KV) injects KV_REST_API_URL /
+// KV_REST_API_TOKEN instead, for compatibility with the old Vercel KV; the
+// official SDK's Redis.fromEnv() accepts either pair in this same order.
+// Reading only the first pair meant "connect Upstash in the Vercel
+// dashboard" could leave production silently on the per-instance memory
+// store. A pair is never mixed (one name from each), and the read-only
+// token (KV_REST_API_READ_ONLY_TOKEN) is never used: every limiter writes.
+const ENV_PAIRS = [
+  ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'],
+  ['KV_REST_API_URL', 'KV_REST_API_TOKEN'],
+];
+
+/**
+ * Reads the store's configuration from the environment.
+ *   { url, token, source, problem }
+ * source  -- 'UPSTASH_REDIS_REST_URL/UPSTASH_REDIS_REST_TOKEN' or
+ *            'KV_REST_API_URL/KV_REST_API_TOKEN' when a usable pair is set
+ * problem -- why a half-set or unusable configuration was ignored. Names
+ *            variables only; never contains a value.
+ */
+export function upstashEnvConfig(env = process.env) {
+  const problems = [];
+  for (const [urlName, tokenName] of ENV_PAIRS) {
+    const url = String(env[urlName] || '').trim();
+    const token = String(env[tokenName] || '').trim();
+    if (!url && !token) continue;
+    if (url && token) {
+      // The REST URL is https://. A redis:// or rediss:// URL (KV_URL /
+      // REDIS_URL, pasted into the wrong variable) cannot be fetched, and
+      // every limiter would fail open on every request.
+      if (/^https:\/\//i.test(url)) return { url, token, source: `${urlName}/${tokenName}`, problem: null };
+      problems.push(`${urlName} must be the https:// REST URL, not a redis:// connection string`);
+      continue;
+    }
+    if (!token && urlName === 'KV_REST_API_URL' && env.KV_REST_API_READ_ONLY_TOKEN) {
+      problems.push('only KV_REST_API_READ_ONLY_TOKEN is set; rate limits need the read-write KV_REST_API_TOKEN');
+      continue;
+    }
+    problems.push(url ? `${urlName} is set without ${tokenName}` : `${tokenName} is set without ${urlName}`);
+  }
+  return { url: null, token: null, source: null, problem: problems.length ? problems.join('; ') : null };
+}
+
+/** Builds an UpstashRedisStore from the first usable pair above; returns
+ *  null otherwise (caller falls back to MemoryStore -- see index.js's own
+ *  call site). Never throws on missing config -- an unconfigured
+ *  deployment must boot exactly as it did before this feature existed. */
 export function upstashStoreFromEnv(env = process.env) {
-  const url = env.UPSTASH_REDIS_REST_URL || '';
-  const token = env.UPSTASH_REDIS_REST_TOKEN || '';
+  const { url, token } = upstashEnvConfig(env);
   if (!url || !token) return null;
   return new UpstashRedisStore({ url, token });
 }
