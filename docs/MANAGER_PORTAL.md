@@ -83,10 +83,51 @@ A MANAGER account has no trainer or member app. Every existing `requireRole` che
 - Deactivating someone takes effect on their next request.
 - An append-only audit log is written inside the same transaction as the change it records.
 
+## 3a. Front desk (added 2026-12-06)
+
+**Why these features.** Gym software sold in India competes on the same few front-desk tools:
+- QR or desk check-in;
+- an enquiry (lead) pipeline with follow-up dates;
+- WhatsApp renewal and dues reminders;
+- birthday wishes;
+- one search box across members.
+
+Sources: [MyGymDesk on G2](https://www.g2.com/sellers/mygymdesk), [Okfit](https://okfit.in/gym-management-software), [Goclixy on renewals and check-in](https://saas.goclixy.com/blog/gym-membership-renewals-checkin-tracking-india), [Glofox vs PushPress](https://www.glofox.com/blog/glofox-vs-pushpress/), [Startuptalky's list of gym software](https://startuptalky.com/best-gym-management-software-platforms-list).
+
+We built the subset that needs no paid integration and nothing faked. GST invoicing, UPI AutoPay, automatic WhatsApp sending and biometric or QR door hardware are not built (see §7).
+
+| Screen | What it does | Backend |
+|---|---|---|
+| **Today** (`/manager/today`) | The desk's worklist. Shows renewals (ending within 7 days, or ended in the last 30 and not renewed), dues to collect, enquiries due today or overdue, and birthdays this week. Each row has Call and WhatsApp. | `GET /api/manager/today` |
+| **Check-in** (`/manager/checkin`) | Type a name or phone digits, then press Enter. A green card means all clear. An amber card names the problem (expired, frozen, awaiting payment, starts later, owes money); the desk decides, the screen doesn't block. Today's list is alongside. A second check-in the same day is not double-counted. Deactivated members are refused. | `POST /api/manager/members/:id/checkin`, `GET /api/manager/checkins` |
+| **Enquiries** (`/manager/leads`) | Pipeline New → Contacted → Trial → Joined, or Lost (needs a reason). Each enquiry has a source, an interest, a next follow-up date with quick picks, and notes. Shows counts per stage and the join rate. A phone number that already belongs to a member is flagged. **Register** opens member registration prefilled; the registration closes the enquiry as joined in the same transaction. | `GET/POST /api/manager/leads`, `PATCH /api/manager/leads/:id`; `leadId` on `POST /members` |
+| **Search** (Ctrl/Cmd+K or `/`, from any screen) | Finds members (by name, email or phone digits) and enquiries; check a member in straight from the result; jump to any screen or action. | `GET /api/manager/search` |
+| **Dashboard** | New summary header, icon stat cards, check-ins today, and a six-month money-in chart drawn from recorded payments net of refunds. | `finance.trend` on `GET /api/manager/dashboard` |
+| **Member profile** | Check in, Call and WhatsApp in the header. The WhatsApp text matches the member: dues first, then renewal, otherwise a welcome. | — |
+
+**WhatsApp and calls.** These are plain `tel:` and `wa.me` links with the message already typed. Nothing is sent until a person presses send in WhatsApp. A member with no phone number gets no buttons.
+
+**Data.**
+- New table `gym_leads`, created by `schema.sql` (`CREATE TABLE IF NOT EXISTS`), with RLS enabled and forced in `rls.sql`.
+- Check-ins write to the existing `attendance` table: one row per member per day.
+- Everything is audited: `member.checked_in`, `lead.created`, `lead.<stage>`, `lead.updated`.
+
+**New permissions.**
+- `checkin.record`: check members in at the desk.
+- `leads.manage`: enquiries and follow-ups.
+
+Both are in the default set for **new** managers. Managers created before this change don't have them until the owner ticks them under Managers. The screens show "no access" rather than failing.
+
+**Fixed along the way:**
+- "By payment method" listed UPI twice, because older rows store `UPI` and the desk stores `upi`. Methods are now grouped case-insensitively; stored data is untouched.
+- Timestamps were shown on their UTC day, so a registration at 00:40 IST read as the previous day. They now show the local day.
+- On a phone, a wide payments table widened the whole member page. It now scrolls inside its own box.
+- Check-in warnings show dates as "9 Nov 2026", not "2026-11-09".
+
 ## 4. Tests
 
-- **Manager portal backend tests** (`backend/test/managerPortal.test.js`): 24 pass. The Postgres RLS test is skipped without `TEST_DATABASE_URL`.
-- **Full backend suite:** 2149 pass, 0 fail, 14 skipped.
+- **Manager portal backend tests** (`backend/test/managerPortal.test.js`): 28 pass, including enquiries, check-in, Today, search, and each new route refusing another gym's ids. The Postgres RLS test is skipped without `TEST_DATABASE_URL`.
+- **Full backend suite:** 2153 pass, 0 fail, 14 skipped.
 - **Frontend:** `vitest` 289 of 289 pass; the production build succeeds; all bundle budgets are met.
 - **End to end in a browser, on a throwaway SQLite database:**
   - owner sign-in;
@@ -98,7 +139,8 @@ A MANAGER account has no trainer or member app. Every existing `requireRole` che
   - CSV export;
   - adding a manager, using the invite link once (reuse refused) and manager sign-in;
   - permission-limited navigation and 403s;
-  - a member refused at the portal and still able to use the member app.
+  - a member refused at the portal and still able to use the member app;
+  - (2026-12-06) adding an enquiry, registering it as a member (prefilled, enquiry closed as joined), checking in by keyboard, the amber warning for an expired member, a repeat check-in not double-counted, Ctrl+K search, and the dashboard chart.
 
 ## 5. Needs configuration
 
@@ -114,6 +156,7 @@ A MANAGER account has no trainer or member app. Every existing `requireRole` che
 - Super Admin screens to create managers.
 - A portal-specific reminder sender. Expiry and dues reminders come from the existing follow-ups engine, which reads the same `subscriptions` rows the portal writes, once the owner turns follow-ups on. Not checked: whether that engine skips a membership frozen in the portal (stored as coarse status `active`).
 - Refunds live in their own table, so the owner's existing Business tab still shows gross figures.
+- GST tax invoices, UPI AutoPay or other recurring billing, automatic (unattended) WhatsApp or SMS sending, and QR, biometric or turnstile check-in hardware. Each needs a paid provider or hardware and an account decision first.
 - A new manager also goes through the existing terms screen on first sign-in (unchanged rule).
 
 ## 8. Try it locally

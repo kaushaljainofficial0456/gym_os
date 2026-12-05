@@ -370,6 +370,7 @@ export default function managerRoutes(db) {
     payment: paymentInput,
     sendInvite: z.boolean().optional().default(true),
     confirmDuplicatePhone: z.boolean().optional().default(false),
+    leadId: z.string().max(60).optional().nullable(),
     idempotencyKey: idemKey,
   });
 
@@ -495,6 +496,13 @@ export default function managerRoutes(db) {
         if (payId) {
           await audit(tx, { orgId, actor: actorOf(req), action: 'payment.recorded', entityType: 'member', entityId: clientId, ip: req.ip,
             after: { paymentId: payId, membershipId: subId, amount: toRupees(settle.receivedPaise), method: b.payment.method, reference: b.payment.reference } });
+        }
+        // Registered from an enquiry: the enquiry is closed as converted in
+        // the same transaction, so it can never be left open for someone
+        // who already joined (or marked converted for someone who did not).
+        if (b.leadId) {
+          await tx.run(`UPDATE gym_leads SET status = 'CONVERTED', converted_client_id = ?, next_follow_up = NULL, updated_at = ?
+                         WHERE id = ? AND org_id = ? AND status <> 'CONVERTED'`, [clientId, ts, b.leadId, orgId]);
         }
       });
     } catch (e) {
@@ -1165,7 +1173,9 @@ export default function managerRoutes(db) {
       total: toRupees(rows.reduce((s, x) => s + x.paise, 0)),
       gross: toRupees(rows.filter((x) => !x.refund).reduce((s, x) => s + x.paise, 0)),
       refunds: toRupees(-rows.filter((x) => x.refund && x.paise < 0).reduce((s, x) => s + x.paise, 0)),
-      byMethod: group((x) => x.method),
+      // Methods are grouped case-insensitively: older rows store 'UPI', the
+      // desk stores 'upi', and they are the same way of paying.
+      byMethod: group((x) => String(x.method).trim().toLowerCase().replace(/\s+/g, '_')),
       byPlan: group((x) => x.plan),
       byMonth: group((x) => x.day.slice(0, 7)).sort((a, b) => a.key.localeCompare(b.key)),
       count: pays.length,
@@ -1215,7 +1225,13 @@ export default function managerRoutes(db) {
           q.q(`SELECT p.id, p.amount, p.method, p.paid_at, p.client_id, u.name FROM payments p LEFT JOIN clients c ON c.id = p.client_id LEFT JOIN users u ON u.id = c.user_id
                 WHERE p.org_id = ? AND p.status = 'paid' ORDER BY p.paid_at DESC LIMIT 8`, [req.orgId]),
         ]);
+        const trendFrom = (() => { const [y, mo] = t.split('-').map(Number); const d = new Date(Date.UTC(y, mo - 6, 1)); return d.toISOString().slice(0, 10); })();
+        const trendMoney = await moneyIn(q, req, { from: trendFrom, to: t });
+        const months = [];
+        for (let i = 5; i >= 0; i -= 1) { const [y, mo] = t.split('-').map(Number); months.push(new Date(Date.UTC(y, mo - 1 - i, 1)).toISOString().slice(0, 7)); }
+        const byMonth = new Map(trendMoney.byMonth.map((x) => [x.key, x.amount]));
         body.finance = {
+          trend: months.map((key) => ({ key, amount: byMonth.get(key) || 0 })),
           totalCollected: allTime.total,
           collectedInRange: inRangeMoney.total,
           refundsInRange: inRangeMoney.refunds,
@@ -1431,6 +1447,212 @@ export default function managerRoutes(db) {
       `SELECT g.*, u.name AS actor_name FROM gym_audit_logs g LEFT JOIN users u ON u.id = g.actor_id
         WHERE g.org_id = ? ORDER BY g.created_at DESC LIMIT 200`, [req.orgId]));
     res.json({ entries: rows.map((g) => ({ id: g.id, action: g.action, actor: g.actor_name, actorRole: g.actor_role, entityType: g.entity_type, entityId: g.entity_id, at: g.created_at })) });
+  });
+
+  /* ───────────────────────── global search ─────────────────────────
+     One box that finds a member (name, email, phone) or an enquiry, so the
+     desk is two keystrokes from anyone who walks up. */
+  r.get('/search', can('members.view', 'leads.manage'), async (req, res) => {
+    const text = String(req.query.q || '').trim().toLowerCase().slice(0, 80);
+    if (text.length < 2) return res.json({ members: [], leads: [] });
+    const digits = text.replace(/\D/g, '');
+    const hit = (name, email, phone) => (name || '').toLowerCase().includes(text) || (email || '').toLowerCase().includes(text)
+      || (digits.length >= 3 && normPhone(phone).includes(digits));
+    const out = await scoped(req, async (q) => {
+      const members = req.portal.permissions.includes('members.view') ? (await loadGym(q, req)).rows.filter((m) => hit(m.name, m.email, m.phone))
+        .slice(0, 8).map((m) => ({ id: m.id, name: m.name, phone: m.phone, status: m.status, planName: m.current?.planName || null, endDate: m.current?.endDate || null, outstanding: m.outstanding })) : [];
+      const leads = req.portal.permissions.includes('leads.manage') ? (await q.q(
+        `SELECT id, name, phone, email, status FROM gym_leads WHERE org_id = ? AND status NOT IN ('CONVERTED') ORDER BY updated_at DESC LIMIT 500`, [req.orgId]))
+        .filter((l) => hit(l.name, l.email, l.phone)).slice(0, 5).map((l) => ({ id: l.id, name: l.name, phone: l.phone, status: l.status })) : [];
+      return { members, leads };
+    });
+    res.json(out);
+  });
+
+  /* ───────────────────────── front-desk check-in ─────────────────────────
+     A check-in is a row in the gym's existing `attendance` table for today,
+     so the owner's attendance screens and crowd numbers see it. The desk is
+     WARNED about an expired membership or money owed -- it is not blocked;
+     whether to let someone train is the gym's call, made by a person. */
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  /** '2026-11-09' -> '9 Nov 2026', as the desk reads dates. */
+  const dayText = (k) => { const [y, mo, d] = String(k || '').split('-'); return y && mo && d ? `${Number(d)} ${MON[Number(mo) - 1]} ${y}` : String(k || ''); };
+  const checkinWarnings = (m) => {
+    const w = [];
+    if (!m.active) w.push({ code: 'deactivated', text: 'This member is deactivated.' });
+    else if (!m.current) w.push({ code: 'no_membership', text: 'No membership on record.' });
+    else if (m.status === 'EXPIRED') w.push({ code: 'expired', text: `Membership ended on ${dayText(m.current.endDate)}.` });
+    else if (m.status === 'PENDING_PAYMENT') w.push({ code: 'pending_payment', text: 'Membership is waiting for payment.' });
+    else if (m.status === 'PAUSED') w.push({ code: 'frozen', text: 'Membership is frozen.' });
+    else if (m.status === 'UPCOMING') w.push({ code: 'upcoming', text: `Membership starts on ${dayText(m.current.startDate)}.` });
+    else if (m.status === 'CANCELLED' || m.status === 'NO_MEMBERSHIP') w.push({ code: 'no_membership', text: 'No current membership.' });
+    if (m.active && m.status === 'EXPIRING') w.push({ code: 'expiring', text: `Membership ends on ${dayText(m.current.endDate)} (${m.current.daysLeft} day${m.current.daysLeft === 1 ? '' : 's'} left).` });
+    if (m.outstanding > 0) w.push({ code: 'owes', text: `Owes ₹${m.outstanding.toLocaleString('en-IN')}.` });
+    return w;
+  };
+
+  r.get('/checkins', can('checkin.record', 'attendance.view'), async (req, res) => {
+    const t = today(req);
+    const date = isDayKey(req.query.date) && req.query.date <= t ? req.query.date : t;
+    const out = await scoped(req, async (q) => {
+      const rows = await q.q(`SELECT a.client_id, a.date, u.name, u.phone, u.avatar FROM attendance a JOIN clients c ON c.id = a.client_id JOIN users u ON u.id = c.user_id
+                               WHERE a.org_id = ? AND a.date = ? AND a.present = 1 ORDER BY u.name`, [req.orgId, date]);
+      return rows.map((r0) => ({ memberId: r0.client_id, name: r0.name, phone: r0.phone, photo: r0.avatar || null }));
+    });
+    res.json({ date, checkins: out, count: out.length });
+  });
+
+  r.post('/members/:id/checkin', writeLimit, can('checkin.record'), async (req, res) => {
+    const t = today(req);
+    const out = await write(req, async (tx) => {
+      const exists = await getMember(tx, req.orgId, req.params.id);
+      if (!exists) return { status: 404 };
+      const { rows } = await loadGym(tx, req);
+      const m = rows.find((x) => x.id === exists.id);
+      if (!m.active) return { status: 422, error: 'This member is deactivated. Reactivate them before checking them in.' };
+      const prior = await tx.q1('SELECT id, present FROM attendance WHERE org_id = ? AND client_id = ? AND date = ?', [req.orgId, m.id, t]);
+      let already = false;
+      if (prior && Number(prior.present) === 1) already = true;
+      else if (prior) await tx.run('UPDATE attendance SET present = 1 WHERE id = ?', [prior.id]);
+      else await tx.run('INSERT INTO attendance (id, org_id, client_id, date, present) VALUES (?, ?, ?, ?, 1)', [id('att'), req.orgId, m.id, t]);
+      if (!already) await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'member.checked_in', entityType: 'member', entityId: m.id, ip: req.ip, after: { date: t } });
+      return { body: { already, date: t, member: { id: m.id, name: m.name, status: m.status, planName: m.current?.planName || null, endDate: m.current?.endDate || null }, warnings: checkinWarnings(m) } };
+    });
+    if (out.status === 404) return res.status(404).json({ error: 'Member not found' });
+    if (out.status) return res.status(out.status).json({ error: out.error });
+    res.status(out.body.already ? 200 : 201).json(out.body);
+  });
+
+  /* ───────────────────────── today: the desk's worklist ─────────────────────────
+     Who to call today, and why: memberships ending or just ended without a
+     renewal, money owed, enquiries due a follow-up, birthdays. Every list
+     is computed from the same data the directory uses. Calling or
+     messaging is done by a person (tel: / WhatsApp links in the UI) --
+     nothing here sends anything by itself. */
+  r.get('/today', can('dashboard.view'), async (req, res) => {
+    const out = await scoped(req, async (q) => {
+      const { rows, today: t } = await loadGym(q, req);
+      const live = rows.filter((m) => m.active);
+      const pick = (m) => ({ id: m.id, name: m.name, phone: m.phone, planName: m.current?.planName || null, endDate: m.current?.endDate || null, daysLeft: m.current?.daysLeft ?? null, outstanding: m.outstanding, status: m.status });
+      const hasLater = (m) => m.memberships.some((v) => v.id !== m.current?.id && ['ACTIVE', 'UPCOMING', 'PENDING_PAYMENT', 'PAUSED'].includes(v.status) && m.current && v.startDate > m.current.startDate);
+      const renewals = live.filter((m) => m.current && !hasLater(m) && (
+        (m.status === 'EXPIRING') || (m.status === 'EXPIRED' && m.current.endDate >= shiftDayKey(t, -30))))
+        .sort((a, b) => a.current.endDate.localeCompare(b.current.endDate)).map(pick);
+      const dues = live.filter((m) => m.outstanding > 0).sort((a, b) => b.outstanding - a.outstanding).map(pick);
+      const md = t.slice(5);
+      const soon = new Set([0, 1, 2, 3, 4, 5, 6].map((d) => shiftDayKey(t, d).slice(5)));
+      const dobs = await q.q('SELECT c.id, c.date_of_birth FROM clients c WHERE c.org_id = ? AND c.date_of_birth IS NOT NULL', [req.orgId]);
+      const dobOf = new Map(dobs.map((d) => [d.id, String(d.date_of_birth).slice(0, 10)]));
+      const birthdays = live.filter((m) => dobOf.has(m.id) && soon.has(dobOf.get(m.id).slice(5)))
+        .map((m) => ({ ...pick(m), dateOfBirth: dobOf.get(m.id), today: dobOf.get(m.id).slice(5) === md }))
+        .sort((a, b) => Number(b.today) - Number(a.today) || a.dateOfBirth.slice(5).localeCompare(b.dateOfBirth.slice(5)));
+      const leads = req.portal.permissions.includes('leads.manage') ? await q.q(
+        `SELECT id, name, phone, status, source, interest, next_follow_up FROM gym_leads
+          WHERE org_id = ? AND status IN ('NEW','CONTACTED','TRIAL') AND (next_follow_up IS NULL OR next_follow_up <= ?)
+          ORDER BY COALESCE(next_follow_up, created_at) ASC LIMIT 100`, [req.orgId, t]) : null;
+      const checkins = await q.q1('SELECT COUNT(DISTINCT client_id) AS n FROM attendance WHERE org_id = ? AND date = ? AND present = 1', [req.orgId, t]);
+      return {
+        today: t,
+        renewals, dues: req.portal.permissions.includes('payments.record') || req.portal.permissions.includes('reports.financial') ? dues : null,
+        birthdays,
+        leads: leads && leads.map((l) => ({ id: l.id, name: l.name, phone: l.phone, status: l.status, source: l.source, interest: l.interest, nextFollowUp: l.next_follow_up })),
+        checkinsToday: Number(checkins?.n || 0),
+      };
+    });
+    res.json(out);
+  });
+
+  /* ───────────────────────── enquiries (leads) ───────────────────────── */
+  const LEAD_SOURCES = ['walk_in', 'phone', 'instagram', 'facebook', 'google', 'website', 'referral', 'other'];
+  const LEAD_STATUSES = ['NEW', 'CONTACTED', 'TRIAL', 'CONVERTED', 'LOST'];
+  const leadOut = (l) => ({
+    id: l.id, name: l.name, phone: l.phone, email: l.email || null, source: l.source, interest: l.interest || null, status: l.status,
+    nextFollowUp: l.next_follow_up || null, notes: l.notes || null, lostReason: l.lost_reason || null,
+    convertedMemberId: l.converted_client_id || null, createdAt: l.created_at, updatedAt: l.updated_at, createdBy: l.created_by_name || null,
+  });
+  const leadFields = {
+    name: z.string().trim().min(2, 'Enter their name').max(80),
+    phone: z.string().trim().min(7, 'Enter a valid phone number').max(20).regex(/^[+\d][\d\s-]{6,19}$/, 'Enter a valid phone number'),
+    email: z.string().trim().toLowerCase().email('Enter a valid email address').max(160).optional().nullable().or(z.literal('').transform(() => null)),
+    source: z.enum(LEAD_SOURCES).optional().default('walk_in'),
+    interest: optText(120),
+    nextFollowUp: dayStr.optional().nullable(),
+    notes: optText(1000),
+  };
+
+  r.get('/leads', can('leads.manage'), async (req, res) => {
+    const t = today(req);
+    const rows = await scoped(req, (q) => q.q(
+      `SELECT l.*, u.name AS created_by_name FROM gym_leads l LEFT JOIN users u ON u.id = l.created_by WHERE l.org_id = ? ORDER BY l.updated_at DESC LIMIT 2000`, [req.orgId]));
+    const counts = Object.fromEntries(LEAD_STATUSES.map((s0) => [s0, rows.filter((l) => l.status === s0).length]));
+    const open = rows.filter((l) => ['NEW', 'CONTACTED', 'TRIAL'].includes(l.status));
+    counts.DUE = open.filter((l) => !l.next_follow_up || l.next_follow_up <= t).length;
+    let list = rows;
+    const st = String(req.query.status || '');
+    if (st === 'DUE') list = open.filter((l) => !l.next_follow_up || l.next_follow_up <= t);
+    else if (st === 'OPEN') list = open;
+    else if (LEAD_STATUSES.includes(st)) list = rows.filter((l) => l.status === st);
+    const text = String(req.query.q || '').trim().toLowerCase();
+    if (text) {
+      const digits = text.replace(/\D/g, '');
+      list = list.filter((l) => l.name.toLowerCase().includes(text) || (l.email || '').toLowerCase().includes(text) || (digits.length >= 3 && normPhone(l.phone).includes(digits)));
+    }
+    const decided = counts.CONVERTED + counts.LOST;
+    res.json({ leads: list.map(leadOut), counts, conversionRate: decided ? Math.round((counts.CONVERTED / decided) * 1000) / 10 : null, sources: LEAD_SOURCES, today: t });
+  });
+
+  r.post('/leads', writeLimit, can('leads.manage'), validate(z.object(leadFields)), async (req, res) => {
+    const b = req.body;
+    const ts = now();
+    const lid = id('lead');
+    // Already a member? Say so rather than start chasing a paying member.
+    const member = await scoped(req, async (q) => (await q.q(
+      'SELECT c.id, u.name, u.phone FROM clients c JOIN users u ON u.id = c.user_id WHERE c.org_id = ? AND u.phone IS NOT NULL', [req.orgId]))
+      .find((m0) => normPhone(m0.phone) && normPhone(m0.phone) === normPhone(b.phone)));
+    if (member && !req.query.force) return res.status(409).json({ code: 'is_member', memberId: member.id, error: `${member.name} is already a member with this phone number.` });
+    await write(req, async (tx) => {
+      await tx.run(`INSERT INTO gym_leads (id, org_id, name, phone, email, source, interest, status, next_follow_up, notes, created_by, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'NEW', ?, ?, ?, ?, ?)`,
+        [lid, req.orgId, b.name, b.phone, b.email || null, b.source, b.interest, b.nextFollowUp || today(req), b.notes, req.user.sub, ts, ts]);
+      await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'lead.created', entityType: 'lead', entityId: lid, after: { name: b.name, source: b.source }, ip: req.ip });
+    });
+    const row = await scoped(req, (q) => q.q1('SELECT * FROM gym_leads WHERE id = ?', [lid]));
+    res.status(201).json({ lead: leadOut(row) });
+  });
+
+  r.patch('/leads/:id', writeLimit, can('leads.manage'), validate(z.object({
+    // A partial edit: no defaults and no null-ing transforms, so a field
+    // that is not sent is left exactly as it was.
+    name: leadFields.name.optional(),
+    phone: leadFields.phone.optional(),
+    email: z.string().trim().toLowerCase().max(160).optional().nullable()
+      .refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'Enter a valid email address'),
+    source: z.enum(LEAD_SOURCES).optional(),
+    interest: z.string().trim().max(120).optional().nullable(),
+    nextFollowUp: dayStr.optional().nullable(),
+    notes: z.string().trim().max(1000).optional().nullable(),
+    status: z.enum(['NEW', 'CONTACTED', 'TRIAL', 'LOST']).optional(),
+    lostReason: z.string().trim().max(200).optional().nullable(),
+  })), async (req, res) => {
+    const b = req.body;
+    const out = await write(req, async (tx) => {
+      const before = await tx.q1('SELECT * FROM gym_leads WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
+      if (!before) return { status: 404 };
+      if (before.status === 'CONVERTED') return { status: 422, error: 'This enquiry already joined as a member.' };
+      if (b.status === 'LOST' && !(b.lostReason || before.lost_reason)) return { status: 422, error: 'Say why the enquiry was lost.' };
+      const v = (k, col) => (b[k] !== undefined ? (b[k] === '' ? null : b[k]) : before[col]);
+      const status = b.status || before.status;
+      await tx.run(`UPDATE gym_leads SET name = ?, phone = ?, email = ?, source = ?, interest = ?, status = ?, next_follow_up = ?, notes = ?, lost_reason = ?, updated_at = ?
+                     WHERE id = ? AND org_id = ?`,
+        [v('name', 'name'), v('phone', 'phone'), v('email', 'email'), v('source', 'source'), v('interest', 'interest'), status,
+          status === 'LOST' ? null : v('nextFollowUp', 'next_follow_up'), v('notes', 'notes'), status === 'LOST' ? v('lostReason', 'lost_reason') : null, now(), before.id, req.orgId]);
+      await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: b.status && b.status !== before.status ? `lead.${b.status.toLowerCase()}` : 'lead.updated',
+        entityType: 'lead', entityId: before.id, before: { status: before.status, nextFollowUp: before.next_follow_up }, after: { status, nextFollowUp: b.nextFollowUp ?? before.next_follow_up }, ip: req.ip });
+      return { row: await tx.q1('SELECT * FROM gym_leads WHERE id = ?', [before.id]) };
+    });
+    if (out.status === 404) return res.status(404).json({ error: 'Enquiry not found' });
+    if (out.status) return res.status(out.status).json({ error: out.error });
+    res.json({ lead: leadOut(out.row) });
   });
 
   return r;

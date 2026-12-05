@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
-import { PageHeader, ErrorState, Empty, Spinner } from '../../components/UI.jsx';
+import { PageHeader, ErrorState, Empty, Spinner, Avatar } from '../../components/UI.jsx';
 import { usePortal, inr, fmtDate, MemberStatus, PayStatus, Table, Pager, Forbidden } from './portal.jsx';
 
 const STATUS_FILTERS = [
@@ -91,7 +91,7 @@ export default function Members() {
             {data.members.map((m) => (
               <tr key={m.id} className="mp-click" onClick={() => nav(`/manager/members/${m.id}`)} tabIndex={0}
                 onKeyDown={(e) => { if (e.key === 'Enter') nav(`/manager/members/${m.id}`); }}>
-                <td><div className="font-semibold">{m.name}</div><div className="t-sub" style={{ fontSize: '.75rem' }}>{m.email}</div></td>
+                <td><div className="flex items-center gap-3"><Avatar name={m.name} size={32} /><div className="min-w-0"><div className="font-semibold">{m.name}</div><div className="t-sub" style={{ fontSize: '.75rem' }}>{m.email}</div></div></div></td>
                 <td className="whitespace-nowrap">{m.phone || '—'}</td>
                 <td>{m.plan?.name || <span className="t-sub">—</span>}</td>
                 <td className="whitespace-nowrap">{fmtDate(m.endDate)}</td>

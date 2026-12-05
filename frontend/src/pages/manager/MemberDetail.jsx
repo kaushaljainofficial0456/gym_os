@@ -14,7 +14,7 @@ import { Card, PageHeader, PageSkeleton, ErrorState, Toast, Button, Modal, Avata
 import { EditMemberModal, ReasonModal, SellModal, PayModal, AdjustModal } from './MemberActions.jsx';
 import {
   usePortal, inr, fmtDate, fmtDateTime, MemberStatus, PayStatus, Chip, Table, Notice, Forbidden,
-  METHOD_LABEL, GENDER_LABEL, KIND_LABEL, actionText, errText, inviteNotice,
+  METHOD_LABEL, GENDER_LABEL, KIND_LABEL, actionText, errText, inviteNotice, ContactButtons, messages,
 } from './portal.jsx';
 
 const LIVE = ['ACTIVE', 'UPCOMING', 'PAUSED', 'SUSPENDED', 'PENDING_PAYMENT'];
@@ -28,6 +28,7 @@ export default function MemberDetail() {
   const [dialog, setDialog] = useState(null);
   const [toast, setToast] = useState('');
   const [notice, setNotice] = useState(null);
+  const [checkBusy, setCheckBusy] = useState(false);
   const [note, setNote] = useState('');
   const [noteBusy, setNoteBusy] = useState(false);
   const [inviteBusy, setInviteBusy] = useState(false);
@@ -53,6 +54,22 @@ export default function MemberDetail() {
     .catch((e) => setNotice({ tone: 'bad', text: errText(e) }));
   const canManage = portal.can('memberships.manage');
   const live = cur && LIVE.includes(cur.status) ? cur : null;
+  const gym = portal.gym?.name || 'the gym';
+  // The WhatsApp text that fits this member right now: dues first, then a
+  // membership ending or ended, otherwise a welcome.
+  const waText = data.outstanding > 0 ? messages.dues({ name: m.name, outstanding: data.outstanding }, gym)
+    : cur && (cur.status === 'EXPIRED' || (cur.status === 'ACTIVE' && cur.daysLeft != null && cur.daysLeft <= 7))
+      ? messages.renewal({ name: m.name, planName: cur.planName, endDate: cur.endDate, daysLeft: cur.status === 'EXPIRED' ? -1 : cur.daysLeft }, gym)
+      : messages.welcome(m, gym);
+  const checkIn = async () => {
+    setCheckBusy(true);
+    try {
+      const out = await api(`/manager/members/${m.id}/checkin`, { method: 'POST' });
+      const warn = out.warnings?.map((w) => w.text).join(' ');
+      if (warn) setNotice({ tone: 'warn', text: `${out.already ? 'Already checked in today.' : 'Checked in.'} ${warn}` });
+      else setToast(out.already ? 'Already checked in today' : 'Checked in');
+    } catch (e) { setNotice({ tone: 'bad', text: errText(e) }); } finally { setCheckBusy(false); }
+  };
 
   const addNote = async () => {
     if (!note.trim() || noteBusy) return;
@@ -97,7 +114,9 @@ export default function MemberDetail() {
       <PageHeader title={m.name} onBack={() => nav('/manager/members')}
         sub={<span className="inline-flex gap-2 items-center flex-wrap"><MemberStatus status={m.status} />{data.outstanding > 0 && <Chip tone="warn">Owes {inr(data.outstanding)}</Chip>}<span>Member since {fmtDate(m.registeredAt)}</span></span>}
         right={(
-          <div className="flex gap-2 flex-wrap">
+          <div className="flex gap-2 flex-wrap items-center">
+            {portal.can('checkin.record') && m.active && <Button loading={checkBusy} onClick={checkIn}>Check in</Button>}
+            <ContactButtons phone={m.phone} text={waText} size="md" />
             {portal.can('members.edit') && <button className="btn-secondary" onClick={() => setDialog({ t: 'edit' })}>Edit details</button>}
             {portal.can('members.deactivate') && (m.active
               ? <button className="btn-danger-quiet" onClick={() => setDialog({ t: 'deactivate' })}>Deactivate</button>

@@ -575,6 +575,7 @@ test('tenant isolation: gym A\'s manager cannot see or touch anything of gym B',
     ['POST', '/manager/plans/quarterly_B/archive'],
     ['POST', `/manager/members/${b.body.memberId}/photo`, { image: 'data:image/png;base64,iVBORw0KGgo=' }],
     ['DELETE', `/manager/members/${b.body.memberId}/photo`],
+    ['POST', `/manager/members/${b.body.memberId}/checkin`],
   ];
   for (const [method, path, body] of tries) {
     const r = await w.call(method, path, { token: m.token, body });
@@ -684,4 +685,109 @@ test('member photo: set and removed at the desk, shared with the member’s own 
   assert.equal((await w.call('DELETE', `/manager/members/${id}/photo`, { token: viewer.token })).status, 403);
   assert.equal((await w.call('DELETE', `/manager/members/${id}/photo`, { token: owner('A') })).status, 200);
   assert.equal((await w.call('GET', `/manager/members/${id}`, { token: owner('A') })).body.member.photo, null);
+});
+
+/* ─────────────── front desk: enquiries, check-in, today, search ─────────────── */
+test('enquiries: captured, followed up, lost with a reason, and converted by registering', async (t) => {
+  const w = await world(t);
+  const o = owner('A');
+  const bad = await w.call('POST', '/manager/leads', { token: o, body: { name: 'X', phone: '12' } });
+  assert.equal(bad.status, 422);
+  const made = await w.call('POST', '/manager/leads', { token: o, body: { name: 'Kabir Rao', phone: '9876500001', source: 'instagram', interest: 'Weight loss' } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const lead = made.body.lead;
+  assert.equal(lead.status, 'NEW');
+  assert.equal(lead.nextFollowUp, today, 'a new enquiry is due today');
+  // A partial edit leaves everything else alone.
+  const edited = await w.call('PATCH', `/manager/leads/${lead.id}`, { token: o, body: { status: 'CONTACTED', nextFollowUp: '2099-01-01' } });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.body.lead.source, 'instagram');
+  assert.equal(edited.body.lead.interest, 'Weight loss');
+  assert.equal(edited.body.lead.status, 'CONTACTED');
+  let list = await w.call('GET', '/manager/leads?status=DUE', { token: o });
+  assert.equal(list.body.leads.length, 0, 'not due until its follow-up date');
+  // Lost needs a reason.
+  const other = (await w.call('POST', '/manager/leads', { token: o, body: { name: 'Nisha', phone: '9876500002' } })).body.lead;
+  assert.equal((await w.call('PATCH', `/manager/leads/${other.id}`, { token: o, body: { status: 'LOST' } })).status, 422);
+  assert.equal((await w.call('PATCH', `/manager/leads/${other.id}`, { token: o, body: { status: 'LOST', lostReason: 'Too far away' } })).status, 200);
+  // Registering from the enquiry converts it in the same transaction.
+  const reg = await w.call('POST', '/manager/members', { token: o, body: registration({ name: 'Kabir Rao', phone: '9876500001', leadId: lead.id }) });
+  assert.equal(reg.status, 201, JSON.stringify(reg.body));
+  list = await w.call('GET', '/manager/leads', { token: o });
+  const conv = list.body.leads.find((l) => l.id === lead.id);
+  assert.equal(conv.status, 'CONVERTED');
+  assert.equal(conv.convertedMemberId, reg.body.memberId);
+  assert.equal(list.body.counts.CONVERTED, 1);
+  assert.equal(list.body.conversionRate, 50);
+  assert.equal((await w.call('PATCH', `/manager/leads/${lead.id}`, { token: o, body: { status: 'NEW' } })).status, 422, 'a converted enquiry is closed');
+  // An existing member's phone is flagged, not silently duplicated.
+  const dup = await w.call('POST', '/manager/leads', { token: o, body: { name: 'Kabir again', phone: '+91 98765 00001' } });
+  assert.equal(dup.status, 409);
+  assert.equal(dup.body.code, 'is_member');
+  // Another gym sees none of it.
+  assert.equal((await w.call('GET', '/manager/leads', { token: owner('B') })).body.leads.length, 0);
+  assert.equal((await w.call('PATCH', `/manager/leads/${other.id}`, { token: owner('B'), body: { name: 'Hacked' } })).status, 404);
+  // Without the permission: refused.
+  const viewer = await managerOf(w, 'A', { permissions: ['members.view'] });
+  assert.equal((await w.call('GET', '/manager/leads', { token: viewer.token })).status, 403);
+});
+
+test('check-in: one per day into attendance, with honest warnings, never for a deactivated member', async (t) => {
+  const w = await world(t);
+  const o = owner('A');
+  const paid = await w.call('POST', '/manager/members', { token: o, body: registration() });
+  const owes = await w.call('POST', '/manager/members', { token: o, body: registration({ payment: { status: 'PARTIAL', amount: 1000, method: 'cash' } }) });
+  const first = await w.call('POST', `/manager/members/${paid.body.memberId}/checkin`, { token: o });
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  assert.equal(first.body.already, false);
+  assert.deepEqual(first.body.warnings, []);
+  const again = await w.call('POST', `/manager/members/${paid.body.memberId}/checkin`, { token: o });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.already, true);
+  const rows = await w.db.q('SELECT * FROM attendance WHERE client_id = ?', [paid.body.memberId]);
+  assert.equal(rows.length, 1, 'one attendance row per day');
+  const o2 = await w.call('POST', `/manager/members/${owes.body.memberId}/checkin`, { token: o });
+  assert.ok(o2.body.warnings.some((x) => x.code === 'owes'), 'money owed is flagged at the desk');
+  const list = await w.call('GET', '/manager/checkins', { token: o });
+  assert.equal(list.body.count, 2);
+  await w.call('POST', `/manager/members/${owes.body.memberId}/deactivate`, { token: o, body: { reason: 'left town' } });
+  await w.db.run('DELETE FROM attendance WHERE client_id = ?', [owes.body.memberId]);
+  assert.equal((await w.call('POST', `/manager/members/${owes.body.memberId}/checkin`, { token: o })).status, 422);
+  const viewer = await managerOf(w, 'A', { permissions: ['members.view'] });
+  assert.equal((await w.call('POST', `/manager/members/${paid.body.memberId}/checkin`, { token: viewer.token })).status, 403);
+});
+
+test('today: renewals, dues, due enquiries and birthdays, from live data', async (t) => {
+  const w = await world(t);
+  const o = owner('A');
+  const shift = (d) => new Date(Date.parse(`${today}T00:00:00Z`) + d * 86_400_000).toISOString().slice(0, 10);
+  // Ends in 3 days (monthly plan started a month ago minus 3 days).
+  const ending = await w.call('POST', '/manager/members', { token: o, body: registration({ planId: 'monthly_A', payment: { status: 'PAID', amount: 1200, method: 'cash' } }) });
+  await w.db.run('UPDATE subscriptions SET end_date = ? WHERE client_id = ?', [shift(3), ending.body.memberId]);
+  const owing = await w.call('POST', '/manager/members', { token: o, body: registration({ payment: { status: 'UNPAID' }, dateOfBirth: `1990-${today.slice(5)}` }) });
+  await w.call('POST', '/manager/leads', { token: o, body: { name: 'Due Today', phone: '9000000001' } });
+  const d = await w.call('GET', '/manager/today', { token: o });
+  assert.equal(d.status, 200, JSON.stringify(d.body));
+  assert.ok(d.body.renewals.some((m) => m.id === ending.body.memberId));
+  assert.ok(d.body.dues.some((m) => m.id === owing.body.memberId && m.outstanding === 3000));
+  assert.ok(d.body.birthdays.some((m) => m.id === owing.body.memberId && m.today));
+  assert.equal(d.body.leads.length, 1);
+  assert.equal((await w.call('GET', '/manager/today', { token: owner('B') })).body.renewals.length, 0);
+  // Money and enquiries only for those allowed to see them.
+  const viewer = await managerOf(w, 'A', { permissions: ['dashboard.view', 'members.view'] });
+  const v = await w.call('GET', '/manager/today', { token: viewer.token });
+  assert.equal(v.body.dues, null);
+  assert.equal(v.body.leads, null);
+});
+
+test('search: finds members and enquiries in this gym only', async (t) => {
+  const w = await world(t);
+  await w.call('POST', '/manager/members', { token: owner('A'), body: registration({ name: 'Zoravar Singh', phone: '9811122233' }) });
+  await w.call('POST', '/manager/members', { token: owner('B'), body: registration({ name: 'Zoravar Other', planId: 'quarterly_B' }) });
+  await w.call('POST', '/manager/leads', { token: owner('A'), body: { name: 'Zoya Enquiry', phone: '9822233344' } });
+  const r = await w.call('GET', '/manager/search?q=zo', { token: owner('A') });
+  assert.deepEqual(r.body.members.map((m) => m.name), ['Zoravar Singh']);
+  assert.deepEqual(r.body.leads.map((l) => l.name), ['Zoya Enquiry']);
+  const byPhone = await w.call('GET', '/manager/search?q=11122', { token: owner('A') });
+  assert.equal(byPhone.body.members.length, 1);
 });

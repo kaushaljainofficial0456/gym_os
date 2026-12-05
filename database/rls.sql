@@ -791,10 +791,12 @@ ALTER TABLE account_invites     ENABLE ROW LEVEL SECURITY;
 ALTER TABLE account_invites     FORCE ROW LEVEL SECURITY;
 ALTER TABLE member_notes        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE member_notes        FORCE ROW LEVEL SECURITY;
+ALTER TABLE gym_leads           ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gym_leads           FORCE ROW LEVEL SECURITY;
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['payment_adjustments','gym_audit_logs','account_invites','member_notes'] LOOP
+  FOREACH t IN ARRAY ARRAY['payment_adjustments','gym_audit_logs','account_invites','member_notes','gym_leads'] LOOP
     EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
     EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (
       NULLIF(current_setting(''app.org_id'', true), '''') IS NULL

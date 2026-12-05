@@ -32,3 +32,73 @@
 .mp-mobile-nav a.is-active { color: var(--ink); background: var(--accent-soft); border-color: var(--accent); }
 @media (min-width: 1024px) { .mp-mobile-nav { display: none; } }
 .mp-shell .ws-content { padding-bottom: 48px; }
+
+/* ── search bar (sidebar) and palette ── */
+.mp-searchbar {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  margin: 4px 0 14px; padding: 9px 12px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--bg2); color: var(--mute); font-size: .84rem;
+  transition: border-color .15s ease, color .15s ease;
+}
+.mp-searchbar:hover { border-color: var(--accent); color: var(--ink); }
+.mp-searchbar kbd, .mp-palette kbd {
+  font: 600 .66rem/1 var(--font-ui, system-ui); padding: 3px 6px; border-radius: 6px;
+  border: 1px solid var(--line); color: var(--faint); background: var(--panel);
+}
+.mp-palette {
+  width: min(680px, 100%); max-height: 70vh; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 18px;
+  box-shadow: 0 30px 80px -20px rgba(0,0,0,.55);
+  animation: mp-pop .16s ease-out;
+}
+@keyframes mp-pop { from { opacity: 0; transform: translateY(-6px) scale(.985); } to { opacity: 1; transform: none; } }
+.mp-palette-input { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); color: var(--mute); }
+.mp-palette-input input { flex: 1; background: transparent; border: 0; outline: 0; font-size: 1rem; color: var(--ink); }
+.mp-palette-status { padding: 10px 16px; font-size: .82rem; background: var(--accent-soft); color: var(--ink); }
+.mp-palette-list { overflow-y: auto; padding: 6px; margin: 0; list-style: none; }
+.mp-palette-list li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; cursor: pointer; font-size: .86rem; }
+.mp-palette-list li.is-active { background: rgb(var(--tint-rgb) / .07); }
+.mp-pal-kind { flex: none; width: 64px; font-size: .68rem; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+
+/* ── page hero ── */
+.mp-hero {
+  position: relative; overflow: hidden; border-radius: 22px; padding: 22px 24px;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(120% 140% at 100% 0%, var(--accent-soft) 0%, transparent 55%),
+    linear-gradient(180deg, var(--panel), var(--bg2));
+}
+.mp-hero h1 { font-size: 1.6rem; font-weight: 800; letter-spacing: -.02em; }
+@media (min-width: 900px) { .mp-hero h1 { font-size: 1.9rem; } }
+.mp-quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+
+/* ── stat cards with an icon ── */
+.mp-stat { position: relative; display: block; padding: 16px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel); transition: transform .15s ease, border-color .15s ease; }
+a.mp-stat:hover { transform: translateY(-2px); border-color: var(--accent); }
+.mp-stat-icon { position: absolute; top: 14px; right: 14px; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; }
+.mp-stat-value { font-family: var(--font-display, inherit); font-variant-numeric: tabular-nums; font-size: 1.6rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
+
+/* ── worklist rows (Today, enquiries, check-in) ── */
+.mp-list { display: grid; gap: 2px; }
+.mp-row { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-radius: 12px; }
+.mp-row:hover { background: rgb(var(--tint-rgb) / .04); }
+.mp-row-main { flex: 1; min-width: 0; }
+.mp-row-title { font-weight: 650; font-size: .9rem; }
+.mp-row-sub { font-size: .76rem; color: var(--mute); }
+.mp-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.mp-count { font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: rgb(var(--tint-rgb) / .08); color: var(--mute); }
+
+/* ── pipeline tabs ── */
+.mp-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.mp-tabs button { flex: none; padding: 8px 13px; border-radius: 99px; border: 1px solid var(--line); font-size: .82rem; font-weight: 600; color: var(--mute); }
+.mp-tabs button[aria-selected="true"] { color: var(--ink); border-color: var(--accent); background: var(--accent-soft); }
+.mp-tabs b { margin-left: 6px; font-variant-numeric: tabular-nums; }
+
+/* ── check-in result ── */
+.mp-checkin-result { border-radius: 18px; padding: 18px; border: 1px solid var(--line); }
+.mp-checkin-result.is-ok { border-color: rgb(var(--good-rgb) / .5); background: rgb(var(--good-rgb) / .08); }
+.mp-checkin-result.is-warn { border-color: rgb(var(--warn-rgb) / .55); background: rgb(var(--warn-rgb) / .09); }
+
+/* Grid items may shrink below their content's width, so a wide table scrolls
+   inside its own .mp-table-wrap instead of widening the whole page on a phone. */
+.mp-shell .ws-content .grid > * { min-width: 0; }

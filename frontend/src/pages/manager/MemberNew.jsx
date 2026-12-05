@@ -10,13 +10,13 @@
  * No password is set or shown here. The member gets a one-time link to
  * choose their own; this screen reports truthfully whether that email went.
  */
-import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, downloadFile } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { Card, PageHeader, Button, Spinner, ErrorState, Empty } from '../../components/UI.jsx';
 import SaleFields, { emptySale, saleTotals, saleErrors, salePayload } from './SaleFields.jsx';
-import { usePortal, Field, Notice, inr, fmtDate, GENDER_LABEL, METHOD_LABEL, previewEndDate, useRequestId, errText, inviteNotice, Forbidden } from './portal.jsx';
+import { usePortal, Field, Notice, inr, fmtDate, GENDER_LABEL, METHOD_LABEL, previewEndDate, useRequestId, errText, inviteNotice, Forbidden, LEAD_SOURCE_LABEL } from './portal.jsx';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^[+\d][\d\s-]{6,19}$/;
@@ -56,6 +56,24 @@ export default function MemberNew() {
   const [done, setDone] = useState(null);
   const requestId = useRequestId();
 
+  // Registering an enquiry (/manager/members/new?lead=<id>): fill in what the
+  // enquiry already has; the server closes it as joined in the same write.
+  const [params] = useSearchParams();
+  const leadParam = params.get('lead');
+  const [lead, setLead] = useState(null);
+  useEffect(() => {
+    if (!leadParam || !portal.can('leads.manage')) return undefined;
+    let alive = true;
+    api('/manager/leads?status=OPEN').then((r) => {
+      const l = r.leads.find((x) => x.id === leadParam);
+      if (!alive || !l) return;
+      setLead(l);
+      setD((cur) => ({ ...cur, name: cur.name || l.name, phone: cur.phone || l.phone, email: cur.email || l.email || '',
+        referralSource: cur.referralSource || LEAD_SOURCE_LABEL[l.source] || l.source, notes: cur.notes || l.notes || '' }));
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [leadParam]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const plan = plans.find((p) => p.id === sale.planId) || null;
   const totals = useMemo(() => saleTotals(sale, plan), [sale, plan]);
   const endDate = plan ? previewEndDate(sale.startDate, plan.durationCount, plan.durationUnit) : null;
@@ -93,7 +111,7 @@ export default function MemberNew() {
         emergencyContactName: d.emergencyContactName.trim() || null, emergencyContactPhone: d.emergencyContactPhone.trim() || null,
         referralSource: d.referralSource.trim() || null, notes: d.notes.trim() || null,
         ...salePayload(sale, totals),
-        sendInvite, confirmDuplicatePhone, idempotencyKey: requestId.get(),
+        sendInvite, confirmDuplicatePhone, idempotencyKey: requestId.get(), leadId: lead?.id || null,
       };
       const res = await api('/manager/members', { method: 'POST', body: JSON.stringify(body) });
       setDone(res);
@@ -137,6 +155,7 @@ export default function MemberNew() {
     <div className="grid gap-5 max-w-3xl">
       <PageHeader title="Register a member" onBack={() => (step > 1 ? setStep(step - 1) : nav('/manager/members'))}
         sub={['Member details', 'Plan and payment', 'Review and confirm'][step - 1] + ` · step ${step} of 3`} />
+      {lead && <Notice>Registering the enquiry from {lead.name}. Registering closes it as joined.</Notice>}
 
       {step === 1 && (
         <Card>

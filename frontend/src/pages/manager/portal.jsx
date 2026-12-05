@@ -26,6 +26,13 @@ export const inr = (v) => '₹' + Number(v || 0).toLocaleString('en-IN', { maxim
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "2026-12-05" -> "5 Dec 2026". Dates are money here, so always with the year. */
 export function fmtDate(v) {
+  // A full timestamp ("2026-12-05T19:10:00Z") is shown on the local day it
+  // happened -- 00:40 IST on the 6th is the 6th, not the UTC 5th. A plain
+  // day key ("2026-12-05") is already a gym day and is used as-is.
+  if (typeof v === 'string' && v.length > 10 && v.includes('T')) {
+    const t = new Date(v);
+    if (!Number.isNaN(t.getTime())) return `${t.getDate()} ${MONTHS[t.getMonth()]} ${t.getFullYear()}`;
+  }
   const s = String(v || '').slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '—';
   const [y, m, d] = s.split('-').map(Number);
@@ -162,7 +169,7 @@ export function Forbidden({ what = 'this section' }) {
 /* ── audit actions, in words ── */
 const ACTION_LABEL = {
   'member.registered': 'registered', 'member.updated': 'updated the details of', 'member.deactivated': 'deactivated',
-  'member.reactivated': 'reactivated', 'member.photo_updated': 'updated the photo of', 'member.photo_removed': 'removed the photo of', 'member.invite_sent': 'sent an account invite to', 'account.claimed': 'set up the account of',
+  'member.reactivated': 'reactivated', 'member.checked_in': 'checked in', 'lead.created': 'added an enquiry', 'lead.updated': 'updated an enquiry', 'lead.contacted': 'contacted an enquiry', 'lead.trial': 'booked a trial for an enquiry', 'lead.lost': 'closed an enquiry as lost', 'lead.new': 'reopened an enquiry', 'member.photo_updated': 'updated the photo of', 'member.photo_removed': 'removed the photo of', 'member.invite_sent': 'sent an account invite to', 'account.claimed': 'set up the account of',
   'membership.new': 'sold a new membership to', 'membership.renewal': 'renewed the membership of',
   'membership.upgrade': 'upgraded the plan of', 'membership.downgrade': 'downgraded the plan of',
   'membership.extended': 'extended the membership of', 'membership.frozen': 'froze the membership of',
@@ -198,3 +205,51 @@ export function previewEndDate(start, count, unit) {
 /** Rupees to paise and back, so a preview never shows 0.1 + 0.2 money. */
 export const paise = (v) => Math.round(Number(v || 0) * 100);
 export const rupees = (p) => p / 100;
+
+/* ── reaching a member: a person presses send ──
+   These are links: tel: opens the phone's dialler, wa.me opens WhatsApp
+   with a message already typed. Nothing is sent until a person sends it,
+   from their own phone or WhatsApp -- which keeps consent and the
+   relationship with the gym's staff, not with a bulk sender. */
+export function phoneDigits(phone) {
+  const d = String(phone || '').replace(/\D/g, '');
+  if (d.length === 10) return `91${d}`;          // an Indian mobile without its country code
+  if (d.length === 11 && d.startsWith('0')) return `91${d.slice(1)}`;
+  return d;
+}
+export const telLink = (phone) => (phone ? `tel:${String(phone).replace(/[^\d+]/g, '')}` : null);
+export const waLink = (phone, text) => {
+  const d = phoneDigits(phone);
+  return d.length >= 10 ? `https://wa.me/${d}${text ? `?text=${encodeURIComponent(text)}` : ''}` : null;
+};
+
+/** WhatsApp message templates for the desk. */
+export const messages = {
+  renewal: (m, gym) => `Hi ${firstName(m.name)}, your ${m.planName || 'membership'} at ${gym} ${m.daysLeft != null && m.daysLeft >= 0 ? `ends on ${fmtDate(m.endDate)}` : `ended on ${fmtDate(m.endDate)}`}. Reply here or drop by the desk to renew. See you soon!`,
+  dues: (m, gym) => `Hi ${firstName(m.name)}, a gentle reminder from ${gym}: ₹${Number(m.outstanding || 0).toLocaleString('en-IN')} is pending on your membership. You can pay at the desk by cash, UPI or card. Thank you!`,
+  birthday: (m, gym) => `Happy birthday, ${firstName(m.name)}! 🎉 Wishing you a strong year ahead from all of us at ${gym}.`,
+  lead: (l, gym) => `Hi ${firstName(l.name)}, thanks for your interest in ${gym}! Would you like to come in for a free trial session this week?`,
+  welcome: (m, gym) => `Hi ${firstName(m.name)}, welcome to ${gym}! Your membership is set up. See you at the gym!`,
+};
+export const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || 'there';
+
+/** Call + WhatsApp buttons for one person. */
+export function ContactButtons({ phone, text, size = 'sm' }) {
+  const tel = telLink(phone);
+  const wa = waLink(phone, text);
+  if (!tel && !wa) return null;
+  const cls = size === 'sm' ? 'btn-secondary btn-sm' : 'btn-secondary';
+  return (
+    <span className="inline-flex gap-1.5">
+      {tel && <a className={cls} href={tel} aria-label="Call">Call</a>}
+      {wa && <a className={cls} href={wa} target="_blank" rel="noopener noreferrer" aria-label="Message on WhatsApp" style={{ color: '#25D366' }}>WhatsApp</a>}
+    </span>
+  );
+}
+
+export const LEAD_SOURCE_LABEL = { walk_in: 'Walk-in', phone: 'Phone call', instagram: 'Instagram', facebook: 'Facebook', google: 'Google', website: 'Website', referral: 'Referral', other: 'Other' };
+export const LEAD_STATUS = { NEW: ['New', 'info'], CONTACTED: ['Contacted', 'warn'], TRIAL: ['Trial', 'info'], CONVERTED: ['Joined', 'good'], LOST: ['Lost', 'mute'] };
+export function LeadStatus({ status }) {
+  const [label, tone] = LEAD_STATUS[status] || [status, 'mute'];
+  return <Chip tone={tone}>{label}</Chip>;
+}

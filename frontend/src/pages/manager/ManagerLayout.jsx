@@ -1,13 +1,14 @@
 /**
- * MANAGER PORTAL SHELL -- sidebar on a computer, a scrolling section row on
- * a phone, and the portal session every page reads.
+ * MANAGER PORTAL SHELL -- grouped sidebar with live counts on a computer, a
+ * scrolling section row on a phone, a search bar that finds anyone from
+ * anywhere (Ctrl/Cmd+K), and the portal session every page reads.
  *
  * The session comes from GET /api/manager/session, which answers 403 for
  * anyone who is not this gym's owner or an active manager of it. That
  * answer -- not anything in this file -- is the access control; this
  * screen only turns it into a page that says so instead of a crash.
  */
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth.jsx';
 import { api } from '../../api.js';
@@ -16,19 +17,38 @@ import Icon from '../../components/Icon.jsx';
 import { Avatar, Spinner, ErrorState } from '../../components/UI.jsx';
 import BrandMark from '../../components/brand/BrandMark.jsx';
 import ThemeSwitch from '../../components/trainer/ThemeSwitch.jsx';
+import CommandPalette from './CommandPalette.jsx';
 import { PortalCtx, makePortal } from './portal.jsx';
 import '../../components/trainer/workspace.css';
 import '../../components/trainer/workspace-premium.css';
 import './manager.css';
 
-const NAV = [
-  { to: '/manager', label: 'Dashboard', icon: 'home', end: true, perm: ['dashboard.view'] },
-  { to: '/manager/members', label: 'Members', icon: 'users', perm: ['members.view'] },
-  { to: '/manager/plans', label: 'Plans', icon: 'card', perm: ['members.view', 'plans.manage'] },
-  { to: '/manager/payments', label: 'Payments', icon: 'wallet', perm: ['payments.record', 'reports.financial'] },
-  { to: '/manager/reports', label: 'Reports', icon: 'chart', perm: ['reports.financial'] },
-  { to: '/manager/staff', label: 'Managers', icon: 'shield', owner: true },
-  { to: '/manager/settings', label: 'Settings', icon: 'settings' },
+const SECTIONS = [
+  {
+    title: 'Front desk',
+    items: [
+      { to: '/manager/today', label: 'Today', icon: 'sunrise', perm: ['dashboard.view'], badge: 'today' },
+      { to: '/manager/checkin', label: 'Check-in', icon: 'qr', perm: ['checkin.record', 'attendance.view'] },
+      { to: '/manager/members', label: 'Members', icon: 'users', perm: ['members.view'] },
+      { to: '/manager/leads', label: 'Enquiries', icon: 'inbox', perm: ['leads.manage'], badge: 'leads' },
+    ],
+  },
+  {
+    title: 'Business',
+    items: [
+      { to: '/manager', label: 'Dashboard', icon: 'chart', end: true, perm: ['dashboard.view'] },
+      { to: '/manager/payments', label: 'Payments', icon: 'wallet', perm: ['payments.record', 'reports.financial'] },
+      { to: '/manager/plans', label: 'Plans', icon: 'card', perm: ['members.view', 'plans.manage'] },
+      { to: '/manager/reports', label: 'Reports', icon: 'doc', perm: ['reports.financial'] },
+    ],
+  },
+  {
+    title: 'Admin',
+    items: [
+      { to: '/manager/staff', label: 'Managers', icon: 'shield', owner: true },
+      { to: '/manager/settings', label: 'Settings', icon: 'settings' },
+    ],
+  },
 ];
 
 export default function ManagerLayout() {
@@ -37,11 +57,35 @@ export default function ManagerLayout() {
   const loc = useLocation();
   const { data, loading, error, reload } = useFetch(() => api('/manager/session'), []);
   const portal = useMemo(() => (data ? makePortal(data, reload) : null), [data, reload]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [counts, setCounts] = useState({});
 
   useEffect(() => {
     document.documentElement.classList.add('ws');
     return () => document.documentElement.classList.remove('ws');
   }, []);
+
+  // Ctrl/Cmd+K, or "/" outside a text field, opens search from any screen.
+  useEffect(() => {
+    const onKey = (e) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable;
+      if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing)) { e.preventDefault(); setSearchOpen(true); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Sidebar counts: people to call today, enquiries due. Refreshed on each
+  // navigation so a finished call drops off without a reload.
+  useEffect(() => {
+    if (!portal?.can('dashboard.view')) return undefined;
+    let alive = true;
+    api('/manager/today').then((t) => {
+      if (!alive) return;
+      setCounts({ today: (t.renewals?.length || 0) + (t.dues?.length || 0) + (t.birthdays?.filter((b) => b.today).length || 0), leads: t.leads?.length || 0 });
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [portal, loc.pathname]);
 
   if (loading && !data) return <div className="min-h-screen grid place-items-center"><Spinner label="Opening the Manager Portal…" /></div>;
 
@@ -65,29 +109,40 @@ export default function ManagerLayout() {
     );
   }
 
-  const items = NAV.filter((it) => (it.owner ? portal.isOwner : !it.perm || portal.can(...it.perm)));
+  const allowed = (it) => (it.owner ? portal.isOwner : !it.perm || portal.can(...it.perm));
+  const sections = SECTIONS.map((s) => ({ ...s, items: s.items.filter(allowed) })).filter((s) => s.items.length);
+  const flat = sections.flatMap((s) => s.items);
   const roleLabel = portal.isOwner ? 'Gym owner' : 'Manager';
 
   return (
-    <PortalCtx.Provider value={portal}>
+    <PortalCtx.Provider value={{ ...portal, openSearch: () => setSearchOpen(true) }}>
       <div className="ws-shell mp-shell min-h-screen" style={{ background: 'var(--bg)', color: 'var(--ink)' }}>
         <aside className="ws-side" aria-label="Manager Portal">
           <button className="ws-brand" onClick={() => nav('/manager')} aria-label="Manager Portal home">
             <BrandMark className="w-9 h-9 shrink-0" style={{ color: 'var(--ink)' }} />
             <span className="min-w-0 text-left">
-              <span className="ws-brand-name">Manager Portal</span>
-              <span className="ws-brand-gym">{portal.gym?.name || 'Your gym'}</span>
+              <span className="ws-brand-name">{portal.gym?.name || 'Your gym'}</span>
+              <span className="ws-brand-gym">Manager Portal</span>
             </span>
           </button>
+          <button className="mp-searchbar" onClick={() => setSearchOpen(true)} aria-label="Search members and enquiries">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            <span className="flex-1 text-left">Search</span>
+            <kbd>Ctrl K</kbd>
+          </button>
           <nav className="ws-nav" aria-label="Main">
-            <div className="ws-nav-group">
-              {items.map((it) => (
-                <NavLink key={it.to} to={it.to} end={!!it.end} className={({ isActive }) => `ws-nav-item${isActive ? ' is-active' : ''}`}>
-                  <Icon name={it.icon} size={19} strokeWidth={1.8} />
-                  <span className="flex-1 truncate">{it.label}</span>
-                </NavLink>
-              ))}
-            </div>
+            {sections.map((sec) => (
+              <div key={sec.title} className="ws-nav-group">
+                <div className="ws-nav-title">{sec.title}</div>
+                {sec.items.map((it) => (
+                  <NavLink key={it.to} to={it.to} end={!!it.end} className={({ isActive }) => `ws-nav-item${isActive ? ' is-active' : ''}`}>
+                    <Icon name={it.icon} size={19} strokeWidth={1.8} />
+                    <span className="flex-1 truncate">{it.label}</span>
+                    {it.badge && counts[it.badge] > 0 && <span className="ws-badge">{counts[it.badge]}</span>}
+                  </NavLink>
+                ))}
+              </div>
+            ))}
             {portal.isOwner && (
               <div className="ws-nav-group ws-nav-group--sep">
                 <NavLink to="/app/trainer" className="ws-nav-item">
@@ -118,17 +173,20 @@ export default function ManagerLayout() {
           <button className="flex items-center gap-2.5 min-w-0" onClick={() => nav('/manager')} aria-label="Manager Portal home">
             <BrandMark className="w-8 h-8 shrink-0" style={{ color: 'var(--ink)' }} />
             <span className="min-w-0 text-left">
-              <span className="ws-brand-name">Manager Portal</span>
-              <span className="ws-brand-gym truncate block">{portal.gym?.name}</span>
+              <span className="ws-brand-name truncate block">{portal.gym?.name}</span>
+              <span className="ws-brand-gym">Manager Portal</span>
             </span>
           </button>
-          <div className="ml-auto">
+          <div className="ml-auto flex gap-1.5">
+            <button onClick={() => setSearchOpen(true)} className="btn-secondary btn-sm" aria-label="Search">Search</button>
             <button onClick={() => logout('/manager/login')} className="btn-ghost btn-sm">Sign out</button>
           </div>
         </header>
         <nav className="mp-mobile-nav" aria-label="Sections">
-          {items.map((it) => (
-            <NavLink key={it.to} to={it.to} end={!!it.end} className={({ isActive }) => (isActive ? 'is-active' : '')}>{it.label}</NavLink>
+          {flat.map((it) => (
+            <NavLink key={it.to} to={it.to} end={!!it.end} className={({ isActive }) => (isActive ? 'is-active' : '')}>
+              {it.label}{it.badge && counts[it.badge] > 0 ? ` · ${counts[it.badge]}` : ''}
+            </NavLink>
           ))}
         </nav>
 
@@ -137,6 +195,7 @@ export default function ManagerLayout() {
             <div key={loc.pathname} className="ws-route"><Outlet /></div>
           </div>
         </main>
+        {searchOpen && <CommandPalette onClose={() => setSearchOpen(false)} items={flat} />}
       </div>
     </PortalCtx.Provider>
   );

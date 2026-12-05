@@ -138,6 +138,9 @@ const ManagerPayments = lazy(() => import('./pages/manager/Payments.jsx'));
 const ManagerReports = lazy(() => import('./pages/manager/Reports.jsx'));
 const ManagerStaff = lazy(() => import('./pages/manager/Staff.jsx'));
 const ManagerSettings = lazy(() => import('./pages/manager/Settings.jsx'));
+const ManagerToday = lazy(() => import('./pages/manager/Today.jsx'));
+const ManagerCheckIn = lazy(() => import('./pages/manager/CheckIn.jsx'));
+const ManagerLeads = lazy(() => import('./pages/manager/Leads.jsx'));
 
 const PageFallback = <div className="min-h-screen grid place-items-center"><Spinner /></div>;
 // Small helper so each route below stays a one-liner instead of repeating
@@ -341,6 +344,9 @@ export default function App() {
         <Require ready={ready} ok={() => authed && !needsTerms} fallback={authed ? '/legal' : '/manager/login'}>{page(ManagerLayout)}</Require>
       }>
         <Route index element={page(ManagerDashboard)} />
+        <Route path="today" element={page(ManagerToday)} />
+        <Route path="checkin" element={page(ManagerCheckIn)} />
+        <Route path="leads" element={page(ManagerLeads)} />
         <Route path="members" element={page(ManagerMembers)} />
         <Route path="members/new" element={page(ManagerMemberNew)} />
         <Route path="members/:id" element={page(ManagerMemberDetail)} />

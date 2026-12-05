@@ -4,24 +4,50 @@
  * money cards render only when the server sent the finance section (the
  * account holds reports.financial); nothing here is a placeholder.
  */
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
-import { Card, PageHeader, PageSkeleton, ErrorState, Empty } from '../../components/UI.jsx';
+import { Card, PageSkeleton, ErrorState, Empty } from '../../components/UI.jsx';
 import { usePortal, inr, fmtDate, fmtDateTime, METHOD_LABEL, PayStatus, Forbidden, actionText } from './portal.jsx';
 
 
-function Stat({ label, value, sub, to, tone }) {
+// recharts stays in its own chunk: loaded only when there is a trend to draw.
+const TrendChart = lazy(() => import('../../components/charts.jsx').then((m) => ({ default: m.TrendChart })));
+
+const ICONS = {
+  people: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6M22 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8',
+  check: 'M20 6 9 17l-5-5',
+  clock: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18',
+  x: 'M18 6 6 18M6 6l12 12',
+  wallet: 'M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12M16 13.5h.01',
+  pause: 'M10 9v6M14 9v6M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18',
+  plus: 'M12 5v14M5 12h14',
+  repeat: 'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3',
+  door: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3',
+  rupee: 'M6 3h12M6 8h12M6 13l8.5 8M6 13h3a5 5 0 0 0 0-10',
+  alert: 'M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0',
+};
+
+function Stat({ label, value, sub, to, tone, icon }) {
+  const color = tone || 'var(--accent)';
   const body = (
-    <div className="card p-4 h-full">
-      <div className="stat-label mb-2">{label}</div>
-      <div className="font-grotesk tabular-nums" style={{ fontSize: '1.55rem', fontWeight: 800, letterSpacing: '-.02em', color: tone || 'var(--ink)' }}>{value}</div>
+    <>
+      {icon && (
+        <span className="mp-stat-icon" style={{ background: `color-mix(in srgb, ${color} 14%, transparent)`, color }} aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[icon]} /></svg>
+        </span>
+      )}
+      <div className="stat-label mb-2 pr-9">{label}</div>
+      <div className="mp-stat-value" style={{ color: tone || 'var(--ink)' }}>{value}</div>
       {sub && <div className="t-sub mt-1" style={{ fontSize: '.75rem' }}>{sub}</div>}
-    </div>
+    </>
   );
-  return to ? <Link to={to} className="block">{body}</Link> : body;
+  return to ? <Link to={to} className="mp-stat h-full">{body}</Link> : <div className="mp-stat h-full">{body}</div>;
 }
+
+const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const compactInr = (v) => (v >= 100000 ? `₹${(v / 100000).toFixed(v >= 1000000 ? 0 : 1)}L` : v >= 1000 ? `₹${Math.round(v / 1000)}k` : `₹${Math.round(v)}`);
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -42,27 +68,37 @@ export default function ManagerDashboard() {
   const f = data.finance;
   return (
     <div className="grid gap-6">
-      <PageHeader title="Dashboard" sub={`${portal.gym?.name} · ${fmtDate(data.today)}`}
-        right={(
+      <div className="mp-hero">
+        <div className="flex gap-4 flex-wrap items-end justify-between">
+          <div>
+            <div className="t-sub" style={{ fontSize: '.8rem' }}>{fmtDate(data.today)}</div>
+            <h1>{portal.gym?.name}</h1>
+            <p className="t-sub mt-1">
+              {m.active.toLocaleString('en-IN')} active of {m.total.toLocaleString('en-IN')} members
+              {data.checkinsToday != null ? ` · ${data.checkinsToday} checked in today` : ''}
+              {m.expiringSoon ? ` · ${m.expiringSoon} ending this week` : ''}
+            </p>
+          </div>
           <div className="flex gap-2 flex-wrap items-end">
             <label className="field"><span className="field-label">From</span><input className="input" type="date" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} /></label>
             <label className="field"><span className="field-label">To</span><input className="input" type="date" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} /></label>
             {portal.can('members.create') && <button className="btn-primary" onClick={() => nav('/manager/members/new')}>Register member</button>}
           </div>
-        )} />
+        </div>
+      </div>
 
       <section>
         <div className="mp-section-title">Members</div>
         <div className="mp-grid">
-          <Stat label="Total members" value={m.total.toLocaleString('en-IN')} to="/manager/members" />
-          <Stat label="Active" value={m.active} to="/manager/members?status=ACTIVE" tone="rgb(var(--good-rgb))" />
-          <Stat label="Expiring in 7 days" value={m.expiringSoon} to="/manager/members?status=EXPIRING" tone={m.expiringSoon ? 'rgb(var(--warn-rgb))' : undefined} />
-          <Stat label="Expired" value={m.expired} to="/manager/members?status=EXPIRED" tone={m.expired ? 'rgb(var(--bad-rgb))' : undefined} />
-          <Stat label="Awaiting payment" value={m.pendingPayment} sub="Not active until paid" to="/manager/members?status=PENDING_PAYMENT" />
-          <Stat label="Inactive" value={m.inactive} sub="Expired, cancelled, none or deactivated" to="/manager/members?status=INACTIVE" />
-          <Stat label="New in range" value={m.newInRange} sub={`${fmtDate(data.range.from)} – ${fmtDate(data.range.to)}`} />
-          <Stat label="Renewals in range" value={m.renewalsInRange} />
-          {data.checkinsToday != null && <Stat label="Check-ins today" value={data.checkinsToday} />}
+          <Stat label="Total members" icon="people" value={m.total.toLocaleString('en-IN')} to="/manager/members" />
+          <Stat label="Active" icon="check" value={m.active} to="/manager/members?status=ACTIVE" tone="rgb(var(--good-rgb))" />
+          <Stat label="Expiring in 7 days" icon="clock" value={m.expiringSoon} to="/manager/members?status=EXPIRING" tone={m.expiringSoon ? 'rgb(var(--warn-rgb))' : undefined} />
+          <Stat label="Expired" icon="x" value={m.expired} to="/manager/members?status=EXPIRED" tone={m.expired ? 'rgb(var(--bad-rgb))' : undefined} />
+          <Stat label="Awaiting payment" icon="wallet" value={m.pendingPayment} sub="Not active until paid" to="/manager/members?status=PENDING_PAYMENT" />
+          <Stat label="Inactive" icon="pause" value={m.inactive} sub="Expired, cancelled, none or deactivated" to="/manager/members?status=INACTIVE" />
+          <Stat label="New in range" icon="plus" value={m.newInRange} sub={`${fmtDate(data.range.from)} – ${fmtDate(data.range.to)}`} />
+          <Stat label="Renewals in range" icon="repeat" value={m.renewalsInRange} />
+          {data.checkinsToday != null && <Stat label="Check-ins today" icon="door" value={data.checkinsToday} to="/manager/checkin" />}
         </div>
       </section>
 
@@ -70,11 +106,25 @@ export default function ManagerDashboard() {
         <section>
           <div className="mp-section-title">Collections</div>
           <div className="mp-grid">
-            <Stat label="Collected in range" value={inr(f.collectedInRange)} sub={f.refundsInRange ? `after ${inr(f.refundsInRange)} refunded` : 'net of refunds'} to="/manager/payments" />
-            <Stat label="Total collected" value={inr(f.totalCollected)} sub="All time, net" />
-            <Stat label="Outstanding dues" value={inr(f.pendingAmount)} to="/manager/members?payment=PARTIAL" tone={f.pendingAmount ? 'rgb(var(--warn-rgb))' : undefined} />
-            <Stat label="Partly paid · unpaid" value={`${f.partiallyPaid} · ${f.unpaid}`} sub="memberships" to="/manager/members?payment=UNPAID" />
+            <Stat label="Collected in range" icon="rupee" value={inr(f.collectedInRange)} sub={f.refundsInRange ? `after ${inr(f.refundsInRange)} refunded` : 'net of refunds'} to="/manager/payments" />
+            <Stat label="Total collected" icon="rupee" value={inr(f.totalCollected)} sub="All time, net" />
+            <Stat label="Outstanding dues" icon="alert" value={inr(f.pendingAmount)} to="/manager/members?payment=PARTIAL" tone={f.pendingAmount ? 'rgb(var(--warn-rgb))' : undefined} />
+            <Stat label="Partly paid · unpaid" icon="wallet" value={`${f.partiallyPaid} · ${f.unpaid}`} sub="memberships" to="/manager/members?payment=UNPAID" />
           </div>
+          {f.trend?.length > 0 && (
+            <Card className="mt-4">
+              <div className="mp-card-head">
+                <div className="mp-section-title mb-0">Money in, last six months</div>
+                <span className="t-sub text-sm tabular-nums">{inr(f.trend.reduce((a, x) => a + x.amount, 0))} total</span>
+              </div>
+              {f.trend.some((x) => x.amount) ? (
+                <Suspense fallback={<div style={{ height: 150 }} />}>
+                  <TrendChart data={f.trend.map((x) => ({ label: `${MONTH[Number(x.key.slice(5)) - 1]} ${x.key.slice(2, 4)}`, value: x.amount }))}
+                    domain={[0, 'auto']} formatY={compactInr} />
+                </Suspense>
+              ) : <p className="t-sub text-sm">No payments in the last six months.</p>}
+            </Card>
+          )}
           <div className="grid gap-4 mt-4 lg:grid-cols-2">
             <Card>
               <div className="mp-section-title">By payment method</div>

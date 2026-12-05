@@ -32,6 +32,8 @@ export const PERMISSION_CATALOGUE = [
   { key: 'receipts.generate', label: 'Download receipts', group: 'Payments' },
   { key: 'reports.financial', label: 'See collections, dues and financial reports', group: 'Reports' },
   { key: 'attendance.view', label: 'See check-ins', group: 'General' },
+  { key: 'checkin.record', label: 'Check members in at the desk', group: 'General' },
+  { key: 'leads.manage', label: 'Manage enquiries and follow-ups', group: 'Members' },
   // Owner-only. Listed so the UI can explain it; never grantable.
   { key: 'staff.manage', label: 'Invite and manage managers', group: 'Staff', ownerOnly: true },
 ];
@@ -45,6 +47,7 @@ export const GRANTABLE = new Set(PERMISSION_CATALOGUE.filter((p) => !p.ownerOnly
 export const DEFAULT_MANAGER_PERMISSIONS = Object.freeze([
   'dashboard.view', 'members.view', 'members.create', 'members.edit',
   'memberships.manage', 'payments.record', 'receipts.generate', 'attendance.view',
+  'checkin.record', 'leads.manage',
 ]);
 
 /** Parse a stored permissions_json, keeping only grantable keys. */

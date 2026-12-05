@@ -3691,3 +3691,27 @@ CREATE TABLE IF NOT EXISTS member_notes (
   created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_member_notes_client ON member_notes(client_id, created_at);
+
+-- Enquiries: people who asked about the gym and are not members yet (walk-in,
+-- phone, Instagram, a referral). The front desk follows them up until they
+-- join (converted_client_id) or are marked lost. No account exists for a
+-- lead; registering them goes through the normal member registration.
+CREATE TABLE IF NOT EXISTS gym_leads (
+  id                  TEXT PRIMARY KEY,
+  org_id              TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  name                TEXT NOT NULL,
+  phone               TEXT NOT NULL,
+  email               TEXT,
+  source              TEXT NOT NULL DEFAULT 'walk_in',
+  interest            TEXT,
+  status              TEXT NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW','CONTACTED','TRIAL','CONVERTED','LOST')),
+  next_follow_up      TEXT,
+  notes               TEXT,
+  lost_reason         TEXT,
+  converted_client_id TEXT REFERENCES clients(id) ON DELETE SET NULL,
+  assigned_to         TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_by          TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at          TEXT NOT NULL,
+  updated_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_gym_leads_org ON gym_leads(org_id, status, next_follow_up);
