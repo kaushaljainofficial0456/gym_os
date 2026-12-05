@@ -158,6 +158,25 @@ export function invalidateUserActive(userId) { userActiveCache.delete(userId); }
 
 export const hashPassword = (plain) => bcrypt.hash(plain, BCRYPT_COST);
 export const verifyPassword = (plain, hash) => bcrypt.compare(plain, hash);
+
+// A cost-12 hash of a random value nobody holds (generated once for this
+// constant; it is not a secret and matches nothing). Login compares against
+// it when the email has no account, so an unknown email costs the same
+// ~250 ms of bcrypt as a known one. Without it, "no such account" answered
+// in a few milliseconds and "wrong password" in ~250 ms -- an attacker could
+// tell registered emails apart by timing alone, although both say the same
+// "Invalid email or password". (2026-12 system audit, SEC-03.)
+export const TIMING_DUMMY_HASH = '$2a$12$TtE.73OdNqNVus2p9AWm4e4VrQJeoypheO3TtC201PKt2XEYOaZrW';
+
+/** Does `plain` match this user's password? Always spends one full bcrypt
+ *  comparison, whether or not the account exists. */
+export async function verifyLoginPassword(user, plain) {
+  if (!user) {
+    await bcrypt.compare(String(plain ?? ''), TIMING_DUMMY_HASH).catch(() => false);
+    return false;
+  }
+  return verifyPassword(plain, user.password_hash);
+}
 /** True when a stored hash was created at a lower cost than BCRYPT_COST
  *  -- bcrypt hash format is $<algo>$<cost>$<22-char-salt><31-char-hash>,
  *  so the cost is the second '$'-delimited field, parsed directly rather

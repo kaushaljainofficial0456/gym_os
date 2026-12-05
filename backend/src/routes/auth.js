@@ -3,7 +3,7 @@ import { brandingForOrg } from '../services/branding.js';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { OAuth2Client } from 'google-auth-library';
-import { hashPassword, verifyPassword, needsRehash, signToken, setAuthCookie, clearAuthCookie, requireAuth } from '../auth.js';
+import { hashPassword, verifyPassword, verifyLoginPassword, needsRehash, signToken, setAuthCookie, clearAuthCookie, requireAuth } from '../auth.js';
 import { rateLimit, getRateLimitStore } from '../rateLimit.js';
 import { validate } from '../validate.js';
 import { id, now } from '../ids.js';
@@ -111,6 +111,10 @@ function escapeHtml(s) {
 // value violates unique constraint" with SQLSTATE 23505. Checking only
 // for "UNIQUE" missed Postgres entirely, so signing up again with a
 // registered email was a 500 in production instead of a clear 409.
+// The gym_memberships roles /switch-gym may put in a token. SUPER_ADMIN is
+// deliberately absent: a platform role is never minted from a gym's row.
+export const TOKEN_ROLES_FROM_MEMBERSHIP = new Set(['GYM_OWNER', 'MANAGER', 'STAFF', 'TRAINER', 'CLIENT']);
+
 function isUniqueViolation(e) {
   return e?.code === '23505' || /UNIQUE constraint|duplicate key/i.test(String(e?.message || ''));
 }
@@ -129,7 +133,9 @@ export default function authRoutes(db) {
       return res.status(429).json({ error: 'Too many login attempts. Try again in a minute.' });
     }
     const user = await db.q1('SELECT * FROM users WHERE email = ?', [email]);
-    if (!user || !(await verifyPassword(req.body.password, user.password_hash))) {
+    // verifyLoginPassword spends a full bcrypt comparison even when there is
+    // no such account, so response time does not reveal which emails exist.
+    if (!(await verifyLoginPassword(user, req.body.password))) {
       await recordFailure(email, ip);
       return res.status(401).json({ error: 'Invalid email or password' });
     }
@@ -819,12 +825,23 @@ export default function authRoutes(db) {
   r.post('/switch-gym', requireAuth, validate(z.object({ orgId: z.string().min(1) })), async (req, res) => {
     const membership = await getActiveMembership(db, { userId: req.user.sub, orgId: req.body.orgId });
     if (!membership) return res.status(403).json({ error: 'You do not have an active membership at that gym' });
+    // The token carries the membership's role for that gym (multiGymAccess
+    // tests pin this) -- with one exception. gym_memberships.role's CHECK
+    // also allows SUPER_ADMIN, and this copied it into the token verbatim:
+    // a SUPER_ADMIN membership row (nothing writes one today, but the
+    // column allows it) would have minted a platform-admin token scoped to
+    // a gym. The platform role comes only from users.role at login, never
+    // from a gym's membership row. (2026-12 system audit, SEC-04.)
+    if (!TOKEN_ROLES_FROM_MEMBERSHIP.has(membership.role)) {
+      return res.status(403).json({ error: 'That membership cannot be used to sign in to this gym' });
+    }
+    const role = membership.role;
     const user = await db.q1('SELECT id, name, email FROM users WHERE id = ?', [req.user.sub]);
     if (!user) return res.status(404).json({ error: 'User not found' });
-    const token = signToken({ id: user.id, org_id: membership.org_id, role: membership.role, name: user.name, email: user.email });
+    const token = signToken({ id: user.id, org_id: membership.org_id, role, name: user.name, email: user.email });
     setAuthCookie(res, token);
     const org = await db.q1('SELECT id, name, slug FROM organizations WHERE id = ?', [membership.org_id]);
-    res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: membership.role, orgId: membership.org_id, orgName: org?.name || null, orgSlug: org?.slug || null } });
+    res.json({ token, user: { id: user.id, name: user.name, email: user.email, role, orgId: membership.org_id, orgName: org?.name || null, orgSlug: org?.slug || null } });
   });
 
   r.get('/me', requireAuth, async (req, res) => {
