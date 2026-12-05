@@ -6,6 +6,11 @@ operator checklist stay in [FOLLOWUPS.md](FOLLOWUPS.md). The state of the system
 before this work is in [AI_COMMUNICATION_AUDIT.md](AI_COMMUNICATION_AUDIT.md).
 The call-back engine has its own page, [AI_CALLBACK_ENGINE.md](AI_CALLBACK_ENGINE.md).
 
+> **December 2026:** Exotel and ElevenLabs were replaced by **Plivo** (calls and
+> WhatsApp). Mode B (AI conversations) runs only on your own agent server for now:
+> Plivo's AI agent has no public API yet, so its tier shows "coming soon". SMS is off
+> (no provider). See [FOLLOWUPS.md](FOLLOWUPS.md).
+
 ## The two calling modes
 
 | | Mode A: prerecorded voice call | Mode B: interactive AI conversation |
@@ -14,7 +19,7 @@ The call-back engine has its own page, [AI_CALLBACK_ENGINE.md](AI_CALLBACK_ENGIN
 | What the member hears | Fixed notice, then the owner's recording (or text read by a TTS voice), then the keypad menu | A real-time AI agent that listens, answers and acts |
 | What the member can do | Press 1 (a person), 2 (on it / coming back), 9 (stop) | Talk: ask questions, book a call back, ask for a person, say stop or wrong number |
 | Understands speech | No. Keypad only, so nothing a member says is taken as an answer | Yes (provider's speech recognition and language model) |
-| Who runs it live | Exotel (Programmable Gather flow) + a speech engine for the notice and menu | ElevenLabs Agents through its Exotel integration, or your own agent server (`providers/http.js`) |
+| Who runs it live | Plivo (Voice API + Plivo XML `GetDigits`) + a speech engine for the notice and menu | Your own agent server (`providers/http.js`). Plivo's AI agent: coming soon |
 | Test mode | `providers/mock.js` simulates call status and key presses | `simulator.js` plays a member against the real server tools |
 | Billed from | `voice:<tier>` minutes | `agent:<tier>` minutes |
 | Record kept | `followup_jobs` row | `followup_jobs` row + `followup_conversations` row |
@@ -29,10 +34,10 @@ flowchart LR
   C[Campaign / call back] --> Q[followup_jobs: queued]
   Q --> D[dispatchOrg: claim, re-check consent and hours, hold 1 minute]
   D --> A[Audio: notice + recording + menu joined into one WAV<br/>recordings.callAudio, cached in followup_audio]
-  A --> X[Exotel call into the Gather flow]
-  X --> G[/hooks/exotel/gather plays the signed audio URL/]
-  X --> K[/hooks/exotel/keypress: 1, 2 or 9/]
-  X --> S[/hooks/exotel/status: duration/]
+  A --> X[Plivo call with signed answer, keypress and hangup URLs]
+  X --> G[/hooks/plivo/answer: XML plays the signed audio URL inside GetDigits/]
+  X --> K[/hooks/plivo/keypress: 1, 2 or 9/]
+  X --> S[/hooks/plivo/status: BillDuration/]
   S --> L[settleJob: charge connected minutes once, release the rest]
 ```
 
@@ -40,19 +45,19 @@ Recordings are uploaded in the browser (`Recordings.jsx`): any format the
 browser can decode is converted to 8 kHz mono 16-bit WAV there, previewed, and
 uploaded raw. The server (`wav.js`) parses it again, refuses anything it cannot
 play (compressed WAV, silence, under 1 second, over 2 minutes) and stores
-phone-ready audio in `followup_recordings`. Exotel's Gather step plays one URL,
-so the fixed notice and the keypad menu (spoken by the gym's TTS voice) are
-joined around the recording into a single cached file.
+phone-ready audio in `followup_recordings`. The answer XML plays one URL while
+waiting for a key, so the fixed notice and the keypad menu (spoken by the gym's
+TTS voice) are joined around the recording into a single cached file.
 
 ### Mode B pipeline
 
 ```mermaid
 sequenceDiagram
   participant E as Engine (dispatch)
-  participant P as ElevenLabs Agents / own server
+  participant P as Your agent server
   participant M as Member
   participant T as /hooks/tools/:tool
-  participant W as /hooks/elevenlabs (post-call)
+  participant W as /hooks/agent/http (result)
   E->>P: upsertAgent (prompt, tools, data collection) if changed
   E->>P: startCall (dynamic variables incl. signed followup_job, today, time_now)
   E->>E: followup_conversations row: in_progress
@@ -62,7 +67,7 @@ sequenceDiagram
   T->>T: when.js resolves; callbacks.scheduleCallback books it
   T-->>P: {status: scheduled, when: "Monday 16 November at 6 PM"}
   P->>M: "I'll call you Monday 16 November at 6 PM."
-  P->>W: post_call_transcription (transcript, data collection)
+  P->>W: signed result (transcript, data collection)
   W->>E: applyAgentResult: settle minutes, closeConversation
   E->>E: outcome from tool facts first, summary written by the server
 ```
@@ -166,9 +171,10 @@ once. Reminders about a member's own membership are always service calls.
   returns 404, not 403.
 - Members reach only `/api/followups/me`; trainers only call backs assigned to them.
 - Postgres row-level security backs every `followup_*` table, including the new ones.
-- Provider hooks are authenticated by signatures (ElevenLabs HMAC, your server's
-  HMAC), signed job tokens (Exotel), the tool key plus job token (agent tools),
-  and `CRON_SECRET` (scheduler).
+- Provider hooks are authenticated by signatures (your agent server's HMAC),
+  signed job tokens (Plivo call and message callbacks), a signed key (Plivo
+  WhatsApp incoming), the tool key plus job token (agent tools), and
+  `CRON_SECRET` (scheduler).
 - Phone numbers are not sent to the owner's screen for automated call backs
   (staff call backs keep them, because a person dials).
 

@@ -1,5 +1,10 @@
 # AI Communication: audit of the existing system
 
+> **December 2026:** Exotel and ElevenLabs, named throughout this report, were later
+> replaced by **Plivo** (calls and WhatsApp); SMS and Plivo-run AI conversations are off
+> for now. The current setup is in [FOLLOWUPS.md](FOLLOWUPS.md). This report is kept as
+> it was written.
+
 Audited on 12 November 2026, on branch `feat/ai-communication` at `64af9d9`, before
 any AI Communication 2.0 work. Everything below was checked in the code, and the
 items marked "working" were also exercised in the local test-mode demo the same day

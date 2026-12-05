@@ -2,8 +2,8 @@
 // AI CONVERSATIONS (MODE B) -- what the agent may DO during a call, and
 // what the owner reads afterwards.
 //
-// TOOLS. The provider's real-time agent (ElevenLabs Agents, or your own
-// server) talks to the member; when the member asks for something that has
+// TOOLS. The provider's real-time agent (your own agent server, or a
+// provider's) talks to the member; when the member asks for something that has
 // to happen in the real world, the agent calls one of our tools and says
 // only what the tool answers:
 //

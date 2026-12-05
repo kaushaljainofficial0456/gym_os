@@ -11,7 +11,7 @@
 //   GET  /gyms                    per gym: balances, unearned value, usage revenue, provider cost, margin
 //   GET  /gyms/:orgId             one gym: numbers, line capacity, settings, recent ledger
 //   POST /gyms/:orgId/numbers     assign a caller number (rented by the platform)
-//   PUT  /numbers/:id             retire / flag / relabel / connect to ElevenLabs
+//   PUT  /numbers/:id             retire / flag / relabel / connect to an agent line
 //   PUT  /gyms/:orgId/whatsapp    set the gym's WhatsApp sender
 //   POST /gyms/:orgId/adjust      grant or remove units (support, goodwill), with a reason
 //   GET/PUT /platform             pause all outbound, or one channel
@@ -48,10 +48,7 @@ export default function consoleFollowupRoutes(db, { writeAuditLog }) {
       status: setupStatus(),
       capabilities: providers.capabilities(),
       webhooks: {
-        exotel_gather: `${base}/api/followups/hooks/exotel/gather`,
-        exotel_keypress: `${base}/api/followups/hooks/exotel/keypress`,
-        exotel_whatsapp: `${base}/api/followups/hooks/exotel/whatsapp?k=${sign('whatsapp-inbound')}`,
-        elevenlabs_post_call: `${base}/api/followups/hooks/elevenlabs`,
+        plivo_whatsapp: `${base}/api/followups/hooks/plivo/whatsapp?k=${sign('whatsapp-inbound')}`,
         your_agent_server_results: `${base}/api/followups/hooks/agent/http`,
         cron: `${base}/api/followups/cron/tick`,
       },
@@ -125,8 +122,8 @@ export default function consoleFollowupRoutes(db, { writeAuditLog }) {
     if (discrepancies.length) alert('critical', 'credit_discrepancy', `${discrepancies.length} balance${discrepancies.length === 1 ? ' does' : 's do'} not match the ledger.`, 'Do not adjust by hand. Compare the gym\'s ledger with its balances and the audit log; a mismatch means a write happened outside wallet.js.');
     if (n(ticks?.n) > 0 && status.mode !== 'off' && (tickAgeMin === null || tickAgeMin > 15)) alert('critical', 'scheduler_stopped', tickAgeMin === null ? 'Gyms are switched on but the scheduler has never run.' : `The scheduler last ran ${tickAgeMin} minutes ago.`, 'Check the job that calls GET /api/followups/cron/tick every 5 minutes with the CRON_SECRET bearer token.');
     if (credentialErrors > 0) alert('critical', 'provider_credentials', `${credentialErrors} contact${credentialErrors === 1 ? '' : 's'} failed on provider authentication or configuration in the last 24 hours.`, 'Check the provider keys in the environment (Setup lists what is missing) and the provider dashboards.');
-    if (n(stuck?.n) > 0) alert('warning', 'jobs_stuck', `${n(stuck.n)} call${n(stuck.n) === 1 ? ' has' : 's have'} not reported back for over 30 minutes.`, 'The sweep reconciles these from the provider every 5 minutes. If the number keeps growing, check the status callback URL in the Exotel flow.');
-    if (n(awaiting?.n) > 0 && awaiting.oldest && nowMs - Date.parse(awaiting.oldest) > 60 * 60_000) alert('warning', 'duration_missing', `${n(awaiting.n)} answered call${n(awaiting.n) === 1 ? ' is' : 's are'} still waiting for the provider to report a duration.`, 'They are charged the 1-minute minimum after an hour. If this is frequent, confirm Exotel sends ConversationDuration or that the Call Details API is reachable.');
+    if (n(stuck?.n) > 0) alert('warning', 'jobs_stuck', `${n(stuck.n)} call${n(stuck.n) === 1 ? ' has' : 's have'} not reported back for over 30 minutes.`, 'The sweep reconciles these from the provider every 5 minutes. If the number keeps growing, check that Plivo can reach the hangup URL (PUBLIC_BASE_URL) and that the Plivo account is active.');
+    if (n(awaiting?.n) > 0 && awaiting.oldest && nowMs - Date.parse(awaiting.oldest) > 60 * 60_000) alert('warning', 'duration_missing', `${n(awaiting.n)} answered call${n(awaiting.n) === 1 ? ' is' : 's are'} still waiting for the provider to report a duration.`, 'They are charged the 1-minute minimum after an hour. If this is frequent, confirm the Plivo hangup callback carries BillDuration, or that its call records (Call API) are reachable.');
     // Every provider paused for all gyms, each on its own line: credentials
     // refused never recover by themselves.
     for (const h of paused) {
@@ -247,7 +244,7 @@ export default function consoleFollowupRoutes(db, { writeAuditLog }) {
     const ts = now();
     await db.tx(async (tx) => {
       if (req.body.is_primary) await tx.run('UPDATE followup_numbers SET is_primary = 0 WHERE org_id = ?', [org.id]);
-      await tx.run(`INSERT INTO followup_numbers (id, org_id, branch_id, number, label, number_type, agent_phone_id, is_primary, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      await tx.run(`INSERT INTO followup_numbers (id, org_id, branch_id, number, label, number_type, agent_phone_id, is_primary, provider, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'plivo', ?, ?)`,
         [nid, org.id, req.body.branch_id || null, number, req.body.label || null, req.body.number_type || null, req.body.agent_phone_id || null, req.body.is_primary ? 1 : 0, ts, ts]);
       await writeAuditLog(tx, req, { action: 'ai_comms_number_assigned', entityType: 'followup_numbers', entityId: nid, after: { orgId: org.id, number } });
     });
@@ -467,7 +464,7 @@ export default function consoleFollowupRoutes(db, { writeAuditLog }) {
   /*
    * Resume a provider paused for every gym -- after fixing refused
    * credentials, or to end an outage's cooldown early. `target` is a
-   * provider ("exotel": every service) or one service ("exotel:call").
+   * provider ("plivo": every service) or one service ("plivo:call").
    */
   r.post('/providers/:target/reset', wrap(async (req, res) => {
     const target = String(req.params.target);

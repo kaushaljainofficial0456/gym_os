@@ -21,17 +21,17 @@ import { seedGym, addMember, enableGym, voiceCampaign, whatsappTemplate, owner, 
 
 const wallet = await import('../src/services/followups/wallet.js');
 const engine = await import('../src/services/followups/engine.js');
-const exotel = await import('../src/services/followups/providers/exotel.js');
-const elevenlabs = await import('../src/services/followups/providers/elevenlabs.js');
+const plivo = await import('../src/services/followups/providers/plivo.js');
 const http = await import('../src/services/followups/providers/http.js');
 const mock = await import('../src/services/followups/providers/mock.js');
 const { recordConsent } = await import('../src/services/followups/consent.js');
-const { jobToken, sign } = await import('../src/services/followups/config.js');
+const { jobToken, sign, setupStatus } = await import('../src/services/followups/config.js');
+const providers = await import('../src/services/followups/providers/index.js');
 const { redactUrl } = await import('../src/utils/redactUrl.js');
 
 const num = (v) => Number(v || 0);
 const ledger = (db, jobId, reason) => db.q(`SELECT * FROM followup_ledger WHERE job_id = ? AND reason = ?`, [jobId, reason]);
-async function job(db, { id, org, channel = 'call', status = 'dialing', client = null, provider = 'exotel', ref = null, dialedMinAgo = 1, unit = 'voice:standard' }) {
+async function job(db, { id, org, channel = 'call', status = 'dialing', client = null, provider = 'plivo', ref = null, dialedMinAgo = 1, unit = 'voice:standard' }) {
   const ts = new Date(Date.now() - dialedMinAgo * 60_000).toISOString();
   await db.run(`INSERT INTO followup_jobs (id, org_id, client_id, channel, dedupe_key, day_key, status, provider, provider_ref, unit, created_at, dialed_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [id, org, client, channel, id, today, status, provider, ref, unit, ts, ts, ts]);
@@ -53,7 +53,7 @@ async function withFetch(fake, body) {
   globalThis.fetch = fake;
   try { return await body(); } finally { globalThis.fetch = prev; }
 }
-const EXOTEL_ENV = { EXOTEL_SID: 'acme', EXOTEL_API_KEY: 'k_test', EXOTEL_API_TOKEN: 't_test', EXOTEL_SUBDOMAIN: 'api.in.exotel.com', EXOTEL_FLOW_APP_ID: '123' };
+const PLIVO_ENV = { PLIVO_AUTH_ID: 'MAacme', PLIVO_AUTH_TOKEN: 't_test', PLIVO_API_BASE: 'https://api.plivo.com' };
 
 /* ═══════════════════════ security: tenant isolation ═══════════════════════ */
 
@@ -109,25 +109,7 @@ test('security: only the platform admin reaches the AI Communication console; me
 
 /* ═══════════════════════ security: webhooks ═══════════════════════ */
 
-test('webhooks: ElevenLabs signature -- documented scheme, 30-minute replay window, rotation, tampering', () => {
-  const secret = 'whsec_contract';
-  const body = '{"type":"post_call_transcription","data":{}}';
-  const now = 1_800_000_000;
-  const sig = (t, b = body, s = secret) => crypto.createHmac('sha256', s).update(`${t}.${b}`).digest('hex');
-  const ok = (h, b = body) => elevenlabs.verifyWebhook(b, h, secret, 1800, now);
-  assert.equal(ok(`t=${now},v0=${sig(now)}`), true, 'valid');
-  assert.equal(ok(`t=${now - 1799},v0=${sig(now - 1799)}`), true, 'inside the window');
-  assert.equal(ok(`t=${now - 1801},v0=${sig(now - 1801)}`), false, 'replayed after 30 minutes');
-  assert.equal(ok(`t=${now + 1801},v0=${sig(now + 1801)}`), false, 'from the future');
-  assert.equal(ok(`t=${now},v0=${sig(now)}`, `${body} `), false, 'body changed by one byte');
-  assert.equal(ok(`t=${now},v0=${sig(now, body, 'other')}`), false, 'wrong secret');
-  assert.equal(ok(`t=${now},v0=deadbeef,v0=${sig(now)}`), true, 'two signatures during a secret rotation, one valid');
-  assert.equal(ok(`v0=${sig(now)}`), false, 'no timestamp');
-  assert.equal(ok(''), false, 'no header');
-  assert.equal(elevenlabs.verifyWebhook(body, `t=${now},v0=${sig(now)}`, '', 1800, now), false, 'no secret configured: refuse');
-});
-
-test('webhooks: forged or mismatched Exotel callbacks change nothing; WhatsApp needs its key; malformed agent results are 400', async () => {
+test('webhooks: forged or mismatched Plivo callbacks change nothing; WhatsApp needs its key; malformed agent results are 400', async () => {
   const api = await startApi();
   try {
     const { db } = api;
@@ -136,33 +118,86 @@ test('webhooks: forged or mismatched Exotel callbacks change nothing; WhatsApp n
     await job(db, { id: 'jx', org: 'ga', ref: 'CA_real' });
     await wallet.holdUnits(db, 'ga', 'voice:standard', 1, { jobId: 'jx' });
     const forged = `jx.${'A'.repeat(22)}`;
-    let r = await api.call('POST', `/api/followups/hooks/exotel/status?j=${encodeURIComponent(forged)}`, {}, { CallSid: 'CA_real', Status: 'completed', ConversationDuration: 600 });
+    let r = await api.call('POST', `/api/followups/hooks/plivo/status?j=${encodeURIComponent(forged)}`, {}, { CallUUID: 'CA_real', CallStatus: 'completed', BillDuration: 600 });
     assert.equal(r.json.ok, false, 'forged token');
-    r = await api.call('POST', `/api/followups/hooks/exotel/status?j=${encodeURIComponent(jobToken('jx'))}`, {}, { CallSid: 'CA_other', Status: 'completed', ConversationDuration: 600 });
+    r = await api.call('POST', `/api/followups/hooks/plivo/status?j=${encodeURIComponent(jobToken('jx'))}`, {}, { CallUUID: 'CA_other', RequestUUID: 'RQ_other', CallStatus: 'completed', BillDuration: 600 });
     assert.equal(r.json.ok, false, 'someone else\'s call id');
     assert.equal((await db.q1(`SELECT status FROM followup_jobs WHERE id = 'jx'`)).status, 'dialing');
     assert.equal((await ledger(db, 'jx', 'usage')).length, 0);
-    r = await api.call('POST', `/api/followups/hooks/exotel/keypress?CustomField=${encodeURIComponent(forged)}&digits=9`);
-    assert.equal((await db.q1(`SELECT digits FROM followup_jobs WHERE id = 'jx'`)).digits, null, 'a forged keypress cannot opt anyone out');
+    assert.equal((await db.q1(`SELECT kind FROM followup_reconciliations WHERE job_id = 'jx'`))?.kind, 'mismatch', 'recorded for the founder, not billed');
+    await api.call('POST', `/api/followups/hooks/plivo/keypress?j=${encodeURIComponent(forged)}`, {}, { CallUUID: 'CA_real', Digits: '9' });
+    await api.call('POST', `/api/followups/hooks/plivo/keypress?j=${encodeURIComponent(jobToken('jx'))}`, {}, { CallUUID: 'CA_other', Digits: '9' });
+    assert.equal((await db.q1(`SELECT digits FROM followup_jobs WHERE id = 'jx'`)).digits, null, 'a forged or misdirected keypress cannot opt anyone out');
+    const answer = await fetch(`http://127.0.0.1:${api.port}/api/followups/hooks/plivo/answer?j=${encodeURIComponent(forged)}`, { method: 'POST' });
+    assert.equal(answer.status, 200);
+    assert.doesNotMatch(await answer.text(), /<Play>|<GetDigits/, 'a forged answer request hears nothing and is hung up');
 
-    assert.equal((await api.call('POST', '/api/followups/hooks/exotel/whatsapp', {}, { messages: [{ from: '9876500001', content: { text: { body: 'STOP' } } }] })).status, 403, 'no key');
-    assert.equal((await api.call('POST', '/api/followups/hooks/exotel/whatsapp?k=wrong', {}, { messages: [] })).status, 403, 'wrong key');
-    assert.equal((await api.call('POST', `/api/followups/hooks/exotel/whatsapp?k=${sign('whatsapp-inbound')}`, {}, { unexpected: ['shape'] })).status, 200, 'unknown shape is ignored, not a 500');
+    assert.equal((await api.call('POST', '/api/followups/hooks/plivo/whatsapp', {}, { From: '919876500001', Text: 'STOP', Type: 'whatsapp' })).status, 403, 'no key');
+    assert.equal((await api.call('POST', '/api/followups/hooks/plivo/whatsapp?k=wrong', {}, { messages: [] })).status, 403, 'wrong key');
+    assert.equal((await api.call('POST', `/api/followups/hooks/plivo/whatsapp?k=${sign('whatsapp-inbound')}`, {}, { unexpected: ['shape'] })).status, 200, 'unknown shape is ignored, not a 500');
 
-    await withEnv({ ELEVENLABS_WEBHOOK_SECRET: 'whsec_x' }, async () => {
+    await withEnv({ FOLLOWUP_HTTP_TOKEN: 'agent_token_123456' }, async () => {
       const raw = '{not json';
-      const t = Math.floor(Date.now() / 1000);
-      const h = `t=${t},v0=${crypto.createHmac('sha256', 'whsec_x').update(`${t}.${raw}`).digest('hex')}`;
-      const res = await api.call('POST', '/api/followups/hooks/elevenlabs', {}, null, { headers: { 'ElevenLabs-Signature': h }, raw });
+      const h = crypto.createHmac('sha256', 'agent_token_123456').update(raw).digest('hex');
+      const res = await api.call('POST', '/api/followups/hooks/agent/http', {}, null, { headers: { 'X-Followup-Signature': h }, raw });
       assert.equal(res.status, 400, 'signed but unreadable: a clean 400, not a retried 500');
     });
+    assert.ok([401, 404].includes((await api.call('POST', '/api/followups/hooks/elevenlabs', {}, {})).status), 'the retired provider\'s hook is gone: no public route');
+    assert.equal((await api.call('POST', '/api/followups/hooks/agent/elevenlabs', {}, {})).status, 404);
+  } finally { await api.close(); }
+});
+
+test('webhooks: Plivo posts form-encoded callbacks -- the answer plays signed audio with a signed keypress URL; the call id replaces the request id', async () => {
+  const api = await startApi();
+  try {
+    const { db } = api;
+    await seedGym(db, 'ga');
+    await wallet.creditUnits(db, 'ga', { 'voice:standard': 5 }, { reason: 'purchase' });
+    await job(db, { id: 'jp', org: 'ga', ref: 'RQ_1' });
+    await db.run(`UPDATE followup_jobs SET audio_json = ? WHERE id = 'jp'`, [JSON.stringify({ main: 'fa_main', menu: 'fa_menu', after: { 1: 'fa_1', 2: 'fa_2', 9: 'fa_9' } })]);
+    await wallet.holdUnits(db, 'ga', 'voice:standard', 1, { jobId: 'jp' });
+    const tok = encodeURIComponent(jobToken('jp'));
+    const form = (path, fields) => fetch(`http://127.0.0.1:${api.port}/api/followups/hooks/plivo/${path}?j=${tok}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString(),
+    });
+
+    let res = await form('answer', { CallUUID: 'CU_1', RequestUUID: 'RQ_1', CallStatus: 'in-progress', From: '918047180000', To: '919876500001' });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /xml/);
+    const xmlText = await res.text();
+    assert.match(xmlText, /<GetDigits action="[^"]*\/hooks\/plivo\/keypress\?j=jp\.[^"]+" method="POST" numDigits="1"/, 'keys go to the signed keypress URL');
+    assert.match(xmlText, /validDigits="129"/);
+    assert.match(xmlText, /<Play>[^<]*\/api\/followups\/audio\/fa_main\.wav\?t=[^<]+<\/Play>/, 'the message is a signed audio URL');
+    assert.match(xmlText, /fa_menu\.wav/);
+    assert.match(xmlText, /<Hangup\/><\/Response>$/);
+    let j = await db.q1(`SELECT * FROM followup_jobs WHERE id = 'jp'`);
+    assert.equal(j.provider_ref, 'CU_1', 'the call id replaces the request id');
+    assert.equal(j.status, 'answered');
+
+    res = await form('keypress', { CallUUID: 'CU_1', RequestUUID: 'RQ_1', Digits: '2' });
+    assert.match(await res.text(), /fa_2\.wav\?t=.*<Hangup\/>/, 'the reply to key 2 plays, then goodbye');
+    assert.equal((await db.q1(`SELECT digits FROM followup_jobs WHERE id = 'jp'`)).digits, '2');
+
+    // The hangup callback names the call by its id now; 95 connected seconds = 2 minutes.
+    res = await form('status', { CallUUID: 'CU_1', RequestUUID: 'RQ_1', CallStatus: 'completed', Duration: '97', BillDuration: '95', HangupCause: 'NORMAL_CLEARING' });
+    assert.equal((await res.json()).ok, true);
+    j = await db.q1(`SELECT * FROM followup_jobs WHERE id = 'jp'`);
+    assert.equal(j.status, 'completed');
+    const usage = await ledger(db, 'jp', 'usage');
+    assert.equal(usage.length, 1);
+    assert.equal(num(usage[0].delta), -2);
+    assert.equal(usage[0].provider_ref, 'CU_1');
+    // A repeat of the same hangup is harmless.
+    await form('status', { CallUUID: 'CU_1', RequestUUID: 'RQ_1', CallStatus: 'completed', BillDuration: '95' });
+    assert.equal((await ledger(db, 'jp', 'usage')).length, 1);
+    assert.equal((await wallet.getWallet(db, 'ga'))['voice:standard'], 3);
   } finally { await api.close(); }
 });
 
 test('logs: credentials in callback URLs are masked before the access log is written', () => {
-  assert.equal(redactUrl('/api/followups/hooks/exotel/whatsapp?k=SECRETKEY'), '/api/followups/hooks/exotel/whatsapp?k=***');
+  assert.equal(redactUrl('/api/followups/hooks/plivo/whatsapp?k=SECRETKEY'), '/api/followups/hooks/plivo/whatsapp?k=***');
   assert.equal(redactUrl('/api/followups/audio/fa1.wav?t=abc'), '/api/followups/audio/fa1.wav?t=***');
-  assert.equal(redactUrl('/api/followups/hooks/exotel/status?j=fj_1.mac&x=1'), '/api/followups/hooks/exotel/status?j=***&x=1');
+  assert.equal(redactUrl('/api/followups/hooks/plivo/status?j=fj_1.mac&x=1'), '/api/followups/hooks/plivo/status?j=***&x=1');
   assert.equal(redactUrl('/api/reset?token=t1&signature=s'), '/api/reset?token=***&signature=***');
   assert.equal(redactUrl('/api/followups/overview'), '/api/followups/overview');
   assert.equal(redactUrl('/api/x?page=2'), '/api/x?page=2');
@@ -259,7 +294,7 @@ test('calls: an answered call with no reported duration keeps its hold, then set
   // A: the callback says completed without a duration; Call Details later says 115 s.
   let j = await job(db, { id: 'ja', org: 'gd', ref: 'CA_a', dialedMinAgo: 10 });
   await wallet.holdUnits(db, 'gd', 'voice:standard', 1, { jobId: 'ja' });
-  await engine.applyCallStatus(db, j, exotel.parseCallStatus({ CallSid: 'CA_a', Status: 'completed' }));
+  await engine.applyCallStatus(db, j, plivo.parseCallStatus({ CallUUID: 'CA_a', CallStatus: 'completed' }));
   j = await db.q1(`SELECT * FROM followup_jobs WHERE id = 'ja'`);
   assert.equal(j.status, 'completed');
   assert.equal(num(j.units_held), 1, 'hold kept');
@@ -543,110 +578,174 @@ test('scheduler: the longest-waiting gym is ticked first, and every gym reports 
 
 /* ═══════════════════════ provider contracts ═══════════════════════ */
 
-test('contract: Exotel status callback -- documented fields, hyphenated statuses, unknown duration is null', () => {
-  const doc = { CallSid: 'b6cfaf0a', Status: 'completed', DateUpdated: '2026-11-10 10:00:00', RecordingUrl: null, EventType: 'terminal', ConversationDuration: 64, CustomField: 'fj_1.mac', Legs: [{ OnCallDuration: 70, Status: 'completed' }] };
-  assert.deepEqual(exotel.parseCallStatus(doc), { ref: 'b6cfaf0a', status: 'completed', duration: 64, customField: 'fj_1.mac' });
-  assert.equal(exotel.parseCallStatus({ CallSid: 'x', Status: 'completed', Legs: [{ OnCallDuration: 33 }] }).duration, 33, 'legs when no conversation duration');
-  assert.equal(exotel.parseCallStatus({ CallSid: 'x', Status: 'completed' }).duration, null, 'default payload: unknown, not 0');
-  assert.equal(exotel.parseCallStatus({ CallSid: 'x', Status: 'no-answer' }).status, 'no_answer');
-  assert.equal(exotel.parseCallStatus({ CallSid: 'x', Status: 'busy' }).status, 'busy');
-  assert.equal(exotel.parseCallStatus({ CallSid: 'x', Status: 'canceled' }).status, 'failed');
-  assert.equal(exotel.parseCallStatus({ CallSid: 'x', Status: 'ringing' }).status, null, 'not an outcome yet');
-  assert.equal(exotel.parseCallStatus({ CallSid: 'x', Status: 'in-progress' }).status, 'answered');
-  assert.equal(exotel.parseCallStatus({ CallSid: 'x', Status: 'something-new' }).status, 'failed');
-  assert.equal(exotel.parseCallStatus({ Sid: 'x', CallStatus: 'completed', DialCallDuration: '41' }).duration, 41, 'form-encoded variant');
-  assert.equal(exotel.parseCallStatus({ CallSid: 'x', Status: 'completed', ConversationDuration: 'abc' }).duration, null);
-  assert.deepEqual(exotel.parseCallStatus(null), { ref: null, status: null, duration: null, customField: null });
+test('contract: Plivo call callbacks -- documented fields, hyphenated statuses, unknown duration is null', () => {
+  const hangup = { CallUUID: 'cu-1', RequestUUID: 'rq-1', CallStatus: 'completed', Direction: 'outbound', From: '918047180000', To: '919876500001', Duration: '66', BillDuration: '64', HangupCause: 'NORMAL_CLEARING', StartTime: '2026-12-05 10:00:00', AnswerTime: '2026-12-05 10:00:02', EndTime: '2026-12-05 10:01:06' };
+  assert.deepEqual(plivo.parseCallStatus(hangup), { ref: 'cu-1', requestRef: 'rq-1', status: 'completed', duration: 64 }, 'the billed seconds');
+  assert.equal(plivo.parseCallStatus({ CallUUID: 'x', CallStatus: 'completed', Duration: '33' }).duration, 33, 'Duration when there is no BillDuration');
+  assert.equal(plivo.parseCallStatus({ CallUUID: 'x', CallStatus: 'completed' }).duration, null, 'no length: unknown, not 0');
+  assert.equal(plivo.parseCallStatus({ CallUUID: 'x', CallStatus: 'completed', BillDuration: 'abc' }).duration, null);
+  const statuses = { 'no-answer': 'no_answer', timeout: 'no_answer', busy: 'busy', cancel: 'failed', failed: 'failed', ringing: null, 'in-progress': 'answered', 'something-new': 'failed' };
+  for (const [raw, want] of Object.entries(statuses)) assert.equal(plivo.parseCallStatus({ CallUUID: 'x', CallStatus: raw }).status, want, raw);
+  assert.deepEqual(plivo.parseCallStatus(null), { ref: null, requestRef: null, status: null, duration: null });
 });
 
-test('contract: Exotel keypad digits and SMS delivery reports', () => {
-  assert.equal(exotel.parseDigits('"2"'), '2');
-  assert.equal(exotel.parseDigits('9#'), '9');
-  assert.equal(exotel.parseDigits('12'), '1', 'the first key pressed');
-  assert.equal(exotel.parseDigits(''), null);
-  assert.equal(exotel.parseDigits('"x"'), null, 'no digit, no choice');
-  assert.equal(exotel.parseDigits(undefined), null);
-  assert.equal(exotel.parseSmsStatus({ SmsSid: 's1', Status: 'delivered' }).status, 'delivered');
-  assert.equal(exotel.parseSmsStatus({ SmsSid: 's1', Status: 'failed-dnd' }).status, 'failed');
-  assert.equal(exotel.parseSmsStatus({ SmsSid: 's1', Status: 'undelivered' }).status, 'failed');
-  assert.equal(exotel.parseSmsStatus({ SmsSid: 's1', Status: 'sent' }).status, 'sent');
-  assert.equal(exotel.parseSmsStatus({}).status, null);
+test('contract: Plivo keypad digits, the call XML and WhatsApp delivery reports', () => {
+  assert.equal(plivo.parseDigits('2'), '2');
+  assert.equal(plivo.parseDigits('9#'), '9');
+  assert.equal(plivo.parseDigits('12'), '1', 'the first key pressed');
+  assert.equal(plivo.parseDigits(''), null);
+  assert.equal(plivo.parseDigits('x'), null, 'no digit, no choice');
+  assert.equal(plivo.parseDigits(undefined), null);
+  const x = plivo.messageXml({ main: 'https://a/m.wav?t=1&u=2', menu: null, keypressUrl: 'https://a/k?j=fj.1&z=<' });
+  assert.match(x, /^<\?xml version="1.0" encoding="UTF-8"\?><Response><GetDigits /);
+  assert.ok(x.includes('action="https://a/k?j=fj.1&amp;z=&lt;"'), 'URLs are escaped for XML');
+  assert.ok(x.includes('<Play>https://a/m.wav?t=1&amp;u=2</Play>'));
+  assert.equal((x.match(/<GetDigits/g) || []).length, 1, 'no menu: one prompt');
+  assert.match(x, /<Hangup\/><\/Response>$/);
+  assert.equal((plivo.messageXml({ main: 'm', menu: 'n', keypressUrl: 'k' }).match(/<GetDigits/g) || []).length, 2, 'the menu once more');
+  assert.equal(plivo.playXml(), '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>');
+  assert.equal(plivo.parseMessageStatus({ MessageUUID: 'm1', Status: 'delivered' }).status, 'delivered');
+  assert.equal(plivo.parseMessageStatus({ MessageUUID: 'm1', Status: 'undelivered' }).status, 'failed', '"undelivered" is a failure (refunded), not a delivery');
+  assert.equal(plivo.parseMessageStatus({ MessageUUID: 'm1', Status: 'read' }).status, 'read');
+  assert.equal(plivo.parseMessageStatus({ MessageUUID: 'm1', Status: 'sent' }).status, 'sent');
+  assert.equal(plivo.parseMessageStatus({ MessageUUID: 'm1', Status: 'queued' }).status, null, 'not an outcome yet');
+  assert.deepEqual(plivo.parseMessageStatus({}), { ref: null, status: null });
 });
 
-test('contract: Exotel requests -- the call into the flow, and the Call Details fallback', async () => {
-  await withEnv(EXOTEL_ENV, async () => {
+test('contract: Plivo requests -- placing a call, the call record fallback, and the search for a lost placement', async () => {
+  await withEnv(PLIVO_ENV, async () => {
     const seen = [];
     await withFetch(async (url, init) => {
       seen.push({ url: String(url), init });
-      return new Response(JSON.stringify({ Call: { Sid: 'CA_new' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ api_id: 'a', message: 'call fired', request_uuid: 'rq-new' }), { status: 201, headers: { 'Content-Type': 'application/json' } });
     }, async () => {
-      const r = await exotel.placeFlowCall({ to: '+919876500001', callerId: '+918047180000', customField: 'fj_1.mac', statusUrl: 'https://app.example/api/followups/hooks/exotel/status?j=fj_1.mac' });
-      assert.equal(r.ref, 'CA_new');
+      assert.deepEqual(await plivo.telephony.placeMessageCall({ to: '+91 98765 00001', callerId: '+918047180000', token: 'fj_1.mac', timeLimit: 120 }), { ref: 'rq-new' });
     });
     const { url, init } = seen[0];
-    assert.equal(url, 'https://api.in.exotel.com/v1/Accounts/acme/Calls/connect.json');
-    const form = new URLSearchParams(init.body);
-    assert.equal(form.get('From'), '+919876500001');
-    assert.equal(form.get('CallerId'), '+918047180000');
-    assert.equal(form.get('Url'), 'http://my.exotel.com/acme/exoml/start_voice/123');
-    assert.equal(form.get('CustomField'), 'fj_1.mac');
-    assert.match(form.get('StatusCallback'), /\/hooks\/exotel\/status\?j=/);
-    assert.equal(form.get('StatusCallbackEvents[0]'), 'terminal');
+    assert.equal(url, 'https://api.plivo.com/v1/Account/MAacme/Call/');
+    assert.equal(init.method, 'POST');
+    const body = JSON.parse(init.body);
+    assert.deepEqual({ from: body.from, to: body.to }, { from: '918047180000', to: '919876500001' }, 'E.164 digits');
+    assert.match(body.answer_url, /\/api\/followups\/hooks\/plivo\/answer\?j=fj_1\.mac$/);
+    assert.match(body.hangup_url, /\/api\/followups\/hooks\/plivo\/status\?j=fj_1\.mac$/);
+    assert.equal(body.time_limit, 120, 'the call cannot run past what was authorised');
     assert.ok(init.signal, 'every request has a timeout');
-    assert.match(init.headers.Authorization, /^Basic /);
+    assert.equal(init.headers.Authorization, `Basic ${Buffer.from('MAacme:t_test').toString('base64')}`);
     assert.ok(!init.body.includes('t_test'), 'the token travels only in the auth header');
 
-    await withFetch(async () => new Response('{}', { status: 200 }), async () => {
-      // Accepted without an id: the call may be ringing -- ambiguous, never "failed".
-      await assert.rejects(exotel.placeFlowCall({ to: '+91', callerId: '+91', customField: 'x', statusUrl: 'https://x' }), (e) => /no call id/.test(e.message) && e.ambiguous === true);
+    await withFetch(async () => new Response(JSON.stringify({ request_uuid: ['rq-list'] }), { status: 201 }), async () => {
+      assert.deepEqual(await plivo.telephony.placeMessageCall({ to: '+91', callerId: '+91', token: 'x' }), { ref: 'rq-list' }, 'an id given as a list');
     });
-    await withFetch(async () => new Response('{"RestException":{"Message":"Invalid From"}}', { status: 400 }), async () => {
-      await assert.rejects(exotel.placeFlowCall({ to: '+91', callerId: '+91', customField: 'x', statusUrl: 'https://x' }), /Invalid From/);
+    await withFetch(async () => new Response('{"api_id":"a","message":"call fired"}', { status: 201 }), async () => {
+      // Accepted without an id: the call may be ringing -- ambiguous, never "failed".
+      await assert.rejects(plivo.telephony.placeMessageCall({ to: '+91', callerId: '+91', token: 'x' }), (e) => /no request id/.test(e.message) && e.ambiguous === true);
+    });
+    await withFetch(async () => new Response('{"api_id":"a","error":"invalid to number"}', { status: 400 }), async () => {
+      await assert.rejects(plivo.telephony.placeMessageCall({ to: '+91', callerId: '+91', token: 'x' }), (e) => /invalid to number/.test(e.message) && e.upstream === 400 && !e.ambiguous);
+    });
+    await withEnv({ PLIVO_AUTH_TOKEN: '' }, async () => {
+      await assert.rejects(plivo.telephony.placeMessageCall({ to: '+91', callerId: '+91', token: 'x' }), (e) => /not configured/.test(e.message) && e.status === 503);
     });
 
-    let detailsUrl = '';
-    await withFetch(async (u) => { detailsUrl = String(u); return new Response(JSON.stringify({ Call: { Sid: 'CA_a', Status: 'completed', Duration: '75', Details: { ConversationDuration: 70 } } }), { status: 200 }); }, async () => {
-      assert.deepEqual(await exotel.fetchCall('CA_a'), { ref: 'CA_a', status: 'completed', duration: 70 });
+    // The call record: the fallback when the hangup callback is late or lost.
+    let recordUrl = '';
+    const record = { call_uuid: 'cu-a', answer_time: '2026-12-05 10:00:02+05:30', bill_duration: 70, call_duration: 72, hangup_cause_code: 4000, hangup_cause_name: 'Normal Hangup' };
+    await withFetch(async (u) => { recordUrl = String(u); return new Response(JSON.stringify(record), { status: 200 }); }, async () => {
+      assert.deepEqual(await plivo.fetchCall('cu-a'), { ref: 'cu-a', status: 'completed', duration: 70 });
     });
-    assert.match(detailsUrl, /\/Calls\/CA_a\.json\?details=true$/);
-    await withFetch(async () => new Response(JSON.stringify({ Call: { Status: 'completed', Duration: '' } }), { status: 200 }), async () => {
-      assert.deepEqual(await exotel.fetchCall('CA_b'), { ref: null, status: 'completed', duration: null }, 'duration not filled in yet');
+    assert.equal(recordUrl, 'https://api.plivo.com/v1/Account/MAacme/Call/cu-a/');
+    const outcome = (rec) => withFetch(async () => new Response(JSON.stringify({ call_uuid: 'c', ...rec }), { status: 200 }), () => plivo.fetchCall('c'));
+    assert.deepEqual(await outcome({ bill_duration: 0, hangup_cause_code: 3010, hangup_cause_name: 'Busy Line' }), { ref: 'c', status: 'busy', duration: 0 });
+    assert.deepEqual(await outcome({ bill_duration: 0, hangup_cause_code: 3000, hangup_cause_name: 'No Answer' }), { ref: 'c', status: 'no_answer', duration: 0 });
+    assert.deepEqual(await outcome({ bill_duration: 0, hangup_cause_code: 2000, hangup_cause_name: 'Cancelled' }), { ref: 'c', status: 'failed', duration: 0 });
+    assert.deepEqual(await outcome({ answer_time: '2026-12-05 10:00:02' }), { ref: 'c', status: 'completed', duration: null }, 'answered, length not filled in yet: unknown');
+    let n = 0;
+    await withFetch(async (u) => {
+      if (n++ === 0) return new Response('', { status: 404 });
+      assert.match(String(u), /\/Call\/cu-live\/\?status=live$/);
+      return new Response(JSON.stringify({ call_uuid: 'cu-live', call_status: 'in-progress' }), { status: 200 });
+    }, async () => {
+      assert.deepEqual(await plivo.fetchCall('cu-live'), { ref: 'cu-live', status: 'answered', duration: null }, 'still on the line');
     });
-    await withFetch(async () => new Response('', { status: 404 }), async () => { assert.equal(await exotel.fetchCall('CA_gone'), null); });
-    await withFetch(async () => new Response('down', { status: 503 }), async () => { await assert.rejects(exotel.fetchCall('CA_c'), /503/); });
+    await withFetch(async () => new Response('', { status: 404 }), async () => { assert.equal(await plivo.fetchCall('rq-not-a-call-id'), null); });
+    await withFetch(async () => new Response('down', { status: 503 }), async () => { await assert.rejects(plivo.fetchCall('cu-c'), (e) => e.upstream === 503); });
+
+    // A placement whose outcome is unknown is searched for by number and time.
+    const placed = Date.parse('2026-12-05T04:30:00Z');   // 10:00 in India
+    const page = { meta: { next: null }, objects: [
+      { call_uuid: 'cu-mine', to_number: '919876500001', from_number: '918047180000', initiation_time: '2026-12-05 10:00:05', answer_time: '2026-12-05 10:00:09', bill_duration: 40 },
+      { call_uuid: 'cu-other-line', to_number: '919876500001', from_number: '918000000000', initiation_time: '2026-12-05 10:00:05', bill_duration: 40 },
+      { call_uuid: 'cu-yesterday', to_number: '919876500001', from_number: '918047180000', initiation_time: '2026-12-04 10:00:05', bill_duration: 40 },
+    ] };
+    let searched = '';
+    await withFetch(async (u) => { searched = String(u); return new Response(JSON.stringify(page), { status: 200 }); }, async () => {
+      const r = await plivo.findCall({ to: '+919876500001', callerId: '+918047180000', afterMs: placed - 60_000, beforeMs: placed + 60_000 });
+      assert.equal(r.complete, true);
+      assert.deepEqual(r.calls.map((c) => [c.ref, c.status, c.duration]), [['cu-mine', 'completed', 40]], 'only this number, this line, this time (a zone-less time read as India time)');
+    });
+    const q = new URL(searched).searchParams;
+    assert.equal(q.get('to_number'), '919876500001');
+    assert.ok(q.get('end_time__gte') < q.get('end_time__lte'));
+    await withFetch(async () => new Response(JSON.stringify({ meta: { next: '/next' }, objects: [] }), { status: 200 }), async () => {
+      assert.equal((await plivo.findCall({ to: '+919876500001', afterMs: placed, beforeMs: placed })).complete, false, 'more pages than were read: an empty answer is not evidence');
+    });
+    await withFetch(async () => new Response('down', { status: 502 }), async () => {
+      await assert.rejects(plivo.findCall({ to: '+919876500001', afterMs: placed, beforeMs: placed }), (e) => e.upstream === 502);
+    });
   });
 });
 
-test('contract: Exotel WhatsApp events -- statuses and replies from every known shape; junk is ignored', () => {
-  const nested = { whatsapp: { messages: [{ sid: 'wa1', status: 'delivered' }, { sid: 'wa2', status: 'read' }, { sid: 'wa3', status: 'failed' }] } };
-  assert.deepEqual(exotel.parseWhatsAppEvents(nested).statuses, [{ ref: 'wa1', status: 'delivered' }, { ref: 'wa2', status: 'read' }, { ref: 'wa3', status: 'failed' }]);
-  const reply = exotel.parseWhatsAppEvents({ messages: [{ from: '919876500001', to: '918047180000', content: { type: 'text', text: { body: 'STOP' } } }] });
-  assert.deepEqual(reply.replies, [{ from: '919876500001', to: '918047180000', text: 'STOP' }]);
-  assert.equal(exotel.parseWhatsAppEvents({ messages: [{ from: '91', content: { button: { text: 'Call me' } } }] }).replies[0].text, 'Call me');
-  assert.equal(exotel.parseWhatsAppEvents({ messages: [{ from: '91', content: { interactive: { button_reply: { title: "I'm on it" } } } }] }).replies[0].text, "I'm on it");
-  assert.equal(exotel.parseWhatsAppEvents({ sid: 'flat', status: 'sent' }).statuses[0].status, 'sent', 'a flat single event');
-  assert.equal(exotel.parseWhatsAppEvents({ sid: 'u', status: 'undelivered' }).statuses[0].status, 'failed', '"undelivered" is a failure (refunded), not a delivery');
-  for (const junk of [null, 'text', 42, [], { messages: 'no' }, { messages: [null, 7, { from: '9', content: { text: { body: 42 } } }] }]) {
-    assert.deepEqual(exotel.parseWhatsAppEvents(junk), { statuses: [], replies: [] }, JSON.stringify(junk));
+test('contract: Plivo WhatsApp -- the template request, a template submission, and events from every known shape; junk is ignored', async () => {
+  await withEnv({ ...PLIVO_ENV, PLIVO_WHATSAPP_FROM: '+918047180000', PLIVO_WABA_ID: 'waba_1' }, async () => {
+    const seen = [];
+    await withFetch(async (url, init) => { seen.push({ url: String(url), body: JSON.parse(init.body) }); return new Response(JSON.stringify({ message_uuid: ['mu-1'] }), { status: 202 }); }, async () => {
+      assert.equal(plivo.whatsapp.defaultFrom(), '+918047180000');
+      assert.deepEqual(await plivo.whatsapp.sendTemplate({ from: '+918047180000', to: '+919876500001', templateName: 'miss_you', language: 'en', params: ['Asha', 'Barbell'], token: 'fj_w.mac' }), { ref: 'mu-1' });
+    });
+    assert.equal(seen[0].url, 'https://api.plivo.com/v1/Account/MAacme/Message/');
+    const b = seen[0].body;
+    assert.deepEqual({ src: b.src, dst: b.dst, type: b.type }, { src: '918047180000', dst: '919876500001', type: 'whatsapp' });
+    assert.deepEqual(b.template, { name: 'miss_you', language: 'en', components: [{ type: 'body', parameters: [{ type: 'text', text: 'Asha' }, { type: 'text', text: 'Barbell' }] }] });
+    assert.match(b.url, /\/api\/followups\/hooks\/plivo\/message\?j=fj_w\.mac$/, 'its delivery report comes back with the job token');
+    await withFetch(async () => new Response('{}', { status: 202 }), async () => {
+      await assert.rejects(plivo.whatsapp.sendTemplate({ from: '1', to: '2', templateName: 't', language: 'en' }), (e) => e.ambiguous === true, 'accepted without an id: may have been sent');
+    });
+
+    let sub = null;
+    await withFetch(async (url, init) => { sub = { url: String(url), body: JSON.parse(init.body) }; return new Response(JSON.stringify({ template_status: 'PENDING' }), { status: 201 }); }, async () => {
+      assert.deepEqual(await plivo.whatsapp.createTemplate({ name: 'miss_you', language: 'en', category: 'utility', body: 'Hi {name}, we miss you at {gym}.', examples: { name: 'Asha', gym: 'Barbell' }, quickReplies: ['Call me'] }), { status: 'pending' });
+    });
+    assert.equal(sub.url, 'https://api.plivo.com/v1/Account/MAacme/WhatsApp/Template/waba_1/');
+    assert.equal(sub.body.category, 'UTILITY');
+    assert.deepEqual(sub.body.components[0], { type: 'BODY', text: 'Hi {{1}}, we miss you at {{2}}.', example: { body_text: [['Asha', 'Barbell']] } });
+    assert.deepEqual(sub.body.components[1], { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Call me' }] });
+    await withEnv({ PLIVO_WABA_ID: '' }, async () => {
+      await assert.rejects(plivo.whatsapp.createTemplate({ name: 't', language: 'en', body: 'x' }), /PLIVO_WABA_ID/);
+    });
+  });
+
+  const reply = plivo.parseWhatsAppEvents({ From: '919876500001', To: '918047180000', Text: 'STOP', Type: 'whatsapp', MessageUUID: 'in-1' });
+  assert.deepEqual(reply, { statuses: [], replies: [{ from: '919876500001', to: '918047180000', text: 'STOP' }] });
+  assert.equal(plivo.parseWhatsAppEvents({ From: 'whatsapp:91', ButtonText: 'Call me' }).replies[0].text, 'Call me', 'a button reply');
+  assert.equal(plivo.parseWhatsAppEvents({ From: 'whatsapp:91', ButtonText: 'Call me' }).replies[0].from, '91');
+  assert.deepEqual(plivo.parseWhatsAppEvents({ MessageUUID: 'mu-1', Status: 'read' }).statuses, [{ ref: 'mu-1', status: 'read' }]);
+  assert.deepEqual(plivo.parseWhatsAppEvents([{ MessageUUID: 'a', Status: 'delivered' }, { MessageUUID: 'b', Status: 'undelivered' }]).statuses, [{ ref: 'a', status: 'delivered' }, { ref: 'b', status: 'failed' }]);
+  assert.deepEqual(plivo.parseWhatsAppEvents({ From: '91', Text: 'hi', Type: 'sms' }), { statuses: [], replies: [] }, 'another channel\'s event');
+  for (const junk of [null, 'text', 42, [], { messages: 'no' }, { messages: [null, 7, { From: '9', Text: 42 }] }]) {
+    assert.deepEqual(plivo.parseWhatsAppEvents(junk), { statuses: [], replies: [] }, JSON.stringify(junk));
   }
 });
 
-test('contract: ElevenLabs and self-hosted agent results; an unknown status cannot break settlement', async () => {
+test('contract: self-hosted agent results; an unknown status cannot break settlement', async () => {
   const tok = jobToken('fj_e');
-  const pc = elevenlabs.conversation.parseResult(JSON.stringify({ type: 'post_call_transcription', event_timestamp: 1, data: { agent_id: 'a', conversation_id: 'conv_9', status: 'done', metadata: { call_duration_secs: 22 }, analysis: { transcript_summary: 'Will come Monday', data_collection_results: { outcome: { value: 'coming_back' } } }, conversation_initiation_client_data: { dynamic_variables: { followup_job: tok } } } }));
-  // Every original field, exactly ...
-  const core = ({ token, ref, status, duration, outcome, summary }) => ({ token, ref, status, duration, outcome, summary });
-  assert.deepEqual(core(pc), { token: tok, ref: 'conv_9', status: 'completed', duration: 22, outcome: 'coming_back', summary: 'Will come Monday' });
-  // ... and the AI Communication 2.0 fields, empty when the provider sent none.
-  assert.deepEqual({ provider: pc.provider, renewal_interest: pc.renewal_interest, unanswered_question: pc.unanswered_question, objection: pc.objection, understood: pc.understood, transcript: pc.transcript, cost: pc.cost },
-    { provider: 'elevenlabs', renewal_interest: null, unanswered_question: null, objection: null, understood: null, transcript: [], cost: null });
-  const fail = (reason) => elevenlabs.conversation.parseResult(JSON.stringify({ type: 'call_initiation_failure', data: { conversation_id: 'c', failure_reason: reason, conversation_initiation_client_data: { dynamic_variables: { followup_job: tok } } } }));
-  assert.equal(fail('busy').status, 'busy');
-  assert.equal(fail('no-answer').status, 'no_answer');
-  assert.equal(fail('unknown').status, 'failed');
-  assert.equal(elevenlabs.conversation.parseResult(JSON.stringify({ type: 'post_call_audio', data: { full_audio: 'AAAA' } })), null, 'audio events are not results');
-
   await withEnv({ FOLLOWUP_HTTP_TOKEN: 'own_tok' }, async () => {
+    const full = http.conversation.parseResult(JSON.stringify({ followup_job: tok, call_id: 42, status: 'completed', duration_secs: '22.4', outcome: 'coming_back', summary: 'Will come Monday', transcript: [{ role: 'agent', text: 'Hi' }, { role: 'x', text: 'Monday', secs: 3 }, { text: 7 }] }));
+    assert.deepEqual({ token: full.token, ref: full.ref, status: full.status, duration: full.duration, outcome: full.outcome, summary: full.summary },
+      { token: tok, ref: '42', status: 'completed', duration: 22, outcome: 'coming_back', summary: 'Will come Monday' });
+    assert.deepEqual(full.transcript, [{ role: 'agent', text: 'Hi' }, { role: 'member', text: 'Monday', secs: 3 }]);
+    assert.deepEqual({ provider: full.provider, renewal_interest: full.renewal_interest, understood: full.understood }, { provider: 'http', renewal_interest: null, understood: null }, 'the 2.0 fields, empty when not sent');
+    assert.equal(http.conversation.parseResult(JSON.stringify({ followup_job: tok, status: 'completed' })).duration, null, 'no length: unknown, not 0');
+
     const body = JSON.stringify({ followup_job: tok, call_id: 'own_1', status: 'weird-status', duration_secs: 61 });
     const good = crypto.createHmac('sha256', 'own_tok').update(body).digest('hex');
     assert.equal(http.conversation.verifyWebhook(body, { 'x-followup-signature': good }), true);
@@ -663,6 +762,76 @@ test('contract: ElevenLabs and self-hosted agent results; an unknown status cann
     assert.equal(num(after.units_held), 0, 'and the hold is released');
     assert.equal((await wallet.getWallet(db, 'ge'))['agent:standard'], 5, 'nothing charged for a call that did not complete');
   });
+  await withEnv({ FOLLOWUP_HTTP_TOKEN: '' }, async () => {
+    assert.equal(http.conversation.verifyWebhook('{}', { 'x-followup-signature': 'abc' }), false, 'no token configured: refuse');
+  });
+});
+
+/* ═══════════════════════ live on Plivo: what is off for now ═══════════════════════ */
+
+const LIVE_ENV = { FOLLOWUP_PROVIDER: 'plivo', PLIVO_AUTH_ID: 'MAacme', PLIVO_AUTH_TOKEN: 't_test', SARVAM_API_KEY: 'sk_test', PUBLIC_BASE_URL: 'https://app.example', FOLLOWUP_AGENT_HTTP_URL: '', FOLLOWUP_SPEECH_HTTP_URL: '' };
+const realFetch = globalThis.fetch;
+const noNetwork = async (u, init) => { if (String(u).startsWith('http://127.0.0.1:')) return realFetch(u, init); throw new Error(`no provider request was expected: ${u}`); };   // our own test API only
+
+test('live on Plivo: SMS and AI calls show "coming soon" -- not sold, not planned, and a queued SMS is dropped with nothing charged', async () => {
+  const api = await startApi();
+  try {
+    const { db } = api;
+    await seedGym(db, 'gl');
+    await enableGym(db, 'gl');
+    await wallet.creditUnits(db, 'gl', { sms: 50 }, { reason: 'purchase' });
+    const ts = new Date().toISOString();
+    await db.run(`INSERT INTO followup_sms_templates (id, org_id, group_id, name, body, language, status, created_at, updated_at) VALUES ('st_gl', 'gl', 'fsg_gl', 'Miss you', 'Hi {name}, we miss you.', 'en', 'active', ?, ?)`, [ts, ts]);
+    await voiceCampaign(db, 'gl', { sequence: [{ channel: 'sms' }], perDay: 5, extra: { sms_group_id: 'fsg_gl' } });
+    const m = await addMember(db, 'gl', { lastVisit: 9, consent: ['sms'] });
+    // Planned while SMS still worked here (test mode): one SMS waiting to go.
+    assert.equal((await engine.planOrg(db, 'gl', { at: noon })).queued, 1);
+    const queued = await db.q1(`SELECT id FROM followup_jobs WHERE client_id = ? AND channel = 'sms'`, [m.cid]);
+
+    await withEnv(LIVE_ENV, () => withFetch(noNetwork, async () => {
+      assert.equal(setupStatus().mode, 'live');
+      assert.equal(setupStatus().sms, false);
+      assert.equal(setupStatus().agentCalls, false, 'no agent server: AI calls off');
+      assert.deepEqual([providers.channelAvailable('sms'), providers.channelAvailable('whatsapp'), providers.channelAvailable('call')], [false, true, true]);
+      const caps = providers.capabilities();
+      assert.deepEqual({ telephony: caps.telephony, whatsapp: caps.whatsapp, sms: caps.sms, conversation: caps.conversation }, { telephony: 'plivo', whatsapp: 'plivo', sms: null, conversation: null });
+      assert.equal(providers.tierAvailable('agent', { id: 'advanced', provider: 'plivo' }), false, 'Plivo has no AI-agent API yet');
+      assert.equal(providers.tierAvailable('agent', { id: 'standard', provider: 'http' }), false);
+      assert.equal(providers.tierAvailable('voice', { id: 'x', provider: 'elevenlabs' }), false, 'a retired voice provider is never sold');
+
+      const cat = (await api.call('GET', '/api/followups/catalogue', owner('gl'))).json;
+      const packs = (plan) => cat.packs.filter((p) => p.plan === plan);
+      assert.ok(packs('sms').length && packs('sms').every((p) => !p.available), 'SMS packs: coming soon');
+      assert.ok(packs('agent').length && packs('agent').every((p) => !p.available), 'AI-call packs: coming soon');
+      assert.ok(packs('voice').some((p) => p.available), 'voice-message calls on sale');
+      assert.ok(packs('whatsapp').every((p) => p.available), 'WhatsApp on sale');
+      assert.equal(cat.products.find((p) => p.key === 'sms').available, false, 'the owner app hides the SMS step');
+      const order = await api.call('POST', '/api/followups/orders', owner('gl'), { packId: 'sms_1000' });
+      assert.notEqual(order.status, 200, 'an SMS pack cannot be bought');
+
+      // The SMS already queued is dropped: nothing charged, nothing sent.
+      await engine.dispatchOrg(db, 'gl', { at: noon });
+      const j = await db.q1('SELECT status, error, units_held FROM followup_jobs WHERE id = ?', [queued.id]);
+      assert.equal(j.status, 'skipped');
+      assert.match(j.error, /SMS is not available yet/);
+      assert.equal(num(j.units_held), 0);
+      assert.equal((await ledger(db, queued.id, 'usage')).length, 0);
+      assert.equal((await wallet.getWallet(db, 'gl')).sms, 50, 'the SMS balance is untouched');
+
+      // Nothing new is planned for SMS while it is off.
+      await addMember(db, 'gl', { lastVisit: 9, consent: ['sms'] });
+      const plan = await engine.planOrg(db, 'gl', { at: noon });
+      assert.equal(plan.queued, 0);
+      assert.ok(plan.skipped.channel_unavailable >= 1, JSON.stringify(plan));
+    }));
+
+    // With your own agent server set up, AI calls come back (the "http" tier only).
+    await withEnv({ ...LIVE_ENV, FOLLOWUP_AGENT_HTTP_URL: 'https://agents.example', FOLLOWUP_HTTP_TOKEN: 'own_tok' }, async () => {
+      assert.equal(setupStatus().agentCalls, true);
+      assert.equal(providers.tierAvailable('agent', { id: 'standard', provider: 'http' }), true);
+      assert.equal(providers.tierAvailable('agent', { id: 'advanced', provider: 'plivo' }), false);
+    });
+  } finally { await api.close(); }
 });
 
 test('AI calls: a lost result webhook is read back from the provider and billed, not written off', async () => {
@@ -710,30 +879,34 @@ test('AI calls: a lost result webhook is read back from the provider and billed,
   assert.equal((await wallet.getWallet(db, 'gr'))['agent:standard'], 12 - 3, 'only the recovered call was charged');
 });
 
-test('AI calls: ElevenLabs read-back maps done, failed-after-connecting, running and unknown conversations', async () => {
-  await withEnv({ ELEVENLABS_API_KEY: 'xi_test' }, async () => {
+test('AI calls: your agent server\'s read-back maps finished, running, unknown and unreachable calls', async () => {
+  await withEnv({ FOLLOWUP_AGENT_HTTP_URL: 'https://agents.example', FOLLOWUP_HTTP_TOKEN: 'own_tok' }, async () => {
     const tok = jobToken('job_x');
     const replies = {
-      c_done: { status: 'done', conversation_id: 'c_done', metadata: { call_duration_secs: 70 }, analysis: { data_collection_results: { outcome: { value: 'renewing' } } }, transcript: [], conversation_initiation_client_data: { dynamic_variables: { followup_job: tok } } },
-      c_dropped: { status: 'failed', conversation_id: 'c_dropped', metadata: { call_duration_secs: 30 }, transcript: [] },
-      c_never: { status: 'failed', conversation_id: 'c_never', metadata: {} },
-      c_live: { status: 'in-progress', conversation_id: 'c_live' },
+      c_done: { followup_job: tok, call_id: 'c_done', status: 'completed', duration_secs: 70, outcome: 'renewing' },
+      c_dropped: { followup_job: tok, call_id: 'c_dropped', status: 'failed', duration_secs: 30 },
+      c_never: { followup_job: tok, call_id: 'c_never', status: 'no_answer' },
+      c_live: { status: 'in_progress' },
     };
-    await withFetch(async (url) => {
+    const urls = [];
+    await withFetch(async (url, init) => {
+      urls.push({ url: String(url), auth: init?.headers?.Authorization });
       const ref = decodeURIComponent(String(url).split('/').pop());
       if (ref === 'c_down') return new Response('busy', { status: 503 });
       return replies[ref] ? new Response(JSON.stringify(replies[ref]), { status: 200 }) : new Response('{}', { status: 404 });
     }, async () => {
-      const f = (ref) => elevenlabs.conversation.fetchResult(ref);
+      const f = (ref) => http.conversation.fetchResult(ref);
       const done = await f('c_done');
       assert.equal(done.final, true);
       assert.deepEqual({ status: done.result.status, duration: done.result.duration, outcome: done.result.outcome, token: done.result.token }, { status: 'completed', duration: 70, outcome: 'renewing', token: tok });
       assert.equal((await f('c_dropped')).result.duration, 30, 'connected then failed: the minutes it used are billed');
-      assert.deepEqual((await f('c_never')).result.status, 'failed');
+      assert.equal((await f('c_never')).result.status, 'no_answer');
       assert.deepEqual(await f('c_live'), { final: false });
       assert.equal(await f('c_missing'), null);
       await assert.rejects(f('c_down'), (e) => e.upstream === 503);
     });
+    assert.equal(urls[0].url, 'https://agents.example/calls/c_done');
+    assert.equal(urls[0].auth, 'Bearer own_tok');
   });
 });
 
@@ -756,7 +929,7 @@ test('outages: one provider failure pauses that channel platform-wide until a tr
   assert.equal(engine.isProviderOutage(Object.assign(new Error('x'), { status: 502, upstream: 503 })), true);
   assert.equal(engine.isProviderOutage(Object.assign(new Error('x'), { status: 429, upstream: 429 })), true);
   assert.equal(engine.isProviderOutage(Object.assign(new Error('x'), { status: 502, upstream: 400 })), false, 'a provider 4xx is this contact');
-  assert.equal(engine.isProviderOutage(Object.assign(new Error('Exotel is not configured'), { status: 503 })), false, 'configuration');
+  assert.equal(engine.isProviderOutage(Object.assign(new Error('Plivo is not configured'), { status: 503 })), false, 'configuration');
   assert.equal(engine.isProviderOutage(Object.assign(new Error('Pick a voice'), { status: 422 })), false);
 
   const db = await memDb();

@@ -19,7 +19,7 @@ const conv = await import('../src/services/followups/conversations.js');
 const cbs = await import('../src/services/followups/callbacks.js');
 const { simulateConversation } = await import('../src/services/followups/simulator.js');
 const { saveAgent, agentPrompt } = await import('../src/services/followups/studio.js');
-const { elevenTools } = await import('../src/services/followups/providers/elevenlabs.js');
+const { conversation: ownAgent } = await import('../src/services/followups/providers/http.js');
 const { jobToken, toolKey } = await import('../src/services/followups/config.js');
 const { localToUtc } = await import('../src/services/followups/when.js');
 
@@ -482,7 +482,7 @@ test('tools: the key AND the call\'s own signed token are required; a tool acts 
     assert.equal(ok.status, 200);
     assert.ok((await db.q1('SELECT call_opted_out_at FROM followup_member_prefs WHERE client_id = ?', [a.m.cid])).call_opted_out_at);
     assert.equal((await db.q1('SELECT call_opted_out_at FROM followup_member_prefs WHERE client_id = ?', [b.m.cid])).call_opted_out_at, null, 'the other gym\'s member is untouched');
-    // ElevenLabs may wrap the arguments in { parameters }.
+    // An agent server may wrap the arguments in { parameters }.
     const jobA2 = await aiJob(db, a);
     const wrapped = await post('schedule_callback', { parameters: { followup_job: jobToken(jobA2.id), when_text: 'tomorrow at 11 am' } });
     assert.equal((await wrapped.json()).status, 'not_allowed', 'and a member who said stop cannot be booked');
@@ -550,7 +550,7 @@ test('transcripts: kept for the gym\'s retention period, then deleted; switched 
   assert.equal(c2.transcript_json, null);
 });
 
-test('agent setup: the AI must say it is an AI; tools follow the owner\'s switches; ElevenLabs gets authenticated webhooks and end_call', async () => {
+test('agent setup: the AI must say it is an AI; tools follow the owner\'s switches; the agent server gets authenticated tools', async () => {
   const db = await memDb();
   await seedGym(db, 'ag');
   await assert.rejects(saveAgent(db, 'ag', 'owner_ag', { name: 'X', language: 'en', purpose: 'Remind members to renew.', greeting: 'Hello {name}, this is the gym calling.' }), /must say that this is an AI/);
@@ -562,12 +562,25 @@ test('agent setup: the AI must say it is an AI; tools follow the owner\'s switch
   const full = await saveAgent(db, 'ag', 'owner_ag', { name: 'Z', language: 'en', purpose: 'Remind members to renew.' });
   const prompt = agentPrompt(full, 'membership_ending');
   for (const rule of [/first sentence says you are an AI assistant/, /Check you are speaking to \{\{member_name\}\} before mentioning anything/, /Only after it returns "scheduled"/, /Never say a payment was made/, /call stop_calls at once/]) assert.match(prompt, rule);
-  const tools = elevenTools(conv.agentTools(full));
-  assert.equal(tools.at(-1).name, 'end_call');
+  const tools = conv.agentTools(full);
   const sched = tools.find((t) => t.name === 'schedule_callback');
-  assert.equal(sched.api_schema.request_headers['X-Barbell-Tool-Key'], toolKey());
-  assert.equal(sched.api_schema.request_body_schema.properties.followup_job.dynamic_variable, 'followup_job', 'the call reference is never chosen by the model');
-  assert.match(sched.api_schema.url, /\/api\/followups\/hooks\/tools\/schedule_callback$/);
+  assert.equal(sched.parameters.properties.followup_job.dynamic_variable, 'followup_job', 'the call reference is never chosen by the model');
+  assert.match(sched.url, /\/api\/followups\/hooks\/tools\/schedule_callback$/);
+  // What your own agent server is given: the tools, and the key they are called with.
+  const prevUrl = process.env.FOLLOWUP_AGENT_HTTP_URL;
+  const prevFetch = globalThis.fetch;
+  process.env.FOLLOWUP_AGENT_HTTP_URL = 'https://agents.example';
+  let sent = null;
+  globalThis.fetch = async (url, init) => { sent = { url: String(url), body: JSON.parse(init.body) }; return new Response(JSON.stringify({ id: 'ag1' }), { status: 200 }); };
+  try {
+    assert.equal(await ownAgent.upsertAgent({ name: 'Z', prompt, firstMessage: 'Hi', language: 'en', maxSecs: 180, tools }), 'ag1');
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevUrl === undefined) delete process.env.FOLLOWUP_AGENT_HTTP_URL; else process.env.FOLLOWUP_AGENT_HTTP_URL = prevUrl;
+  }
+  assert.equal(sent.url, 'https://agents.example/agents');
+  assert.equal(sent.body.tool_key, toolKey(), 'tools are called with the platform tool key');
+  assert.ok(sent.body.tools.some((t) => t.name === 'schedule_callback' && /\/hooks\/tools\/schedule_callback$/.test(t.url)));
 });
 
 test('founder usage: split by calling mode, campaign and gym; call backs counted; a retried webhook is never counted twice', async () => {

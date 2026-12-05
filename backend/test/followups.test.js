@@ -156,7 +156,7 @@ test('placeholders: master-prompt names map, and a missing detail is caught (nev
 test('price book: every default pack recovers cost plus the margin, and nonsense is refused', () => {
   const b = wallet.DEFAULT_PRICE_BOOK;
   for (const p of b.packs) assert.ok(wallet.evaluatePack(p, b).healthy, `${p.id} is priced below cost + margin`);
-  const cheap = wallet.evaluatePack({ plan: 'voice', units: { 'voice:premium': 1000 }, price: 100 }, b);
+  const cheap = wallet.evaluatePack({ plan: 'voice', units: { 'voice:standard': 1000 }, price: 100 }, b);
   assert.equal(cheap.healthy, false);
   assert.throws(() => wallet.cleanPriceBook({ packs: [{ id: 'x', plan: 'voice', units: {}, price: 10 }] }), /includes nothing/);
   assert.throws(() => wallet.cleanPriceBook({ margin_pct: -5 }), /Margin/);
@@ -402,7 +402,7 @@ async function startApi() {
   const routes = await import('../src/routes/followups.js');
   const app = express();
   app.set('db', db);
-  app.use('/api/followups/hooks/elevenlabs', express.raw({ type: 'application/json' }));
+  app.use('/api/followups/hooks/agent', express.raw({ type: 'application/json' }));
   app.use(express.json({ limit: '2mb' }));
   app.use('/api/followups', routes.followupPublicRoutes(db));
   app.use('/api/followups', routes.default(db));
@@ -433,7 +433,7 @@ test('API: owners see their own gym only; members and trainers cannot use owner 
     assert.equal(ov.status, 200);
     assert.equal(ov.json.setup.mode, 'test');
     assert.ok(ov.json.wallet['voice:standard'] > 0, 'trial capacity granted');
-    assert.ok(ov.json.products.some((p) => p.key === 'voice:premium' && p.tagline), 'tiers are described');
+    assert.ok(ov.json.products.some((p) => p.key === 'voice:standard' && p.tagline), 'tiers are described');
     const script = await api.call('POST', '/api/followups/scripts', owner('a'), { name: 'Hi', purpose: 'missed_visits', language: 'en', body: 'Hi {name}, we miss you.' });
     assert.equal(script.status, 200);
     const camp = await api.call('POST', '/api/followups/rules', owner('a'), { name: 'Come back', kind: 'missed_visits', sequence: [{ channel: 'call' }], script_group_id: script.json.script.group_id });
@@ -496,9 +496,9 @@ test('API: buying a pack credits capacity once, whichever confirmation arrives',
     await seedGym(api.db, 'a');
     const { mockSimulateCheckout } = await import('../src/services/payments/paymentProvider.js');
     const cat = await api.call('GET', '/api/followups/catalogue', owner('a'));
-    const pack = cat.json.packs.find((p) => p.plan === 'voice' && p.tier === 'premium');
+    const pack = cat.json.packs.find((p) => p.plan === 'voice' && p.tier === 'standard');
     const unit = Object.keys(pack.units)[0];
-    assert.equal(unit, 'voice:premium');
+    assert.equal(unit, 'voice:standard');
     assert.ok(pack.tagline && pack.available);
     assert.ok(pack && pack.total > 0 && pack.cost === undefined, 'owners never see cost');
     const before = (await api.call('GET', '/api/followups/catalogue', owner('a'))).json.wallet[unit];
@@ -512,37 +512,39 @@ test('API: buying a pack credits capacity once, whichever confirmation arrives',
     await confirmFromWebhook(api.db, await api.db.q1('SELECT * FROM followup_orders WHERE id = ?', [o.json.order.id]), { status: 'SUCCESS', providerPaymentId: paymentId });
     const after = (await api.call('GET', '/api/followups/catalogue', owner('a'))).json.wallet;
     assert.equal(after[unit] - before, pack.units[unit], 'credited exactly once, to that tier');
-    assert.equal(after['voice:standard'], 0, 'other tiers untouched');
+    assert.equal(after['agent:standard'] || 0, 0, 'other units untouched');
+    assert.equal(after.whatsapp || 0, 0, 'other units untouched');
     const forged = await api.call('POST', '/api/followups/orders', owner('a'), { packId: pack.id });
     const bad = await api.call('POST', `/api/followups/orders/${forged.json.order.id}/verify`, owner('a'), { providerPaymentId: 'pay_x', signature: 'ab'.repeat(32) });
     assert.equal(bad.status, 422);
   } finally { await api.close(); }
 });
 
-test('webhooks: the ElevenLabs result must be signed; a signed result settles once', async () => {
+test('webhooks: an agent-server result must be signed; a signed result settles once', async () => {
   const api = await startApi();
-  const prev = process.env.ELEVENLABS_WEBHOOK_SECRET;
-  process.env.ELEVENLABS_WEBHOOK_SECRET = 'whsec_test_123456';
+  const prev = process.env.FOLLOWUP_HTTP_TOKEN;
+  process.env.FOLLOWUP_HTTP_TOKEN = 'agent_token_123456';
   try {
     await seedGym(api.db, 'a');
-    await wallet.creditUnits(api.db, 'a', { 'agent:advanced': 10 }, { values: { 'agent:advanced': 120 }, reason: 'purchase' });
+    await wallet.creditUnits(api.db, 'a', { 'agent:standard': 10 }, { values: { 'agent:standard': 120 }, reason: 'purchase' });
     const ts = new Date().toISOString();
-    await api.db.run(`INSERT INTO followup_jobs (id, org_id, channel, dedupe_key, day_key, status, created_at, updated_at) VALUES ('ja', 'a', 'agent', 'ja', ?, 'dialing', ?, ?)`, [today, ts, ts]);
-    await wallet.holdUnits(api.db, 'a', 'agent:advanced', 3, { jobId: 'ja' });
+    await api.db.run(`INSERT INTO followup_jobs (id, org_id, channel, dedupe_key, day_key, status, unit, created_at, updated_at) VALUES ('ja', 'a', 'agent', 'ja', ?, 'dialing', 'agent:standard', ?, ?)`, [today, ts, ts]);
+    await wallet.holdUnits(api.db, 'a', 'agent:standard', 3, { jobId: 'ja' });
     const { jobToken } = await import('../src/services/followups/config.js');
-    const body = JSON.stringify({ type: 'post_call_transcription', data: { conversation_id: 'conv1', metadata: { call_duration_secs: 95 }, analysis: { data_collection_results: { outcome: { value: 'coming_back' }, reason: { value: 'Was travelling' } } }, conversation_initiation_client_data: { dynamic_variables: { followup_job: jobToken('ja') } } } });
-    const post = (sig) => fetch(`http://127.0.0.1:${api.port}/api/followups/hooks/elevenlabs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'ElevenLabs-Signature': sig }, body });
-    assert.equal((await post('t=1,v0=deadbeef')).status, 401);
-    const t = Math.floor(Date.now() / 1000);
-    const good = `t=${t},v0=${crypto.createHmac('sha256', 'whsec_test_123456').update(`${t}.${body}`).digest('hex')}`;
+    const body = JSON.stringify({ followup_job: jobToken('ja'), call_id: 'call1', status: 'completed', duration_secs: 95, outcome: 'coming_back', summary: 'Was travelling' });
+    const post = (sig) => fetch(`http://127.0.0.1:${api.port}/api/followups/hooks/agent/http`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Followup-Signature': sig }, body });
+    assert.equal((await post('deadbeef')).status, 401);
+    const good = crypto.createHmac('sha256', 'agent_token_123456').update(body).digest('hex');
     assert.equal((await post(good)).status, 200);
     assert.equal((await post(good)).status, 200);
     const job = await api.db.q1(`SELECT * FROM followup_jobs WHERE id = 'ja'`);
     assert.equal(job.outcome, 'coming_back');
     assert.equal(Number(job.units), 2, '95 seconds = 2 minutes');
-    assert.equal((await wallet.getWallet(api.db, 'a'))['agent:advanced'], 8, 'charged once, hold released');
+    assert.equal((await wallet.getWallet(api.db, 'a'))['agent:standard'], 8, 'charged once, hold released');
+    // A provider this server no longer runs has no result route.
+    assert.equal((await fetch(`http://127.0.0.1:${api.port}/api/followups/hooks/agent/elevenlabs`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })).status, 404);
   } finally {
-    if (prev === undefined) delete process.env.ELEVENLABS_WEBHOOK_SECRET; else process.env.ELEVENLABS_WEBHOOK_SECRET = prev;
+    if (prev === undefined) delete process.env.FOLLOWUP_HTTP_TOKEN; else process.env.FOLLOWUP_HTTP_TOKEN = prev;
     await api.close();
   }
 });
@@ -551,7 +553,7 @@ test('tiers: a campaign spends from its own tier, and a tier without a live prov
   const db = await memDb();
   await seedGym(db, 't1');
   await enableGym(db, 't1');
-  await wallet.creditUnits(db, 't1', { 'voice:premium': 5, 'voice:basic': 5 }, { reason: 'purchase' });
+  await wallet.creditUnits(db, 't1', { 'voice:standard': 5, 'voice:basic': 5 }, { reason: 'purchase' });
   await addMember(db, 't1', { lastVisit: 9 });
   const rid = await voiceCampaign(db, 't1');
   await db.run(`UPDATE followup_rules SET voice_tier = 'basic' WHERE id = ?`, [rid]);
@@ -560,12 +562,13 @@ test('tiers: a campaign spends from its own tier, and a tier without a live prov
   const job = await db.q1('SELECT * FROM followup_jobs WHERE rule_id = ?', [rid]);
   assert.equal(job.unit, 'voice:basic');
   const w = await wallet.getWallet(db, 't1');
-  assert.equal(w['voice:premium'], 5, 'premium untouched');
+  assert.equal(w['voice:standard'], 5, 'standard untouched');
   assert.equal(w['voice:basic'], 5 - Number(job.units));
   const book = await wallet.getPriceBook(db);
   const { tierAvailable } = await import('../src/services/followups/providers/index.js');
-  const live = wallet.catalogue(book, (product, tier) => tier.provider === 'elevenlabs');
+  const live = wallet.catalogue(book, (product, tier) => !tier || tier.provider === 'sarvam');
   assert.equal(live.find((p) => p.id === 'voice_basic_500').available, false, 'basic needs your own speech server');
-  assert.equal(live.find((p) => p.id === 'voice_premium_300').available, true);
+  assert.equal(live.find((p) => p.id === 'voice_standard_300').available, true);
+  assert.equal(live.find((p) => p.id === 'agent_advanced_100').available, false, 'AI conversations on Plivo: coming soon');
   assert.equal(tierAvailable('voice', book.tiers.voice[0]), true, 'test mode simulates every tier');
 });

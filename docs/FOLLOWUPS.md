@@ -11,6 +11,18 @@
 > it started from is [AI_COMMUNICATION_AUDIT.md](AI_COMMUNICATION_AUDIT.md). This
 > page remains the product spec and operator guide.
 
+> **Providers, December 2026: Plivo.** Exotel and ElevenLabs were removed. Plivo now
+> places the voice-message calls (with the keypad) and sends WhatsApp. Two things are
+> **off for now** and show "coming soon" to owners:
+> - **SMS.** Plivo no longer sends domestic India SMS over DLT routes, so there is no SMS
+>   provider. SMS packs cannot be bought, campaigns skip SMS steps, and reminders go by
+>   WhatsApp and calls.
+> - **AI conversations.** Plivo's AI agent has no public API yet. AI-call packs stay
+>   "coming soon" until that API exists, or until your own agent server is set up
+>   (`FOLLOWUP_AGENT_HTTP_URL`, the Standard tier).
+>
+> Test mode still simulates every channel, SMS and AI calls included.
+
 Gym owners set up **automations** that follow up with members by **phone call**
 (an AI voice reading the owner's message, or a two-way AI conversation) and/or
 **WhatsApp**. Each automation is triggered by a condition the owner picks:
@@ -33,14 +45,13 @@ priced from its own real cost:
 
 | Balance | What it buys | Default provider |
 |---|---|---|
-| `voice:premium` | AI voice calls, most natural voice: "for renewals and important calls" | ElevenLabs |
-| `voice:standard` | AI voice calls, natural Indian voices: "great for everyday reminders" | Sarvam |
-| `voice:basic` | AI voice calls, low cost: "good for routine, less important calls" | your own model (IndicF5) |
-| `agent:advanced` | two-way AI conversations, most human-like | ElevenLabs Agents |
-| `agent:standard` | two-way AI conversations, simple check-ins | your own agent |
-| `sms` | SMS, by billable segment (GSM-7 160/153, Unicode 70/67) | Exotel (DLT) |
-| `whatsapp` | approved WhatsApp templates | Exotel |
-| caller lines | the gym's own numbers, for N days | Exotel ExoPhones |
+| `voice:standard` | AI voice calls, natural Indian voices: "great for everyday reminders" | Sarvam speech, Plivo calls |
+| `voice:basic` | AI voice calls, low cost: "good for routine, less important calls" | your own model (IndicF5), Plivo calls |
+| `agent:advanced` | two-way AI conversations, most human-like | Plivo AI agent: **coming soon** (no public API yet) |
+| `agent:standard` | two-way AI conversations, simple check-ins | your own agent server (only when `FOLLOWUP_AGENT_HTTP_URL` is set) |
+| `sms` | SMS, by billable segment (GSM-7 160/153, Unicode 70/67) | **coming soon** (no provider) |
+| `whatsapp` | approved WhatsApp templates | Plivo |
+| caller lines | the gym's own numbers, for N days | Plivo numbers |
 
 Tiers (name, tagline, provider, cost) live in the founder's **versioned price book**,
 so they can be added or moved between providers from the admin console. A tier whose
@@ -58,12 +69,12 @@ provider is not configured is shown as "coming soon" and cannot be bought.
 - **A verified payment always credits.** An order the owner closed (UPI still finishing) or whose first
   attempt failed is still activated by a verified payment for it, exactly once.
 - **An answered call is never billed at zero.** A "completed" callback without a duration keeps its hold;
-  the duration is taken from the provider's own record (Exotel Call Details API) by the sweep. If the
+  the duration is taken from the provider's own record (Plivo's call record, `GET /Call/{call_uuid}/`) by the sweep. If the
   provider never reports one within an hour, the 1-minute minimum pulse is charged, the job says so,
   and a reconciliation item stays open for the rest. An AI call reported completed without a length
   keeps its hold too (its conversation is recorded) until the length is known or Barbell decides.
 - **Never more than was authorised.** Every call carries its maximum (`max_secs`: 120 s for a voice
-  message, sent to Exotel as `TimeLimit`; the agent's minute limit for an AI call). A reported length up
+  message, sent to Plivo as `time_limit`; the agent's minute limit for an AI call). A reported length up
   to the maximum plus `FOLLOWUP_DURATION_GRACE_SECS` is billed, capped at the maximum; anything longer is
   impossible and is not charged automatically (`duration_rejected`). The raw and billable lengths are
   kept separately (`duration_secs`, `billable_secs`).
@@ -90,7 +101,7 @@ These are enforced by the engine. No owner setting can turn them off.
   button and STOP replies are honoured. A stopped member is never contacted again
   until they turn it back on themselves.
 - **One recognisable number.** Each gym calls from one registered business line
-  (its own ExoPhone, or the platform's). The engine never switches numbers to get
+  (its own Plivo number, or the platform's). The engine never switches numbers to get
   past a member who blocked or ignored the gym. Under TRAI's 2024-25 directions,
   10-digit numbers are banned for business robocalls, and using them gets every
   number disconnected and the business blacklisted across all operators.
@@ -114,12 +125,15 @@ The engine talks to five provider-neutral interfaces
 - **SMS**
 - **WhatsApp**
 
-Swapping a vendor (ElevenLabs → Sarvam → IndicF5 → your own model, or Exotel →
-another carrier) means adding an adapter and changing an environment setting. The
-engine does not change.
+Swapping a vendor (Sarvam → IndicF5 → your own model, or Plivo → another carrier)
+means adding an adapter and changing an environment setting. The engine does not
+change. That is how Exotel and ElevenLabs were replaced by Plivo in December 2026.
 
-Voice ids are provider-qualified (`sarvam:priya`, `elevenlabs:…`, `http:…`), so
-several speech engines run at once and each voice reaches its own engine. Test mode
+Voice ids are provider-qualified (`sarvam:priya`, `http:…`), so several speech
+engines run at once and each voice reaches its own engine. A voice saved from a
+provider this server no longer has (older `elevenlabs:…` or unprefixed ids) is kept
+but never used: a call needs a voice of its tier's own speech engine, so until the owner
+picks one, those calls fail with "Pick a … voice" and their money is given back. Test mode
 is a set of mock adapters that return their outcome at once (`simulated`), applied
 exactly like a webhook.
 
@@ -130,7 +144,7 @@ contract):
 
 Other switches:
 - `SARVAM_API_KEY` enables Sarvam speech (Bulbul; `SARVAM_TTS_MODEL`, default `bulbul:v3`).
-- `FOLLOWUP_AGENT_PROVIDER` chooses who runs new agents.
+- `FOLLOWUP_AGENT_PROVIDER` chooses who runs new agents (only `http`, your own server, for now).
 
 ## Moving parts
 
@@ -143,11 +157,11 @@ cron (every 5 min) / owner opens AI Communication (test mode)
         ▼
      followup_jobs (queued) ──► dispatch: hold or charge a unit, render the message,
                                           make the audio (the tier's speech engine),
-                                          place the call (Exotel) or send the SMS /
-                                          WhatsApp (Exotel)
+                                          place the call (Plivo) or send the
+                                          WhatsApp (Plivo); SMS is off for now
         ▲
-        └── webhooks: Exotel call status + keypad, WhatsApp status + replies,
-                      ElevenLabs post-call results (AI conversations)
+        └── webhooks: Plivo answer + keypress + hangup, WhatsApp status + replies,
+                      your agent server's results (AI conversations)
 ```
 
 - `backend/src/services/followups/`:
@@ -158,7 +172,7 @@ cron (every 5 min) / owner opens AI Communication (test mode)
   - `consent.js` decides whether a member may be contacted on a channel right now, and keeps the consent log.
   - `numbers.js` pins each member to one of the gym's caller lines.
   - `studio.js`, `languages.js` and `render.js` hold scripts, agents, the 10 languages and message rendering.
-  - `providers/` contains `exotel.js`, `elevenlabs.js`, `sarvam.js`, `http.js` (your own models) and `mock.js` (test mode).
+  - `providers/` contains `plivo.js` (calls and WhatsApp), `sarvam.js`, `http.js` (your own models) and `mock.js` (test mode).
 - `backend/src/routes/followups.js`:
   - the owner API
   - the public webhooks, audio and cron endpoints
@@ -177,55 +191,54 @@ cron (every 5 min) / owner opens AI Communication (test mode)
 
 | Mode | When | What happens |
 |---|---|---|
-| `live` | Exotel + ElevenLabs keys and the public URL are configured | real calls and messages |
+| `live` | `FOLLOWUP_PROVIDER=plivo`, the Plivo account, a speech provider (Sarvam or your own) and an https public URL are configured | real calls and WhatsApp (SMS and AI calls stay off; see the top of this page) |
 | `test` | keys missing, outside production | calls and messages are simulated with realistic outcomes, so the whole flow can be tried |
 | `off` | keys missing in production | owners can set things up; nothing is sent |
 
-Voice previews ("Hear it") use ElevenLabs whenever `ELEVENLABS_API_KEY` is set,
-in any mode.
+Voice previews ("Hear it") work whenever a speech provider (`SARVAM_API_KEY` or
+`FOLLOWUP_SPEECH_HTTP_URL`) is set, in any mode.
 
 ## Going live (operator checklist)
 
-1. **Exotel**
-   - Complete business KYC.
-   - Rent the caller line(s), using a registered commercial series as Exotel advises for automated calls.
-   - Enable the WhatsApp Business API and create the WABA.
-2. **Exotel call flow** (once): in App Bazaar, create a flow:
-   - *Programmable Gather*, URL `https://<host>/api/followups/hooks/exotel/gather`
-   - then *Passthru*, URL `https://<host>/api/followups/hooks/exotel/keypress`
-   - then *Hangup*
-   - Note the flow's app id.
-3. **ElevenLabs**
-   - Create an API key.
-   - For AI conversations:
-     - Import the Exotel number under Agents, Phone numbers, and note its phone number id.
-     - Add a post-call webhook to `https://<host>/api/followups/hooks/elevenlabs`, and note its secret.
+1. **Plivo**
+   - Complete the business KYC Plivo asks for (India).
+   - Buy the caller number(s). Use a registered business series, as TRAI requires for
+     automated calls; never a 10-digit mobile number.
+   - Enable WhatsApp: connect the WhatsApp Business account (WABA) in the Plivo console,
+     register the sender number, and note the WABA id.
+   - In the WhatsApp settings, set the incoming-message webhook to the **signed** URL shown
+     in the admin console (AI Communication, Setup). Replies such as STOP arrive there.
+   - Calls need no app or flow in the console: every call carries its own answer, keypress
+     and hangup URLs, each signed with that contact's job token.
+2. **Speech**: create a Sarvam API key (Standard voice), or point `FOLLOWUP_SPEECH_HTTP_URL`
+   at your own speech server (Basic voice).
+3. **AI conversations** (optional; off until set): run your own agent server
+   (`providers/http.js` documents the contract) and set `FOLLOWUP_AGENT_HTTP_URL` and
+   `FOLLOWUP_HTTP_TOKEN`. Without it, AI-call packs show "coming soon".
 4. **Vercel environment** (Production):
 
    | Variable | Value |
    |---|---|
-   | `FOLLOWUP_PROVIDER` | `exotel` |
-   | `EXOTEL_SID`, `EXOTEL_API_KEY`, `EXOTEL_API_TOKEN` | your Exotel credentials |
-   | `EXOTEL_SUBDOMAIN` | `api.in.exotel.com` |
-   | `EXOTEL_CALLER_ID` | default ExoPhone |
-   | `EXOTEL_FLOW_APP_ID` | the flow's app id |
-   | `EXOTEL_WHATSAPP_FROM` | default WhatsApp sender |
-   | `EXOTEL_WABA_ID` | your WABA id |
-   | `ELEVENLABS_API_KEY` | your ElevenLabs key (Premium voice, Advanced agents) |
-   | `SARVAM_API_KEY` | your Sarvam key (Standard voice), optional |
-   | `ELEVENLABS_AGENT_PHONE_ID` | the imported number's id |
-   | `ELEVENLABS_WEBHOOK_SECRET` | the post-call webhook secret |
+   | `FOLLOWUP_PROVIDER` | `plivo` |
+   | `PLIVO_AUTH_ID`, `PLIVO_AUTH_TOKEN` | your Plivo credentials |
+   | `PLIVO_API_BASE` | `https://api.plivo.com` (the default) |
+   | `PLIVO_CALLER_ID` | the platform's default caller number |
+   | `PLIVO_WHATSAPP_FROM` | the default WhatsApp sender |
+   | `PLIVO_WABA_ID` | your WABA id (needed to submit templates) |
+   | `SARVAM_API_KEY` | your Sarvam key (Standard voice) |
+   | `FOLLOWUP_SPEECH_HTTP_URL` | your own speech server (Basic voice), optional |
+   | `FOLLOWUP_AGENT_HTTP_URL`, `FOLLOWUP_HTTP_TOKEN` | your own agent server, optional |
    | `PUBLIC_BASE_URL` | `https://<host>` |
    | `CRON_SECRET` | already used by the access tick |
 
 5. **Admin console** (AI Communication, Setup tab): check the mode is `live`, and copy the
    webhook URLs from there (the WhatsApp one is signed). Then, on the Gyms tab, open each gym
-   that rented a line and assign its ExoPhone under *Caller numbers*, and its WhatsApp sender.
+   that rented a line and assign its Plivo number under *Caller numbers*, and its WhatsApp sender.
 6. **Scheduler**: call `GET https://<host>/api/followups/cron/tick` with header
    `Authorization: Bearer <CRON_SECRET>` every 5 minutes (cron-job.org, or Vercel
    Cron on a plan that allows it).
 7. **Price book**: in the admin console (AI Communication, Price book tab), enter the real
-   per-unit costs from your Exotel, ElevenLabs, Sarvam and Meta invoices. Every pack shows its
+   per-unit costs from your Plivo, Sarvam and Meta invoices. Every pack shows its
    cost, pre-tax price and markup as you type, and one below cost plus margin is flagged.
    Saving creates a new version; orders keep the version they were sold at. The defaults are
    estimates from public price lists (2026) and must be checked.
@@ -234,28 +247,38 @@ in any mode.
 
 ### Things to verify on the live account
 
-The adapters follow Exotel's and ElevenLabs' public docs. A few details could not
-be confirmed there and are handled defensively (and logged) until checked on a
-real account:
+The Plivo adapter (`providers/plivo.js`) follows Plivo's public docs (December 2026). It
+has not been run against a live account. These details could not be confirmed from the
+docs and are read defensively until checked:
 
-- Exotel's status-callback field names (we read `CallSid`/`Sid`, `Status`/`CallStatus`,
-  `ConversationDuration`/`Duration`, `CustomField`).
-- Exotel's `digits` format (we strip the surrounding quotes).
-- Exotel's WhatsApp delivery and inbound-reply webhook shapes.
-- The ElevenLabs webhook signature scheme (`t=<ts>,v0=<hmac-sha256 of "<ts>.<body>">`).
-- Whether Exotel's inbound WhatsApp payload names the business number replied to (we read
-  `to`). With it, a STOP is applied to the gym whose number the member replied to; without it,
-  to the gym that messaged the member last.
-- **Searching for a call whose placement outcome is unknown** (`findCall`), all unverified:
-  Exotel Bulk Call Details (`GET /v1/Accounts/{sid}/Calls.json?DateCreated=gte:..;lte:..`, times in
-  IST, `Metadata.NextPageUri` paging, whether `CustomField` is returned per call); ElevenLabs
-  `GET /v1/convai/conversations?agent_id=&call_start_after_unix=&call_start_before_unix=` and
-  whether the conversation detail returns our `followup_job` dynamic variable. Until checked, an
-  unknown outcome that cannot be matched waits for its own status callback or for Barbell.
-- Whether Exotel ever answers 2xx to `Calls/connect` without a `Call.Sid` (we treat it as accepted:
-  an unknown outcome, never a failure) and that `TimeLimit` caps the call as documented.
-- That Exotel and ElevenLabs answer a revoked or wrong key with 401/403 (that pauses the provider for
-  every gym until Barbell resumes it or the key changes); anything else is treated as an outage.
+- **Callback fields.** Plivo posts the answer, keypress and hangup callbacks form-encoded.
+  We read `CallUUID`, `RequestUUID`, `CallStatus`, `BillDuration` (else `Duration`) and
+  `Digits`. Check one real hangup callback carries `BillDuration`.
+- **The call id swap.** Placing a call returns a `request_uuid`; Plivo's call records are read
+  by `CallUUID` only. The first callback carrying both swaps the contact's reference to the
+  `CallUUID` (`engine.adoptCallRef`). Check the answer callback carries both.
+- **`time_limit`.** Check it counts from the answer (not from dialling), so a 120-second
+  message is never cut short and never runs longer.
+- **`GetDigits` retries.** `retries="1"` should replay the message once when no key is pressed.
+  Check the member hears the message and then the menu, and no more.
+- **Searching for a lost placement** (`findCall`): `GET /Call/` with `to_number` and an
+  `end_time` window. Check the `to_number` format (digits, no `+`) and the time zone of record
+  times (we read a zone-less time both as UTC and as India time). Until checked, an unknown
+  outcome that cannot be matched waits for its own callback or for Barbell.
+- **Call records** (`GET /Call/{call_uuid}/`): we treat an answer time or a positive
+  `bill_duration` as answered, and read `hangup_cause_code` (3010/3100 busy, 3000/6010 no
+  answer) otherwise.
+- **WhatsApp.** The `src` format (digits without `+`), the template language codes, the
+  template list response shape (we read `objects`, `templates` or `data`), and which field
+  carries a quick-reply button's text in the incoming webhook (we try `Text`, `Body`,
+  `ButtonText`, `ButtonPayload`).
+- **Refused keys.** That Plivo answers a wrong or revoked key with 401/403 (that pauses Plivo
+  for every gym until Barbell resumes it or the key changes); anything else is an outage.
+- **Callback signatures.** Plivo also signs callbacks (`X-Plivo-Signature-V3`). We rely on our
+  own signed job token in every callback URL instead; checking Plivo's signature as well is
+  a follow-up.
+- **Commercials.** The number rental price, per-minute and per-message prices, and India KYC
+  for numbers. The price book defaults are estimates and must be checked.
 
 ## Queue operation
 
@@ -286,13 +309,11 @@ blind retry loop, and no retry at all while an earlier attempt's outcome is unkn
 
 Lost AI-call results: when an AI call's result webhook has not arrived 30 minutes after
 dialing, the sweep reads the result back from the provider (`fetchResult` on the
-conversation adapter: ElevenLabs `GET /v1/convai/conversations/{id}`, or `GET {url}/calls/{id}`
-on your own agent server) and applies it exactly as the webhook would: minutes billed,
+conversation adapter: `GET {url}/calls/{id}` on your own agent server) and applies it exactly as the webhook would: minutes billed,
 transcript and summary kept. While the provider says the call is still running, cannot be
 reached, or does not show it yet, it is asked again on the item's backoff. After the
 reconciliation window the hold is released (not settled), the conversation is closed as
 "the provider never reported", and a late result reopens that same record and is charged once.
-The ElevenLabs read-back follows its public API and is not yet verified on a live account.
 
 Provider failures (engine `classifyFailure`), by what they say about the contact and its money:
 
@@ -327,8 +348,7 @@ and an event trail.
   `admin_audit_logs`, and the sweep never reopens a decided item.
 
 `followup_provider_health` is platform-level (no gym owns it; no RLS policy): one row per provider service
-(`exotel:call`, `exotel:sms`, `exotel:whatsapp`, `elevenlabs:agent`, `elevenlabs:speech`, `sarvam:speech`,
-`http:agent`, `http:speech`). An outage opens the service for 1, 2, 4 ... up to 30 minutes, then exactly one
+(`plivo:call`, `plivo:whatsapp`, `sarvam:speech`, `http:agent`, `http:speech`). An outage opens the service for 1, 2, 4 ... up to 30 minutes, then exactly one
 contact, from whichever gym gets there first, is the trial request: success reopens it for everyone. Refused
 credentials open every service of the provider until the founder resumes it (Reconciliation, "Resume") or
 the configured key changes (only a short hash of it is stored). Nothing a gym sets overrides it.
@@ -348,12 +368,12 @@ provider. At 25 per tick a gym places up to ~300 contacts an hour.
 
 | Callback | Authenticated by | Fields read | Duplicates / order |
 |---|---|---|---|
-| Exotel call status | signed job token in the URL (`?j=`) and `CustomField`; Exotel does not sign callbacks | `CallSid`/`Sid`, `Status` (`completed`, `failed`, `busy`, `no-answer`), `ConversationDuration` / `DialCallDuration` / `Duration` / `Legs[].OnCallDuration` | a settled job ignores later statuses; "completed" without a duration waits for Call Details |
-| Exotel Passthru (keypad) | signed job token | `digits` (first digit pressed; quotes stripped) | first key wins |
-| Exotel Call Details (fallback, we call it) | Basic auth | `Call.Status`, `Call.Details.ConversationDuration`, `Call.Duration` | -- |
-| Exotel SMS status | signed job token | `Status` (failures checked before "delivered": `undelivered` is a failure) | refunded once |
-| Exotel WhatsApp | signed key `?k=` (copy from the admin console) | statuses by message id; replies `from`, `to`, text / button title | STOP is idempotent; replies scoped to the business number when `to` is present |
-| ElevenLabs post-call | `ElevenLabs-Signature: t=..,v0=..` HMAC-SHA256 of `"<t>.<raw body>"`, 30-minute window, any matching v0 | `post_call_transcription` (duration, data collection, summary), `call_initiation_failure` (busy / no-answer / unknown); `post_call_audio` ignored | settles once; unsigned -> 401, signed but unreadable -> 400 |
+| Plivo answer URL | signed job token in the URL (`?j=`) | `CallUUID`, `RequestUUID`; marks the call answered and replies with Plivo XML: the signed audio inside `GetDigits`, then hang up | a forged or mismatched request hears nothing and is hung up |
+| Plivo keypress (`GetDigits` action) | signed job token | `Digits` (first digit pressed) | first key wins |
+| Plivo hangup URL | signed job token | `CallUUID`/`RequestUUID`, `CallStatus` (`completed`, `busy`, `no-answer`, `timeout`, `failed`, `cancel`), `BillDuration` / `Duration` | a settled job ignores later statuses; "completed" without a duration waits for the call record |
+| Plivo call record (fallback, we call it) | Basic auth | `bill_duration`, `answer_time`, `hangup_cause_code`; live calls via `?status=live` | -- |
+| Plivo WhatsApp delivery report | signed job token | `MessageUUID`, `Status` (failures checked before "delivered": `undelivered` is a failure) | refunded once |
+| Plivo WhatsApp incoming | signed key `?k=` (copy from the admin console) | `From`, `To`, `Text` / button text; statuses by `MessageUUID` | STOP is idempotent; replies scoped to the business number when `To` is present |
 | Your own agent server | `X-Followup-Signature`: hex HMAC-SHA256 of the raw body with `FOLLOWUP_HTTP_TOKEN` | `followup_job`, `call_id`, `status`, `duration_secs`, `outcome`, `summary` | unknown statuses are recorded as failed |
 
 Webhooks are rate-limited per sender IP. Signed tokens in callback URLs are masked in the access

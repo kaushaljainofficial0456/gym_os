@@ -8,7 +8,7 @@
 // calling me" really opts the member out. The agent's lines here are fixed
 // sentences, clearly a simulation (conversations are marked simulated = 1).
 // Live calls never come through this file: providers/index.js routes them to
-// ElevenLabs or your own agent server.
+// your own agent server (the only live AI-conversation provider for now).
 // ============================================================
 import crypto from 'node:crypto';
 import { jobToken } from './config.js';

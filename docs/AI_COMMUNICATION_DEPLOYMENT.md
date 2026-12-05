@@ -10,6 +10,12 @@ Related: [FOLLOWUPS.md](FOLLOWUPS.md) (the operator checklist for providers),
 [AI_CALLBACK_ENGINE.md](AI_CALLBACK_ENGINE.md),
 [AI_COMMUNICATION_TEST_REPORT.md](AI_COMMUNICATION_TEST_REPORT.md).
 
+> **December 2026: providers changed to Plivo.** Exotel and ElevenLabs were removed.
+> Plivo places the prerecorded (voice-message) calls and sends WhatsApp. **SMS** and
+> **interactive AI conversations** are off for now and show "coming soon": Plivo no
+> longer sends domestic India DLT SMS, and Plivo's AI agent has no public API yet.
+> AI conversations can still run on your own agent server (section 4).
+
 ## 1. How the server decides what it may do
 
 The mode is derived from configuration, never set by hand (`config.setupStatus`):
@@ -18,7 +24,7 @@ The mode is derived from configuration, never set by hand (`config.setupStatus`)
 |---|---|---|
 | `off` | Production without providers | Nothing is sent, nothing can be bought. This is the state after merging without provider accounts. |
 | `test` | Not production, providers not configured | Calls and messages are simulated (`providers/mock.js`, `simulator.js`); checkout is a test checkout. Nothing reaches a phone. |
-| `live` | `FOLLOWUP_PROVIDER=exotel`, Exotel credentials and flow, a speech provider, an https `PUBLIC_BASE_URL` | Real calls. |
+| `live` | `FOLLOWUP_PROVIDER=plivo`, Plivo credentials, a speech provider, an https `PUBLIC_BASE_URL` | Real calls and WhatsApp. SMS stays off; AI conversations only with your own agent server. |
 
 Demo mode cannot place a real call: the simulator is only reachable through the
 `test` conversation provider, which `providers/index.js` selects only in test
@@ -60,16 +66,15 @@ them).
 
 ## 3. Environment variables
 
-2.0 adds **no new variables**. The ones AI Communication uses (see
-`.env.example`):
+The ones AI Communication uses (see `.env.example`). The `EXOTEL_*` and
+`ELEVENLABS_*` variables are no longer read and can be removed from Vercel.
 
 | Variable | For |
 |---|---|
-| `FOLLOWUP_PROVIDER=exotel`, `EXOTEL_SID`, `EXOTEL_API_KEY`, `EXOTEL_API_TOKEN`, `EXOTEL_SUBDOMAIN`, `EXOTEL_CALLER_ID`, `EXOTEL_FLOW_APP_ID` | Calls (both modes), SMS |
-| `EXOTEL_WHATSAPP_FROM`, `EXOTEL_WABA_ID` | WhatsApp |
-| `ELEVENLABS_API_KEY`, `ELEVENLABS_WEBHOOK_SECRET`, `ELEVENLABS_AGENT_PHONE_ID` | Interactive AI conversations; TTS voices |
-| `SARVAM_API_KEY`, `SARVAM_TTS_MODEL` | Indian-language TTS |
-| `FOLLOWUP_AGENT_PROVIDER`, `FOLLOWUP_AGENT_HTTP_URL`, `FOLLOWUP_SPEECH_HTTP_URL`, `FOLLOWUP_HTTP_TOKEN` | Your own agent or speech server instead of ElevenLabs |
+| `FOLLOWUP_PROVIDER=plivo`, `PLIVO_AUTH_ID`, `PLIVO_AUTH_TOKEN`, `PLIVO_API_BASE`, `PLIVO_CALLER_ID` | Prerecorded calls |
+| `PLIVO_WHATSAPP_FROM`, `PLIVO_WABA_ID` | WhatsApp |
+| `SARVAM_API_KEY`, `SARVAM_TTS_MODEL` | Indian-language TTS (Standard voice) |
+| `FOLLOWUP_AGENT_PROVIDER`, `FOLLOWUP_AGENT_HTTP_URL`, `FOLLOWUP_SPEECH_HTTP_URL`, `FOLLOWUP_HTTP_TOKEN` | Your own agent server (AI conversations) or speech server (Basic voice) |
 | `PUBLIC_BASE_URL` | The https base every provider calls back (hooks, audio, agent tools) |
 | `CRON_SECRET` | The scheduler tick |
 | `FOLLOWUP_TICK_BUDGET_MS`, `FOLLOWUP_TICK_GYM_MS`, `FOLLOWUP_DISPATCH_PER_TICK` | Tick sizing |
@@ -78,58 +83,54 @@ The agent tools' key is derived from `JWT_SECRET`; it is never stored or printed
 Rotating `JWT_SECRET` changes it, and every agent is re-sent to the provider with
 the new key on its next call (the key's fingerprint is part of the agent hash).
 
-## 4. Interactive AI conversations (Mode B) on ElevenLabs
+## 4. Interactive AI conversations (Mode B): off for now
 
-Needs: an ElevenLabs account with Conversational AI (Agents) and credits, the
-Exotel integration in ElevenLabs, and each caller number imported there.
+ElevenLabs was removed and Plivo's AI agent has no public API yet, so AI-call
+packs show "coming soon" in live mode and campaigns skip AI-call steps. Two ways
+to turn them on later:
 
-1. Set `ELEVENLABS_API_KEY` and `PUBLIC_BASE_URL`.
-2. In ElevenLabs, add a **post-call webhook** to
-   `https://<PUBLIC_BASE_URL>/api/followups/hooks/elevenlabs`, with transcription
-   events, and put its signing secret in `ELEVENLABS_WEBHOOK_SECRET`.
-3. Import each Exotel caller number into ElevenLabs and paste its phone-number
-   id on the number in the founder console (or `ELEVENLABS_AGENT_PHONE_ID` for
-   the shared line).
-4. Nothing else is configured by hand: on a gym's first AI call the server
-   creates the agent with its prompt, its four server tools
-   (`https://<PUBLIC_BASE_URL>/api/followups/hooks/tools/<tool>`, header
-   `X-Barbell-Tool-Key`, `followup_job` filled from the call's dynamic variable),
-   the built-in `end_call` tool, and the after-call data fields. It updates the
-   agent whenever any of that changes.
+- **Your own agent server** (works today): run a server that follows the
+  contract in `backend/src/services/followups/providers/http.js`, then set
+  `FOLLOWUP_AGENT_HTTP_URL` and `FOLLOWUP_HTTP_TOKEN`. The Standard AI tier then
+  goes on sale. The server posts results to
+  `https://<PUBLIC_BASE_URL>/api/followups/hooks/agent/http`, signed with
+  `X-Followup-Signature` (hex HMAC-SHA256 of the raw body). On a gym's first AI
+  call our server sends the agent its prompt, its four tools
+  (`https://<PUBLIC_BASE_URL>/api/followups/hooks/tools/<tool>`, header
+  `X-Barbell-Tool-Key`, `followup_job` filled from the call's variables) and the
+  after-call data fields, and updates it whenever any of that changes.
+- **Plivo's AI agent**, once Plivo publishes an API for it: a conversation
+  adapter has to be written for it first. The Advanced tier is already in the
+  price book with provider `plivo` and stays "coming soon" until then.
 
-**To verify on the live account before switching a gym on** (built from
-ElevenLabs' documented API, but not run against it):
+Before switching a gym on, place AI test calls to the owner's own phone ("Test
+on my phone" on the agent).
 
-- The agent is created with the server tools and `end_call` (the API accepts
-  `conversation_config.agent.prompt.tools` with `type: "webhook"`, or the account
-  requires tools created separately and attached by id).
-- A tool request arrives with the header and `followup_job` filled from the
-  dynamic variable; the route accepts both a flat body and `{ parameters: {...} }`.
-- The agent says the time the tool returns, and does not confirm a call back
-  when the tool returns `need_more`.
-- The post-call webhook carries `conversation_initiation_client_data.dynamic_variables.followup_job`,
-  `transcript` (role, message, time) and the data-collection results
-  (`outcome`, `reason`, `renewal_interest`, `unanswered_question`, `objection`, `understood`).
-- Speech recognition and the voice work in each language the gym enabled.
+## 5. Prerecorded calls (Mode A) on Plivo
 
-Then place AI test calls to the owner's own phone ("Test on my phone" on the
-agent) before starting any campaign.
+There is nothing to set up in the Plivo console for calls. Each call is placed
+with three URLs of its own, each signed with the contact's job token:
 
-## 5. Prerecorded calls (Mode A) on Exotel
+- **answer** (`/hooks/plivo/answer`): Plivo asks what to do when the member
+  picks up; we reply with Plivo XML that plays the message inside `GetDigits`,
+  then the keypad menu once more, then hangs up;
+- **keypress** (`/hooks/plivo/keypress`): the key the member pressed; we reply
+  with the matching short message, then hang up;
+- **hangup** (`/hooks/plivo/status`): how the call ended and how long it was
+  connected (`BillDuration`), which bills the minutes.
 
-The existing Exotel Programmable Gather flow plays the audio from
-`/hooks/exotel/gather`. A recording is joined with the spoken notice and menu
-into one 8 kHz, 16-bit mono WAV, which is the format Exotel plays. Voice of the
-notice and menu: the campaign's voice, else the gym's default voice for the
-tier and language, so one must be picked.
+A recording is joined with the spoken notice and menu into one 8 kHz, 16-bit
+mono WAV. Voice of the notice and menu: the campaign's voice, else the gym's
+default voice for the tier and language, so one must be picked.
 
 To verify on the live account: a recording plays fully and clearly over a real
-line, the key press after it still registers, and the call's duration is
-reported (it bills the minutes).
+line, the key press after it still registers, the hangup callback carries
+`BillDuration`, and `time_limit` counts from the answer. The full list is in
+FOLLOWUPS.md, "Things to verify on the live account".
 
-Exotel's Gather flow does not report voicemail. A call answered by voicemail is
-recorded as connected and billed like any connected call; the call status shows
-no key press. Documented as a limitation.
+Voicemail is not detected. A call answered by voicemail is recorded as connected
+and billed like any connected call; the call status shows no key press.
+Documented as a limitation.
 
 ## 6. The scheduler
 
@@ -170,11 +171,11 @@ The tick's budget must stay under the hosting function's time limit
 ## 8. Go-live order
 
 1. Database migration (section 2), then merge and deploy. The feature stays `off`.
-2. Exotel account, KYC, caller numbers, Gather flow (FOLLOWUPS.md "Going live").
-3. Speech provider and voices; ElevenLabs Agents for AI conversations (section 4).
+2. Plivo account, KYC, caller numbers, WhatsApp (FOLLOWUPS.md "Going live").
+3. Speech provider and voices; your own agent server if AI conversations are wanted (section 4).
 4. Scheduler (section 6).
 5. Real provider costs in the founder price book.
-6. Test calls to the owner's own phone in both modes; check the items under
+6. Test calls to the owner's own phone; check the items under
    "verify on the live account".
 7. One gym, a small campaign, watch the founder console's Operations and Usage
    tabs for a day, then widen.

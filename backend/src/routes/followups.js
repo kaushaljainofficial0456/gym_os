@@ -21,7 +21,7 @@ import { rateLimit } from '../rateLimit.js';
 import { id, now } from '../ids.js';
 import { cronAuthorized } from '../services/access/tick.js';
 import { dayKey, getOrgTzCached, shiftDayKey } from '../utils/time.js';
-import { setupStatus, verify, readJobToken, sign, publicBase } from '../services/followups/config.js';
+import { setupStatus, verify, readJobToken, sign, publicBase, jobToken } from '../services/followups/config.js';
 import { languageList, isLanguage, defaultLines, starterFor, LANGUAGE_CODES } from '../services/followups/languages.js';
 import { RULE_DEFAULTS, normalizeConfig, describeSchedule } from '../services/followups/schedule.js';
 import { normalizePhone, unknownPlaceholders, PLACEHOLDERS, smsSegments } from '../services/followups/render.js';
@@ -36,7 +36,7 @@ import {
 } from '../services/followups/studio.js';
 import * as engine from '../services/followups/engine.js';
 import { ensureAudio, readAudio } from '../services/followups/audio.js';
-import * as exotel from '../services/followups/providers/exotel.js';
+import * as plivo from '../services/followups/providers/plivo.js';
 import { usableNumbers } from '../services/followups/numbers.js';
 import { auditOwner, changedFrom } from '../services/followups/audit.js';
 import { checkToolKey } from '../services/followups/config.js';
@@ -53,7 +53,7 @@ const hhmm = z.string().regex(/^\d{1,2}:\d{2}$/);
 const dayKeyRe = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const fail = (res, e) => res.status(e.status || 500).json({ error: e.status ? e.message : 'Something went wrong. Please try again.' });
-const productList = (book) => unitsOf(book).map((u) => ({ ...u, available: !u.tier || providers.tierAvailable(u.product, tierOf(book, u.product, u.tier)) }));
+const productList = (book) => unitsOf(book).map((u) => ({ ...u, available: providers.tierAvailable(u.product, u.tier ? tierOf(book, u.product, u.tier) : null) }));
 const monthStart = () => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString(); };
 
 /* ═══════════════════════════ PUBLIC: providers & scheduler ═══════════════════════════ */
@@ -73,7 +73,7 @@ export function followupPublicRoutes(db) {
   r.get('/cron/tick', cron);
   r.post('/cron/tick', cron);
 
-  // Audio for Exotel to play. Signed URL; nothing else can fetch it.
+  // Audio for the call provider to play. Signed URL; nothing else can fetch it.
   r.get('/audio/:file', hookLimit, wrap(async (req, res) => {
     const audioId = String(req.params.file).replace(/\.wav$/, '');
     if (!verify(audioId, String(req.query.t || ''))) return res.status(403).end();
@@ -84,66 +84,85 @@ export function followupPublicRoutes(db) {
 
   const audioUrl = (aid) => `${publicBase()}/api/followups/audio/${aid}.wav?t=${sign(aid)}`;
   const jobFromReq = async (req) => {
-    const token = req.query.CustomField || req.body?.CustomField || req.query.j || req.body?.j;
-    const jobId = readJobToken(token);
+    const jobId = readJobToken(req.query.j || req.body?.j);
     if (jobId) return db.q1('SELECT * FROM followup_jobs WHERE id = ?', [jobId]);
     return null;
   };
+  const params = (req) => ({ ...req.query, ...(req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body) ? req.body : {}) });
+  const audioOf = (job) => { try { return job?.audio_json ? JSON.parse(job.audio_json) : null; } catch { return null; } };
+  const xml = (res, body) => res.status(200).type('application/xml').send(body);
 
-  // Exotel Programmable Gather: what to play. First pass plays the message
-  // and menu; after a key press (the flow's second gather) the thank-you line.
-  r.get('/hooks/exotel/gather', hookLimit, wrap(async (req, res) => {
-    const job = await jobFromReq(req);
-    const audio = job?.audio_json ? JSON.parse(job.audio_json) : null;
-    if (!job || !audio) return res.status(404).json({ error: 'unknown call' });
-    if (job.digits && audio.after?.[job.digits]) {
-      return res.json({ gather_prompt: { audio_url: audioUrl(audio.after[job.digits]) }, max_input_digits: 1, input_timeout: 1, repeat_menu: 0 });
+  /**
+   * A Plivo callback about one contact's call: the job (from the signed
+   * token in its URL), and whether the call it names is that job's. Plivo
+   * names a call by its request id and its own call id; the first callback
+   * to carry both swaps the job's reference to the call id
+   * (engine.adoptCallRef). A callback that names another call is recorded
+   * for the founder's reconciliation view -- never applied, never billed.
+   */
+  async function plivoCall(req) {
+    let job = await jobFromReq(req);
+    if (!job) return { job: null, s: null };
+    const s = plivo.parseCallStatus(params(req));
+    const named = [s.ref, s.requestRef].filter(Boolean);
+    if (job.provider_ref && named.length && !named.includes(job.provider_ref)) {
+      await engine.recordMismatch(db, job, { ref: s.ref || s.requestRef });
+      return { job, s, mismatch: true };
     }
-    res.json({
-      gather_prompt: { audio_url: audioUrl(audio.main) }, max_input_digits: 1, finish_on_key: '#', input_timeout: 6,
-      repeat_menu: 1, repeat_gather_prompt: { audio_url: audioUrl(audio.menu) },
-    });
+    job = await engine.adoptCallRef(db, job, { requestRef: s.requestRef, callRef: s.ref });
+    return { job, s };
+  }
+
+  // Plivo answer URL: the member picked up. The message plays, waiting for
+  // one key (sent to the keypress URL); then the menu once more; goodbye.
+  r.all('/hooks/plivo/answer', hookLimit, wrap(async (req, res) => {
+    const { job, s, mismatch } = await plivoCall(req);
+    const audio = audioOf(job);
+    if (!job || mismatch || !audio) return xml(res, plivo.playXml());
+    // `ref` names the call when its placement timed out before Plivo replied.
+    await engine.applyCallStatus(db, job, { status: 'answered', ref: s.ref });
+    if (job.digits) return xml(res, plivo.playXml(audio.after?.[job.digits] ? audioUrl(audio.after[job.digits]) : null));
+    xml(res, plivo.messageXml({ main: audioUrl(audio.main), menu: audio.menu ? audioUrl(audio.menu) : null, keypressUrl: plivo.callUrls(jobToken(job.id)).keypress }));
   }));
 
-  // Exotel Passthru: the key the member pressed.
-  r.all('/hooks/exotel/keypress', hookLimit, wrap(async (req, res) => {
-    const job = await jobFromReq(req);
-    if (!job) return res.status(200).end();
-    const digit = exotel.parseDigits(req.query.digits ?? req.body?.digits);
+  // Plivo GetDigits action: the key the member pressed. Its reply plays, then goodbye.
+  r.all('/hooks/plivo/keypress', hookLimit, wrap(async (req, res) => {
+    const { job, mismatch } = await plivoCall(req);
+    if (!job || mismatch) return xml(res, plivo.playXml());
+    const p = params(req);
+    const digit = plivo.parseDigits(p.Digits ?? p.digits);
     if (digit) await engine.applyKeypress(db, job, digit);
-    res.status(200).end();
+    // The first key pressed is the member's choice (applyKeypress keeps it).
+    const chosen = (await db.q1('SELECT digits FROM followup_jobs WHERE id = ?', [job.id]))?.digits || null;
+    const audio = audioOf(job);
+    xml(res, plivo.playXml(chosen && audio?.after?.[chosen] ? audioUrl(audio.after[chosen]) : null));
   }));
 
-  // Exotel call status (answered / terminal).
-  r.post('/hooks/exotel/status', hookLimit, wrap(async (req, res) => {
-    const job = await jobFromReq(req);
-    if (!job) return res.status(200).json({ ok: false });
-    const s = exotel.parseCallStatus({ ...req.query, ...(req.body || {}) });
-    // Signed to this job but about another call: never applied, never billed;
-    // recorded for the founder's reconciliation view.
-    if (s.ref && job.provider_ref && s.ref !== job.provider_ref) {
-      await engine.recordMismatch(db, job, { ref: s.ref });
-      return res.status(200).json({ ok: false });
-    }
-    // `ref` names the call when its placement timed out before Exotel replied.
+  // Plivo hangup URL: how the call ended, and how long it was connected.
+  r.post('/hooks/plivo/status', hookLimit, wrap(async (req, res) => {
+    const { job, s, mismatch } = await plivoCall(req);
+    if (!job || mismatch) return res.status(200).json({ ok: false });
     await engine.applyCallStatus(db, job, { status: s.status, duration: s.duration, ref: s.ref });
     res.json({ ok: true });
   }));
 
-  // Exotel SMS delivery report.
-  r.post('/hooks/exotel/sms', hookLimit, wrap(async (req, res) => {
+  // Plivo delivery report for one WhatsApp message (its URL carries the job token).
+  r.post('/hooks/plivo/message', hookLimit, wrap(async (req, res) => {
     const job = await jobFromReq(req);
     if (!job) return res.status(200).json({ ok: false });
-    const s = exotel.parseSmsStatus({ ...req.query, ...(req.body || {}) });
+    const s = plivo.parseMessageStatus(params(req));
+    if (s.ref && job.provider_ref && s.ref !== job.provider_ref) return res.status(200).json({ ok: false });   // another message's report
+    if (s.ref && !job.provider_ref) await db.run('UPDATE followup_jobs SET provider_ref = ?, updated_at = ? WHERE id = ? AND provider_ref IS NULL', [String(s.ref).slice(0, 200), now(), job.id]);
     if (s.status) await engine.applyMessageStatus(db, job, s.status);
     res.json({ ok: true });
   }));
 
-  // Exotel WhatsApp: delivery statuses and member replies. The URL carries a
-  // signed key the operator copies from the admin console.
-  r.post('/hooks/exotel/whatsapp', hookLimit, wrap(async (req, res) => {
+  // Plivo WhatsApp Business account webhook: member replies (and any
+  // delivery report sent there). The URL carries a signed key the operator
+  // copies from the admin console.
+  r.post('/hooks/plivo/whatsapp', hookLimit, wrap(async (req, res) => {
     if (!verify('whatsapp-inbound', String(req.query.k || ''))) return res.status(403).end();
-    const events = exotel.parseWhatsAppEvents(req.body);
+    const events = plivo.parseWhatsAppEvents(req.body);
     for (const s of events.statuses) {
       const job = await db.q1(`SELECT * FROM followup_jobs WHERE provider_ref = ? AND channel = 'whatsapp'`, [s.ref]);
       if (job) await engine.applyMessageStatus(db, job, s.status);
@@ -172,7 +191,6 @@ export function followupPublicRoutes(db) {
     const applied = await engine.applyAgentResult(db, job, result);
     res.json({ ok: applied !== 'mismatch' });
   });
-  r.post('/hooks/elevenlabs', hookLimit, agentHook('elevenlabs'));
   r.post('/hooks/agent/:provider', hookLimit, (req, res, next) => (['http'].includes(req.params.provider) ? agentHook(req.params.provider)(req, res, next) : res.status(404).end()));
 
   // The AI agent's tools, DURING a call (conversations.js). Two locks: the

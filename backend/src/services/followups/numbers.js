@@ -14,7 +14,7 @@
 // stopped calls.
 // ============================================================
 import { now } from '../../ids.js';
-import { exotelEnv, elevenEnv } from './config.js';
+import { plivoEnv } from './config.js';
 import { lineCapacity } from './wallet.js';
 
 export async function usableNumbers(db, orgId) {
@@ -27,8 +27,8 @@ export async function usableNumbers(db, orgId) {
 }
 
 export function platformLine() {
-  const ex = exotelEnv();
-  return ex.callerId ? { numberId: null, number: ex.callerId, agentPhoneId: elevenEnv().agentPhoneId || null, shared: true } : null;
+  const pl = plivoEnv();
+  return pl.callerId ? { numberId: null, number: pl.callerId, agentPhoneId: null, shared: true } : null;
 }
 
 /**

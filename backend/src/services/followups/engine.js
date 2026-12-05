@@ -30,7 +30,7 @@
 import { id, now } from '../../ids.js';
 import { config as appConfig } from '../../config.js';
 import { dayKey, getOrgTzCached, shiftDayKey } from '../../utils/time.js';
-import { setupStatus, jobToken, publicBase, exotelEnv } from './config.js';
+import { setupStatus, jobToken } from './config.js';
 import * as providers from './providers/index.js';
 import { dueStep, normalizeConfig, situationKey } from './schedule.js';
 import { quickRepliesFor, spokenLines, isLanguage, LANGUAGE_CODES } from './languages.js';
@@ -52,7 +52,7 @@ const HARD_END = 21 * 60;
 export const AGENT_MAX_MIN = 3;                    // default AI call length limit (and its minute hold)
 /** An agent's own length limit, 1-5 minutes; the hold placed for its calls. */
 export const agentMinutes = (agent) => Math.min(5, Math.max(1, Math.round(Number(agent?.max_minutes) || AGENT_MAX_MIN)));
-/** The longest a voice-message call can run: the flow call's TimeLimit (providers/exotel.js). */
+/** The longest a voice-message call can run: the time limit the call is placed with (providers/plivo.js time_limit). */
 export const CALL_TIME_LIMIT_SECS = 120;
 /** The authorised maximum a contact may be billed for (jobs placed before max_secs existed: the hard limits). */
 const jobMaxSecs = (j) => (Number(j?.max_secs) > 0 ? Number(j.max_secs) : j?.channel === 'agent' ? 5 * 60 : CALL_TIME_LIMIT_SECS);
@@ -399,6 +399,7 @@ export async function planOrg(db, orgId, { at = new Date() } = {}) {
       const d = decide({ rule, member, settings, todayKey, history, nowMs, localMinutes, inHours });
       if (d.skip) { if (d.skip !== 'not_due') bump(d.skip); continue; }
       if (platform.channels.has(d.channel)) { bump('channel_paused'); continue; }
+      if (!providers.channelAvailable(d.channel)) { bump('channel_unavailable'); continue; }   // no live provider (SMS for now)
       const unit = unitFor(d.channel, rule);
       if (CALLISH.has(d.channel) && !providers.tierAvailable(productOf(unit), tierOf(book, productOf(unit), unit.split(':')[1]))) { bump('tier_unavailable'); continue; }
       const c = contentFor({ channel: d.channel, rule, member, settings, content });
@@ -489,6 +490,9 @@ async function placeJob(db, job, ctx) {
   const live = mode === 'live';
   const member = { prefs: job.client_id ? await db.q1('SELECT * FROM followup_member_prefs WHERE client_id = ?', [job.client_id]) : null, phone: job.to_number };
 
+  // A channel with no live provider (SMS for now): nothing is charged, nothing is sent.
+  if (live && !providers.channelAvailable(job.channel)) return skipJob(db, job.id, job.channel === 'sms' ? 'SMS is not available yet' : 'This channel is not available yet');
+
   if (!job.is_test) {
     // Consent can be withdrawn between planning and now.
     const k = consentKey(job.channel);
@@ -505,8 +509,8 @@ async function placeJob(db, job, ctx) {
       : contentFor({ channel: job.channel, rule, member: { prefs: { ...member.prefs, language: job.language } }, settings, content });
   if (!c || c.missing) return skipJob(db, job.id, job.callback_id ? 'The AI agent or recording for this call back is no longer available' : 'The message for this language is no longer available');
 
-  // Every request below goes to one provider service ("exotel:call",
-  // "elevenlabs:agent" ...). A failure is told apart by WHERE it happened:
+  // Every request below goes to one provider service ("plivo:call",
+  // "sarvam:speech" ...). A failure is told apart by WHERE it happened:
   //   prepare  before anything was sent (making audio, building the agent):
   //            nothing was placed;
   //   request  the place-call / send request itself: a timeout or a 5xx may
@@ -526,12 +530,12 @@ async function placeJob(db, job, ctx) {
     let stage = 'prepare';
     let from = null;
     try {
-      from = settings.whatsapp_from || exotelEnv().whatsappFrom || (live ? null : 'test');
+      from = settings.whatsapp_from || wa.defaultFrom?.() || (live ? null : 'test');
       if (!from) throw err('No WhatsApp sender is set up for this gym', 503);
       const f = formatVariables(vars, c.language);
       const params = toMetaBody(c.body).order.map((k) => f[k] || '');
       stage = 'request';
-      const r = await wa.sendTemplate({ from, to: job.to_number, templateName: c.ref.provider_name, language: c.language, params, seed: job.id });
+      const r = await wa.sendTemplate({ from, to: job.to_number, templateName: c.ref.provider_name, language: c.language, params, token: jobToken(job.id), seed: job.id });
       stage = 'after';
       const status = r.simulated ? r.simulated.status : 'sent';
       await patchJob(db, job.id, { status, provider: wa.id, provider_ref: r.ref, from_number: from, message_text: text, ...(r.simulated ? { ended_at: now() } : {}) });
@@ -556,7 +560,7 @@ async function placeJob(db, job, ctx) {
       stage = 'request';
       const r = await sms.send({
         from: settings.sms_header, to: job.to_number, body: text, dltEntityId: settings.dlt_entity_id, dltTemplateId: c.ref?.dlt_template_id,
-        smsType: c.ref?.sms_type, statusUrl: `${publicBase()}/api/followups/hooks/exotel/sms?j=${encodeURIComponent(jobToken(job.id))}`, seed: job.id,
+        smsType: c.ref?.sms_type, token: jobToken(job.id), seed: job.id,
       });
       stage = 'after';
       const status = r.simulated ? r.simulated.status : 'sent';
@@ -587,7 +591,7 @@ async function placeJob(db, job, ctx) {
   const kind = rule?.kind || null;
 
   if (job.channel === 'agent') {
-    let service = serviceKey(live ? tier?.provider || 'elevenlabs' : 'test', 'agent');
+    let service = serviceKey(live ? tier?.provider || 'none' : 'test', 'agent');
     let stage = 'prepare';
     let agentId = null;
     try {
@@ -619,7 +623,7 @@ async function placeJob(db, job, ctx) {
   }
 
   const tel = ctx.telephony;
-  const speech = serviceKey(live ? tier?.provider || 'elevenlabs' : 'test', 'speech');
+  const speech = serviceKey(live ? tier?.provider || 'none' : 'test', 'speech');
   const callService = serviceKey(tel.id, 'call');
   let service = speech;
   let stage = 'prepare';
@@ -627,7 +631,8 @@ async function placeJob(db, job, ctx) {
     const msg = buildVoiceMessage({ script: c.body, language: c.language, kind: kind || 'missed_visits', overrides: settings.lines, vars });
     let audio = null;
     if (live) {
-      // Exotel's flow waits only seconds for audio: make all of it first.
+      // The provider asks for the audio while the member is on the line:
+      // make all of it first.
       // The voice must belong to this tier's speech engine.
       const voiceId = [rule?.voice_id, settings.voices?.[`${tier.id}:${c.language}`], settings.voices?.[c.language]]
         .find((ref) => ref && providers.parseVoiceRef(ref).providerId === tier.provider);
@@ -642,10 +647,7 @@ async function placeJob(db, job, ctx) {
     }
     stage = 'request';
     service = callService;
-    const r = await tel.placeMessageCall({
-      to: job.to_number, callerId: line.number, token: jobToken(job.id), seed: job.id, timeLimit: CALL_TIME_LIMIT_SECS,
-      statusUrl: `${publicBase()}/api/followups/hooks/exotel/status?j=${encodeURIComponent(jobToken(job.id))}`,
-    });
+    const r = await tel.placeMessageCall({ to: job.to_number, callerId: line.number, token: jobToken(job.id), seed: job.id, timeLimit: CALL_TIME_LIMIT_SECS });
     stage = 'after';
     const spoken = c.recording ? `${msg.notice} [Recording: ${c.recording.name}, ${Math.round(Number(c.recording.duration_secs) || 0)}s] ${msg.menu}` : msg.full;
     await patchJob(db, job.id, { provider: tel.id, provider_ref: r.ref, from_number: line.number, audio_json: audio ? JSON.stringify(audio) : null, message_text: spoken });
@@ -927,7 +929,7 @@ export async function dispatchOrg(db, orgId, { max = 25, budgetMs = 20_000, at =
   return down.size ? { placed, held_for_outage: held, outage_channels: [...down] } : { placed };
 }
 
-/** The provider services a contact needs, e.g. ["exotel:call", "sarvam:speech"]. */
+/** The provider services a contact needs, e.g. ["plivo:call", "sarvam:speech"]. */
 function servicesFor(job, ctx) {
   const live = ctx.mode === 'live';
   if (job.channel === 'sms') return [serviceKey(ctx.sms.id, 'sms')];
@@ -935,16 +937,16 @@ function servicesFor(job, ctx) {
   const rule = job.rule_id ? ctx.rules.get(job.rule_id) : null;
   const unit = job.unit || unitFor(job.channel, rule);
   const tier = tierOf(ctx.book, productOf(unit), unit.split(':')[1]);
-  if (job.channel === 'agent') return [serviceKey(live ? tier?.provider || 'elevenlabs' : 'test', 'agent')];
-  return [serviceKey(ctx.telephony.id, 'call'), ...(live ? [serviceKey(tier?.provider || 'elevenlabs', 'speech')] : [])];
+  if (job.channel === 'agent') return [serviceKey(live ? tier?.provider || 'none' : 'test', 'agent')];
+  return [serviceKey(ctx.telephony.id, 'call'), ...(live ? [serviceKey(tier?.provider || 'none', 'speech')] : [])];
 }
 
 /**
  * Close out contacts the providers never closed, and stale queue.
  *
- * Provider callbacks can be late, lost or incomplete (Exotel's docs say so
- * and recommend its Call Details API as the fallback), and a look-up can
- * fail too. NOTHING HERE TREATS "COULD NOT FIND OUT" AS "DID NOT HAPPEN":
+ * Provider callbacks can be late, lost or incomplete (the providers' own
+ * docs say so and point to their call records as the fallback), and a
+ * look-up can fail too. NOTHING HERE TREATS "COULD NOT FIND OUT" AS "DID NOT HAPPEN":
  *   - a contact still holding units is asked about again on a bounded
  *     backoff (reconcile.js), its hold KEPT, and gets a reconciliation item
  *     the founder can see the moment it cannot be settled;
@@ -1320,10 +1322,26 @@ export function verifyResult(job, result) {
   const tok = result?.token ? String(result.token).replace(/^"+|"+$/g, '').trim() : null;
   if (tok && tok !== jobToken(job.id)) return { ok: false, why: 'The result carries another call\'s job token' };
   const ref = result?.ref ? String(result.ref).slice(0, 200) : null;
-  // ElevenLabs may have given us a call SID at placement and name the
-  // conversation id in the result: with this job's own token that is fine.
+  // A provider may have given us one id at placement and name another in
+  // the result: with this job's own token that is fine.
   if (ref && job.provider_ref && ref !== job.provider_ref && !tok) return { ok: false, why: `The result is for call ${ref}; this contact was placed as ${job.provider_ref}` };
   return { ok: true, adoptRef: !job.provider_ref && ref ? ref : null };
+}
+
+/**
+ * A provider that names a call by its REQUEST at placement and by its own
+ * call id afterwards (Plivo: request_uuid, then CallUUID; only the call id
+ * can be looked up later). When a callback for THIS job carries both and
+ * the job still holds the request id, the call id replaces it -- on the job
+ * and on its open reconciliation item -- so the sweep's look-ups can find
+ * the call. Returns the job as it now is.
+ */
+export async function adoptCallRef(db, job, { requestRef = null, callRef = null } = {}) {
+  if (!callRef || !requestRef || callRef === requestRef || job.provider_ref !== requestRef) return job;
+  const ref = String(callRef).slice(0, 200);
+  const r = await db.run('UPDATE followup_jobs SET provider_ref = ?, updated_at = ? WHERE id = ? AND provider_ref = ?', [ref, now(), job.id, requestRef]);
+  if (r.changes === 1) await noteItem(db, job.id, { type: 'reference_found', ref, source: 'the provider\'s callback (call id for its request id)' }, { patch: { provider_ref: ref } });
+  return (await fresh(db, job.id)) || job;
 }
 
 /** A provider callback that names another call than its job's: recorded, never applied. */

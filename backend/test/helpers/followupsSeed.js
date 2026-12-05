@@ -75,7 +75,7 @@ export async function startApi({ db = null } = {}) {
   await db.run(`INSERT INTO users (id, org_id, email, password_hash, role, name, active, created_at) VALUES ('founder', NULL, 'founder@x.in', 'x', 'SUPER_ADMIN', 'Founder', 1, '2026-01-01T00:00:00Z')`).catch(() => {});
   const app = express();
   app.set('db', db);
-  app.use(['/api/followups/hooks/elevenlabs', '/api/followups/hooks/agent'], express.raw({ type: 'application/json' }));
+  app.use('/api/followups/hooks/agent', express.raw({ type: 'application/json' }));
   app.use('/api/followups/hooks', express.urlencoded({ extended: false }));
   app.use('/api/followups/recordings', express.raw({ type: ['audio/wav', 'audio/x-wav', 'audio/wave', 'audio/vnd.wave'], limit: '4mb' }));
   app.use(express.json({ limit: '2mb' }));

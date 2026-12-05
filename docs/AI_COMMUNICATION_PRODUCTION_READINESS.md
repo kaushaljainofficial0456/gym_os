@@ -1,5 +1,10 @@
 # AI Communication — Production Readiness
 
+> **December 2026:** Exotel and ElevenLabs, named throughout this report, were later
+> replaced by **Plivo** (calls and WhatsApp); SMS and Plivo-run AI conversations are off
+> for now. The current setup is in [FOLLOWUPS.md](FOLLOWUPS.md). This report is kept as
+> it was written.
+
 > Superseded for 2.0 features by [AI_COMMUNICATION_TEST_REPORT.md](AI_COMMUNICATION_TEST_REPORT.md)
 > (results and status) and [AI_COMMUNICATION_DEPLOYMENT.md](AI_COMMUNICATION_DEPLOYMENT.md)
 > (migration and go-live). This report still describes the Phase 2 hardening it covered;

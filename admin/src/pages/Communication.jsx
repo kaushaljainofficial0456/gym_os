@@ -15,7 +15,7 @@
 //               recomputed as you type. Saving writes a NEW version;
 //               orders keep the version they were sold at.
 //   Setup       which providers this server has, the webhook URLs to paste
-//               into Exotel / ElevenLabs / the scheduler, and the platform
+//               into Plivo / your agent server / the scheduler, and the platform
 //               switch that pauses outbound contact everywhere.
 //
 // Every write goes through the console router's SUPER_ADMIN gate and is
@@ -486,7 +486,7 @@ function ReconciliationTab() {
         )}
         <div className="field">
           <label htmlFor="recon-note">Why (kept in the audit log)</label>
-          <textarea id="recon-note" className="input" rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Exotel Call Details shows 1 min 40 s" />
+          <textarea id="recon-note" className="input" rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Plivo call log shows 1 min 40 s" />
         </div>
       </ConfirmDialog>
       <ConfirmDialog
@@ -701,10 +701,13 @@ function evaluatePack(pack, book) {
   return { cost, net, floor, profit: r2(net - cost), markup_pct: cost > 0 ? Math.round(((net - cost) / cost) * 1000) / 10 : 0, healthy: net >= floor };
 }
 
+/** The engines a tier can run on, per product (a tier saved with another shows as not on this server). */
+const TIER_PROVIDERS = { voice: ['sarvam', 'http'], agent: ['plivo', 'http'] };
+
 const COST_FIELDS = [
-  { key: 'telephony_per_min', label: 'Call minute (telephony)', hint: 'Exotel, per connected minute', unit: '₹ / min' },
+  { key: 'telephony_per_min', label: 'Call minute (telephony)', hint: 'Plivo, per minute (billed in 30-second pulses)', unit: '₹ / min' },
   { key: 'message_chars_per_min', label: 'Characters spoken per minute', hint: 'Turns the per-1,000-character voice price into a per-minute one', unit: 'chars' },
-  { key: 'sms_per_segment', label: 'SMS segment', hint: 'DLT SMS, all-in', unit: '₹ / segment' },
+  { key: 'sms_per_segment', label: 'SMS segment', hint: 'DLT SMS, all-in (no SMS provider on this server yet)', unit: '₹ / segment' },
   { key: 'whatsapp_per_msg', label: 'WhatsApp message (Meta)', hint: 'Marketing category, India', unit: '₹ / message' },
   { key: 'whatsapp_platform_fee', label: 'WhatsApp provider fee', hint: "The provider's own fee per message", unit: '₹ / message' },
   { key: 'line_per_month', label: 'Caller line rental', hint: 'One number, per month', unit: '₹ / month' },
@@ -790,7 +793,7 @@ function PriceBookTab() {
             <h2 style={{ marginBottom: 4 }}>Version {saved.version || 'defaults'}</h2>
             <p className="faint" style={{ margin: 0 }}>
               {saved.version ? 'The price book in force. Saving creates a new version; every order keeps the version it was sold at.'
-                : 'Still the built-in estimates from public 2026 price lists. Replace them with the real per-unit costs from your Exotel, ElevenLabs, Sarvam and Meta invoices before selling.'}
+                : 'Still the built-in estimates from public 2026 price lists. Replace them with the real per-unit costs from your Plivo, Sarvam and Meta invoices before selling.'}
             </p>
           </div>
           <div className="form-actions">
@@ -897,9 +900,10 @@ function PriceBookTab() {
                       <td><input className="input" aria-label="Tagline" style={{ minWidth: 220 }} maxLength={120} value={t.tagline} onChange={(e) => set((d) => { d.tiers[product][i].tagline = e.target.value; })} /></td>
                       <td>
                         <select className="input" aria-label="Provider" value={t.provider} onChange={(e) => set((d) => { d.tiers[product][i].provider = e.target.value; })}>
-                          <option value="elevenlabs">ElevenLabs</option>
                           {product === 'voice' && <option value="sarvam">Sarvam</option>}
+                          {product === 'agent' && <option value="plivo">Plivo AI agent (no API yet: coming soon)</option>}
                           <option value="http">Your own model (HTTP)</option>
+                          {!TIER_PROVIDERS[product].includes(t.provider) && <option value={t.provider}>{t.provider} (not on this server)</option>}
                         </select>
                       </td>
                       <td className="num"><input className="input" aria-label="Engine cost" type="number" min="0" step="any" style={{ width: 90 }} value={t[costKey]} onChange={(e) => set((d) => { d.tiers[product][i][costKey] = e.target.value === '' ? '' : Number(e.target.value); })} /></td>
@@ -1068,10 +1072,7 @@ const CHANNELS = [
 ];
 
 const WEBHOOKS = [
-  { key: 'exotel_gather', label: 'Exotel flow: Programmable Gather', hint: 'App Bazaar flow, first step' },
-  { key: 'exotel_keypress', label: 'Exotel flow: Passthru', hint: 'App Bazaar flow, after the Gather' },
-  { key: 'exotel_whatsapp', label: 'Exotel WhatsApp callbacks', hint: 'Delivery statuses and member replies. Signed: copy it whole.' },
-  { key: 'elevenlabs_post_call', label: 'ElevenLabs post-call webhook', hint: 'Agents → Settings → Post-call webhook' },
+  { key: 'plivo_whatsapp', label: 'Plivo WhatsApp webhook', hint: 'Plivo console → Messaging → WhatsApp → your WhatsApp Business account. Member replies. Signed: copy it whole.' },
   { key: 'your_agent_server_results', label: 'Your own agent server results', hint: 'Only with FOLLOWUP_AGENT_HTTP_URL; signed with FOLLOWUP_HTTP_TOKEN' },
   { key: 'cron', label: 'Scheduler (every 5 minutes)', hint: 'GET with Authorization: Bearer <CRON_SECRET>' },
 ];
@@ -1119,10 +1120,11 @@ function SetupTab({ setup }) {
           <h2>This server</h2>
           <dl className="kv">
             <dt>Mode</dt><dd><span className={`badge ${MODE_TONE[s.mode] || 'mute'}`}>{MODE_LABEL[s.mode] || s.mode}</span></dd>
-            <dt>Calls and messages</dt><dd>{cap.telephony === 'exotel' ? 'Exotel' : 'Simulated (test mode)'}</dd>
+            <dt>Calls and WhatsApp</dt><dd>{cap.telephony === 'plivo' ? 'Plivo' : 'Simulated (test mode)'}</dd>
+            <dt>SMS</dt><dd>{cap.sms === 'test' ? 'Simulated (test mode)' : 'Not available yet: no provider (Plivo has no domestic India DLT route)'}</dd>
             <dt>Speech engines</dt><dd>{cap.speech.length ? cap.speech.map((p) => p.label).join(', ') : 'None configured'}</dd>
-            <dt>AI conversations</dt><dd>{cap.conversation === 'test' ? 'Simulated (test mode)' : cap.conversation ? (cap.conversation === 'http' ? 'Your own agent server' : 'ElevenLabs Agents') : 'Not set up'}{s.mode === 'live' && !s.agentCalls && cap.conversation ? ' · needs its result webhook secret' : ''}</dd>
-            <dt>Platform caller line</dt><dd>{s.platformLine ? 'Set (EXOTEL_CALLER_ID)' : 'Not set: every gym needs its own number'}</dd>
+            <dt>AI conversations</dt><dd>{cap.conversation === 'test' ? 'Simulated (test mode)' : cap.conversation ? (cap.conversation === 'http' ? 'Your own agent server' : cap.conversation) : 'Not available yet: Plivo AI agents have no API; needs your own agent server'}{s.mode === 'live' && !s.agentCalls && cap.conversation ? ' · needs its result webhook secret' : ''}</dd>
+            <dt>Platform caller line</dt><dd>{s.platformLine ? 'Set (PLIVO_CALLER_ID)' : 'Not set: every gym needs its own number'}</dd>
             <dt>“Hear it” previews</dt><dd>{s.voicePreviews ? 'Available' : 'Need a speech engine'}</dd>
           </dl>
           {s.missing.length > 0 && (

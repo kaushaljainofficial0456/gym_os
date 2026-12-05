@@ -116,13 +116,15 @@ function CampaignEditor({ initial, defaults, onClose, onSaved, go, promoEnabled 
 
   const used = new Set(c.sequence.map((s) => s.channel));
   const mode = modeOf(c.sequence);
+  // SMS has no live provider on some servers (the catalogue says so): not offered there.
+  const smsReady = (cat.data?.products || []).find((p) => p.key === 'sms')?.available !== false;
   // The call itself is chosen with the mode cards; only messages are added here.
-  const addable = ['sms', 'whatsapp'].filter((ch) => !used.has(ch));
+  const addable = [...(smsReady ? ['sms'] : []), 'whatsapp'].filter((ch) => !used.has(ch));
   const setMode = (m) => {
     const messages = c.sequence.filter((s) => s.channel === 'sms' || s.channel === 'whatsapp');
     const call = m === 'prerecorded' ? [{ channel: 'call', after_hours: 0 }] : m === 'interactive' ? [{ channel: 'agent', after_hours: 0 }] : [];
     const seq = [...call, ...messages.map((s, i) => ({ ...s, after_hours: call.length || i ? s.after_hours || 4 : 0 }))];
-    set({ sequence: seq.length ? seq : [{ channel: 'sms', after_hours: 0 }] });
+    set({ sequence: seq.length ? seq : [{ channel: smsReady ? 'sms' : 'whatsapp', after_hours: 0 }] });
   };
   const recs = recordings.data?.recordings || [];
   const pickedRec = recs.find((r) => r.id === c.recording_id);

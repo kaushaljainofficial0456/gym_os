@@ -1,13 +1,13 @@
 // ============================================================
 // WAV -- phone audio, in pure JavaScript (no ffmpeg on the server).
 //
-// Exotel plays WAV at 8 kHz, 16-bit, mono. Everything a prerecorded call
+// Phone calls play WAV at 8 kHz, 16-bit, mono. Everything a prerecorded call
 // plays is turned into exactly that here:
 //   parseWav()     read a PCM WAV (8/16/24/32-bit integer or 32-bit float,
 //                  any sample rate, any channel count)
 //   toPhoneWav()   downmix + resample to 8 kHz mono 16-bit
 //   joinPhoneWavs  the automated-call notice + the recording + the keypad
-//                  menu as ONE file (Exotel's Gather plays one URL)
+//                  menu as ONE file (the keypad step plays one URL)
 // The browser converts MP3/M4A/OGG/WebM to WAV before upload (the server
 // cannot decode compressed audio); anything that is not a PCM WAV is refused
 // with a plain reason.

@@ -21,7 +21,7 @@ const n = (v) => Number(v || 0);
 
 async function newJob(db, id, org, unit = 'voice:standard', channel = 'call') {
   const ts = new Date().toISOString();
-  await db.run(`INSERT INTO followup_jobs (id, org_id, channel, dedupe_key, day_key, status, provider, unit, created_at, dialed_at, updated_at) VALUES (?, ?, ?, ?, ?, 'dialing', 'exotel', ?, ?, ?, ?)`, [id, org, channel, id, today, unit, ts, ts, ts]);
+  await db.run(`INSERT INTO followup_jobs (id, org_id, channel, dedupe_key, day_key, status, provider, unit, created_at, dialed_at, updated_at) VALUES (?, ?, ?, ?, ?, 'dialing', 'plivo', ?, ?, ?, ?)`, [id, org, channel, id, today, unit, ts, ts, ts]);
   return db.q1('SELECT * FROM followup_jobs WHERE id = ?', [id]);
 }
 async function ledgerMatchesBalances(db, org) {

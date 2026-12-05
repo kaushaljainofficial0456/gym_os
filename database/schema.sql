@@ -3211,9 +3211,9 @@ CREATE TABLE IF NOT EXISTS followup_numbers (
   branch_id       TEXT REFERENCES branches(id) ON DELETE SET NULL,
   number          TEXT NOT NULL,
   label           TEXT,
-  provider        TEXT NOT NULL DEFAULT 'exotel',
+  provider        TEXT NOT NULL DEFAULT 'plivo',
   number_type     TEXT,                              -- e.g. 140-series, landline, mobile
-  agent_phone_id  TEXT,                              -- the number's id in ElevenLabs (AI conversations)
+  agent_phone_id  TEXT,                              -- the number's id at the agent server (AI conversations)
   is_primary      INTEGER NOT NULL DEFAULT 0,
   health          TEXT NOT NULL DEFAULT 'ok' CHECK (health IN ('ok','flagged')),
   status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','retired')),
@@ -3323,7 +3323,7 @@ CREATE TABLE IF NOT EXISTS followup_agents (
   allow_handover  INTEGER NOT NULL DEFAULT 1,        -- may record that the member wants a person
   answer_plans    INTEGER NOT NULL DEFAULT 1,        -- may quote the gym's own plans (packages table)
   version         INTEGER NOT NULL DEFAULT 1,
-  provider        TEXT,                              -- who runs it (providers/index.js): elevenlabs | http | test
+  provider        TEXT,                              -- who runs it (providers/index.js): http | test
   provider_agent_id TEXT,
   provider_hash   TEXT,
   status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
@@ -3348,8 +3348,8 @@ CREATE TABLE IF NOT EXISTS followup_agent_versions (
 CREATE TABLE IF NOT EXISTS followup_voices (
   id              TEXT PRIMARY KEY,
   org_id          TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-  provider_voice_id TEXT NOT NULL,                  -- provider-qualified: "elevenlabs:...", "sarvam:priya", "http:..."
-  provider        TEXT NOT NULL DEFAULT 'elevenlabs',
+  provider_voice_id TEXT NOT NULL,                  -- provider-qualified: "sarvam:priya", "http:..." (older rows: "elevenlabs:...")
+  provider        TEXT NOT NULL DEFAULT 'sarvam',
   name            TEXT NOT NULL,
   source          TEXT NOT NULL DEFAULT 'library' CHECK (source IN ('library','designed','cloned')),
   description     TEXT,
@@ -3535,7 +3535,7 @@ CREATE INDEX IF NOT EXISTS idx_followup_callbacks_due ON followup_callbacks(stat
 CREATE INDEX IF NOT EXISTS idx_followup_jobs_callback ON followup_jobs(callback_id);
 
 -- Prerecorded messages: the owner's own audio, stored as phone-ready WAV
--- (8 kHz, 16-bit, mono -- what Exotel plays). Converted in the browser from
+-- (8 kHz, 16-bit, mono -- what a phone call plays). Converted in the browser from
 -- MP3/M4A/OGG/WAV/WebM, validated again on the server. Never pruned while
 -- active; archived recordings stay for the history of past calls.
 CREATE TABLE IF NOT EXISTS followup_recordings (
@@ -3749,7 +3749,7 @@ CREATE INDEX IF NOT EXISTS idx_followup_recon_due ON followup_reconciliations(st
 
 -- PROVIDER HEALTH, shared by every gym (platform-level, like followup_platform:
 -- no org_id, no tenant policy). One row per provider service, e.g.
--- "exotel:call", "elevenlabs:agent". An outage or a credentials failure in one
+-- "plivo:call", "sarvam:speech". An outage or a credentials failure in one
 -- gym's contact opens the breaker for ALL gyms; after a cooldown one trial
 -- request is let through (half_open). Credentials failures wait for the
 -- founder (or for the configured key to change). No secret is stored here.

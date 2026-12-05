@@ -10,7 +10,7 @@
 //     "To talk to us, press 1 ... press 9 to stop."   (keypad menu, TTS)
 //
 // joined into one file, because the notice and the opt-out are not optional
-// and Exotel's Gather step plays a single audio URL. A prerecorded call never
+// and the call's keypad step plays a single audio URL. A prerecorded call never
 // listens to speech: the keypad is its only input, so nothing it does can be
 // mistaken for an AI conversation.
 // ============================================================

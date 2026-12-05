@@ -2,12 +2,20 @@
 // FOLLOW-UPS CONFIG -- which providers are configured, which mode the
 // feature runs in, and the signing used on every public callback URL.
 //
-//   live  Exotel + ElevenLabs keys and a public URL: real calls/messages.
+//   live  Plivo keys, a speech engine and a public URL: real calls and
+//         WhatsApp messages.
 //   test  keys missing, outside production: everything is simulated
 //         (providers/mock.js) so the whole flow can be tried end to end.
 //   off   keys missing in production: owners can set things up; nothing
 //         is ever sent and nothing is simulated (a simulated call in
 //         production would be a lie told to a paying owner).
+//
+// PROVIDERS FOR NOW (December 2026): Plivo places the calls and sends the
+// WhatsApp messages; Sarvam (or your own speech server) speaks. Two things
+// have no live provider yet, so they show "coming soon" outside test mode:
+//   SMS                Plivo no longer sends domestic India (DLT) SMS.
+//   AI conversations   Plivo's AI agent has no public API yet; they run
+//                      only on your own agent server (FOLLOWUP_AGENT_HTTP_URL).
 //
 // Secrets are read from the environment only. Nothing here is ever sent
 // to the browser except booleans saying what is configured.
@@ -17,25 +25,14 @@ import { config } from '../../config.js';
 
 const env = (k) => String(process.env[k] || '').trim();
 
-export function exotelEnv() {
+export function plivoEnv() {
   return {
-    sid: env('EXOTEL_SID'),
-    apiKey: env('EXOTEL_API_KEY'),
-    apiToken: env('EXOTEL_API_TOKEN'),
-    subdomain: env('EXOTEL_SUBDOMAIN') || 'api.in.exotel.com',
-    callerId: env('EXOTEL_CALLER_ID'),          // the platform's own line, for gyms without one
-    flowAppId: env('EXOTEL_FLOW_APP_ID'),
-    whatsappFrom: env('EXOTEL_WHATSAPP_FROM'),
-    wabaId: env('EXOTEL_WABA_ID'),
-  };
-}
-
-export function elevenEnv() {
-  return {
-    apiKey: env('ELEVENLABS_API_KEY'),
-    agentPhoneId: env('ELEVENLABS_AGENT_PHONE_ID'), // the platform line's id in ElevenLabs
-    webhookSecret: env('ELEVENLABS_WEBHOOK_SECRET'),
-    base: env('ELEVENLABS_API_BASE') || 'https://api.elevenlabs.io',
+    authId: env('PLIVO_AUTH_ID'),
+    authToken: env('PLIVO_AUTH_TOKEN'),
+    base: (env('PLIVO_API_BASE') || 'https://api.plivo.com').replace(/\/+$/, ''),
+    callerId: env('PLIVO_CALLER_ID'),           // the platform's own line, for gyms without one
+    whatsappFrom: env('PLIVO_WHATSAPP_FROM'),   // the platform's WhatsApp sender, for gyms without one
+    wabaId: env('PLIVO_WABA_ID'),               // the WhatsApp Business account templates are submitted to
   };
 }
 
@@ -48,27 +45,27 @@ const isHttpsPublic = (u) => /^https:\/\//.test(u) && !/localhost|127\.0\.0\.1/.
 
 /** What is configured, as booleans, plus the mode. Safe to show an owner. */
 export function setupStatus() {
-  const ex = exotelEnv();
-  const el = elevenEnv();
+  const pl = plivoEnv();
   const wanted = env('FOLLOWUP_PROVIDER').toLowerCase();
-  const calls = !!(ex.sid && ex.apiKey && ex.apiToken && ex.flowAppId);
-  const voice = !!(el.apiKey || env('SARVAM_API_KEY') || env('FOLLOWUP_SPEECH_HTTP_URL'));
+  const calls = !!(pl.authId && pl.authToken);
+  const voice = !!(env('SARVAM_API_KEY') || env('FOLLOWUP_SPEECH_HTTP_URL'));
   const base = isHttpsPublic(publicBase());
-  const live = wanted === 'exotel' && calls && voice && base;
+  const live = wanted === 'plivo' && calls && voice && base;
   const production = config.nodeEnv === 'production';
   const mode = live ? 'live' : (production ? 'off' : 'test');
   const missing = [];
-  if (wanted !== 'exotel') missing.push('FOLLOWUP_PROVIDER=exotel');
-  if (!calls) missing.push('Exotel account and call flow');
-  if (!voice) missing.push('a speech provider (ElevenLabs, Sarvam or your own)');
+  if (wanted !== 'plivo') missing.push('FOLLOWUP_PROVIDER=plivo');
+  if (!calls) missing.push('Plivo account (PLIVO_AUTH_ID and PLIVO_AUTH_TOKEN)');
+  if (!voice) missing.push('a speech provider (Sarvam or your own)');
   if (!base) missing.push('PUBLIC_BASE_URL (https)');
   return {
     mode,
     missing: live ? [] : missing,
-    voicePreviews: voice,                           // "Hear it" works whenever ElevenLabs is set
-    agentCalls: live && !!(el.webhookSecret || env('FOLLOWUP_AGENT_HTTP_URL')), // AI conversations also need their result webhook
+    voicePreviews: voice,                           // "Hear it" works whenever a speech engine is set
+    agentCalls: live && !!env('FOLLOWUP_AGENT_HTTP_URL'), // AI conversations: only your own agent server for now
     whatsapp: live,                                 // the sender is per gym (or the platform's); checked when sending
-    platformLine: !!ex.callerId,
+    sms: false,                                     // no SMS provider for now (Plivo has no domestic India DLT route)
+    platformLine: !!pl.callerId,
   };
 }
 
@@ -96,7 +93,10 @@ export function verify(value, mac) {
 export const toolKey = () => sign('agent-tools:v1');
 export const checkToolKey = (k) => verify('agent-tools:v1', String(k || ''));
 
-/** `<jobId>.<mac>` -- what goes in Exotel's CustomField (max 128 chars). */
+/**
+ * `<jobId>.<mac>` -- carried in every callback URL we hand a provider for a
+ * contact (`?j=`), so each callback is tied to its job and cannot be forged.
+ */
 export const jobToken = (jobId) => `${jobId}.${sign(jobId)}`;
 export function readJobToken(token) {
   const s = String(token || '').replace(/^"+|"+$/g, '').trim();
@@ -106,4 +106,4 @@ export function readJobToken(token) {
   return verify(jobId, s.slice(dot + 1)) ? jobId : null;
 }
 
-export default { exotelEnv, elevenEnv, publicBase, setupStatus, followupMode, sign, verify, jobToken, readJobToken };
+export default { plivoEnv, publicBase, setupStatus, followupMode, sign, verify, jobToken, readJobToken };

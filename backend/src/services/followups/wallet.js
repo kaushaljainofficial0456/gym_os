@@ -5,12 +5,11 @@
 // one mixed "credit"), and calls come in QUALITY TIERS, each run by a
 // different provider and priced from its own cost:
 //
-//   voice:premium    AI voice calls, most natural voice      (e.g. ElevenLabs)
 //   voice:standard   AI voice calls, natural Indian voices   (e.g. Sarvam)
 //   voice:basic      AI voice calls, low cost, routine calls (e.g. your own model)
-//   agent:advanced   two-way AI conversations, most human    (e.g. ElevenLabs Agents)
+//   agent:advanced   two-way AI conversations, most human    (e.g. Plivo AI agents, coming soon)
 //   agent:standard   two-way AI conversations, simple ones   (e.g. your own agent)
-//   sms              SMS, by billable segment
+//   sms              SMS, by billable segment (no live provider for now)
 //   whatsapp         WhatsApp business messages
 // plus caller-line subscriptions (followup_line_terms).
 //
@@ -48,28 +47,27 @@ export const DEFAULT_PRICE_BOOK = Object.freeze({
   margin_pct: 25,
   tax: { rate_pct: 18, inclusive: true, label: 'GST' },
   costs: {
-    telephony_per_min: 1.2,       // Exotel outbound, per connected minute (pulse)
+    telephony_per_min: 0.38,      // Plivo India outbound, per minute (30-second pulses; 2026 list price)
     message_chars_per_min: 600,   // characters spoken in a minute of a voice message
-    sms_per_segment: 0.25,        // DLT SMS, per segment, all-in
+    sms_per_segment: 0.25,        // DLT SMS, per segment, all-in (no SMS provider for now)
     whatsapp_per_msg: 0.87,       // Meta, per marketing message (India) -- the dearer category
     whatsapp_platform_fee: 0.25,  // the provider's WhatsApp fee, per message
-    line_per_month: 750,          // renting one caller number, per month
+    line_per_month: 200,          // renting one caller number from Plivo, per month (estimate: confirm)
     infra_pct: 5,                 // SK OS servers, storage, support -- on top of provider cost
   },
   tiers: {
     voice: [
-      { id: 'premium', name: 'Premium', tagline: 'Most natural, expressive voice. For renewals and important calls.', provider: 'elevenlabs', tts_per_1k_chars: 8.5 },
       { id: 'standard', name: 'Standard', tagline: 'Natural Indian voices. Great for everyday reminders.', provider: 'sarvam', tts_per_1k_chars: 2.0 },
       { id: 'basic', name: 'Basic', tagline: 'Clear and low-cost. Good for routine, less important calls.', provider: 'http', tts_per_1k_chars: 0.5 },
     ],
     agent: [
-      { id: 'advanced', name: 'Advanced', tagline: 'Most human-like. Handles questions and objections.', provider: 'elevenlabs', agent_per_min: 9.5 },
+      // Plivo's AI agent has no public API yet: this tier shows "coming soon" until
+      // an adapter for it exists (providers/index.js). $0.03/min excl. telephony.
+      { id: 'advanced', name: 'Advanced', tagline: 'Most human-like. Handles questions and objections.', provider: 'plivo', agent_per_min: 3 },
       { id: 'standard', name: 'Standard', tagline: 'Capable conversations for simple check-ins.', provider: 'http', agent_per_min: 5 },
     ],
   },
   packs: [
-    { id: 'voice_premium_300', plan: 'voice', tier: 'premium', name: '300 minutes', units: { 'voice:premium': 300 }, price: 2999 },
-    { id: 'voice_premium_1200', plan: 'voice', tier: 'premium', name: '1,200 minutes', units: { 'voice:premium': 1200 }, price: 11999 },
     { id: 'voice_standard_300', plan: 'voice', tier: 'standard', name: '300 minutes', units: { 'voice:standard': 300 }, price: 1199 },
     { id: 'voice_standard_1200', plan: 'voice', tier: 'standard', name: '1,200 minutes', units: { 'voice:standard': 1200 }, price: 4499 },
     { id: 'voice_basic_500', plan: 'voice', tier: 'basic', name: '500 minutes', units: { 'voice:basic': 500 }, price: 1199 },
@@ -157,7 +155,7 @@ function cleanTiers(raw, product, costKey) {
     if (!tid) throw err(`Every ${product} tier needs an id`);
     const cost = num(t[costKey]);
     if (cost < 0 || cost > 10000) throw err(`Tier ${tid}: cost is out of range`);
-    return { id: tid, name: String(t.name || tid).slice(0, 24), tagline: String(t.tagline || '').slice(0, 120), provider: slug(t.provider) || 'elevenlabs', [costKey]: cost, active: t.active !== false };
+    return { id: tid, name: String(t.name || tid).slice(0, 24), tagline: String(t.tagline || '').slice(0, 120), provider: slug(t.provider) || (product === 'voice' ? 'sarvam' : 'http'), [costKey]: cost, active: t.active !== false };
   });
   if (!list.length) throw err(`Keep at least one ${product} tier`);
   if (new Set(list.map((t) => t.id)).size !== list.length) throw err(`${product} tier ids must be unique`);
@@ -236,7 +234,8 @@ export async function savePriceBook(db, raw, userId) {
 
 /**
  * Packs an owner can buy. Never exposes cost or margin. `available(product, tier)`
- * says if a tier is live (asked for tiered packs only); `selling` false closes all sales.
+ * says if a product (and tier) can run here -- tier is null for untiered
+ * packs (SMS has no live provider for now); `selling` false closes all sales.
  */
 export function catalogue(book, available = () => true, { selling = true } = {}) {
   return book.packs.filter((p) => p.active !== false).map((p) => {
@@ -248,8 +247,9 @@ export function catalogue(book, available = () => true, { selling = true } = {})
       units: p.units || null, lines: p.lines || null, days: p.days || null, max_quantity: p.max_quantity || 1,
       tier: p.tier || null, tier_name: tier?.name || null, tagline: tier?.tagline || null,
       // Sales closed (`off` mode) -> nothing is available; otherwise a tiered
-      // pack also needs its tier active and its engine live.
-      available: selling && (!tier || (tier.active !== false && available(p.plan, tier))),
+      // pack also needs its tier active and its engine live, and an untiered
+      // one its product (SMS needs a provider).
+      available: selling && (tier ? (tier.active !== false && !!available(p.plan, tier)) : !!available(p.plan, null)),
     };
   });
 }

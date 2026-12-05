@@ -223,9 +223,9 @@ export async function buildApp() {
   // providers/builtin.js is computed over the exact bytes the panel sent,
   // so a re-serialized body would fail a valid signature.
   app.use('/api/access/hook', express.raw({ type: 'application/json', limit: '512kb' }));
-  // AI Communication: ElevenLabs signs the RAW body; Exotel posts forms; a
+  // AI Communication: an agent server signs the RAW body; Plivo posts forms; a
   // cloned-voice sample is bigger than the default JSON limit.
-  app.use(['/api/followups/hooks/elevenlabs', '/api/followups/hooks/agent'], express.raw({ type: 'application/json', limit: '2mb' }));
+  app.use('/api/followups/hooks/agent', express.raw({ type: 'application/json', limit: '2mb' }));
   app.use('/api/followups/hooks', express.urlencoded({ extended: false, limit: '256kb' }));
   app.use('/api/followups/voices/clone', express.json({ limit: '9mb' }));
   // Prerecorded messages arrive as WAV (8 kHz mono after the page converts

@@ -127,7 +127,7 @@ export default function CommunicationGym() {
           </div>
           <div className="field" style={{ marginBottom: 12 }}>
             <label htmlFor="adj-reason">Reason</label>
-            <input id="adj-reason" className="input" maxLength={200} value={adj.reason} onChange={(e) => setAdj({ ...adj, reason: e.target.value })} placeholder="e.g. Calls failed during the 9 Nov Exotel outage" />
+            <input id="adj-reason" className="input" maxLength={200} value={adj.reason} onChange={(e) => setAdj({ ...adj, reason: e.target.value })} placeholder="e.g. Calls failed during the 9 Nov Plivo outage" />
           </div>
           <button className="btn" disabled={!adjValid || busy} onClick={() => setConfirm({ kind: 'adjust' })}>Adjust</button>
         </div>
@@ -140,7 +140,7 @@ export default function CommunicationGym() {
         {d.numbers.length > 0 && (
           <div className="table-scroll" style={{ marginBottom: 14 }}>
             <table>
-              <thead><tr><th>Number</th><th>Label</th><th>Type</th><th>ElevenLabs id</th><th>State</th><th /></tr></thead>
+              <thead><tr><th>Number</th><th>Label</th><th>Type</th><th>Agent line id</th><th>State</th><th /></tr></thead>
               <tbody>
                 {d.numbers.map((n) => (
                   <tr key={n.id}>
@@ -182,8 +182,8 @@ export default function CommunicationGym() {
               <input id="n-type" className="input" maxLength={30} value={num.number_type} onChange={(e) => setNum({ ...num, number_type: e.target.value })} placeholder="e.g. 140-series" />
             </div>
             <div className="field">
-              <label htmlFor="n-agent">ElevenLabs phone id</label>
-              <input id="n-agent" className="input" maxLength={80} value={num.agent_phone_id} onChange={(e) => setNum({ ...num, agent_phone_id: e.target.value })} placeholder="For AI conversations" />
+              <label htmlFor="n-agent">Agent line id</label>
+              <input id="n-agent" className="input" maxLength={80} value={num.agent_phone_id} onChange={(e) => setNum({ ...num, agent_phone_id: e.target.value })} placeholder="Your agent server's id for this number (AI conversations)" />
             </div>
           </div>
           <div className="form-actions">
@@ -194,13 +194,13 @@ export default function CommunicationGym() {
             <span>Primary line</span>
             <button className="btn" type="submit" disabled={busy || num.number.trim().length < 6} style={{ marginLeft: 'auto' }}>Assign number</button>
           </div>
-          <div className="notice info">Use a registered commercial series (as Exotel advises for automated calls). Under TRAI's 2024-25 directions, ordinary 10-digit mobile numbers must not be used for business robocalls.</div>
+          <div className="notice info">Use a registered commercial series for automated calls (confirm the series with Plivo). Under TRAI's 2024-25 directions, ordinary 10-digit mobile numbers must not be used for business robocalls.</div>
         </form>
       </div>
 
       <div className="card">
         <h2>WhatsApp sender</h2>
-        <p className="faint" style={{ marginTop: -8 }}>The gym's own approved WhatsApp Business number. Leave empty to send from the platform's sender (EXOTEL_WHATSAPP_FROM).</p>
+        <p className="faint" style={{ marginTop: -8 }}>The gym's own approved WhatsApp Business number. Leave empty to send from the platform's sender (PLIVO_WHATSAPP_FROM).</p>
         <div className="inline-row">
           <input className="input" aria-label="WhatsApp sender number" value={sender} onChange={(e) => setWa(e.target.value)} placeholder="+91…" />
           <button className="btn" disabled={busy || sender === (d.settings?.whatsapp_from || '')} onClick={saveSender}>Save</button>

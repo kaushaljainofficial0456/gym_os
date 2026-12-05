@@ -3,7 +3,7 @@
 //
 // Audio is cached per gym by (voice, language, exact text): a retry the
 // same day, the shared menu and the "thank you" lines cost nothing after
-// the first time. Exotel fetches the audio from a signed URL; nothing
+// the first time. The call provider fetches the audio from a signed URL; nothing
 // else can list or guess it. Old audio is pruned.
 // ============================================================
 import crypto from 'node:crypto';

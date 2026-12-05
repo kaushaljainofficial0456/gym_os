@@ -56,7 +56,7 @@ async function gym(db, org, units = { 'voice:standard': 10 }, values = {}) {
 }
 
 /** A contact claimed at `since` and holding `hold` units, as dispatch leaves it. */
-async function heldJob(db, { id, org, channel = 'call', unit = 'voice:standard', hold = 2, ref = null, provider = 'exotel', since = Date.now(), maxSecs = null, to = '+919876511111', clientId = null, callbackId = null }) {
+async function heldJob(db, { id, org, channel = 'call', unit = 'voice:standard', hold = 2, ref = null, provider = 'plivo', since = Date.now(), maxSecs = null, to = '+919876511111', clientId = null, callbackId = null }) {
   const ts = new Date(since).toISOString();
   await db.run(`INSERT INTO followup_jobs (id, org_id, client_id, callback_id, channel, dedupe_key, day_key, status, provider, provider_ref, unit, to_number, max_secs, created_at, dialed_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, 'dialing', ?, ?, ?, ?, ?, ?, ?, ?)`, [id, org, clientId, callbackId, channel, id, today, provider, ref, unit, to, maxSecs, ts, ts, ts]);
@@ -87,7 +87,7 @@ const agentResult = (job, extra = {}) => ({
 });
 
 /** A telephony adapter that never leaves the process. */
-const tel = (fetchCall, findCall) => ({ id: 'exotel', fetchCall, ...(findCall ? { findCall } : {}) });
+const tel = (fetchCall, findCall) => ({ id: 'plivo', fetchCall, ...(findCall ? { findCall } : {}) });
 const noConversation = () => ({ fetchResult: async () => null });
 const providerDown = () => Object.assign(new Error('Reading the call failed (503)'), { status: 502, upstream: 503 });
 
@@ -296,7 +296,7 @@ test('P3 one "not found" is not proof: re-queued only after the consistency wind
   });
 });
 
-test('P3 a result that names another call is never billed: wrong token, wrong reference, wrong CallSid, wrong look-up record', async () => {
+test('P3 a result that names another call is never billed: wrong token, wrong reference, wrong call id, wrong look-up record', async () => {
   const db = await memDb();
   const g = await agentGym(db, 'p3v');
   const job = await agentJob(db, g, { ref: 'conv_mine' });
@@ -324,17 +324,17 @@ test('P3 a result that names another call is never billed: wrong token, wrong re
   assert.equal(engine.verifyResult({ id: 'x', provider_ref: null }, { ref: 'CA_2' }).adoptRef, 'CA_2', 'a call placed without a reference adopts it');
 });
 
-test('P3 webhook: an Exotel status for another CallSid is recorded, never applied', async () => {
+test('P3 webhook: a Plivo hangup for another call is recorded, never applied', async () => {
   const api = await startApi();
   try {
     const { db } = api;
     await gym(db, 'p3x');
     await heldJob(db, { id: 'p3x', org: 'p3x', ref: 'CA_right', hold: 1 });
-    const wrong = await api.call('POST', '/api/followups/hooks/exotel/status', {}, { CustomField: jobToken('p3x'), CallSid: 'CA_wrong', Status: 'completed', ConversationDuration: '70' });
+    const wrong = await api.call('POST', `/api/followups/hooks/plivo/status?j=${encodeURIComponent(jobToken('p3x'))}`, {}, { CallUUID: 'CA_wrong', RequestUUID: 'RQ_wrong', CallStatus: 'completed', BillDuration: '70' });
     assert.equal(wrong.json.ok, false);
     assert.equal(num((await getJob(db, 'p3x')).units_held), 1);
     assert.equal((await item(db, 'p3x')).kind, 'mismatch');
-    const right = await api.call('POST', '/api/followups/hooks/exotel/status', {}, { CustomField: jobToken('p3x'), CallSid: 'CA_right', Status: 'completed', ConversationDuration: '40' });
+    const right = await api.call('POST', `/api/followups/hooks/plivo/status?j=${encodeURIComponent(jobToken('p3x'))}`, {}, { CallUUID: 'CA_right', CallStatus: 'completed', BillDuration: '40' });
     assert.equal(right.json.ok, true);
     const j = await getJob(db, 'p3x');
     assert.deepEqual({ status: j.status, units: num(j.units), held: num(j.units_held) }, { status: 'completed', units: 1, held: 0 });
@@ -372,7 +372,7 @@ test('P3 a completed AI call with no duration is never settled at zero: hold kep
 
 /* ═══════════════════════ P4: unknown placement outcomes ═══════════════════════ */
 
-test('P4 a timeout is an unknown outcome: not retried, hold kept; the provider\'s callback with the CallSid settles it', async () => {
+test('P4 a timeout is an unknown outcome: not retried, hold kept; the provider\'s callback with the call id settles it', async () => {
   const api = await startApi();
   try {
     const { db } = api;
@@ -393,8 +393,8 @@ test('P4 a timeout is an unknown outcome: not retried, hold kept; the provider\'
     await withStub(mock.telephony, 'placeMessageCall', timeout, () => engine.dispatchOrg(db, 'p4', { at: new Date(noon.getTime() + 3 * HOUR) }));
     assert.equal(requests, 1, 'never placed again');
 
-    // Exotel's own status callback carries the CallSid and our signed token.
-    const hook = await api.call('POST', '/api/followups/hooks/exotel/status', {}, { CustomField: jobToken(j.id), CallSid: 'CA_timeout', Status: 'completed', ConversationDuration: '65' });
+    // Plivo's hangup callback carries its call id, and our signed token in its URL.
+    const hook = await api.call('POST', `/api/followups/hooks/plivo/status?j=${encodeURIComponent(jobToken(j.id))}`, {}, { CallUUID: 'CA_timeout', RequestUUID: 'RQ_timeout', CallStatus: 'completed', BillDuration: '65' });
     assert.equal(hook.json.ok, true);
     const after = await getJob(db, j.id);
     assert.deepEqual({ ref: after.provider_ref, status: after.status, units: num(after.units), held: num(after.units_held) }, { ref: 'CA_timeout', status: 'completed', units: 2, held: 0 });
@@ -411,7 +411,7 @@ test('P4 accepted without a call id: searched for -- one match adopted and settl
   const m = await addMember(db, 'p4f', { lastVisit: 9 });
   await voiceCampaign(db, 'p4f');
   await engine.planOrg(db, 'p4f', { at: noon });
-  const accepted = async () => { throw Object.assign(new Error('Exotel accepted the call but returned no call id'), { status: 502, ambiguous: true, provider: 'exotel' }); };
+  const accepted = async () => { throw Object.assign(new Error('Plivo accepted the call but returned no request id'), { status: 502, ambiguous: true, provider: 'plivo' }); };
   await withStub(mock.telephony, 'placeMessageCall', accepted, () => engine.dispatchOrg(db, 'p4f', { at: noon }));
   const j = await db.q1('SELECT * FROM followup_jobs WHERE client_id = ?', [m.cid]);
   assert.equal(j.status, 'dialing', 'accepted: it may be ringing');
@@ -495,7 +495,7 @@ test('P5 durations: capped at the authorised maximum, a small grace, impossible 
     }
   }
 
-  // A voice message call: allowed 120 s (the TimeLimit sent to Exotel).
+  // A voice message call: allowed 120 s (the time_limit sent to Plivo).
   await wallet.creditUnits(db, 'p5', { 'voice:standard': 10 }, { reason: 'purchase' });
   await heldJob(db, { id: 'p5v1', org: 'p5', ref: 'CA_v1', hold: 1 });
   assert.equal(await engine.applyCallStatus(db, { id: 'p5v1' }, { status: 'completed', duration: 150 }), 'settled');
@@ -559,18 +559,18 @@ test('P6 a member\'s own 4xx is not a provider problem; a changed key gets exact
   assert.equal(r.outage_channels, undefined);
   assert.equal((await health.listHealth(db)).filter((h) => h.state !== 'healthy').length, 0, 'nothing paused');
 
-  await withEnv({ EXOTEL_SID: 'acme', EXOTEL_API_KEY: 'k_old', EXOTEL_API_TOKEN: 't' }, async () => {
+  await withEnv({ PLIVO_AUTH_ID: 'MAacme', PLIVO_AUTH_TOKEN: 't_old' }, async () => {
     const t = Date.now();
-    await health.tripProvider(db, { service: 'exotel:call', reason: 'auth', error: 'Placing the call failed (401)', orgId: 'p6m', atMs: t });
-    for (const s of ['exotel:call', 'exotel:sms', 'exotel:whatsapp']) assert.equal(await health.peekService(db, s, t + 48 * HOUR), 'blocked', `${s} stays closed`);
-    const stored = await db.q1(`SELECT key_hash FROM followup_provider_health WHERE service = 'exotel:call'`);
-    assert.ok(stored.key_hash && !/k_old/.test(stored.key_hash), 'only a hash of the key is kept');
-    process.env.EXOTEL_API_KEY = 'k_new';
-    assert.equal(await health.peekService(db, 'exotel:call', t + MIN), 'probe', 'a new key is tried');
-    assert.equal(await health.claimProbe(db, 'exotel:call', t + MIN), true);
-    assert.equal(await health.claimProbe(db, 'exotel:call', t + MIN), false, 'exactly once');
-    await health.recordSuccess(db, 'exotel:call', t + 2 * MIN);
-    for (const s of ['exotel:call', 'exotel:sms', 'exotel:whatsapp']) assert.equal(await health.peekService(db, s, t + 2 * MIN), 'ok');
+    await health.tripProvider(db, { service: 'plivo:call', reason: 'auth', error: 'Placing the call failed (401)', orgId: 'p6m', atMs: t });
+    for (const s of ['plivo:call', 'plivo:whatsapp']) assert.equal(await health.peekService(db, s, t + 48 * HOUR), 'blocked', `${s} stays closed`);
+    const stored = await db.q1(`SELECT key_hash FROM followup_provider_health WHERE service = 'plivo:call'`);
+    assert.ok(stored.key_hash && !/t_old/.test(stored.key_hash), 'only a hash of the key is kept');
+    process.env.PLIVO_AUTH_TOKEN = 't_new';
+    assert.equal(await health.peekService(db, 'plivo:call', t + MIN), 'probe', 'a new key is tried');
+    assert.equal(await health.claimProbe(db, 'plivo:call', t + MIN), true);
+    assert.equal(await health.claimProbe(db, 'plivo:call', t + MIN), false, 'exactly once');
+    await health.recordSuccess(db, 'plivo:call', t + 2 * MIN);
+    for (const s of ['plivo:call', 'plivo:whatsapp']) assert.equal(await health.peekService(db, s, t + 2 * MIN), 'ok');
   });
 });
 
@@ -638,7 +638,7 @@ test('P8 a founder decision on a call that a call back is waiting for hands that
     await engine.sweep(db, 'p8cb', { telephony: tel(async () => null), at: T0 + 35 * MIN });
     const it = await item(db, 'p8cbj');
     assert.equal(it.kind, 'unknown_outcome');
-    const r = await api.call('POST', `/api/console/communication/reconciliation/${it.id}/resolve`, admin(), { action: 'write_off', note: 'Exotel has no record of it' });
+    const r = await api.call('POST', `/api/console/communication/reconciliation/${it.id}/resolve`, admin(), { action: 'write_off', note: 'Plivo has no record of it' });
     assert.equal(r.status, 200);
     const cb = await db.q1(`SELECT * FROM followup_callbacks WHERE id = 'cb_p8'`);
     assert.deepEqual({ mode: cb.mode, status: cb.status }, { mode: 'human', status: 'new' });
@@ -683,10 +683,10 @@ test('P8 the founder sees ONE unresolved contact, with what it may owe; charges 
     assert.deepEqual(detail.json.ledger.map((l) => l.reason), ['hold']);
 
     // Charge: never above the authorised maximum; what was held counts.
-    let r = await api.call('POST', `/api/console/communication/reconciliation/${it.id}/resolve`, A, { action: 'charge', units: 3, note: 'Exotel dashboard shows 70 s' });
+    let r = await api.call('POST', `/api/console/communication/reconciliation/${it.id}/resolve`, A, { action: 'charge', units: 3, note: 'Plivo call log shows 70 s' });
     assert.equal(r.status, 422);
     assert.equal((await item(db, 'p8a')).status, 'open', 'a refused charge changes nothing');
-    r = await api.call('POST', `/api/console/communication/reconciliation/${it.id}/resolve`, A, { action: 'charge', units: 2, note: 'Exotel dashboard shows 70 s' });
+    r = await api.call('POST', `/api/console/communication/reconciliation/${it.id}/resolve`, A, { action: 'charge', units: 2, note: 'Plivo call log shows 70 s' });
     assert.equal(r.status, 200);
     assert.equal(r.json.charged, 2);
     const j = await getJob(db, 'p8a');
@@ -707,7 +707,7 @@ test('P8 the founder sees ONE unresolved contact, with what it may owe; charges 
     await engine.sweep(db, 'p8', { telephony: tel(async () => null), at: Date.now() });
     assert.equal(await bal(db, 'p8'), 8, 'released at the window');
     const b = await item(db, 'p8b');
-    r = await api.call('POST', `/api/console/communication/reconciliation/${b.id}/resolve`, A, { action: 'write_off', note: 'No record at Exotel' });
+    r = await api.call('POST', `/api/console/communication/reconciliation/${b.id}/resolve`, A, { action: 'write_off', note: 'No record at Plivo' });
     assert.equal(r.status, 200);
     assert.equal((await item(db, 'p8b')).status, 'written_off');
     assert.equal(await bal(db, 'p8'), 8);
@@ -719,7 +719,7 @@ test('P8 the founder sees ONE unresolved contact, with what it may owe; charges 
     await wallet.settleJob(db, await getJob(db, 'p8c'), { used: 1 });
     await recon.openItem(db, await getJob(db, 'p8c'), { kind: 'duration_missing', error: engine.UNKNOWN_DURATION_NOTE });
     const c = await item(db, 'p8c');
-    r = await api.call('POST', `/api/console/communication/reconciliation/${c.id}/resolve`, A, { action: 'charge', units: 2, note: 'Ran 1 min 40 s per Exotel' });
+    r = await api.call('POST', `/api/console/communication/reconciliation/${c.id}/resolve`, A, { action: 'charge', units: 2, note: 'Ran 1 min 40 s per Plivo' });
     assert.equal(r.status, 200);
     assert.equal(r.json.charged, 1);
     const adj = await ledger(db, 'p8c', 'adjustment');
@@ -738,18 +738,18 @@ test('P8 the founder sees ONE unresolved contact, with what it may owe; charges 
     assert.equal((await api.call('GET', '/api/console/communication/health', A)).json.alerts.find((a) => a.code === 'reconciliation_open'), undefined);
 
     // Refused credentials: a critical alert per paused service; the founder resumes it, audited.
-    await health.tripProvider(db, { service: 'exotel:call', reason: 'auth', error: 'Placing the call failed (401)', orgId: 'p8' });
+    await health.tripProvider(db, { service: 'plivo:call', reason: 'auth', error: 'Placing the call failed (401)', orgId: 'p8' });
     const paused = (await api.call('GET', '/api/console/communication/health', A)).json.alerts.filter((a) => a.code === 'provider_paused');
-    assert.equal(paused.length, 3);
+    assert.equal(paused.length, 2, 'calls and WhatsApp');
     assert.ok(paused.every((a) => a.level === 'critical'));
     assert.equal((await api.call('POST', '/api/console/communication/providers/nope/reset', A)).status, 404);
-    assert.equal((await api.call('POST', `/api/console/communication/providers/${encodeURIComponent('exotel:fax')}/reset`, A)).status, 404);
-    assert.equal((await api.call('POST', '/api/console/communication/providers/exotel/reset', owner('p8'))).status, 403);
-    const reset = await api.call('POST', '/api/console/communication/providers/exotel/reset', A);
+    assert.equal((await api.call('POST', `/api/console/communication/providers/${encodeURIComponent('plivo:fax')}/reset`, A)).status, 404);
+    assert.equal((await api.call('POST', '/api/console/communication/providers/plivo/reset', owner('p8'))).status, 403);
+    const reset = await api.call('POST', '/api/console/communication/providers/plivo/reset', A);
     assert.equal(reset.status, 200);
-    assert.ok(reset.json.providers.filter((p) => p.provider === 'exotel').every((p) => p.state === 'healthy'));
+    assert.ok(reset.json.providers.filter((p) => p.provider === 'plivo').every((p) => p.state === 'healthy'));
     const log = await db.q1(`SELECT * FROM admin_audit_logs WHERE action = 'ai_comms_provider_reset'`);
-    assert.equal(log.entity_id, 'exotel');
-    assert.equal(JSON.parse(log.before_json).length, 3);
+    assert.equal(log.entity_id, 'plivo');
+    assert.equal(JSON.parse(log.before_json).length, 2);
   } finally { await api.close(); }
 });

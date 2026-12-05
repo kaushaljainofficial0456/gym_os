@@ -1,5 +1,10 @@
 # AI Communication 2.0: test report
 
+> **December 2026:** Exotel and ElevenLabs, named throughout this report, were later
+> replaced by **Plivo** (calls and WhatsApp); SMS and Plivo-run AI conversations are off
+> for now. The current setup is in [FOLLOWUPS.md](FOLLOWUPS.md). This report is kept as
+> it was written.
+
 Branch `feat/ai-communication` (2.0 changes uncommitted in the worktree at the
 time of writing). Tested 12-14 November 2026 on Windows 11, Node 22,
 PostgreSQL 17 (local, throwaway) and SQLite. No provider account was used: every

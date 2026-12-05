@@ -4,7 +4,7 @@
 // Every gym's calls and messages go out through the platform's own provider
 // accounts, so a provider that is down, rate-limiting us or refusing our
 // credentials is down for ALL gyms. The first failure opens a breaker for
-// that provider SERVICE platform-wide ("exotel:call", "elevenlabs:agent",
+// that provider SERVICE platform-wide ("plivo:call", "plivo:whatsapp",
 // "sarvam:speech" ...); other gyms' queues then wait instead of each sending
 // a request -- and using up a member's attempt -- into the same failure.
 //
@@ -25,15 +25,13 @@ import crypto from 'node:crypto';
 
 /** Every service a provider runs for us. A credentials failure opens all of them. */
 export const SERVICES = Object.freeze({
-  exotel: ['call', 'sms', 'whatsapp'],
-  elevenlabs: ['agent', 'speech'],
+  plivo: ['call', 'whatsapp'],
   sarvam: ['speech'],
   http: ['agent', 'speech'],
   test: ['call', 'sms', 'whatsapp', 'agent', 'speech'],
 });
 const KEY_ENVS = {
-  exotel: ['EXOTEL_SID', 'EXOTEL_API_KEY', 'EXOTEL_API_TOKEN'],
-  elevenlabs: ['ELEVENLABS_API_KEY'],
+  plivo: ['PLIVO_AUTH_ID', 'PLIVO_AUTH_TOKEN'],
   sarvam: ['SARVAM_API_KEY'],
   http: ['FOLLOWUP_HTTP_TOKEN'],
 };
