@@ -24,10 +24,10 @@ it matters · solution · files · risk · dependencies · testing · impact.
 - **Solution:** set Upstash/Vercel KV env vars (code exists); expose the active store in founder system health (`services/platform/systemHealth.js`).
 - **Risk:** low; fail-open on store outage is already implemented. **Testing:** existing `upstashRateLimitStore.test.js`; add a health-field test. **Impact:** lifts the security launch gate's main blocker.
 
-### SEC-02 Revoke sessions on password change/reset — **Decision A-05**
+### SEC-02 Revoke sessions on password change/reset — **Done, awaiting approval A-05** (`9d9051e`)
 - **Problem:** 7-day JWTs survive a password reset on other devices.
-- **Solution:** `users.password_changed_at`; extend `isUserDeactivatedCached` (`backend/src/auth.js`) to read it in the same cached query (fallback when the column is absent so an unmigrated DB keeps working); reject `iat` earlier than it; `change-password` re-issues this device's cookie and returns the token for Android.
-- **Files:** `auth.js`, `routes/auth.js`, `scripts/init-db.js` (guarded column), a prepared migration, tests. **Risk:** medium (signs users out elsewhere by design). **Dependency:** none. **Impact:** a reset actually locks an attacker out (within the 30 s cache TTL).
+- **Solution:** `users.password_changed_at`; `getUserSessionStateCached` (`backend/src/auth.js`) reads it in the same cached query as `active` (fallback when the column is absent so an unmigrated DB keeps working); reject `iat` earlier than it; `change-password` re-issues this device's cookie and returns the token for Android.
+- **Files:** `auth.js`, `routes/auth.js`, `scripts/init-db.js`, `database/schema.sql`, `database/migrations/2026-12-05_users_password_changed_at.sql` (not applied), `test/sessionRevocation.test.js`. **Risk:** medium (signs users out elsewhere by design; Android must read the new token). **Dependency:** migration before deploy (`db:check`). **Impact:** a reset actually locks an attacker out (within the 30 s cache TTL).
 
 ### OPS-01 Scheduler confirmation — **Blocked A-10**
 - **Problem:** no `crons` in `vercel.json`; follow-ups and access sweeps depend on an external caller. **Solution:** Vercel Cron (Pro) or GitHub Actions schedule; alert already exists (`consoleFollowups.js:123`).
@@ -85,7 +85,7 @@ WHOOP/Garmin own the device but not the gym relationship.
 ## Sequencing
 
 1. Approve and merge A-02, A-03; apply A-01; decide A-04 (week 1).
-2. SEC-02 and OPS-01 (week 1–2).
+2. Approve A-05 (apply its migration, then merge SEC-02) and confirm OPS-01 (week 1–2).
 3. OBS-01, TEST-01, DX-01 (week 2–3) — they make everything after safer.
 4. PERF-02/03, COST-01/02 before scaling AI Communication past pilot gyms.
 5. Product: booking + leads first (revenue for gyms), then i18n, then offline.

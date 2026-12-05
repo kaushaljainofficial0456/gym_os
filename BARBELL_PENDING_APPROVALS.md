@@ -15,7 +15,7 @@ you can provide).
 | A-02 | Merge the access-routes mount fix (grants managers/staff the access the matrix gives them) | Authorisation behaviour | Low | Prepared |
 | A-03 | Merge the two auth-edge fixes (login timing, switch-gym) | Auth behaviour | Low | Prepared |
 | A-04 | Turn on a shared rate-limit store in production (Upstash / Vercel KV) | Infrastructure + cost | Low | Decision |
-| A-05 | Revoke other sessions on password change / reset | Auth behaviour + migration | Medium | Decision |
+| A-05 | Revoke other sessions on password change / reset | Auth behaviour + migration | Medium | **Prepared** — code + tests committed; migration not applied |
 | A-06 | Per-account login throttle (across IPs) | Auth behaviour | Low | Decision |
 | A-07 | Raise the minimum password length | Auth behaviour | Low | Decision |
 | A-08 | What a switched-gym MANAGER/STAFF token should carry | Product / auth model | Low | Decision |
@@ -84,21 +84,42 @@ you can provide).
   line says so. Proposed: include `rateLimitStore: 'memory' | 'upstash'` in
   the founder console's system health.
 
-## A-05 — Revoke other sessions on password change/reset (Decision)
+## A-05 — Revoke other sessions on password change/reset (Prepared, needs your OK)
 
-- **Today:** JWTs live 7 days (`backend/src/config.js:215`) and are stateless.
-  Changing or resetting a password does not end sessions on other devices
-  (acknowledged in `backend/src/routes/auth.js:989`).
-- **Proposal:** add `users.password_changed_at`; `requireAuth` already reads the
-  user row once per 30 s per instance for deactivation
-  (`isUserDeactivatedCached`, `backend/src/auth.js:410`) — read the column in
-  the same query and refuse tokens issued before it. `change-password` re-issues
-  this device's token so the user stays signed in here.
-- **Needs:** a production column migration (`ALTER TABLE users ADD COLUMN IF NOT
-  EXISTS password_changed_at TEXT;`), and your OK because every other session
-  of that user is signed out. Mobile apps holding a Bearer token must take the
-  new token from the response.
-- **Not built yet** — design only, in BARBELL_PRODUCT_ROADMAP.md (SEC-02).
+- **Before:** JWTs live 7 days (`backend/src/config.js:215`) and are stateless.
+  Changing or resetting a password did not end sessions on other devices, so
+  a reset could not lock out whoever had the old password.
+- **Built (separate commit on this branch, see BARBELL_CHANGELOG.md):**
+  - `users.password_changed_at` (nullable, no backfill) in `database/schema.sql`
+    and `backend/scripts/init-db.js` MIGRATIONS.
+  - `requireAuth` reads it in the query it already made for deactivation
+    (`getUserSessionStateCached`, `backend/src/auth.js`) — no extra query,
+    same 30 s cache — and answers **401 `session_revoked`** (cookie cleared)
+    for a token issued before it.
+  - `/auth/change-password` and `/auth/reset-password` stamp it
+    (`storeNewPassword`, `backend/src/routes/auth.js`). The login-time bcrypt
+    rehash does not. Change-password re-issues this device's token (same gym
+    and role), as the cookie and as `token` in the body. Demo sessions are
+    never re-issued.
+  - On a database without the column the read falls back to `active` alone:
+    passwords still change, deactivation still works, nothing is revoked.
+  - Tests: `backend/test/sessionRevocation.test.js` (6). The two revocation
+    tests fail on the previous code and pass now (verified).
+- **Prepared, not applied:** `database/migrations/2026-12-05_users_password_changed_at.sql`
+  (`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TEXT;`,
+  metadata-only in Postgres 11+), or `npm run db:init`.
+- **What changes for people:** after a password change or reset, every other
+  device is signed out within 30 s (the cache TTL per warm instance). Nobody
+  is signed out by the migration itself (NULL = never changed).
+- **Order matters:** `schema.sql` now lists the column, so `npm run db:check`
+  will hold the Vercel deploy of this branch until the column exists. Apply
+  the migration first, then deploy.
+- **Android:** the app must take `token` from the change-password response;
+  until it does, changing a password on Android signs that device out too
+  (a clean 401, same as an expired session). Please confirm that is
+  acceptable or hold this until the Android app reads the field.
+- **To approve:** (1) OK the behaviour, (2) apply the migration to production
+  (yellow action), (3) merge.
 
 ## A-06 — Per-account login throttle (Decision)
 

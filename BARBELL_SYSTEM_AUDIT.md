@@ -30,7 +30,9 @@ What this audit found that matters:
    production migration prepared.**
 3. **The security launch gate is still NO-GO** for the same structural
    reasons as September: per-instance rate limits (config only), no session
-   revocation, RLS outside transactions. Each has a ready plan and an
+   revocation, RLS outside transactions. Session revocation on password
+   change/reset is now built and tested on this branch (awaiting approval
+   and a one-column migration); the others have a ready plan and an
    approval entry.
 4. **Compliance:** no DND/NCPR scrub before promotional calling.
 5. **Product:** the biggest gaps against Glofox/Mindbody are class booking and
@@ -65,7 +67,7 @@ Full detail, evidence and status in the linked documents.
 | FN-01 | P1 | Authorisation | Managers/staff 403 on access control (mount order) | **Fixed** `735de75`, approval A-02 |
 | PERF-01 | P1 | Database | 7 per-member lookups were full scans | **Fixed in schema** `91e6bfa`; prod migration A-01 |
 | SEC-05 | P1 | Security | Rate limits per instance (no shared store configured) | Open — A-04 |
-| SEC-02 | P1 | Security | No session revocation on password change/reset | Open — A-05 |
+| SEC-02 | P1 | Security | No session revocation on password change/reset | **Prepared + tested** `9d9051e`; migration + approval A-05 |
 | SEC-09 | P1 | Tenancy | RLS only inside `db.tx()` | Open — separate project A-09 |
 | OPS-01 | P1 | Reliability | Scheduled jobs depend on an unconfirmed external cron | Blocked — A-10 |
 | COMP-01 | P1 | Compliance | No DND/NCPR scrub for promotional calls | Open |
@@ -126,18 +128,18 @@ BARBELL_PERFORMANCE_AUDIT.md §5. Consent/opt-out exist; DND scrub does not.
 
 | State | Items |
 |---|---|
-| **Implemented + tested** | SEC-01, FN-01, PERF-01 (schema), SEC-03, SEC-04, OPS-02 |
-| **Verified** (failing test before, passing after) | SEC-01, FN-01 (`routeTable.test.js` run against the old `index.js`); PERF-01 (plans + benchmark) |
-| **Prepared, not executed** | `database/migrations/2026-12-05_hot_path_indexes.sql` (A-01) |
-| **Awaiting approval before merge** | A-02 (access mount), A-03 (auth edges) |
-| **Decision needed** | A-04 … A-09 |
+| **Implemented + tested** | SEC-01, FN-01, PERF-01 (schema), SEC-02, SEC-03, SEC-04, OPS-02 |
+| **Verified** (failing test before, passing after) | SEC-01, FN-01 (`routeTable.test.js` run against the old `index.js`); SEC-02 (`sessionRevocation.test.js` run against the old auth code); PERF-01 (plans + benchmark) |
+| **Prepared, not executed** | `database/migrations/2026-12-05_hot_path_indexes.sql` (A-01); `database/migrations/2026-12-05_users_password_changed_at.sql` (A-05) |
+| **Awaiting approval before merge** | A-02 (access mount), A-03 (auth edges), A-05 (session revocation; migration first) |
+| **Decision needed** | A-04, A-06 … A-09 |
 | **Blocked** | A-10 (cron account), A-11 (push/PR is a red action) |
 
 ## 9. Validation (latest run, on `eng/barbell-system-audit`)
 
 | Check | Command | Result |
 |---|---|---|
-| Backend tests | `cd backend && node --test` | 2,238 tests · 2,223 pass · 15 skipped · 0 fail (44–66 s) |
+| Backend tests | `cd backend && node --test` | 2,244 tests · 2,229 pass · 15 skipped · 0 fail (62 s), after `9d9051e` |
 | Frontend tests | `cd frontend && npx vitest run` | 29 files · 291 / 291 pass |
 | Frontend build | `cd frontend && npx vite build` | success (three.js chunk > 500 kB warning, pre-existing, lazy) |
 | Bundle budget | `node frontend/scripts/check-bundle.mjs` | all budgets met (initial JS 92.9 / 95 kB) |

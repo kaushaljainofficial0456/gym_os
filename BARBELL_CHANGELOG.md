@@ -9,6 +9,23 @@ States: **Implemented + tested** (code and tests on the branch, suite green) ·
 
 ## 2026-12-05 — branch `eng/barbell-system-audit` (from `f419477`, local only)
 
+### `9d9051e` fix(auth): revoke other sessions on password change/reset — Implemented + tested, **awaiting approval (A-05)**; migration **prepared, not executed**
+- `database/schema.sql`, `backend/scripts/init-db.js`: `users.password_changed_at`
+  (nullable, no backfill).
+- `backend/src/auth.js`: `getUserSessionStateCached` reads `active` and the
+  stamp in one cached query (fallback to `active` alone when the column is
+  missing); `requireAuth` answers 401 `session_revoked` for tokens issued
+  before the stamp; `reissueToken`, `tokenPredatesPasswordChange`,
+  `isMissingColumnError`.
+- `backend/src/routes/auth.js`: `storeNewPassword` used by change-password
+  and reset-password; change-password returns a replacement token (cookie +
+  body).
+- `database/migrations/2026-12-05_users_password_changed_at.sql`: not applied.
+- Tests: `backend/test/sessionRevocation.test.js` (6). The change and reset
+  revocation tests fail on the previous code and pass now (verified).
+- Deploy order: `db:check` requires the column once this merges, so the
+  migration goes first.
+
 ### `d612db2` ci: build the admin console before merge — Implemented
 - `.github/workflows/test.yml`: `npm ci --prefix admin` + `npm run build --prefix admin`
   in the build job. `admin/` was never built in CI.
@@ -44,7 +61,7 @@ States: **Implemented + tested** (code and tests on the branch, suite green) ·
 ### Validation after all commits
 | Check | Result |
 |---|---|
-| Backend `node --test` | 2,238 tests: 2,223 pass, 15 skipped, 0 fail (baseline 2,223 / 2,208 / 15 / 0) |
+| Backend `node --test` | 2,244 tests: 2,229 pass, 15 skipped, 0 fail after `9d9051e` (2,238 / 2,223 before it; baseline 2,223 / 2,208 / 15 / 0) |
 | Frontend `vitest run` | 291 / 291 pass (unchanged code) |
 | Frontend `vite build` + `check:bundle` | builds; all budgets met |
 | Admin `vite build` | builds |
