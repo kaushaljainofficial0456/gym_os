@@ -6,7 +6,8 @@ import { newPasswordSchema } from '../passwordPolicy.js';
 import { OAuth2Client } from 'google-auth-library';
 import { hashPassword, verifyPassword, verifyLoginPassword, needsRehash, signToken, setAuthCookie, clearAuthCookie, requireAuth, reissueToken, invalidateUserActive, isMissingColumnError } from '../auth.js';
 import { rateLimit, getRateLimitStore, noteRateLimitStoreError } from '../rateLimit.js';
-import { accountLoginGate, recordAccountFailure, clearAccountThrottle, describeWait } from '../loginThrottle.js';
+import { accountLoginGate, recordAccountFailure, clearAccountThrottle, describeWait, ACCOUNT_THROTTLE } from '../loginThrottle.js';
+import { securityEvent, SECURITY_EVENT } from '../services/securityEvents.js';
 import { validate } from '../validate.js';
 import { id, now } from '../ids.js';
 import { track } from '../services/events.js';
@@ -181,11 +182,25 @@ export default function authRoutes(db) {
     if (!(await verifyLoginPassword(user, req.body.password))) {
       await recordFailure(email, ip);
       await recordAccountFailure(email, gate.ticket);
+      // Recorded for an unknown email too (without a user id), the same
+      // way and not awaited, so neither the write nor its timing tells a
+      // caller which emails have accounts. See services/securityEvents.js.
+      void securityEvent(db, SECURITY_EVENT.LOGIN_FAILED, {
+        req, userId: user?.id || null, orgId: user?.org_id || null,
+        data: { method: 'password', reason: user ? 'wrong_password' : 'unknown_account' },
+      });
+      // This failure is the one that starts the account's slow-down (A-06).
+      if (Number.isFinite(gate.ticket?.count) && gate.ticket.count >= ACCOUNT_THROTTLE.threshold) {
+        void securityEvent(db, SECURITY_EVENT.ACCOUNT_SLOWED, { req, userId: user?.id || null, orgId: user?.org_id || null });
+      }
       return res.status(401).json({ error: 'Invalid email or password' });
     }
     await clearLoginAttempts(email, ip);
     await clearAccountThrottle(email);
-    if (!user.active) return res.status(403).json({ error: 'Account disabled' });
+    if (!user.active) {
+      void securityEvent(db, SECURITY_EVENT.LOGIN_FAILED, { req, userId: user.id, orgId: user.org_id || null, data: { method: 'password', reason: 'account_disabled' } });
+      return res.status(403).json({ error: 'Account disabled' });
+    }
     // F-12h: transparent bcrypt-cost upgrade. The password just verified
     // successfully against the OLD hash -- this is the one moment the
     // plaintext is available to re-hash at the current (higher) cost.
@@ -199,6 +214,7 @@ export default function authRoutes(db) {
     const org = user.org_id ? await db.q1('SELECT id, name, slug FROM organizations WHERE id = ?', [user.org_id]) : null;
     const token = signToken(user);
     setAuthCookie(res, token);
+    void securityEvent(db, SECURITY_EVENT.LOGIN_SUCCEEDED, { req, userId: user.id, orgId: user.org_id || null, data: { method: 'password' } });
     res.json({
       token,
       user: {
@@ -438,6 +454,7 @@ export default function authRoutes(db) {
       const org = existing.org_id ? await db.q1('SELECT id, name, slug FROM organizations WHERE id = ?', [existing.org_id]) : null;
       const token = signToken(existing);
       setAuthCookie(res, token);
+      void securityEvent(db, SECURITY_EVENT.LOGIN_SUCCEEDED, { req, userId: existing.id, orgId: existing.org_id || null, data: { method: 'google' } });
       return res.json({
         token,
         user: { id: existing.id, name: existing.name, email: existing.email, role: 'CLIENT', orgId: existing.org_id, orgName: org?.name || null, orgSlug: org?.slug || null }
@@ -624,6 +641,7 @@ export default function authRoutes(db) {
       const org = existing.org_id ? await db.q1('SELECT id, name, slug FROM organizations WHERE id = ?', [existing.org_id]) : null;
       const token = signToken(existing);
       setAuthCookie(res, token);
+      void securityEvent(db, SECURITY_EVENT.LOGIN_SUCCEEDED, { req, userId: existing.id, orgId: existing.org_id || null, data: { method: 'google' } });
       return res.json({
         token,
         user: { id: existing.id, name: existing.name, email: existing.email, role: 'GYM_OWNER', orgId: existing.org_id, orgName: org?.name || null, orgSlug: org?.slug || null }
@@ -837,9 +855,12 @@ export default function authRoutes(db) {
     if (!(await verifyPassword(req.body.current_password, user.password_hash))) {
       // 403, never 401: the app reads any 401 as an expired session and signs
       // out, so one mistyped password threw the member back to the login page.
+      // Recorded: from a stolen session, this is what a takeover tries first.
+      void securityEvent(db, SECURITY_EVENT.PASSWORD_CHANGE_REFUSED, { req, userId: user.id, orgId: user.org_id || null });
       return res.status(403).json({ error: 'Current password is incorrect' });
     }
     await storeNewPassword(db, user.id, await hashPassword(req.body.new_password));
+    void securityEvent(db, SECURITY_EVENT.PASSWORD_CHANGED, { req, userId: user.id, orgId: user.org_id || null });
     // F-10 / SEC-02 (2026-12 audit): this device stays signed in -- the
     // caller just proved both passwords from an authenticated session --
     // but every OTHER session is signed out: requireAuth refuses tokens
@@ -995,8 +1016,9 @@ export default function authRoutes(db) {
     validate(z.object({ email: z.string().email() })), async (req, res) => {
     const email = req.body.email.toLowerCase().trim();
     const GENERIC = { ok: true, message: 'If an account exists for that email, a password reset link has been sent.' };
-    const user = await db.q1('SELECT id, name FROM users WHERE email = ?', [email]);
+    const user = await db.q1('SELECT id, name, org_id FROM users WHERE email = ?', [email]);
     if (!user) return res.json(GENERIC);
+    void securityEvent(db, SECURITY_EVENT.PASSWORD_RESET_REQUESTED, { req, userId: user.id, orgId: user.org_id || null });
     try {
       const { payload } = await issueAccountToken(db, { userId: user.id, purpose: 'PASSWORD_RESET' });
       const link = `${config.frontendUrl}/reset-password?token=${encodeURIComponent(payload)}`;
@@ -1033,8 +1055,9 @@ export default function authRoutes(db) {
     await storeNewPassword(db, result.userId, await hashPassword(req.body.newPassword));
     // A reset is the owner's way out of a sign-in slow-down (A-06): the new
     // password works at once even while someone keeps guessing the old one.
-    const resetUser = await db.q1('SELECT email FROM users WHERE id = ?', [result.userId]);
+    const resetUser = await db.q1('SELECT email, org_id FROM users WHERE id = ?', [result.userId]);
     if (resetUser?.email) await clearAccountThrottle(resetUser.email);
+    void securityEvent(db, SECURITY_EVENT.PASSWORD_RESET, { req, userId: result.userId, orgId: resetUser?.org_id || null });
     // Clears THIS browser's own session cookie, if the reset happened to
     // be performed from an already-logged-in tab -- forces a fresh
     // login with the new password on this device. Every OTHER device is

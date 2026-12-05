@@ -73,6 +73,27 @@ export default function SystemHealth() {
               )}
             </div>
           )}
+          {health.security?.available && (
+            <div className="kpi-card">
+              <div className="label">Sign-in security (24 h)</div>
+              <div className="value" style={{ fontSize: 16 }}>
+                <span className={`badge ${health.security.slowdownsStarted > 0 ? 'warn' : 'good'}`}>
+                  {health.security.failedSignIns} failed sign-in{health.security.failedSignIns === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className="faint" style={{ marginTop: 8 }}>
+                {health.security.accountsWithFailures} account{health.security.accountsWithFailures === 1 ? '' : 's'} affected, {health.security.failuresForUnknownEmails} for emails with no account
+              </div>
+              <div className="faint" style={{ marginTop: 4 }}>
+                Slow-downs started: {health.security.slowdownsStarted}. Password changes: {health.security.counts['security.password_changed']}, resets: {health.security.counts['security.password_reset']}
+              </div>
+              {health.security.topFailingNetworks?.length > 0 && health.security.failedSignIns >= 10 && (
+                <div className="faint" style={{ marginTop: 4 }}>
+                  Busiest failing network: {health.security.topFailingNetworks[0].network} ({health.security.topFailingNetworks[0].failed})
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
       {health?.rateLimits?.warning && <div className="notice" role="status" style={{ marginBottom: 16 }}>{health.rateLimits.warning}</div>}
