@@ -109,6 +109,26 @@ test('POST /me/avatar rejects an oversized image', async (t) => {
   assert.equal(r.status, 413);
 });
 
+// 2026-12 security hardening: the bytes decide the type, not the label.
+test('POST /me/avatar refuses a payload that is not an image, whatever its label', async (t) => {
+  const { db, call, close, token1 } = await startApi();
+  t.after(() => close());
+  const page = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>').toString('base64');
+  const r = await call('POST', '/api/me/avatar', { image: `data:image/png;base64,${page}` }, token1);
+  assert.equal(r.status, 400);
+  const row = await db.q1('SELECT avatar FROM users WHERE id = ?', ['u1']);
+  assert.equal(row.avatar, null, 'nothing stored');
+});
+
+test('POST /me/avatar stores a mislabelled image under its real type', async (t) => {
+  const { db, call, close, token1 } = await startApi();
+  t.after(() => close());
+  const r = await call('POST', '/api/me/avatar', { image: TINY_PNG.replace('image/png', 'image/jpeg') }, token1);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.avatar, TINY_PNG);
+  assert.equal((await db.q1('SELECT avatar FROM users WHERE id = ?', ['u1'])).avatar, TINY_PNG);
+});
+
 test('DELETE /me/avatar clears a previously-set avatar', async (t) => {
   const { db, call, close, token1 } = await startApi();
   t.after(() => close());
