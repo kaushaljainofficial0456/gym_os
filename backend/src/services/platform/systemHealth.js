@@ -15,6 +15,7 @@ import { emailConfigSummary } from '../notifications/emailProvider.js';
 import { rateLimitStoreKind, rateLimitStoreErrors, getRateLimitStore, classifyStoreError } from '../../rateLimit.js';
 import { upstashEnvConfig } from '../../upstashRateLimitStore.js';
 import { config } from '../../config.js';
+import { securitySummary } from '../securityEvents.js';
 
 export const RATE_LIMIT_MEMORY_WARNING =
   'Rate limits and sign-in protection are counted per server instance, so an attacker spread over many instances gets more attempts than the limits say. Connect Upstash (Vercel KV) to share them.';
@@ -119,13 +120,14 @@ export async function getSystemHealth(db) {
     dbHealthy = false;
   }
 
-  const [errorsLastHour, errorsLastDay, payment, ai, email, rateLimitProbe] = await Promise.all([
+  const [errorsLastHour, errorsLastDay, payment, ai, email, rateLimitProbe, security] = await Promise.all([
     countErrors(db, hourAgo),
     countErrors(db, dayAgo),
     Promise.resolve(paymentConfigSummary()),
     foodAIConfigSummary(db),
     Promise.resolve(emailConfigSummary()),
     probeRateLimitStore(),
+    securitySummary(db),
   ]);
 
   return {
@@ -139,5 +141,8 @@ export async function getSystemHealth(db) {
     },
     email: { provider: email.provider, liveConfigured: email.liveConfigured },
     rateLimits: rateLimitHealth({ probe: rateLimitProbe }),
+    // Sign-in failures, slow-downs and password changes over the last 24
+    // hours (services/securityEvents.js). Counts and network prefixes only.
+    security,
   };
 }
