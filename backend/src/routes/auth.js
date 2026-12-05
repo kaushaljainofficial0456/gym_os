@@ -6,6 +6,7 @@ import { newPasswordSchema } from '../passwordPolicy.js';
 import { OAuth2Client } from 'google-auth-library';
 import { hashPassword, verifyPassword, verifyLoginPassword, needsRehash, signToken, setAuthCookie, clearAuthCookie, requireAuth, reissueToken, invalidateUserActive, isMissingColumnError } from '../auth.js';
 import { rateLimit, getRateLimitStore } from '../rateLimit.js';
+import { accountLoginGate, recordAccountFailure, clearAccountThrottle, describeWait } from '../loginThrottle.js';
 import { validate } from '../validate.js';
 import { id, now } from '../ids.js';
 import { track } from '../services/events.js';
@@ -155,14 +156,29 @@ export default function authRoutes(db) {
     if (await rateLimited(email, ip)) {
       return res.status(429).json({ error: 'Too many login attempts. Try again in a minute.' });
     }
+    // SEC-06 / A-06: failures per ACCOUNT across every IP. Past ~20 in 15
+    // minutes the account is slowed down (growing gaps between attempts),
+    // never locked. Runs before the account lookup, so it behaves the same
+    // for an email with no account. See loginThrottle.js.
+    const gate = await accountLoginGate(email);
+    if (!gate.ok) {
+      res.set('Retry-After', String(gate.retryAfterSec));
+      return res.status(429).json({
+        error: `Too many failed sign-ins for this account. Try again in ${describeWait(gate.retryAfterSec)}, or reset your password.`,
+        code: 'ACCOUNT_SLOWDOWN',
+        retryAfter: gate.retryAfterSec,
+      });
+    }
     const user = await db.q1('SELECT * FROM users WHERE email = ?', [email]);
     // verifyLoginPassword spends a full bcrypt comparison even when there is
     // no such account, so response time does not reveal which emails exist.
     if (!(await verifyLoginPassword(user, req.body.password))) {
       await recordFailure(email, ip);
+      await recordAccountFailure(email, gate.ticket);
       return res.status(401).json({ error: 'Invalid email or password' });
     }
     await clearLoginAttempts(email, ip);
+    await clearAccountThrottle(email);
     if (!user.active) return res.status(403).json({ error: 'Account disabled' });
     // F-12h: transparent bcrypt-cost upgrade. The password just verified
     // successfully against the OLD hash -- this is the one moment the
@@ -1007,6 +1023,10 @@ export default function authRoutes(db) {
       return res.status(422).json({ error: messages[result.reason] || 'This reset link is invalid.', reason: result.reason });
     }
     await storeNewPassword(db, result.userId, await hashPassword(req.body.newPassword));
+    // A reset is the owner's way out of a sign-in slow-down (A-06): the new
+    // password works at once even while someone keeps guessing the old one.
+    const resetUser = await db.q1('SELECT email FROM users WHERE id = ?', [result.userId]);
+    if (resetUser?.email) await clearAccountThrottle(resetUser.email);
     // Clears THIS browser's own session cookie, if the reset happened to
     // be performed from an already-logged-in tab -- forces a fresh
     // login with the new password on this device. Every OTHER device is

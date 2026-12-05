@@ -42,6 +42,8 @@
 // silent, complete rate-limit bypass). Fixed here so every store type
 // goes through a real get/set (or increment) path and actually works.
 
+import { UpstashRedisStore } from './upstashRateLimitStore.js';
+
 // ---- Pluggable store interface ----
 
 class MemoryStore {
@@ -50,12 +52,37 @@ class MemoryStore {
   async set(key, value, _ttlMs) { this.data.set(key, value); }
   async delete(key) { this.data.delete(key); }
   get size() { return this.data.size; }
+  // Same contract as UpstashRedisStore.increment (a counter whose window
+  // starts at its first increment and lasts ttlMs). No await before the
+  // read-modify-write, so it is atomic on Node's single thread. Used by
+  // loginThrottle.js; rateLimit() below keeps its own synchronous path for
+  // this store and never calls it.
+  async increment(key, ttlMs) {
+    const now = Date.now();
+    let rec = this.data.get(key);
+    if (!rec || !rec.expiresAt || now >= rec.expiresAt) rec = { count: 0, expiresAt: now + ttlMs };
+    rec.count += 1;
+    this.data.set(key, rec);
+    return { count: rec.count, resetAt: rec.expiresAt - ttlMs };
+  }
   cleanup(windowMs) {
     const now = Date.now();
     for (const [k, v] of this.data) {
+      // Entries that carry their own expiry (increment() above, and
+      // loginThrottle.js's markers) are judged by it, never by the calling
+      // limiter's window -- a 60 s limiter must not erase a 15-minute count.
+      if (v && v.expiresAt) { if (now >= v.expiresAt) this.data.delete(k); continue; }
       if (now - v.resetAt > windowMs) this.data.delete(k);
     }
   }
+}
+
+/** 'memory' or 'upstash': which store limits are counted in right now.
+ *  Shown in the founder console's system health (A-04). */
+export function rateLimitStoreKind() {
+  if (store instanceof MemoryStore) return 'memory';
+  if (store instanceof UpstashRedisStore) return 'upstash';
+  return 'custom';
 }
 
 let store = new MemoryStore();
