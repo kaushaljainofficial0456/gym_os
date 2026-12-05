@@ -36,7 +36,7 @@ const TrainerMore = lazy(() => import('./pages/trainer/More.jsx'));
 const AttendanceHub = lazy(() => import('./pages/trainer/AttendanceHub.jsx'));
 const ClientLayout = lazy(loadClientLayout);
 const storedRole = getStoredUser()?.role;
-if (storedRole) (isTrainerRole(storedRole) ? loadTrainerLayout : loadClientLayout)();
+if (storedRole && storedRole !== 'MANAGER') (isTrainerRole(storedRole) ? loadTrainerLayout : loadClientLayout)();
 
 // Every other page is route-split: previously all of these were static
 // imports, so the entry bundle (the one thing every visitor downloads
@@ -124,6 +124,20 @@ const TournamentArea = lazy(() => import('./pages/tournaments/Area.jsx'));
 const DemoRequest = lazy(() => import('./pages/public/DemoRequest.jsx'));
 const DemoStart = lazy(() => import('./pages/public/DemoStart.jsx'));
 const DemoExpired = lazy(() => import('./pages/public/DemoExpired.jsx'));
+// Manager Portal (front desk): its own shell and sign-in screen. Lazy --
+// nobody outside a gym's staff ever downloads it.
+const AccountSetup = lazy(() => import('./pages/AccountSetup.jsx'));
+const ManagerLogin = lazy(() => import('./pages/manager/ManagerLogin.jsx'));
+const ManagerLayout = lazy(() => import('./pages/manager/ManagerLayout.jsx'));
+const ManagerDashboard = lazy(() => import('./pages/manager/Dashboard.jsx'));
+const ManagerMembers = lazy(() => import('./pages/manager/Members.jsx'));
+const ManagerMemberNew = lazy(() => import('./pages/manager/MemberNew.jsx'));
+const ManagerMemberDetail = lazy(() => import('./pages/manager/MemberDetail.jsx'));
+const ManagerPlans = lazy(() => import('./pages/manager/Plans.jsx'));
+const ManagerPayments = lazy(() => import('./pages/manager/Payments.jsx'));
+const ManagerReports = lazy(() => import('./pages/manager/Reports.jsx'));
+const ManagerStaff = lazy(() => import('./pages/manager/Staff.jsx'));
+const ManagerSettings = lazy(() => import('./pages/manager/Settings.jsx'));
 
 const PageFallback = <div className="min-h-screen grid place-items-center"><Spinner /></div>;
 // Small helper so each route below stays a one-liner instead of repeating
@@ -192,8 +206,10 @@ function GuestOnly({ ready, authed, target, children }) {
 // Where an authenticated user belongs right now -- extracted so /app,
 // the catch-all route, and GuestOnly's five entry routes can never
 // disagree about what "already signed in" resolves to.
-function authedHome(needsTerms, pendingGym, isTrainer) {
-  return needsTerms ? '/legal' : pendingGym ? '/join' : isTrainer ? '/app/trainer' : '/app/client';
+function authedHome(needsTerms, pendingGym, isTrainer, isManager = false) {
+  // A MANAGER account exists only to run a gym's front desk: it has no
+  // trainer workspace and no member app, so its home is the portal.
+  return needsTerms ? '/legal' : pendingGym ? '/join' : isManager ? '/manager' : isTrainer ? '/app/trainer' : '/app/client';
 }
 
 // A CLIENT or TRAINER account can exist with no gym yet -- registered
@@ -214,6 +230,8 @@ export default function App() {
   // Must accept terms before accessing the app (but /legal itself must not
   // redirect back to /legal in an infinite loop).
   const needsTerms = authed && !termsAccepted;
+  const isManager = user?.role === 'MANAGER';
+  const home = authedHome(needsTerms, pendingGym, isTrainer, isManager);
 
   return (
     <ClickSparkLazy>
@@ -223,17 +241,17 @@ export default function App() {
           brand mark and its draw-in -- carries on from screen to screen instead
           of being torn down and redrawn at every step. */}
       <Route element={<AuthLayout />}>
-        <Route path="/login" element={<GuestOnly ready={ready} authed={authed} target={authedHome(needsTerms, pendingGym, isTrainer)}><Login /></GuestOnly>} />
+        <Route path="/login" element={<GuestOnly ready={ready} authed={authed} target={home}><Login /></GuestOnly>} />
         {/* The reset emails already linked to /reset-password; the route
             did not exist, so every one of them landed on a 404. Both are
             public on purpose -- someone who cannot sign in is by
             definition not signed in. */}
         <Route path="/forgot-password" element={authPage(ForgotPassword)} />
         <Route path="/reset-password" element={authPage(ResetPassword)} />
-        <Route path="/signup" element={<GuestOnly ready={ready} authed={authed} target={authedHome(needsTerms, pendingGym, isTrainer)}><SignUp /></GuestOnly>} />
-        <Route path="/signup/trainer" element={<GuestOnly ready={ready} authed={authed} target={authedHome(needsTerms, pendingGym, isTrainer)}>{authPage(TrainerSignUp)}</GuestOnly>} />
-        <Route path="/setup-org" element={<GuestOnly ready={ready} authed={authed} target={authedHome(needsTerms, pendingGym, isTrainer)}>{authPage(SetupOrg)}</GuestOnly>} />
-        <Route path="/independent" element={<GuestOnly ready={ready} authed={authed} target={authedHome(needsTerms, pendingGym, isTrainer)}>{authPage(IndependentLogin)}</GuestOnly>} />
+        <Route path="/signup" element={<GuestOnly ready={ready} authed={authed} target={home}><SignUp /></GuestOnly>} />
+        <Route path="/signup/trainer" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(TrainerSignUp)}</GuestOnly>} />
+        <Route path="/setup-org" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(SetupOrg)}</GuestOnly>} />
+        <Route path="/independent" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(IndependentLogin)}</GuestOnly>} />
       </Route>
       {/* Design-system showcase. Intentionally unauthenticated: it renders
           only static demo data, and needing a login to check a colour token
@@ -309,13 +327,37 @@ export default function App() {
       {import.meta.env.DEV && (
         <Route path="/dev/onboarding" element={DevOnboardingPreview ? page(DevOnboardingPreview) : <Navigate to="/login" replace />} />
       )}
+      {/* ---- Manager Portal ----
+          Its own sign-in screen and shell. Who may open it is decided by
+          the server (GET /api/manager/session: this gym's owner, or an
+          ACTIVE manager of it); ManagerLayout turns a refusal into a
+          "no access" page. The sign-in screen uses the same
+          /api/auth/login as everything else -- no second auth system. */}
+      <Route path="/account/setup" element={page(AccountSetup)} />
+      <Route path="/manager/login" element={
+        <GuestOnly ready={ready} authed={authed && (isManager || isOwner)} target={needsTerms ? '/legal' : '/manager'}>{page(ManagerLogin)}</GuestOnly>
+      } />
+      <Route path="/manager" element={
+        <Require ready={ready} ok={() => authed && !needsTerms} fallback={authed ? '/legal' : '/manager/login'}>{page(ManagerLayout)}</Require>
+      }>
+        <Route index element={page(ManagerDashboard)} />
+        <Route path="members" element={page(ManagerMembers)} />
+        <Route path="members/new" element={page(ManagerMemberNew)} />
+        <Route path="members/:id" element={page(ManagerMemberDetail)} />
+        <Route path="plans" element={page(ManagerPlans)} />
+        <Route path="payments" element={page(ManagerPayments)} />
+        <Route path="reports" element={page(ManagerReports)} />
+        <Route path="staff" element={page(ManagerStaff)} />
+        <Route path="settings" element={page(ManagerSettings)} />
+        <Route path="*" element={<Navigate to="/manager" replace />} />
+      </Route>
       <Route path="/app" element={
         <Require ready={ready} ok={() => authed}>
-          <Navigate to={authedHome(needsTerms, pendingGym, isTrainer)} replace />
+          <Navigate to={home} replace />
         </Require>
       } />
       <Route path="/app/trainer" element={
-        <Require ready={ready} ok={() => authed && isTrainer && !pendingGym} fallback={authed ? (pendingGym ? '/join' : needsTerms ? '/legal' : '/app/client') : '/login'}>{page(TrainerLayout)}</Require>
+        <Require ready={ready} ok={() => authed && isTrainer && !pendingGym} fallback={authed ? (pendingGym ? '/join' : needsTerms ? '/legal' : isManager ? '/manager' : '/app/client') : '/login'}>{page(TrainerLayout)}</Require>
       }>
         <Route index element={page(Dashboard)} />
         {/* The same screens for every role: anyone can host or compete. */}
@@ -376,7 +418,7 @@ export default function App() {
         <Route path="enterprise/billing" element={<OwnerOnly ok={isOwner} ready={ready}>{page(EnterpriseBilling)}</OwnerOnly>} />
       </Route>
       <Route path="/app/client" element={
-        <Require ready={ready} ok={() => authed && isClient && !pendingGym} fallback={authed ? (pendingGym ? '/join' : needsTerms ? '/legal' : '/app/trainer') : '/login'}>{page(ClientLayout)}</Require>
+        <Require ready={ready} ok={() => authed && isClient && !pendingGym} fallback={authed ? (pendingGym ? '/join' : needsTerms ? '/legal' : isManager ? '/manager' : '/app/trainer') : '/login'}>{page(ClientLayout)}</Require>
       }>
         <Route index element={page(Home)} />
         <Route path="tournaments/*" element={page(TournamentArea)} />
@@ -397,7 +439,7 @@ export default function App() {
         <Route path="health" element={page(HealthDevices)} />
         <Route path="burn" element={page(BurnDetail)} />
       </Route>
-      <Route path="*" element={<Navigate to={authed ? authedHome(needsTerms, pendingGym, isTrainer) : '/login'} replace />} />
+      <Route path="*" element={<Navigate to={authed ? home : '/login'} replace />} />
     </Routes>
     </ClickSparkLazy>
   );

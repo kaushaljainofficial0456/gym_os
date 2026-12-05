@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS users (
   org_id        TEXT REFERENCES organizations(id) ON DELETE CASCADE,
   email         TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
-  role          TEXT NOT NULL CHECK (role IN ('SUPER_ADMIN','GYM_OWNER','TRAINER','CLIENT')),
+  role          TEXT NOT NULL CHECK (role IN ('SUPER_ADMIN','GYM_OWNER','TRAINER','CLIENT','MANAGER')),
   name          TEXT NOT NULL,
   phone         TEXT,
   avatar        TEXT,
@@ -3613,3 +3613,81 @@ CREATE TABLE IF NOT EXISTS followup_audit (
   created_at      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_followup_audit_org ON followup_audit(org_id, created_at);
+
+-- ============================================================
+-- MANAGER PORTAL -- the gym's front office: members, memberships and the
+-- money taken at the desk. Columns added to existing tables (packages,
+-- subscriptions, payments, clients, gym_memberships, gym_settings) are in
+-- backend/scripts/lib/managerPortalSchema.js; the tables below are new.
+-- ============================================================
+
+-- Corrections and refunds against money already recorded. A payments row
+-- is never edited or deleted once written: a mistake is corrected by a
+-- signed adjustment that points at it, with a reason and the person who
+-- made it. What a member has paid = SUM(payments) + SUM(adjustments).
+CREATE TABLE IF NOT EXISTS payment_adjustments (
+  id              TEXT PRIMARY KEY,
+  org_id          TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  client_id       TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  subscription_id TEXT REFERENCES subscriptions(id) ON DELETE SET NULL,
+  payment_id      TEXT REFERENCES payments(id) ON DELETE SET NULL,
+  kind            TEXT NOT NULL CHECK (kind IN ('REFUND','CORRECTION')),
+  amount          REAL NOT NULL,            -- signed: negative takes money off what was paid
+  method          TEXT,
+  reason          TEXT NOT NULL,
+  created_by      TEXT NOT NULL REFERENCES users(id),
+  idempotency_key TEXT,
+  created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_payadj_org ON payment_adjustments(org_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_payadj_sub ON payment_adjustments(subscription_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payadj_idem ON payment_adjustments(org_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+
+-- Everything a gym's staff did to its members, memberships, money and
+-- staff accounts. Append-only: no route updates or deletes a row here.
+CREATE TABLE IF NOT EXISTS gym_audit_logs (
+  id          TEXT PRIMARY KEY,
+  org_id      TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  actor_id    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  actor_role  TEXT,
+  action      TEXT NOT NULL,
+  entity_type TEXT,
+  entity_id   TEXT,
+  before_json TEXT,
+  after_json  TEXT,
+  ip          TEXT,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_gym_audit_org ON gym_audit_logs(org_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_gym_audit_entity ON gym_audit_logs(entity_type, entity_id);
+
+-- Single-use links that let a person set their own password: a member the
+-- front desk registered, or a manager the owner invited. Same design as
+-- account_tokens (only sha256 of the secret is stored; consumed by an
+-- atomic conditional UPDATE), in its own table because these are issued
+-- BY a gym, for its own people, and are audited as such.
+CREATE TABLE IF NOT EXISTS account_invites (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  org_id      TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL CHECK (kind IN ('MEMBER','MANAGER')),
+  token_hash  TEXT NOT NULL UNIQUE,
+  status      TEXT NOT NULL DEFAULT 'AVAILABLE' CHECK (status IN ('AVAILABLE','CONSUMED','REVOKED')),
+  expires_at  TEXT NOT NULL,
+  consumed_at TEXT,
+  created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_account_invites_user ON account_invites(user_id, status);
+
+-- Notes the front desk keeps about a member. Visible to the gym's staff,
+-- never to the member.
+CREATE TABLE IF NOT EXISTS member_notes (
+  id          TEXT PRIMARY KEY,
+  org_id      TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  client_id   TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  body        TEXT NOT NULL,
+  created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_member_notes_client ON member_notes(client_id, created_at);

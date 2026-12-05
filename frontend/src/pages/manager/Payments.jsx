@@ -1,0 +1,60 @@
+/**
+ * PAYMENTS -- every payment the gym recorded, newest first, with any
+ * refunds or corrections made against it. Read-only by design: payments
+ * are never edited; an adjustment is made from the member's profile.
+ */
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api, downloadFile } from '../../api.js';
+import { useFetch } from '../../utils.js';
+import { PageHeader, Spinner, ErrorState, Empty } from '../../components/UI.jsx';
+import { usePortal, inr, fmtDate, METHOD_OPTIONS, METHOD_LABEL, Table, Pager, Chip, Notice, errText, Forbidden } from './portal.jsx';
+
+export default function Payments() {
+  const portal = usePortal();
+  const [f, setF] = useState({ q: '', method: '', from: '', to: '', page: 1 });
+  const [problem, setProblem] = useState('');
+  const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)])).toString();
+  const { data, loading, error, reload } = useFetch(() => api(`/manager/payments?${qs}`), [qs]);
+
+  if (!portal.can('payments.record', 'reports.financial')) return <Forbidden what="payments" />;
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value, page: 1 });
+  const receipt = (p) => downloadFile(`/manager/payments/${p.id}/receipt`, `receipt-${p.receiptNumber || p.id}.pdf`).catch((e) => setProblem(errText(e)));
+
+  return (
+    <div className="grid gap-5">
+      <PageHeader title="Payments" sub={data ? `${data.total} payment${data.total === 1 ? '' : 's'} · ${inr(data.netTotal)} net of adjustments` : ' '} />
+      <div className="card p-4 grid gap-3 grid-cols-2 md:grid-cols-4">
+        <input className="input col-span-2 md:col-span-1" type="search" placeholder="Member, receipt or reference" aria-label="Search payments" value={f.q} onChange={set('q')} />
+        <select className="input" aria-label="Method" value={f.method} onChange={set('method')}>
+          <option value="">Any method</option>
+          {METHOD_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <input className="input" type="date" aria-label="From" title="From" value={f.from} onChange={set('from')} />
+        <input className="input" type="date" aria-label="To" title="To" value={f.to} onChange={set('to')} />
+      </div>
+      {problem && <Notice tone="bad" onClose={() => setProblem('')}>{problem}</Notice>}
+      {error ? <ErrorState error={error} onRetry={reload} /> : !data ? <Spinner /> : (
+        <>
+          <Table head={['Date', 'Member', 'Plan', { label: 'Amount', right: true }, 'Method', 'Receipt', 'Recorded by', '']}
+            empty={!data.payments.length && <Empty title="No payments found" hint="Payments appear here as they are recorded." />}>
+            {data.payments.map((p) => (
+              <tr key={p.id}>
+                <td className="whitespace-nowrap">{fmtDate(p.paidAt)}</td>
+                <td><Link to={`/manager/members/${p.memberId}`} style={{ color: 'var(--accent)', fontWeight: 600 }}>{p.memberName}</Link></td>
+                <td>{p.planName || '—'}</td>
+                <td className="mp-num"><b>{inr(p.amount)}</b>{p.adjusted !== 0 && <div className="t-sub" style={{ fontSize: '.72rem' }}>adjusted {p.adjusted < 0 ? '−' : '+'}{inr(Math.abs(p.adjusted))}</div>}</td>
+                <td>{METHOD_LABEL[p.method] || p.method || '—'}{p.reference && <div className="t-sub" style={{ fontSize: '.72rem' }}>{p.reference}</div>}</td>
+                <td className="whitespace-nowrap">{p.receiptNumber || '—'}<div><Chip tone={p.manual ? 'mute' : 'good'}>{p.manual ? 'Manual' : 'Gateway'}</Chip></div></td>
+                <td>{p.recordedBy || '—'}</td>
+                <td className="text-right">{portal.can('receipts.generate') && <button className="btn-ghost btn-sm" onClick={() => receipt(p)}>Receipt</button>}</td>
+              </tr>
+            ))}
+          </Table>
+          {loading && <div className="t-sub text-sm">Updating…</div>}
+          <Pager page={data.page} pages={data.pages} total={data.total} noun="payments" onPage={(page) => setF({ ...f, page })} />
+        </>
+      )}
+    </div>
+  );
+}

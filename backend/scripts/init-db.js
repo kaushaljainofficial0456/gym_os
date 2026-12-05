@@ -9,6 +9,7 @@ import { id, now } from '../src/ids.js';
 import {
   upgradeCouponRedemptionsSqlite, upgradeCouponRedemptionsPg, COUPON_REDEMPTION_INDEXES,
 } from './lib/couponRedemptionsUpgrade.js';
+import { applyManagerPortalSqlite, applyManagerPortalPg } from './lib/managerPortalSchema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..', '..');
@@ -829,6 +830,8 @@ async function applySqliteMigrations(db) {
   await applyHealthIntelligenceSchema((s) => db.exec(s));
   // --- Founder-approved demo system (also in schema.sql) ---
   await applyDemoSystemSchema((s) => db.exec(s));
+  // --- Manager Portal: its columns, indexes, and the MANAGER role (see the module) ---
+  applyManagerPortalSqlite(db);
 }
 
 async function applyPgMigrations(pool) {
@@ -916,6 +919,8 @@ async function applyPgMigrations(pool) {
   await applyHealthIntelligenceSchema((s) => pool.query(s));
   // --- Founder-approved demo system (also in schema.sql) ---
   await applyDemoSystemSchema((s) => pool.query(s));
+  // --- Manager Portal: its columns, indexes, and the MANAGER role (see the module) ---
+  await applyManagerPortalPg((s) => pool.query(s));
 }
 
 if (config.databaseUrl) {

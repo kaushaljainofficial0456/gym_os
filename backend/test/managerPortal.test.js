@@ -1,0 +1,687 @@
+// ============================================================
+// MANAGER PORTAL -- end-to-end tests against the real routes.
+//
+// Runs on in-memory SQLite by default; set TEST_DATABASE_URL to run the
+// same tests on PostgreSQL (CI does), where the row-level-security tests at
+// the bottom also run. Every test builds its own database and its own two
+// gyms (A and B), so cross-tenant checks always have a real neighbour to
+// try to reach.
+// ============================================================
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import jwt from 'jsonwebtoken';
+import { config } from '../src/config.js';
+import { memDb, pgPoolDb, PG_URL } from './helpers/followupsDb.js';
+import { applyManagerPortalSqlite, applyManagerPortalPg } from '../scripts/lib/managerPortalSchema.js';
+import managerRoutes from '../src/routes/manager.js';
+import authRoutes from '../src/routes/auth.js';
+import { hashPassword, JWT_ALGORITHM } from '../src/auth.js';
+import { dayKey, shiftDayKey } from '../src/utils/time.js';
+import {
+  membershipEndDate, settleRegistration, validateAdditionalPayment, toPaise, activationSatisfied, membershipView, pickCurrent,
+} from '../src/services/manager/memberships.js';
+import { parseStoredPermissions, sanitizePermissions, DEFAULT_MANAGER_PERMISSIONS } from '../src/services/manager/permissions.js';
+import { _mockOutbox as outbox } from '../src/services/notifications/emailProvider.js';
+
+const TZ = 'Asia/Kolkata';
+const today = dayKey(new Date(), TZ);
+const K = (d) => shiftDayKey(today, d);
+
+/* ─────────────── unit: the rules ─────────────── */
+
+test('end dates: calendar months, inclusive last day, month-end clamping', () => {
+  assert.equal(membershipEndDate('2026-01-15', 1, 'month'), '2026-02-14');
+  assert.equal(membershipEndDate('2026-11-01', 3, 'month'), '2027-01-31');
+  assert.equal(membershipEndDate('2026-01-31', 1, 'month'), '2026-02-27'); // Feb has no 31st: clamped to the 28th, minus the day
+  assert.equal(membershipEndDate('2026-03-01', 6, 'month'), '2026-08-31');
+  assert.equal(membershipEndDate('2026-03-01', 1, 'year'), '2027-02-28');
+  assert.equal(membershipEndDate('2026-03-01', 30, 'day'), '2026-03-30');
+  assert.equal(membershipEndDate('2026-03-01', 2, 'week'), '2026-03-14');
+  assert.throws(() => membershipEndDate('2026-02-30x', 1, 'month'));
+  assert.throws(() => membershipEndDate('2026-03-01', 0, 'month'));
+  assert.throws(() => membershipEndDate('2026-03-01', 1, 'decade'));
+});
+
+test('settlement: the server decides, the status must agree with the money', () => {
+  // The spec's own example: ₹3,000 plan, ₹200 discount, ₹2,000 received.
+  const ok = settleRegistration({ listPricePaise: 300000, discountPaise: 20000, status: 'PARTIAL', amountPaise: 200000 });
+  assert.deepEqual(ok, { ok: true, payablePaise: 280000, receivedPaise: 200000, state: 'PARTIAL' });
+  assert.equal(settleRegistration({ listPricePaise: 300000, status: 'PAID', amountPaise: 300000 }).state, 'PAID');
+  assert.equal(settleRegistration({ listPricePaise: 300000, status: 'PAID', amountPaise: 299999 }).ok, false, 'paid in full means in full');
+  assert.equal(settleRegistration({ listPricePaise: 300000, status: 'UNPAID', amountPaise: 100 }).ok, false, 'unpaid with money is a contradiction');
+  assert.equal(settleRegistration({ listPricePaise: 300000, status: 'PARTIAL', amountPaise: 300000 }).ok, false, 'partial that covers everything is paid');
+  assert.equal(settleRegistration({ listPricePaise: 300000, status: 'PARTIAL', amountPaise: 0 }).ok, false);
+  assert.equal(settleRegistration({ listPricePaise: 300000, discountPaise: 300001, status: 'UNPAID' }).ok, false, 'discount above price');
+  assert.equal(settleRegistration({ listPricePaise: 300000, discountPaise: -1, status: 'UNPAID' }).ok, false);
+  assert.equal(settleRegistration({ listPricePaise: 300000, status: 'BOGUS' }).ok, false);
+  assert.equal(settleRegistration({ listPricePaise: 300000, discountPaise: 300000, status: 'UNPAID' }).state, 'PAID', 'a free membership owes nothing');
+  assert.equal(toPaise(0.1 + 0.2), 30, 'paise, not floating rupees');
+  assert.equal(validateAdditionalPayment({ outstandingPaise: 80000, amountPaise: 80001 }).ok, false, 'no overpaying');
+  assert.equal(validateAdditionalPayment({ outstandingPaise: 0, amountPaise: 100 }).ok, false);
+  assert.equal(validateAdditionalPayment({ outstandingPaise: 80000, amountPaise: 80000 }).ok, true);
+});
+
+test('membership status is not payment status', () => {
+  const sub = { id: 's', amount: 2800, discount_amount: 200, list_price: 3000, start_date: K(-10), end_date: K(20), lifecycle_status: 'ACTIVE' };
+  const v = membershipView(sub, 200000, { tz: TZ, today });
+  assert.equal(v.status, 'ACTIVE');
+  assert.equal(v.paymentState, 'PARTIAL', 'active WITH dues outstanding');
+  assert.equal(v.outstanding, 800);
+  assert.equal(membershipView({ ...sub, end_date: K(-1) }, 280000, { tz: TZ, today }).status, 'EXPIRED', 'paid in full and still expired');
+  assert.equal(membershipView({ ...sub, start_date: K(3), end_date: K(33) }, 0, { tz: TZ, today }).status, 'UPCOMING');
+  assert.equal(membershipView({ ...sub, end_date: K(5) }, 0, { tz: TZ, today }).expiringSoon, true);
+  assert.equal(activationSatisfied('ON_CREATE', 'UNPAID'), true);
+  assert.equal(activationSatisfied('ON_ANY_PAYMENT', 'UNPAID'), false);
+  assert.equal(activationSatisfied('ON_ANY_PAYMENT', 'PARTIAL'), true);
+  assert.equal(activationSatisfied('ON_FULL_PAYMENT', 'PARTIAL'), false);
+  const cur = pickCurrent([
+    membershipView({ ...sub, id: 'old', start_date: K(-60), end_date: K(-31) }, 0, { tz: TZ, today }),
+    membershipView({ ...sub, id: 'now' }, 0, { tz: TZ, today }),
+    membershipView({ ...sub, id: 'next', start_date: K(21), end_date: K(50) }, 0, { tz: TZ, today }),
+  ]);
+  assert.equal(cur.id, 'now');
+});
+
+test('permissions: defaults exclude money corrections; staff.manage is never grantable', () => {
+  assert.deepEqual(parseStoredPermissions(null), [...DEFAULT_MANAGER_PERMISSIONS]);
+  assert.ok(!DEFAULT_MANAGER_PERMISSIONS.includes('payments.adjust'));
+  assert.ok(!DEFAULT_MANAGER_PERMISSIONS.includes('reports.financial'));
+  assert.ok(!DEFAULT_MANAGER_PERMISSIONS.includes('plans.manage'));
+  assert.deepEqual(sanitizePermissions(['staff.manage', 'members.view', '*', 'nope']), ['members.view']);
+  assert.deepEqual(parseStoredPermissions(JSON.stringify(['staff.manage', 'reports.financial'])), ['reports.financial']);
+  assert.deepEqual(parseStoredPermissions('not json'), [...DEFAULT_MANAGER_PERMISSIONS]);
+});
+
+/* ─────────────── harness ─────────────── */
+
+async function prepareDb(db) {
+  if (db.driver === 'sqlite') {
+    applyManagerPortalSqlite(db.raw);
+    // Columns other migrations own that the routes read.
+    for (const ddl of ['address TEXT', 'city TEXT', 'contact_phone TEXT']) {
+      try { db.raw.exec(`ALTER TABLE gym_settings ADD COLUMN ${ddl}`); } catch { /* already there */ }
+    }
+    try { db.raw.exec('ALTER TABLE organizations ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0'); } catch { /* */ }
+  } else {
+    await applyManagerPortalPg((s) => db.exec(s));
+    for (const ddl of ['address TEXT', 'city TEXT', 'contact_phone TEXT']) await db.exec(`ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS ${ddl}`);
+    await db.exec('ALTER TABLE organizations ADD COLUMN IF NOT EXISTS is_demo INTEGER NOT NULL DEFAULT 0');
+  }
+}
+
+async function seedGym(db, org) {
+  const ts = '2026-01-01T00:00:00Z';
+  await db.run(`INSERT INTO organizations (id, name, slug, created_at) VALUES (?, ?, ?, ?)`, [org, `Gym ${org}`, org, ts]);
+  await db.run(`INSERT INTO users (id, org_id, email, password_hash, role, name, active, created_at) VALUES (?, ?, ?, 'x', 'GYM_OWNER', ?, 1, ?)`,
+    [`owner_${org}`, org, `owner@${org}.in`, `Owner ${org}`, ts]);
+  await db.run(`INSERT INTO users (id, org_id, email, password_hash, role, name, active, created_at) VALUES (?, ?, ?, 'x', 'TRAINER', ?, 1, ?)`,
+    [`trainer_${org}`, org, `trainer@${org}.in`, `Trainer ${org}`, ts]);
+  for (const [pid, name, amount, count, unit] of [['monthly', 'Monthly', 1200, 1, 'month'], ['quarterly', 'Quarterly', 3000, 3, 'month'], ['annual', 'Annual', 10000, 1, 'year']]) {
+    await db.run(`INSERT INTO packages (id, org_id, name, amount, currency, period_days, duration_count, duration_unit, status) VALUES (?, ?, ?, ?, 'INR', 30, ?, ?, 'active')`,
+      [`${pid}_${org}`, org, name, amount, count, unit]);
+  }
+}
+
+const tokenFor = (claims) => jwt.sign({ name: 'Tester', ...claims }, config.jwtSecret, { algorithm: JWT_ALGORITHM, expiresIn: '1h' });
+const owner = (org) => tokenFor({ sub: `owner_${org}`, role: 'GYM_OWNER', org });
+
+async function world(t, { dbOverride } = {}) {
+  const db = dbOverride || await memDb();
+  if (!dbOverride) {
+    await prepareDb(db);
+    await seedGym(db, 'A');
+    await seedGym(db, 'B');
+  }
+  const app = express();
+  app.set('db', db);
+  app.use(express.json());
+  app.use('/api/auth', authRoutes(db));
+  app.use('/api/manager', managerRoutes(db));
+  app.use((err, _req, res, _next) => { res.status(500).json({ error: String(err?.message || err) }); });
+  const server = app.listen(0);
+  await new Promise((r) => server.on('listening', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const call = async (method, path, { token, body } = {}) => {
+    const res = await fetch(base + path, {
+      method,
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const type = res.headers.get('content-type') || '';
+    const data = type.includes('json') ? await res.json() : Buffer.from(await res.arrayBuffer());
+    return { status: res.status, body: data, headers: res.headers };
+  };
+  return { db, call, base };
+}
+
+let keySeq = 0;
+const key = () => `test-key-${Date.now()}-${++keySeq}`;
+const registration = (over = {}) => ({
+  name: 'Riya Sharma', email: `riya${++keySeq}@example.com`, phone: `98${String(10000000 + keySeq).slice(-8)}`,
+  gender: 'female', planId: 'quarterly_A', startDate: today, discount: 0,
+  payment: { status: 'PAID', amount: 3000, method: 'upi', reference: 'UPI123' },
+  sendInvite: true, idempotencyKey: key(), ...over,
+});
+
+/** Provision a manager through the real owner flow and the real invite, and
+ *  sign in through the real /auth/login. Returns their token. */
+async function managerOf(w, org, { permissions } = {}) {
+  const email = `mgr${++keySeq}@${org.toLowerCase()}.in`;
+  const created = await w.call('POST', '/manager/staff', { token: owner(org), body: { name: `Manager ${org}`, email, ...(permissions ? { permissions } : {}) } });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const mail = outbox().filter((m) => m.to === email).pop();
+  assert.ok(mail, 'an invite email was produced');
+  const token = decodeURIComponent(/token=([^\s"<]+)/.exec(mail.text)[1]);
+  const accepted = await w.call('POST', '/manager/invites/accept', { body: { token, password: 'correct horse 42' } });
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+  const login = await w.call('POST', '/auth/login', { body: { email, password: 'correct horse 42' } });
+  assert.equal(login.status, 200, JSON.stringify(login.body));
+  assert.equal(login.body.user.role, 'MANAGER');
+  return { token: login.body.token, membershipId: created.body.id, email };
+}
+
+/* ─────────────── authentication & access ─────────────── */
+
+test('access: only the gym owner and its managers get in; everyone else is refused', async (t) => {
+  const w = await world(t);
+  assert.equal((await w.call('GET', '/manager/session')).status, 401);
+  assert.equal((await w.call('GET', '/manager/session', { token: tokenFor({ sub: 'trainer_A', role: 'TRAINER', org: 'A' }) })).status, 403);
+  assert.equal((await w.call('GET', '/manager/session', { token: tokenFor({ sub: 'nobody', role: 'CLIENT', org: 'A' }) })).status, 403);
+  const s = await w.call('GET', '/manager/session', { token: owner('A') });
+  assert.equal(s.status, 200);
+  assert.equal(s.body.role, 'GYM_OWNER');
+  assert.ok(s.body.permissions.includes('staff.manage'));
+  // A token naming the wrong gym for this owner is refused -- the database
+  // must agree the person owns the gym in the claim.
+  assert.equal((await w.call('GET', '/manager/session', { token: tokenFor({ sub: 'owner_A', role: 'GYM_OWNER', org: 'B' }) })).status, 403);
+});
+
+test('managers: provisioned by invite (no temporary password), sign in, default permissions only', async (t) => {
+  const w = await world(t);
+  const m = await managerOf(w, 'A');
+  const s = await w.call('GET', '/manager/session', { token: m.token });
+  assert.equal(s.status, 200);
+  assert.equal(s.body.role, 'MANAGER');
+  assert.equal(s.body.gym.id, 'A');
+  assert.deepEqual([...s.body.permissions].sort(), [...DEFAULT_MANAGER_PERMISSIONS].sort());
+  // The invite link is single-use.
+  const mail = outbox().filter((x) => x.to === m.email).pop();
+  const tok = decodeURIComponent(/token=([^\s"<]+)/.exec(mail.text)[1]);
+  assert.equal((await w.call('POST', '/manager/invites/accept', { body: { token: tok, password: 'another pass 1' } })).status, 422);
+  // Before accepting, nobody could have logged in: the stored hash is unusable.
+  const row = await w.db.q1('SELECT password_hash FROM users WHERE email = ?', [m.email]);
+  assert.ok(row.password_hash.startsWith('$2'));
+  // Public registration as a manager does not exist; managers come only from an owner.
+  assert.equal((await w.call('POST', '/manager/staff', { token: m.token, body: { name: 'X', email: 'x@y.in' } })).status, 403);
+  // Owner-only screens stay owner-only.
+  assert.equal((await w.call('GET', '/manager/staff', { token: m.token })).status, 403);
+  assert.equal((await w.call('PUT', '/manager/settings', { token: m.token, body: { activationPolicy: 'ON_FULL_PAYMENT' } })).status, 403);
+});
+
+test('managers: permissions are enforced on the server, and revocation is immediate', async (t) => {
+  const w = await world(t);
+  const m = await managerOf(w, 'A');
+  const plan = { name: 'Student', price: 900, durationCount: 1, durationUnit: 'month' };
+  assert.equal((await w.call('POST', '/manager/plans', { token: m.token, body: plan })).status, 403, 'no plans.manage by default');
+  assert.equal((await w.call('GET', '/manager/reports', { token: m.token })).status, 403, 'no financial reports by default');
+  // The owner grants plans.manage -- and tries to grant staff.manage, which is stripped.
+  const patched = await w.call('PATCH', `/manager/staff/${m.membershipId}`, { token: owner('A'), body: { permissions: [...DEFAULT_MANAGER_PERMISSIONS, 'plans.manage', 'staff.manage'] } });
+  assert.equal(patched.status, 200);
+  assert.equal((await w.call('POST', '/manager/plans', { token: m.token, body: plan })).status, 201, 'granted takes effect on the next request');
+  assert.equal((await w.call('GET', '/manager/staff', { token: m.token })).status, 403, 'staff.manage was never granted');
+  // Revoke and deactivate.
+  await w.call('PATCH', `/manager/staff/${m.membershipId}`, { token: owner('A'), body: { permissions: ['members.view'] } });
+  assert.equal((await w.call('POST', '/manager/members', { token: m.token, body: registration() })).status, 403);
+  assert.equal((await w.call('POST', `/manager/staff/${m.membershipId}/deactivate`, { token: owner('A') })).status, 200);
+  const after = await w.call('GET', '/manager/session', { token: m.token });
+  assert.equal(after.status, 401, 'a deactivated manager loses their open session at once');
+  assert.equal((await w.call('POST', '/auth/login', { body: { email: m.email, password: 'correct horse 42' } })).status, 403, 'and cannot sign in again');
+  // The owner of gym B cannot touch gym A's manager.
+  assert.equal((await w.call('POST', `/manager/staff/${m.membershipId}/reactivate`, { token: owner('B') })).status, 404);
+  assert.equal((await w.call('POST', `/manager/staff/${m.membershipId}/reactivate`, { token: owner('A') })).status, 200);
+  assert.equal((await w.call('GET', '/manager/session', { token: m.token })).status, 200);
+});
+
+test('managers: a token for another gym is useless without a membership there', async (t) => {
+  const w = await world(t);
+  const m = await managerOf(w, 'A');
+  const sub = jwt.decode(m.token).sub;
+  const forged = tokenFor({ sub, role: 'MANAGER', org: 'B' }); // what a mis-minted or switch-gym token would carry
+  assert.equal((await w.call('GET', '/manager/members', { token: forged })).status, 403);
+});
+
+/* ─────────────── members ─────────────── */
+
+test('registration: paid in full creates member, membership, payment, receipt and invite atomically', async (t) => {
+  const w = await world(t);
+  const body = registration();
+  const res = await w.call('POST', '/manager/members', { token: owner('A'), body: { ...body, price: 1, amount: 1, orgId: 'B' } });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  assert.ok(res.body.receiptNumber, 'a receipt number was issued');
+  assert.equal(res.body.paymentState, 'PAID');
+  assert.equal(res.body.invite.attempted, true);
+  assert.equal(res.body.invite.delivered, false, 'no email provider in tests: honestly reported as not delivered');
+  const sub = await w.db.q1('SELECT * FROM subscriptions WHERE id = ?', [res.body.membershipId]);
+  assert.equal(sub.org_id, 'A', 'the gym comes from the token, never the body');
+  assert.equal(Number(sub.amount), 3000, 'the price comes from the plan, never the body');
+  assert.equal(sub.end_date, membershipEndDate(today, 3, 'month'));
+  assert.equal(sub.lifecycle_status, 'ACTIVE');
+  const user = await w.db.q1('SELECT u.* FROM users u JOIN clients c ON c.user_id = u.id WHERE c.id = ?', [res.body.memberId]);
+  assert.equal(user.role, 'CLIENT');
+  assert.equal(user.org_id, 'A');
+  const gm = await w.db.q1('SELECT * FROM gym_memberships WHERE user_id = ?', [user.id]);
+  assert.equal(gm.role, 'CLIENT', 'linked into the ecosystem like any other member');
+  const pays = await w.db.q('SELECT * FROM payments WHERE subscription_id = ?', [sub.id]);
+  assert.equal(pays.length, 1);
+  assert.equal(pays[0].recorded_by, 'owner_A');
+  const audits = await w.db.q('SELECT action FROM gym_audit_logs WHERE org_id = ? ORDER BY created_at', ['A']);
+  assert.ok(audits.some((a) => a.action === 'member.registered'));
+  assert.ok(audits.some((a) => a.action === 'payment.recorded'));
+  const list = await w.call('GET', '/manager/members', { token: owner('A') });
+  assert.equal(list.body.total, 1);
+  assert.equal(list.body.members[0].status, 'ACTIVE');
+  assert.equal(list.body.members[0].paymentState, 'PAID');
+  // The member can claim the account and sign in to the normal member app.
+  const mail = outbox().filter((x) => x.to === body.email).pop();
+  const tok = decodeURIComponent(/token=([^\s"<]+)/.exec(mail.text)[1]);
+  const preview = await w.call('GET', `/manager/invites/preview?token=${encodeURIComponent(tok)}`);
+  assert.equal(preview.body.gymName, 'Gym A');
+  assert.equal((await w.call('POST', '/manager/invites/accept', { body: { token: tok, password: 'member pass 99' } })).status, 200);
+  const login = await w.call('POST', '/auth/login', { body: { email: body.email, password: 'member pass 99' } });
+  assert.equal(login.status, 200);
+  assert.equal(login.body.user.role, 'CLIENT');
+  assert.equal(login.body.user.orgId, 'A');
+});
+
+test('registration: partial and unpaid are recorded honestly, invalid combinations are refused', async (t) => {
+  const w = await world(t);
+  const partial = await w.call('POST', '/manager/members', { token: owner('A'), body: registration({ discount: 200, payment: { status: 'PARTIAL', amount: 2000, method: 'cash' } }) });
+  assert.equal(partial.status, 201, JSON.stringify(partial.body));
+  const detail = await w.call('GET', `/manager/members/${partial.body.memberId}`, { token: owner('A') });
+  assert.equal(detail.body.current.payable, 2800);
+  assert.equal(detail.body.current.paid, 2000);
+  assert.equal(detail.body.current.outstanding, 800);
+  assert.equal(detail.body.current.paymentState, 'PARTIAL');
+  assert.equal(detail.body.current.status, 'ACTIVE', 'the gym gives credit by default: active with dues');
+
+  const unpaid = await w.call('POST', '/manager/members', { token: owner('A'), body: registration({ payment: { status: 'UNPAID' } }) });
+  assert.equal(unpaid.status, 201);
+  assert.equal((await w.db.q('SELECT * FROM payments WHERE subscription_id = ?', [unpaid.body.membershipId])).length, 0, 'no payment row for money not received');
+  const sub = await w.db.q1('SELECT payment_status FROM subscriptions WHERE id = ?', [unpaid.body.membershipId]);
+  assert.equal(sub.payment_status, 'pending', 'never marked paid just because a plan was chosen');
+
+  for (const [why, over] of [
+    ['unpaid with money', { payment: { status: 'UNPAID', amount: 500, method: 'cash' } }],
+    ['paid in full short', { payment: { status: 'PAID', amount: 2999, method: 'cash' } }],
+    ['discount above price', { discount: 5000, payment: { status: 'UNPAID' } }],
+    ['no method', { payment: { status: 'PAID', amount: 3000 } }],
+    ['future payment date', { payment: { status: 'PAID', amount: 3000, method: 'cash', paidOn: K(2) } }],
+    ['other gym plan', { planId: 'quarterly_B' }],
+    ['bad email', { email: 'not-an-email' }],
+    ['missing name', { name: '' }],
+    ['amount as text', { payment: { status: 'PAID', amount: '3000', method: 'cash' } }],
+  ]) {
+    const r = await w.call('POST', '/manager/members', { token: owner('A'), body: registration(over) });
+    assert.ok([400, 422].includes(r.status), `${why}: expected a validation error, got ${r.status}`);
+  }
+  assert.equal((await w.call('GET', '/manager/members', { token: owner('A') })).body.total, 2, 'nothing half-created by the refusals');
+});
+
+test('registration: duplicates are prevented (email, retried submit, phone) without leaking other gyms', async (t) => {
+  const w = await world(t);
+  const body = registration();
+  const first = await w.call('POST', '/manager/members', { token: owner('A'), body });
+  assert.equal(first.status, 201);
+  const replay = await w.call('POST', '/manager/members', { token: owner('A'), body });
+  assert.equal(replay.status, 200, 'a retried submit with the same key returns the first result');
+  assert.equal(replay.body.memberId, first.body.memberId);
+  assert.equal((await w.db.q('SELECT id FROM payments WHERE org_id = ?', ['A'])).length, 1, 'and books the money once');
+  const sameEmail = await w.call('POST', '/manager/members', { token: owner('A'), body: { ...registration(), email: body.email } });
+  assert.equal(sameEmail.status, 409);
+  assert.equal(sameEmail.body.code, 'member_exists');
+  assert.equal(sameEmail.body.memberId, first.body.memberId);
+  // Gym B registering gym A's member: refused, and told nothing about gym A.
+  const crossGym = await w.call('POST', '/manager/members', { token: owner('B'), body: { ...registration({ planId: 'quarterly_B' }), email: body.email } });
+  assert.equal(crossGym.status, 409);
+  assert.equal(crossGym.body.code, 'email_in_use');
+  assert.ok(!JSON.stringify(crossGym.body).includes('Gym A'));
+  // An independent Barbell account is not attached by the desk.
+  await w.db.run(`INSERT INTO users (id, org_id, email, password_hash, role, name, active, created_at) VALUES ('indie', NULL, 'indie@example.com', 'x', 'CLIENT', 'Indie', 1, ?)`, [new Date().toISOString()]);
+  const indie = await w.call('POST', '/manager/members', { token: owner('A'), body: { ...registration(), email: 'indie@example.com' } });
+  assert.equal(indie.status, 409);
+  assert.equal(indie.body.code, 'existing_account');
+  assert.equal((await w.db.q1(`SELECT org_id FROM users WHERE id = 'indie'`)).org_id, null, 'their account was left alone');
+  // Same phone: warned, then allowed when confirmed (families share numbers).
+  const phoneDupe = await w.call('POST', '/manager/members', { token: owner('A'), body: registration({ phone: body.phone }) });
+  assert.equal(phoneDupe.status, 409);
+  assert.equal(phoneDupe.body.code, 'phone_duplicate');
+  assert.equal((await w.call('POST', '/manager/members', { token: owner('A'), body: registration({ phone: body.phone, confirmDuplicatePhone: true }) })).status, 201);
+});
+
+test('directory: search, filters, sorting and pagination', async (t) => {
+  const w = await world(t);
+  const mk = (over) => w.call('POST', '/manager/members', { token: owner('A'), body: registration(over) });
+  await mk({ name: 'Aarav Mehta', planId: 'monthly_A', payment: { status: 'PAID', amount: 1200, method: 'cash' } });
+  await mk({ name: 'Zoya Khan', payment: { status: 'UNPAID' } });
+  await mk({ name: 'Kabir Rao', startDate: K(-200), planId: 'monthly_A', payment: { status: 'PAID', amount: 1200, method: 'cash', paidOn: K(-200) } }); // long expired
+  for (let i = 0; i < 4; i += 1) await mk({ name: `Bulk ${i}` });
+  const get = (qs) => w.call('GET', `/manager/members?${qs}`, { token: owner('A') }).then((r) => r.body);
+  assert.equal((await get('q=zoya')).total, 1);
+  assert.equal((await get('q=MEHTA')).members[0].name, 'Aarav Mehta');
+  assert.equal((await get('status=EXPIRED')).members[0].name, 'Kabir Rao');
+  assert.equal((await get('payment=UNPAID')).members[0].name, 'Zoya Khan');
+  assert.equal((await get('plan=monthly_A')).total, 2);
+  assert.equal((await get('sort=name&dir=asc')).members[0].name, 'Aarav Mehta');
+  const p1 = await get('pageSize=3&page=1&sort=name&dir=asc');
+  const p3 = await get('pageSize=3&page=3&sort=name&dir=asc');
+  assert.equal(p1.pages, 3);
+  assert.equal(p1.members.length, 3);
+  assert.equal(p3.members.length, 1);
+  assert.equal((await get(`from=${K(1)}`)).total, 0, 'registration-date filter');
+});
+
+test('member edit: details change with an audit trail; a claimed email belongs to the member', async (t) => {
+  const w = await world(t);
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
+  const id = reg.body.memberId;
+  const ok = await w.call('PATCH', `/manager/members/${id}`, { token: owner('A'), body: { address: '12 MG Road', emergencyContactName: 'Mom', email: 'new.address@example.com' } });
+  assert.equal(ok.status, 200);
+  const d = await w.call('GET', `/manager/members/${id}`, { token: owner('A') });
+  assert.equal(d.body.member.address, '12 MG Road');
+  assert.equal(d.body.member.email, 'new.address@example.com');
+  assert.equal(d.body.member.account.invite.status, 'REVOKED', 'the link sent to the old address stops working');
+  await w.db.run(`UPDATE users SET email_verified = 1 WHERE email = 'new.address@example.com'`);
+  assert.equal((await w.call('PATCH', `/manager/members/${id}`, { token: owner('A'), body: { email: 'other@example.com' } })).status, 409);
+  const audit = await w.db.q1(`SELECT * FROM gym_audit_logs WHERE action = 'member.updated'`);
+  assert.ok(JSON.parse(audit.before_json).address === null && JSON.parse(audit.after_json).address === '12 MG Road');
+});
+
+test('deactivation keeps history and ends the member\'s sessions', async (t) => {
+  const w = await world(t);
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
+  const m = await managerOf(w, 'A');
+  assert.equal((await w.call('POST', `/manager/members/${reg.body.memberId}/deactivate`, { token: m.token, body: { reason: 'Moved away' } })).status, 403, 'not a default manager permission');
+  assert.equal((await w.call('POST', `/manager/members/${reg.body.memberId}/deactivate`, { token: owner('A'), body: { reason: 'Moved away' } })).status, 200);
+  const d = await w.call('GET', `/manager/members/${reg.body.memberId}`, { token: owner('A') });
+  assert.equal(d.body.member.status, 'DEACTIVATED');
+  assert.equal(d.body.memberships.length, 1, 'membership history kept');
+  assert.equal(d.body.payments.length, 1, 'payment history kept');
+  const renew = await w.call('POST', `/manager/members/${reg.body.memberId}/memberships`, { token: owner('A'), body: { planId: 'monthly_A', kind: 'RENEWAL', payment: { status: 'UNPAID' }, idempotencyKey: key() } });
+  assert.equal(renew.status, 422);
+});
+
+/* ─────────────── memberships ─────────────── */
+
+test('renewal: starts the day after the current one ends; overlaps are refused; expired renews from today', async (t) => {
+  const w = await world(t);
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration({ planId: 'monthly_A', payment: { status: 'PAID', amount: 1200, method: 'cash' } }) });
+  const id = reg.body.memberId;
+  const end = membershipEndDate(today, 1, 'month');
+  const q = await w.call('POST', `/manager/members/${id}/memberships/quote`, { token: owner('A'), body: { planId: 'quarterly_A', kind: 'RENEWAL' } });
+  assert.equal(q.body.startDate, shiftDayKey(end, 1));
+  const overlap = await w.call('POST', `/manager/members/${id}/memberships`, { token: owner('A'), body: { planId: 'quarterly_A', kind: 'RENEWAL', startDate: end, payment: { status: 'UNPAID' }, idempotencyKey: key() } });
+  assert.equal(overlap.status, 422);
+  const renew = await w.call('POST', `/manager/members/${id}/memberships`, { token: owner('A'), body: { planId: 'quarterly_A', kind: 'RENEWAL', payment: { status: 'PARTIAL', amount: 1000, method: 'upi' }, idempotencyKey: key() } });
+  assert.equal(renew.status, 201, JSON.stringify(renew.body));
+  const d = await w.call('GET', `/manager/members/${id}`, { token: owner('A') });
+  assert.equal(d.body.memberships.length, 2);
+  assert.equal(d.body.current.planName, 'Monthly', 'the current one is still the one covering today');
+  assert.equal(d.body.memberships.find((v) => v.kind === 'RENEWAL').status, 'UPCOMING');
+  assert.equal(d.body.outstanding, 2000);
+  // An expired member renews from today.
+  const old = await w.call('POST', '/manager/members', { token: owner('A'), body: registration({ planId: 'monthly_A', startDate: K(-90), payment: { status: 'PAID', amount: 1200, method: 'cash', paidOn: K(-90) } }) });
+  assert.equal((await w.call('GET', `/manager/members/${old.body.memberId}`, { token: owner('A') })).body.current.status, 'EXPIRED');
+  const q2 = await w.call('POST', `/manager/members/${old.body.memberId}/memberships/quote`, { token: owner('A'), body: { planId: 'monthly_A', kind: 'RENEWAL' } });
+  assert.equal(q2.body.startDate, today);
+});
+
+test('plan change: the old membership is cancelled with history, a credit is suggested from what was paid', async (t) => {
+  const w = await world(t);
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration({ planId: 'quarterly_A' }) });
+  const id = reg.body.memberId;
+  const q = await w.call('POST', `/manager/members/${id}/memberships/quote`, { token: owner('A'), body: { planId: 'annual_A', kind: 'UPGRADE' } });
+  assert.equal(q.status, 200);
+  assert.ok(q.body.suggestedCredit > 2900 && q.body.suggestedCredit <= 3000, `credit ${q.body.suggestedCredit} ~ almost all of the 3000 paid`);
+  const up = await w.call('POST', `/manager/members/${id}/memberships`, { token: owner('A'), body: { planId: 'annual_A', kind: 'UPGRADE', discount: q.body.suggestedCredit, payment: { status: 'UNPAID' }, idempotencyKey: key() } });
+  assert.equal(up.status, 201, JSON.stringify(up.body));
+  const d = await w.call('GET', `/manager/members/${id}`, { token: owner('A') });
+  assert.equal(d.body.current.planName, 'Annual');
+  assert.equal(d.body.memberships.find((v) => v.planName === 'Quarterly').status, 'CANCELLED');
+  assert.ok(d.body.statusHistory.some((h) => h.to === 'CANCELLED' && /Changed to Annual/.test(h.reason)));
+  assert.equal((await w.call('POST', `/manager/members/${id}/memberships`, { token: owner('A'), body: { planId: 'monthly_A', kind: 'NEW', payment: { status: 'UNPAID' }, idempotencyKey: key() } })).status, 422, 'a second concurrent membership is refused');
+});
+
+test('lifecycle: extend, freeze/unfreeze, cancel, and invalid jumps refused', async (t) => {
+  const w = await world(t);
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
+  const sid = reg.body.membershipId;
+  const before = await w.db.q1('SELECT end_date FROM subscriptions WHERE id = ?', [sid]);
+  const ext = await w.call('POST', `/manager/memberships/${sid}/extend`, { token: owner('A'), body: { days: 7, reason: 'Gym closed for repairs' } });
+  assert.equal(ext.body.endDate, shiftDayKey(before.end_date, 7));
+  assert.equal((await w.call('POST', `/manager/memberships/${sid}/unfreeze`, { token: owner('A') })).status, 422, 'not frozen');
+  assert.equal((await w.call('POST', `/manager/memberships/${sid}/freeze`, { token: owner('A'), body: { reason: 'Travelling' } })).status, 200);
+  assert.equal((await w.db.q1('SELECT lifecycle_status FROM subscriptions WHERE id = ?', [sid])).lifecycle_status, 'PAUSED');
+  await w.db.run('UPDATE subscriptions SET paused_at = ? WHERE id = ?', [K(-5), sid]); // frozen five days ago
+  const unf = await w.call('POST', `/manager/memberships/${sid}/unfreeze`, { token: owner('A') });
+  assert.equal(unf.body.daysAdded, 5, 'frozen days are given back');
+  assert.equal((await w.call('POST', `/manager/memberships/${sid}/cancel`, { token: owner('A'), body: { reason: 'Requested by member' } })).status, 200);
+  assert.equal((await w.call('POST', `/manager/memberships/${sid}/freeze`, { token: owner('A'), body: { reason: 'x y z' } })).status, 422, 'cancelled is terminal');
+  assert.equal((await w.call('POST', `/manager/memberships/${sid}/payments`, { token: owner('A'), body: { amount: 10, method: 'cash', idempotencyKey: key() } })).status, 422);
+  const hist = await w.db.q('SELECT new_status FROM membership_status_history WHERE subscription_id = ? ORDER BY created_at', [sid]);
+  assert.deepEqual(hist.map((h) => h.new_status), ['ACTIVE', 'PAUSED', 'ACTIVE', 'CANCELLED']);
+});
+
+test('activation policy: pay-first gyms hold an unpaid membership until it is paid', async (t) => {
+  const w = await world(t);
+  assert.equal((await w.call('PUT', '/manager/settings', { token: owner('A'), body: { activationPolicy: 'ON_FULL_PAYMENT' } })).status, 200);
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration({ payment: { status: 'PARTIAL', amount: 1000, method: 'cash' } }) });
+  assert.equal(reg.body.lifecycle, 'PENDING_PAYMENT');
+  const list = await w.call('GET', '/manager/members?status=PENDING_PAYMENT', { token: owner('A') });
+  assert.equal(list.body.total, 1);
+  const pay = await w.call('POST', `/manager/memberships/${reg.body.membershipId}/payments`, { token: owner('A'), body: { amount: 2000, method: 'upi', idempotencyKey: key() } });
+  assert.equal(pay.status, 201);
+  assert.equal(pay.body.activated, true);
+  assert.equal(pay.body.paymentState, 'PAID');
+  assert.equal((await w.db.q1('SELECT lifecycle_status, status FROM subscriptions WHERE id = ?', [reg.body.membershipId])).lifecycle_status, 'ACTIVE');
+});
+
+/* ─────────────── payments ─────────────── */
+
+test('payments: multiple payments settle the balance; overpaying, zero and duplicates are refused', async (t) => {
+  const w = await world(t);
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration({ payment: { status: 'UNPAID' } }) });
+  const sid = reg.body.membershipId;
+  const pay = (amount, k = key()) => w.call('POST', `/manager/memberships/${sid}/payments`, { token: owner('A'), body: { amount, method: 'cash', idempotencyKey: k } });
+  assert.equal((await pay(0)).status, 422);
+  assert.equal((await pay(-5)).status, 422);
+  assert.equal((await pay(3000.01)).status, 422, 'more than is owed');
+  const k1 = key();
+  const p1 = await pay(1000, k1);
+  assert.equal(p1.status, 201);
+  assert.equal(p1.body.outstanding, 2000);
+  assert.equal(p1.body.paymentState, 'PARTIAL');
+  assert.ok(p1.body.receiptNumber);
+  const again = await pay(1000, k1);
+  assert.equal(again.status, 200, 'same key: the same payment, not a second');
+  assert.equal(again.body.paymentId, p1.body.paymentId);
+  assert.equal((await pay(1000)).status, 409, 'same amount seconds later from a second tab: stopped');
+  await w.db.run(`UPDATE payments SET created_at = ? WHERE id = ?`, [new Date(Date.now() - 120_000).toISOString(), p1.body.paymentId]);
+  const p2 = await pay(2000);
+  assert.equal(p2.status, 201);
+  assert.equal(p2.body.paymentState, 'PAID');
+  assert.equal((await pay(1)).status, 422, 'nothing left to pay');
+  const d = await w.call('GET', `/manager/members/${reg.body.memberId}`, { token: owner('A') });
+  assert.equal(d.body.payments.length, 2);
+  assert.ok(d.body.payments.every((p) => p.manual && p.recordedBy === 'Owner A'));
+  assert.equal(d.body.current.outstanding, 0);
+});
+
+test('adjustments: refunds and corrections are audited, bounded, and owner-controlled', async (t) => {
+  const w = await world(t);
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
+  const d = await w.call('GET', `/manager/members/${reg.body.memberId}`, { token: owner('A') });
+  const payId = d.body.payments[0].id;
+  const m = await managerOf(w, 'A');
+  const refund = (token, amount, over = {}) => w.call('POST', `/manager/payments/${payId}/adjust`, { token, body: { kind: 'REFUND', amount, reason: 'Member relocated', idempotencyKey: key(), ...over } });
+  assert.equal((await refund(m.token, 500)).status, 403, 'managers cannot refund unless granted');
+  assert.equal((await refund(owner('A'), 3001)).status, 422, 'cannot refund more than was paid');
+  assert.equal((await refund(owner('A'), 500, { reason: 'no' })).status, 422, 'a reason is required');
+  const ok = await refund(owner('A'), 500);
+  assert.equal(ok.status, 201);
+  assert.equal(ok.body.paymentState, 'PARTIAL');
+  const after = await w.call('GET', `/manager/members/${reg.body.memberId}`, { token: owner('A') });
+  assert.equal(after.body.current.paid, 2500);
+  assert.equal(after.body.adjustments[0].amount, -500);
+  const pay = await w.db.q1('SELECT amount FROM payments WHERE id = ?', [payId]);
+  assert.equal(Number(pay.amount), 3000, 'the original payment row is never edited');
+  assert.equal((await refund(owner('B'), 100)).status, 404, 'another gym cannot reach it');
+  assert.ok(await w.db.q1(`SELECT id FROM gym_audit_logs WHERE action = 'payment.refunded'`));
+});
+
+test('receipts: a printable PDF for permitted staff, 404 across gyms', async (t) => {
+  const w = await world(t);
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration({ discount: 200, payment: { status: 'PARTIAL', amount: 2000, method: 'upi', reference: 'UTR-77' } }) });
+  const pays = await w.db.q('SELECT id FROM payments WHERE subscription_id = ?', [reg.body.membershipId]);
+  const pdf = await w.call('GET', `/manager/payments/${pays[0].id}/receipt`, { token: owner('A') });
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+  assert.equal(pdf.body.subarray(0, 4).toString(), '%PDF');
+  assert.equal((await w.call('GET', `/manager/payments/${pays[0].id}/receipt`, { token: owner('B') })).status, 404);
+  const noReceipts = await managerOf(w, 'A', { permissions: ['members.view'] });
+  assert.equal((await w.call('GET', `/manager/payments/${pays[0].id}/receipt`, { token: noReceipts.token })).status, 403);
+});
+
+/* ─────────────── cross-tenant ─────────────── */
+
+test('tenant isolation: gym A\'s manager cannot see or touch anything of gym B', async (t) => {
+  const w = await world(t);
+  const b = await w.call('POST', '/manager/members', { token: owner('B'), body: registration({ planId: 'quarterly_B' }) });
+  const bPay = (await w.db.q1('SELECT id FROM payments WHERE org_id = ?', ['B'])).id;
+  const m = await managerOf(w, 'A', { permissions: [...DEFAULT_MANAGER_PERMISSIONS, 'payments.adjust', 'plans.manage', 'members.deactivate', 'reports.financial'] });
+  const tries = [
+    ['GET', `/manager/members/${b.body.memberId}`],
+    ['PATCH', `/manager/members/${b.body.memberId}`, { name: 'Hacked' }],
+    ['POST', `/manager/members/${b.body.memberId}/notes`, { body: 'x' }],
+    ['POST', `/manager/members/${b.body.memberId}/deactivate`, { reason: 'because' }],
+    ['POST', `/manager/members/${b.body.memberId}/memberships`, { planId: 'monthly_A', kind: 'RENEWAL', payment: { status: 'UNPAID' }, idempotencyKey: key() }],
+    ['POST', `/manager/memberships/${b.body.membershipId}/payments`, { amount: 1, method: 'cash', idempotencyKey: key() }],
+    ['POST', `/manager/memberships/${b.body.membershipId}/extend`, { days: 30, reason: 'free month' }],
+    ['POST', `/manager/memberships/${b.body.membershipId}/cancel`, { reason: 'sabotage' }],
+    ['POST', `/manager/payments/${bPay}/adjust`, { kind: 'REFUND', amount: 1, reason: 'stealing', idempotencyKey: key() }],
+    ['GET', `/manager/payments/${bPay}/receipt`],
+    ['PATCH', '/manager/plans/quarterly_B', { price: 1 }],
+    ['POST', '/manager/plans/quarterly_B/archive'],
+    ['POST', `/manager/members/${b.body.memberId}/photo`, { image: 'data:image/png;base64,iVBORw0KGgo=' }],
+    ['DELETE', `/manager/members/${b.body.memberId}/photo`],
+  ];
+  for (const [method, path, body] of tries) {
+    const r = await w.call(method, path, { token: m.token, body });
+    assert.ok([404, 422].includes(r.status), `${method} ${path} -> ${r.status} (must not succeed or reveal)`);
+  }
+  const list = await w.call('GET', '/manager/members', { token: m.token });
+  assert.equal(list.body.total, 0);
+  const pays = await w.call('GET', '/manager/payments', { token: m.token });
+  assert.equal(pays.body.total, 0);
+  const rep = await w.call('GET', '/manager/reports', { token: m.token });
+  assert.equal(rep.body.finance.collected, 0);
+  // And gym B's data is untouched.
+  const bSub = await w.db.q1('SELECT * FROM subscriptions WHERE id = ?', [b.body.membershipId]);
+  assert.equal(bSub.lifecycle_status, 'ACTIVE');
+  assert.equal((await w.db.q1('SELECT name FROM users u JOIN clients c ON c.user_id = u.id WHERE c.id = ?', [b.body.memberId])).name, 'Riya Sharma');
+  assert.equal(Number((await w.db.q1(`SELECT amount FROM packages WHERE id = 'quarterly_B'`)).amount), 3000);
+});
+
+/* ─────────────── dashboard, reports, exports ─────────────── */
+
+test('dashboard and reports come from the database; financials need permission', async (t) => {
+  const w = await world(t);
+  const mk = (over) => w.call('POST', '/manager/members', { token: owner('A'), body: registration(over) });
+  await mk({ payment: { status: 'PAID', amount: 3000, method: 'upi' } });
+  await mk({ discount: 200, payment: { status: 'PARTIAL', amount: 2000, method: 'cash' } });
+  await mk({ payment: { status: 'UNPAID' } });
+  await mk({ planId: 'monthly_A', startDate: K(-60), payment: { status: 'PAID', amount: 1200, method: 'cash', paidOn: K(-60) } }); // expired
+  await w.call('POST', '/manager/members', { token: owner('B'), body: registration({ planId: 'annual_B', payment: { status: 'PAID', amount: 10000, method: 'card' } }) });
+
+  const dash = await w.call('GET', `/manager/dashboard?from=${K(-90)}&to=${today}`, { token: owner('A') });
+  assert.equal(dash.status, 200);
+  assert.equal(dash.body.membership.total, 4);
+  assert.equal(dash.body.membership.active, 3);
+  assert.equal(dash.body.membership.expired, 1);
+  assert.equal(dash.body.finance.pendingAmount, 3800, '800 partial + 3000 unpaid');
+  assert.equal(dash.body.finance.partiallyPaid, 1);
+  assert.equal(dash.body.finance.totalCollected, 6200, 'gym B\'s 10000 is not here');
+  const methods = Object.fromEntries(dash.body.finance.byMethod.map((x) => [x.key, x.amount]));
+  assert.equal(methods.upi, 3000);
+  assert.equal(methods.cash, 3200);
+
+  const m = await managerOf(w, 'A');
+  const mDash = await w.call('GET', '/manager/dashboard', { token: m.token });
+  assert.equal(mDash.status, 200);
+  assert.equal(mDash.body.finance, undefined, 'no financial overview without reports.financial');
+
+  const rep = await w.call('GET', `/manager/reports?from=${K(-90)}&to=${today}`, { token: owner('A') });
+  assert.equal(rep.body.finance.collected, 6200);
+  assert.equal(rep.body.members.newRegistrations, 4);
+  assert.equal(rep.body.members.expirations, 1);
+  assert.equal(rep.body.members.renewalRate, 0);
+
+  await mk({ name: '=HYPERLINK("http://evil")', payment: { status: 'UNPAID' } });
+  const csv = await w.call('GET', '/manager/reports/export/members.csv', { token: owner('A') });
+  assert.equal(csv.status, 200);
+  const text = csv.body.toString('utf8');
+  assert.ok(text.includes(`"'=HYPERLINK(""http://evil"")"`), 'a formula is neutralised, not executed');
+  assert.ok(!text.includes('Gym B'));
+});
+
+/* ─────────────── PostgreSQL row-level security ─────────────── */
+
+test('RLS: inside a gym-scoped transaction the database itself hides other gyms\' rows', { skip: !PG_URL && 'set TEST_DATABASE_URL to run against PostgreSQL' }, async (t) => {
+  const { db, admin } = await pgPoolDb({ t });
+  await applyManagerPortalPg((s) => admin.query(s));
+  await admin.query(`ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS address TEXT, ADD COLUMN IF NOT EXISTS city TEXT, ADD COLUMN IF NOT EXISTS contact_phone TEXT`);
+  await admin.query(`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS is_demo INTEGER NOT NULL DEFAULT 0`);
+  // RLS applies to the table owner too (FORCE), so seed with it unset.
+  await seedGym(db, 'A');
+  await seedGym(db, 'B');
+  const ts = new Date().toISOString();
+  for (const org of ['A', 'B']) {
+    await db.run(`INSERT INTO users (id, org_id, email, password_hash, role, name, active, created_at) VALUES (?, ?, ?, 'x', 'CLIENT', 'M', 1, ?)`, [`u_${org}`, org, `m@${org}.in`, ts]);
+    await db.run(`INSERT INTO clients (id, user_id, org_id, created_at) VALUES (?, ?, ?, ?)`, [`c_${org}`, `u_${org}`, org, ts]);
+    await db.run(`INSERT INTO gym_audit_logs (id, org_id, action, created_at) VALUES (?, ?, 'x', ?)`, [`g_${org}`, org, ts]);
+    await db.run(`INSERT INTO member_notes (id, org_id, client_id, body, created_at) VALUES (?, ?, ?, 'n', ?)`, [`n_${org}`, org, `c_${org}`, ts]);
+    await db.run(`INSERT INTO payment_adjustments (id, org_id, client_id, kind, amount, reason, created_by, created_at) VALUES (?, ?, ?, 'CORRECTION', 1, 'r', ?, ?)`, [`a_${org}`, org, `c_${org}`, `owner_${org}`, ts]);
+  }
+  for (const table of ['gym_audit_logs', 'member_notes', 'payment_adjustments', 'clients', 'packages']) {
+    // A query with NO org filter at all -- the miswritten query RLS exists for.
+    const seen = await db.tx((tx) => tx.q(`SELECT org_id FROM ${table}`), { orgId: 'A' });
+    assert.ok(seen.length > 0, `${table}: gym A sees its own rows`);
+    assert.ok(seen.every((r) => r.org_id === 'A'), `${table}: gym B's rows are invisible inside gym A's transaction`);
+  }
+  await assert.rejects(
+    db.tx((tx) => tx.run(`INSERT INTO member_notes (id, org_id, client_id, body, created_at) VALUES ('evil', 'B', 'c_B', 'x', ?)`, [ts]), { orgId: 'A' }),
+    /row-level security/i, 'cannot write into another gym from gym A\'s transaction');
+  // And the real routes run on this database too.
+  const w = await world(t, { dbOverride: db });
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
+  assert.equal(reg.status, 201, JSON.stringify(reg.body));
+  assert.equal((await w.call('GET', '/manager/members', { token: owner('B') })).body.total, 1, 'gym B sees only its own seeded member');
+});
+
+test('member photo: set and removed at the desk, shared with the member’s own profile photo', async (t) => {
+  const w = await world(t);
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
+  const id = reg.body.memberId;
+  const png = 'data:image/png;base64,' + Buffer.alloc(64, 7).toString('base64');
+  assert.equal((await w.call('POST', `/manager/members/${id}/photo`, { token: owner('A'), body: { image: 'data:text/html;base64,PGI+' } })).status, 422, 'only images');
+  assert.equal((await w.call('POST', `/manager/members/${id}/photo`, { token: owner('A'), body: { image: png } })).status, 200);
+  const d = await w.call('GET', `/manager/members/${id}`, { token: owner('A') });
+  assert.equal(d.body.member.photo, png);
+  const u = await w.db.q1('SELECT u.avatar FROM users u JOIN clients c ON c.user_id = u.id WHERE c.id = ?', [id]);
+  assert.equal(u.avatar, png, 'one photo: the same column the member app reads');
+  const viewer = await managerOf(w, 'A', { permissions: ['members.view'] });
+  assert.equal((await w.call('DELETE', `/manager/members/${id}/photo`, { token: viewer.token })).status, 403);
+  assert.equal((await w.call('DELETE', `/manager/members/${id}/photo`, { token: owner('A') })).status, 200);
+  assert.equal((await w.call('GET', `/manager/members/${id}`, { token: owner('A') })).body.member.photo, null);
+});

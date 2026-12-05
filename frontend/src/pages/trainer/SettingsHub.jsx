@@ -101,6 +101,8 @@ export default function SettingsHub() {
           value={brand?.primary ? '' : 'Barbell look'} />
         <Row to="/app/trainer/enterprise/qr" icon="qr" tint={TINT.graphite} title="Join QR codes"
           sub="New members and trainers scan one to join" />
+        <Row to="/manager" icon="users" tint={TINT.blue} title="Manager Portal"
+          sub="Front desk: register members, take payments, receipts; add managers" />
       </Group>
 
       <Group title="Money">

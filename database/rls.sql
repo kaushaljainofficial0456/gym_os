@@ -772,3 +772,36 @@ BEGIN
     OR session_id IN (SELECT id FROM demo_sessions WHERE demo_org_id = current_setting('app.org_id', true))
   );
 END $$;
+
+
+-- ============================================================
+-- MANAGER PORTAL (backend/src/routes/manager.js). On PostgreSQL every
+-- manager-portal query runs inside db.tx() with the caller's org (see
+-- routes/manager.js's scoped()), so for these routes RLS is a real second
+-- line under the WHERE org_id = ? every query also carries -- not only for
+-- multi-row writes. account_invites is read with no org context when a
+-- person accepts an invite (they are not signed in yet), where the policy
+-- leaves it visible exactly like every other table here.
+-- ============================================================
+ALTER TABLE payment_adjustments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payment_adjustments FORCE ROW LEVEL SECURITY;
+ALTER TABLE gym_audit_logs      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gym_audit_logs      FORCE ROW LEVEL SECURITY;
+ALTER TABLE account_invites     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE account_invites     FORCE ROW LEVEL SECURITY;
+ALTER TABLE member_notes        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE member_notes        FORCE ROW LEVEL SECURITY;
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['payment_adjustments','gym_audit_logs','account_invites','member_notes'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (
+      NULLIF(current_setting(''app.org_id'', true), '''') IS NULL
+      OR org_id = current_setting(''app.org_id'', true)
+    ) WITH CHECK (
+      NULLIF(current_setting(''app.org_id'', true), '''') IS NULL
+      OR org_id = current_setting(''app.org_id'', true)
+    )', t);
+  END LOOP;
+END $$;
