@@ -24,8 +24,9 @@ import { api } from '../api.js';
 import { PasswordInput } from '../components/UI.jsx';
 import { useAuthStage } from '../components/auth/AuthLayout.jsx';
 import { AuthTitle, Cta, ErrorNote, Field } from '../components/auth/authKit.jsx';
+import { PASSWORD_MIN_LENGTH } from '../passwordPolicy.js';
 
-const MIN_LENGTH = 6;   // matches the server's own z.string().min(6)
+const MIN_LENGTH = PASSWORD_MIN_LENGTH;   // matches the server's newPasswordSchema()
 const HEADLINE = [{ text: 'Back in' }, { text: 'a minute.', accent: true }];
 
 function Badge() {

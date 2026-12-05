@@ -75,7 +75,7 @@ test('registration issues a verification email whose token actually verifies the
   const api = await startApp(db);
   t.after(() => api.close());
 
-  const reg = await api.call('POST', '/api/auth/register-trainer', { name: 'New Trainer', email: 'newtrainer@x.in', password: 'password123' });
+  const reg = await api.call('POST', '/api/auth/register-trainer', { name: 'New Trainer', email: 'newtrainer@x.in', password: 'trainer-pass-123' });
   assert.equal(reg.status, 201);
   await flush();
 
@@ -153,7 +153,7 @@ test('resend-verification: requires auth, resends for an unverified account, no-
   const noAuth = await api.call('POST', '/api/auth/resend-verification');
   assert.equal(noAuth.status, 401);
 
-  const reg = await api.call('POST', '/api/auth/register-trainer', { name: 'T', email: 't@x.in', password: 'password123' });
+  const reg = await api.call('POST', '/api/auth/register-trainer', { name: 'T', email: 't@x.in', password: 'trainer-pass-123' });
   await flush();
   _resetMockEmailStateForTests(); // clear the registration's own verification email
 
@@ -279,7 +279,7 @@ test('change-password: a wrong current password is 403, never 401 -- the app sig
   const db = await memDb();
   const api = await startApp(db);
   t.after(() => api.close());
-  const reg = await api.call('POST', '/api/auth/register-trainer', { name: 'Typo Trainer', email: 'typo@x.in', password: 'password123' });
+  const reg = await api.call('POST', '/api/auth/register-trainer', { name: 'Typo Trainer', email: 'typo@x.in', password: 'trainer-pass-123' });
   assert.equal(reg.status, 201);
 
   const res = await api.call('POST', '/api/auth/change-password', { current_password: 'not-my-password', new_password: 'password456' }, reg.json.token);

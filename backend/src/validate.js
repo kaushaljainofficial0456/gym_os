@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { newPasswordSchema } from './passwordPolicy.js';
 
 // Validate req.body against a Zod schema. On failure returns 422 with readable errors.
 export function validate(schema) {
@@ -32,7 +33,7 @@ export const schemas = {
   clientCreate: z.object({
     name: z.string().min(1).max(80),
     email: z.string().email(),
-    password: z.string().min(6),
+    password: newPasswordSchema(),
     age: z.number().int().min(10).max(100).optional(),
     height_cm: z.number().min(100).max(250).optional(),
     sex: z.enum(['M', 'F', 'OTHER']).optional(),

@@ -5,6 +5,7 @@ import { PasswordInput } from '../components/UI.jsx';
 import { useAuthStage } from '../components/auth/AuthLayout.jsx';
 import { AuthTitle, Cta, Divider, ErrorNote, Field, GoogleButton, Steps, googleAvailable } from '../components/auth/authKit.jsx';
 import { afterTerms } from '../afterTerms.js';
+import { PASSWORD_HINT, PASSWORD_MIN_LENGTH } from '../passwordPolicy.js';
 
 const HEADLINE = [{ text: 'Run your gym.' }, { text: 'Not spreadsheets.', accent: true }];
 
@@ -94,7 +95,7 @@ export default function SetupOrg() {
             </Field>
             <Field id="setup-password" label="Password">
               <PasswordInput id="setup-password" className="auth-input" autoComplete="new-password" value={password}
-                onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" required minLength={6} />
+                onChange={(e) => setPassword(e.target.value)} placeholder={PASSWORD_HINT} required minLength={PASSWORD_MIN_LENGTH} />
             </Field>
             <ErrorNote>{err}</ErrorNote>
             <Cta busy={busy}>Create gym</Cta>

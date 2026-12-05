@@ -6,6 +6,7 @@ import { useAuth } from '../../auth.jsx';
 import { useFetch, GOAL_LABEL, STATUS_META, kg1 } from '../../utils.js';
 import { Card, ErrorState, Modal, StatusChip, PageSkeleton, Avatar } from '../../components/UI.jsx';
 import Select from '../../components/Select.jsx';
+import { PASSWORD_MIN_LENGTH } from '../../passwordPolicy.js';
 
 // "24 Oct" from an ISO date; anything that is not one is shown as it is.
 const shortDay = (v) => {
@@ -365,8 +366,8 @@ function CreateClient({ open, onClose, onDone }) {
           <input className="input" type="email" placeholder="Email (login)" value={form.email} onChange={set('email')} required autoComplete="off" />
         </label>
         <label className="block"><span className="field-label block mb-1.5">Temporary password</span>
-          <input className="input" type="password" placeholder="Password (min 6 chars)" value={form.password} onChange={set('password')} required minLength={6} autoComplete="new-password" />
-          <span className="block text-[13px] mt-1.5" style={{ color: 'var(--mute)' }}>At least 6 characters. They can change it in Settings.</span>
+          <input className="input" type="password" placeholder={`Password (min ${PASSWORD_MIN_LENGTH} chars)`} value={form.password} onChange={set('password')} required minLength={PASSWORD_MIN_LENGTH} autoComplete="new-password" />
+          <span className="block text-[13px] mt-1.5" style={{ color: 'var(--mute)' }}>At least {PASSWORD_MIN_LENGTH} characters, not a common one like 12345678. They can change it in Settings.</span>
         </label>
         <div className="grid grid-cols-2 gap-3">
           <label className="block"><span className="field-label block mb-1.5">Age</span>

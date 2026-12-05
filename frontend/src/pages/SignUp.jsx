@@ -8,6 +8,7 @@ import { announceArrival } from '../components/ArrivalHost.jsx';
 import { PasswordInput } from '../components/UI.jsx';
 import { useAuthStage } from '../components/auth/AuthLayout.jsx';
 import { AuthTitle, Cta, ErrorNote, Field } from '../components/auth/authKit.jsx';
+import { PASSWORD_HINT, PASSWORD_MIN_LENGTH } from '../passwordPolicy.js';
 
 // Lazy: most sign-ups have no gym code, and this form is in the first download.
 const GymFound = lazy(() => import('../brand/GymFound.jsx'));
@@ -85,7 +86,7 @@ export default function SignUp() {
         </Field>
         <Field id="signup-password" label="Password">
           <PasswordInput id="signup-password" className="auth-input" autoComplete="new-password" value={password}
-            onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" required minLength={6} />
+            onChange={(e) => setPassword(e.target.value)} placeholder={PASSWORD_HINT} required minLength={PASSWORD_MIN_LENGTH} />
         </Field>
         {hasCode ? (
           <Field id="gymCode" label="Gym code">

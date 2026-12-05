@@ -13,7 +13,7 @@ test('a body weight is rounded to two decimals wherever it is stored', () => {
     assert.equal(r.success, true, `${name}: ${JSON.stringify(r.error?.issues)}`);
     assert.equal(r.data.weight, 45.31, name);
   }
-  const created = schemas.clientCreate.safeParse({ name: 'A', email: 'a@b.in', password: 'secret1', start_weight: 80.004, target_weight: 72.456 });
+  const created = schemas.clientCreate.safeParse({ name: 'A', email: 'a@b.in', password: 'secret-pass-1', start_weight: 80.004, target_weight: 72.456 });
   assert.equal(created.success, true, JSON.stringify(created.error?.issues));
   assert.deepEqual([created.data.start_weight, created.data.target_weight], [80, 72.46]);
 });

@@ -5,6 +5,7 @@ import { announceArrival } from '../components/ArrivalHost.jsx';
 import { PasswordInput } from '../components/UI.jsx';
 import { useAuthStage } from '../components/auth/AuthLayout.jsx';
 import { AuthTitle, Cta, ErrorNote, Field } from '../components/auth/authKit.jsx';
+import { PASSWORD_HINT, PASSWORD_MIN_LENGTH } from '../passwordPolicy.js';
 
 const HEADLINE = [{ text: 'Coach where' }, { text: 'you already work.', accent: true }];
 
@@ -49,7 +50,7 @@ export default function TrainerSignUp() {
         </Field>
         <Field id="tpassword" label="Password">
           <PasswordInput id="tpassword" className="auth-input" autoComplete="new-password" value={password}
-            onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" required minLength={6} />
+            onChange={(e) => setPassword(e.target.value)} placeholder={PASSWORD_HINT} required minLength={PASSWORD_MIN_LENGTH} />
         </Field>
         <ErrorNote>{err}</ErrorNote>
         <Cta busy={busy}>Create account</Cta>
