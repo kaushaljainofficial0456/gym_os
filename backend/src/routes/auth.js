@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { brandingForOrg } from '../services/branding.js';
 import crypto from 'node:crypto';
 import { z } from 'zod';
+import { newPasswordSchema } from '../passwordPolicy.js';
 import { OAuth2Client } from 'google-auth-library';
 import { hashPassword, verifyPassword, verifyLoginPassword, needsRehash, signToken, setAuthCookie, clearAuthCookie, requireAuth, reissueToken, invalidateUserActive, isMissingColumnError } from '../auth.js';
 import { rateLimit, getRateLimitStore } from '../rateLimit.js';
@@ -227,7 +228,7 @@ export default function authRoutes(db) {
     validate(z.object({
       name: z.string().min(1).max(80),
       email: z.string().trim().email(),
-      password: z.string().min(6),
+      password: newPasswordSchema(),
       gymCode: z.string().min(1).max(80).optional(),
       emailCode: z.string().max(12).optional()
     })), knownGymCode, provenEmail, async (req, res) => {
@@ -304,7 +305,7 @@ export default function authRoutes(db) {
     validate(z.object({
       name: z.string().min(1).max(80),
       email: z.string().trim().email(),
-      password: z.string().min(6),
+      password: newPasswordSchema(),
       emailCode: z.string().max(12).optional()
     })), provenEmail, async (req, res) => {
     const email = req.body.email.toLowerCase().trim();
@@ -506,7 +507,7 @@ export default function authRoutes(db) {
     validate(z.object({
       name: z.string().trim().min(1).max(80),
       email: z.string().trim().email(),
-      password: z.string().min(6).max(200),
+      password: newPasswordSchema(),
       emailCode: z.string().max(12).optional()
     })), provenEmail, async (req, res) => {
     const email = req.body.email.toLowerCase().trim();
@@ -747,7 +748,7 @@ export default function authRoutes(db) {
       orgName: z.string().min(2).max(80),
       ownerName: z.string().min(2).max(80),
       email: z.string().trim().email(),
-      password: z.string().min(6),
+      password: newPasswordSchema(),
       type: z.enum(['gym', 'independent']).default('gym'),
       // Enterprise signup's optional gym-profile fields (spec: "Gym
       // Contact Number, Country, City, Address"). All optional so
@@ -825,7 +826,7 @@ export default function authRoutes(db) {
   // ---- password change (authenticated) ----
   r.post('/change-password', requireAuth, validate(z.object({
     current_password: z.string().min(1),
-    new_password: z.string().min(6)
+    new_password: newPasswordSchema()
   })), async (req, res) => {
     const user = await db.q1('SELECT * FROM users WHERE id = ?', [req.user.sub]);
     if (!user) return res.status(404).json({ error: 'User not found' });
@@ -1010,7 +1011,7 @@ export default function authRoutes(db) {
 
   const resetPasswordLimit = rateLimit({ windowMs: 60_000, max: 10, keyFn: (req) => req.ip || 'anon' });
   r.post('/reset-password', resetPasswordLimit,
-    validate(z.object({ token: z.string().min(1), newPassword: z.string().min(6) })), async (req, res) => {
+    validate(z.object({ token: z.string().min(1), newPassword: newPasswordSchema() })), async (req, res) => {
     const result = await consumeAccountToken(db, req.body.token, { purpose: 'PASSWORD_RESET' });
     if (!result.ok) {
       const messages = {
