@@ -17,6 +17,15 @@
  * NOTHING IS INVENTED. Every to-do row exists only because a real count
  * came back above zero, and a number that failed to load says so with a
  * way to try again, never a reassuring empty state.
+ *
+ * THE MONTH IS NOT OVER. This month's takings are compared with last
+ * month's full total only where that comparison means something: once
+ * this month is already ahead, or once a week of it has passed and there
+ * is a pace to project. On the 5th it used to say "₹1,59,000 behind
+ * November so far", in red, every single month.
+ *
+ * One word for the people in the gym: "members", as the tab bar, the
+ * Members page and the numbers above say. The to-do list said "clients".
  */
 import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -70,24 +79,6 @@ const Chevron = () => (
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
 );
 
-/* ── one number, in a sentence, and where to go about it ── */
-function Glance({ to, icon, tint, label, value, say, up, more }) {
-  return (
-    <Link to={to} className="card oh-card">
-      <div className="oh-card-body">
-        <div className="oh-card-top">
-          <span className="ws-tile" style={{ ...tileStyle(tint), '--s': '34px' }}><Icon name={icon} size={17} strokeWidth={1.8} /></span>
-          <span className="oh-card-label">{label}</span>
-          <span className="oh-go"><Chevron /></span>
-        </div>
-        <div className="oh-value">{value}</div>
-        {say && <div className="oh-say">{up != null && <Arrow up={up} />}<span>{say}</span></div>}
-      </div>
-      <div className="oh-more">{more}<Chevron /></div>
-    </Link>
-  );
-}
-
 /* ── the gym's numbers did not load: say so, and offer a way back ── */
 function GlanceError({ onRetry }) {
   return (
@@ -112,8 +103,9 @@ function TodoRow({ icon, tint, title, sub, action }) {
   );
 }
 
+// "Arjun, Sneha and 2 more": first names, so the line fits a phone.
 const names = (clients) => {
-  const first = clients.slice(0, 2).map((c) => c.name);
+  const first = clients.slice(0, 2).map((c) => String(c.name || '').split(' ')[0] || c.name);
   const rest = clients.length - first.length;
   return rest > 0 ? `${first.join(', ')} and ${rest} more` : first.join(' and ');
 };
@@ -126,20 +118,36 @@ export default function OwnerHome({ user, kpis, pulse, pulseError, onPulseRetry,
   const today = pulse?.today;
   const series = pulse?.series;
 
-  /* ── at a glance ── */
+  // Where the month is heading at today's rate -- shown once a week of it
+  // has passed, before that a projection is a guess.
+  const day = today ? Number(today.date.slice(8, 10)) : 0;
+  const monthDays = today ? new Date(Number(today.date.slice(0, 4)), Number(today.date.slice(5, 7)), 0).getDate() : 30;
+  const pace = pulse && day >= 7 && m.collectedThisMonth > 0 ? (m.collectedThisMonth / day) * monthDays : null;
+
+  /* ── at a glance: this month against last month, fairly ── */
   let moneySay = null;
   let moneyUp = null;
+  let sayHasCount = false;
   if (pulse) {
     const months = monthAxis(series.revenue || [], today.date);
     const last = months[months.length - 2];
-    const diff = (Number(m.collectedThisMonth) || 0) - (last?.value || 0);
+    const collected = Number(m.collectedThisMonth) || 0;
     if (last && last.value > 0) {
       const name = monthName(last.month);
-      if (diff > 0) { moneySay = `${money(diff, m.currency)} more than ${name}`; moneyUp = true; }
-      else if (diff < 0) { moneySay = `${money(-diff, m.currency)} behind ${name} so far`; moneyUp = false; }
-      else moneySay = `Level with ${name}`;
+      if (collected > last.value) { moneySay = `${money(collected - last.value, m.currency)} more than ${name}`; moneyUp = true; }
+      else if (collected === last.value) moneySay = `Level with ${name}`;
+      else if (pace != null) {
+        // A part-month against a whole one is not "behind": compare where
+        // this month is heading instead.
+        moneyUp = pace >= last.value;
+        moneySay = moneyUp ? `On pace to beat ${name}` : `On pace to finish below ${name}`;
+      } else {
+        // The first week: no pace yet, so just say what last month made.
+        moneySay = `${name}: ${money(last.value, m.currency)}`;
+      }
     } else {
       moneySay = m.paymentsThisMonth > 0 ? `${plural(m.paymentsThisMonth, 'payment')} so far` : 'No payments yet this month';
+      sayHasCount = true;
     }
   }
   const visits = (series?.attendance || []).reduce((s, p) => s + (Number(p.value) || 0), 0);
@@ -154,7 +162,7 @@ export default function OwnerHome({ user, kpis, pulse, pulseError, onPulseRetry,
       key: 'collect', icon: 'rupee', tint: m.overdueCount > 0 ? TINT.red : TINT.orange,
       title: `Collect ${money(m.outstandingAmount, m.currency)}`,
       sub: m.overdueCount > 0
-        ? `${plural(m.overdueCount, 'membership')} overdue${pending > 0 ? `, ${pending} more due` : ''}`
+        ? `${m.overdueCount} overdue${pending > 0 ? ` · ${pending} pending` : ''}`
         : `${plural(m.outstandingCount, 'payment')} pending`,
       action: <Link to="/app/trainer/business" className="btn-primary btn-sm oh-row-act">Collect</Link>,
     });
@@ -170,7 +178,7 @@ export default function OwnerHome({ user, kpis, pulse, pulseError, onPulseRetry,
   if (!attentionError && followUps.length > 0) {
     rows.push({
       key: 'follow', icon: 'userx', tint: TINT.pink,
-      title: `${plural(followUps.length, 'client')} to follow up`,
+      title: `${plural(followUps.length, 'member')} to follow up`,
       sub: names(followUps),
       action: (
         <button type="button" className="btn btn-sm oh-row-act" aria-expanded={openFollowUps} aria-controls={listId}
@@ -184,7 +192,7 @@ export default function OwnerHome({ user, kpis, pulse, pulseError, onPulseRetry,
           {followUps.length > 6 && (
             <Link to="/app/trainer/clients" className="flex items-center justify-between px-5 py-3.5 text-[14px] font-semibold"
               style={{ borderTop: '1px solid var(--line)', color: 'var(--mute)' }}>
-              All clients<Chevron />
+              All members<Chevron />
             </Link>
           )}
         </div>
@@ -194,7 +202,7 @@ export default function OwnerHome({ user, kpis, pulse, pulseError, onPulseRetry,
   if (kpis?.inactive > 0) {
     rows.push({
       key: 'inactive', icon: 'users', tint: TINT.gray,
-      title: `${plural(kpis.inactive, 'client')} inactive`,
+      title: `${plural(kpis.inactive, 'member')} inactive`,
       sub: 'No activity logged recently',
       action: <Link to="/app/trainer/clients?status=INACTIVE" className="btn btn-sm oh-row-act">See them</Link>,
     });
@@ -215,11 +223,6 @@ export default function OwnerHome({ user, kpis, pulse, pulseError, onPulseRetry,
   const months = pulse ? monthAxis(series.revenue || [], today.date) : [];
   const peak = Math.max(1, ...months.map((x) => Number(x.value) || 0));
   const perMember = pulse && kpis?.activeClients > 0 ? (Number(m.collectedThisMonth) || 0) / kpis.activeClients : null;
-  // Where the month is heading at today's rate -- shown once a week of it
-  // has passed, before that a projection is a guess.
-  const day = today ? Number(today.date.slice(8, 10)) : 0;
-  const monthDays = today ? new Date(Number(today.date.slice(0, 4)), Number(today.date.slice(5, 7)), 0).getDate() : 30;
-  const pace = pulse && day >= 7 && m.collectedThisMonth > 0 ? (m.collectedThisMonth / day) * monthDays : null;
   const cur = m?.currency || 'INR';
   const spark = (series?.attendance || []).map((p) => Number(p.value) || 0);
   const sparkPeak = Math.max(1, ...spark);
@@ -240,14 +243,14 @@ export default function OwnerHome({ user, kpis, pulse, pulseError, onPulseRetry,
             <div className="td-hero-value">{pulse ? <CountUp value={m.collectedThisMonth} format={(n) => money(n, cur)} /> : '—'}</div>
             {moneySay && <div className="td-hero-say">{moneyUp != null && <Arrow up={moneyUp} />}<span>{moneySay}</span></div>}
             <div className="td-hero-foot">
-              {(moneyUp != null || pace) && <span>{[moneyUp != null ? plural(m?.paymentsThisMonth || 0, 'payment') : null, pace ? `on pace for ${money(pace, cur)}` : null].filter(Boolean).join(' · ')}</span>}
+              {pulse && (!sayHasCount || pace) && <span>{[!sayHasCount ? plural(m?.paymentsThisMonth || 0, 'payment') : null, pace ? `on pace for ${money(pace, cur)}` : null].filter(Boolean).join(' · ')}</span>}
               {m?.outstandingAmount > 0 && <span className="td-due">{money(m.outstandingAmount, cur)} to collect</span>}
             </div>
             {months.length > 0 && (
               <div className="td-bars" aria-hidden="true">
                 {months.map((x, i) => (
                   <div key={x.month} className={`td-bar${i === months.length - 1 ? ' is-now' : ''}`}>
-                    <i style={{ '--h': `${Math.max(3, Math.round(((Number(x.value) || 0) / peak) * 100))}%`, animationDelay: `${120 + i * 45}ms` }} />
+                    <b><i style={{ '--h': `${Math.max(3, Math.round(((Number(x.value) || 0) / peak) * 100))}%`, animationDelay: `${120 + i * 45}ms` }} /></b>
                     <span>{new Date(`${x.month}-01T12:00:00`).toLocaleDateString('en-IN', { month: 'short' })}</span>
                   </div>
                 ))}
@@ -279,10 +282,10 @@ export default function OwnerHome({ user, kpis, pulse, pulseError, onPulseRetry,
           <Link to="/app/trainer/clients" className="td-kpi">
             <span className="td-kpi-label">Active members</span>
             <span className="td-kpi-value">{kpis ? <CountUp value={kpis.activeClients} /> : '—'}</span>
-            <span className="td-kpi-say">{kpis?.newClients > 0 ? <><Arrow up />{kpis.newClients} joined in 30 days</> : 'No new members in 30 days'}</span>
+            <span className="td-kpi-say">{kpis?.newClients > 0 ? <><Arrow up />{kpis.newClients} new in 30 days</> : 'No new members in 30 days'}</span>
           </Link>
           <Link to="/app/trainer/analytics" className="td-kpi">
-            <span className="td-kpi-label">Revenue per member</span>
+            <span className="td-kpi-label">Revenue / member</span>
             <span className="td-kpi-value">{perMember != null ? <CountUp value={perMember} format={(n) => money(n, cur)} /> : '—'}</span>
             <span className="td-kpi-say">This month so far</span>
           </Link>
