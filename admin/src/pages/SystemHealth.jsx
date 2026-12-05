@@ -47,8 +47,22 @@ export default function SystemHealth() {
               <div className="faint" style={{ marginTop: 8 }}>{health.email.liveConfigured ? 'Live provider configured' : 'Mock mode -- no real delivery'}</div>
             </div>
           )}
+          {health.rateLimits && (
+            <div className="kpi-card">
+              <div className="label">Rate limits</div>
+              <div className="value" style={{ fontSize: 16 }}>
+                <span className={`badge ${health.rateLimits.shared ? 'good' : 'warn'}`}>
+                  {health.rateLimits.rateLimitStore === 'upstash' ? 'Shared (Upstash)' : health.rateLimits.rateLimitStore === 'memory' ? 'Per instance (memory)' : health.rateLimits.rateLimitStore}
+                </span>
+              </div>
+              <div className="faint" style={{ marginTop: 8 }}>
+                {health.rateLimits.shared ? 'Counted once across every server instance' : 'Each server instance keeps its own count'}
+              </div>
+            </div>
+          )}
         </div>
       )}
+      {health?.rateLimits?.warning && <div className="notice" role="status" style={{ marginBottom: 16 }}>{health.rateLimits.warning}</div>}
 
       <div className="card">
         <h2>Error center</h2>

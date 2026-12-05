@@ -12,6 +12,22 @@
 import { paymentConfigSummary } from '../payments/paymentProvider.js';
 import { foodAIConfigSummary } from '../intelligence/foodAI.js';
 import { emailConfigSummary } from '../notifications/emailProvider.js';
+import { rateLimitStoreKind } from '../../rateLimit.js';
+import { config } from '../../config.js';
+
+export const RATE_LIMIT_MEMORY_WARNING =
+  'Rate limits and sign-in protection are counted per server instance, so an attacker spread over many instances gets more attempts than the limits say. Connect Upstash (Vercel KV) to share them.';
+
+/** Which store rate limits (and the sign-in brute-force guards) are counted
+ *  in, and a warning when production is running on the per-instance memory
+ *  store (A-04 / SEC-05). Pure, so the warning rule is testable. */
+export function rateLimitHealth({ store = rateLimitStoreKind(), env = config.nodeEnv } = {}) {
+  return {
+    rateLimitStore: store,
+    shared: store === 'upstash',
+    warning: store === 'memory' && env === 'production' ? RATE_LIMIT_MEMORY_WARNING : null,
+  };
+}
 
 function safeParseJson(json) {
   try { return JSON.parse(json || '{}'); } catch { return {}; }
@@ -74,5 +90,6 @@ export async function getSystemHealth(db) {
       anyProviderConfigured: Object.values(ai.chainAvailability).some(Boolean),
     },
     email: { provider: email.provider, liveConfigured: email.liveConfigured },
+    rateLimits: rateLimitHealth(),
   };
 }
