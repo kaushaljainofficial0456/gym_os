@@ -1,0 +1,37 @@
+-- ============================================================
+-- SEC-02: revoke other sessions on password change / reset
+-- Prepared 2026-12-05 by the system audit. NOT APPLIED.
+-- Needs owner approval: BARBELL_PENDING_APPROVALS.md A-05.
+-- ============================================================
+--
+-- What it does
+--   Adds one nullable column. requireAuth (backend/src/auth.js) reads it in
+--   the same cached query it already makes for users.active and refuses any
+--   token whose `iat` is earlier than it. /auth/change-password and
+--   /auth/reset-password stamp it (backend/src/routes/auth.js,
+--   storeNewPassword).
+--
+-- Why it is safe to apply before or after the code deploys
+--   * No backfill: existing rows stay NULL ("never changed"), so applying it
+--     signs nobody out. Only a password change made AFTER both the column and
+--     the code are live revokes anything.
+--   * The code falls back to the old behaviour on a database without the
+--     column. BUT database/schema.sql now lists it, so `npm run db:check`
+--     will refuse the Vercel deploy of this branch until it exists -- apply
+--     this first, then deploy.
+--   * ADD COLUMN ... NULL with no default is a metadata-only change in
+--     Postgres 11+: no table rewrite, a brief ACCESS EXCLUSIVE lock only.
+--
+-- How to apply (admin role, not the runtime role)
+--   psql "$ADMIN_DATABASE_URL" -f database/migrations/2026-12-05_users_password_changed_at.sql
+--   or run `npm run db:init` in backend/, which applies the same column from
+--   init-db.js's MIGRATIONS array along with every other guarded change.
+--
+-- Verify
+--   SELECT column_name, data_type, is_nullable FROM information_schema.columns
+--    WHERE table_name = 'users' AND column_name = 'password_changed_at';
+--
+-- Roll back (only after reverting the code; the code tolerates its absence)
+--   ALTER TABLE users DROP COLUMN IF EXISTS password_changed_at;
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TEXT;

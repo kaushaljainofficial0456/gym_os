@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS users (
   email_verified INTEGER NOT NULL DEFAULT 0,
   terms_accepted_at TEXT,
   terms_version     TEXT,
+  -- SEC-02 (2026-12 audit): when the password last changed (change or
+  -- reset). requireAuth refuses tokens issued before it, so a reset signs
+  -- out every other device. NULL = never changed = nothing to refuse.
+  password_changed_at TEXT,
   created_at    TEXT NOT NULL
 );
 
