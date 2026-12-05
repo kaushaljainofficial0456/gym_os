@@ -58,6 +58,19 @@ export default function SystemHealth() {
               <div className="faint" style={{ marginTop: 8 }}>
                 {health.rateLimits.shared ? 'Counted once across every server instance' : 'Each server instance keeps its own count'}
               </div>
+              {health.rateLimits.configuredBy && (
+                <div className="faint" style={{ marginTop: 4 }}>Configured by {health.rateLimits.configuredBy}</div>
+              )}
+              {health.rateLimits.probe && (
+                <div className="faint" style={{ marginTop: 4 }}>
+                  {health.rateLimits.probe.ok ? `Live check: answered in ${health.rateLimits.probe.latencyMs} ms` : `Live check failed (${health.rateLimits.probe.reason})`}
+                </div>
+              )}
+              {health.rateLimits.storeErrors?.count > 0 && (
+                <div className="faint" style={{ marginTop: 4 }}>
+                  Store errors on this instance: {health.rateLimits.storeErrors.count}, last {new Date(health.rateLimits.storeErrors.lastAt).toLocaleString()} ({health.rateLimits.storeErrors.lastReason})
+                </div>
+              )}
             </div>
           )}
         </div>

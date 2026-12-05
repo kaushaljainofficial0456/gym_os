@@ -17,11 +17,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
 
 test('the warning shows only while production counts limits in memory', () => {
-  assert.deepEqual(rateLimitHealth({ store: 'memory', env: 'production' }),
+  // The result grew more fields in the production review (configuredBy,
+  // probe, storeErrors -- rateLimitStoreReadiness.test.js); these three are
+  // still exactly what they were.
+  const base = { envConfig: { url: null, token: null, source: null, problem: null }, errors: { count: 0, lastAt: null, lastReason: null } };
+  const pick = ({ rateLimitStore, shared, warning }) => ({ rateLimitStore, shared, warning });
+  assert.deepEqual(pick(rateLimitHealth({ ...base, store: 'memory', env: 'production' })),
     { rateLimitStore: 'memory', shared: false, warning: RATE_LIMIT_MEMORY_WARNING });
-  assert.equal(rateLimitHealth({ store: 'memory', env: 'development' }).warning, null, 'local development is a single process');
-  assert.equal(rateLimitHealth({ store: 'memory', env: 'staging' }).warning, null);
-  assert.deepEqual(rateLimitHealth({ store: 'upstash', env: 'production' }),
+  assert.equal(rateLimitHealth({ ...base, store: 'memory', env: 'development' }).warning, null, 'local development is a single process');
+  assert.equal(rateLimitHealth({ ...base, store: 'memory', env: 'staging' }).warning, null);
+  assert.deepEqual(pick(rateLimitHealth({ ...base, store: 'upstash', env: 'production' })),
     { rateLimitStore: 'upstash', shared: true, warning: null });
 });
 

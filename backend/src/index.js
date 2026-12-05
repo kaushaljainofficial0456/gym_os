@@ -6,7 +6,7 @@ import cors from 'cors';
 import { getDb } from './db.js';
 import { config } from './config.js';
 import { setRateLimitStore } from './rateLimit.js';
-import { upstashStoreFromEnv } from './upstashRateLimitStore.js';
+import { upstashStoreFromEnv, upstashEnvConfig } from './upstashRateLimitStore.js';
 
 let server = null;
 let dbInstance = null;
@@ -104,7 +104,12 @@ export async function buildApp({ db: injectedDb } = {}) {
   const upstash = upstashStoreFromEnv();
   if (upstash) {
     setRateLimitStore(upstash);
-    console.log('[sk-os] Rate limiting: using Upstash Redis (shared across instances)');
+    console.log(`[sk-os] Rate limiting: using Upstash Redis (shared across instances), configured by ${upstashEnvConfig().source}`);
+  } else if (config.nodeEnv === 'production') {
+    // Variable NAMES only, never a value. Also shown in the founder
+    // console's System Health, with a live check of the store.
+    const { problem } = upstashEnvConfig();
+    console.warn(`[sk-os] Rate limiting: in memory, per server instance -- limits and sign-in guards are not shared.${problem ? ` Ignored: ${problem}.` : ' Set UPSTASH_REDIS_REST_URL/_TOKEN or KV_REST_API_URL/_TOKEN to share them.'}`);
   }
 
   dbInstance = injectedDb || await getDb();

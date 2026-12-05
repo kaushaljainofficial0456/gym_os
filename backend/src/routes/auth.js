@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { newPasswordSchema } from '../passwordPolicy.js';
 import { OAuth2Client } from 'google-auth-library';
 import { hashPassword, verifyPassword, verifyLoginPassword, needsRehash, signToken, setAuthCookie, clearAuthCookie, requireAuth, reissueToken, invalidateUserActive, isMissingColumnError } from '../auth.js';
-import { rateLimit, getRateLimitStore } from '../rateLimit.js';
+import { rateLimit, getRateLimitStore, noteRateLimitStoreError } from '../rateLimit.js';
 import { accountLoginGate, recordAccountFailure, clearAccountThrottle, describeWait } from '../loginThrottle.js';
 import { validate } from '../validate.js';
 import { id, now } from '../ids.js';
@@ -35,7 +35,11 @@ import { config } from '../config.js';
 // window during that outage.
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX = 5;
-const loginAttemptKey = (email, ip) => `login-attempts:${email || ''}|${ip || ''}`;
+// The key holds a hash, not the address and IP: with Upstash connected it
+// is stored at a third party, and a hash counts just as well (2026-12
+// production review; loginThrottle.js does the same).
+const loginAttemptKey = (email, ip) => `login-attempts:${crypto.createHash('sha256')
+  .update(`${email || ''}|${ip || ''}`).digest('hex').slice(0, 32)}`;
 // Pure read-only check -- NEVER writes anything. It must not, because
 // recordFailure() below is the one and only place that increments; if
 // this function also wrote a fresh {count:1} (an earlier version of
@@ -55,6 +59,7 @@ async function rateLimited(email, ip) {
     return rec.count >= RATE_MAX;
   } catch (e) {
     console.error('[auth] login rate-limit store error, failing open:', e?.message || e);
+    noteRateLimitStoreError(e);
     return false;
   }
 }
@@ -71,11 +76,12 @@ async function recordFailure(email, ip) {
     }
   } catch (e) {
     console.error('[auth] login rate-limit store error (recording failure), failing open:', e?.message || e);
+    noteRateLimitStoreError(e);
   }
 }
 async function clearLoginAttempts(email, ip) {
   try { await getRateLimitStore().delete(loginAttemptKey(email, ip)); }
-  catch (e) { console.error('[auth] login rate-limit store error (clearing), non-fatal:', e?.message || e); }
+  catch (e) { console.error('[auth] login rate-limit store error (clearing), non-fatal:', e?.message || e); noteRateLimitStoreError(e); }
 }
 
 // ---- F-10: email verification + password reset ----
@@ -838,9 +844,11 @@ export default function authRoutes(db) {
     // caller just proved both passwords from an authenticated session --
     // but every OTHER session is signed out: requireAuth refuses tokens
     // issued before users.password_changed_at. So this device gets a fresh
-    // token (same gym and role as the one it used) as a cookie, and in the
-    // body for Bearer clients (Android), which must swap it in or be signed
-    // out on their next request like every other device.
+    // token (same gym and role as the one it used) as a cookie -- which is
+    // all the web app and the Android app (a WebView on the live site, same
+    // cookie) need -- and in the body for any client that sends a Bearer
+    // token instead, which must swap it in or be signed out on its next
+    // request like every other device.
     // A demo-session token is never re-minted: reissueToken would drop its
     // `demo` claim (and requireAuth would refuse the result anyway).
     if (req.user.demo) return res.json({ ok: true });

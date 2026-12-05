@@ -42,7 +42,10 @@
 // silent, complete rate-limit bypass). Fixed here so every store type
 // goes through a real get/set (or increment) path and actually works.
 
+import crypto from 'node:crypto';
 import { UpstashRedisStore } from './upstashRateLimitStore.js';
+
+const keyDigest = (v) => crypto.createHash('sha256').update(String(v ?? '')).digest('hex').slice(0, 32);
 
 // ---- Pluggable store interface ----
 
@@ -83,6 +86,40 @@ export function rateLimitStoreKind() {
   if (store instanceof MemoryStore) return 'memory';
   if (store instanceof UpstashRedisStore) return 'upstash';
   return 'custom';
+}
+
+// ---- Store errors (2026-12 production review) ----
+// Every limiter fails OPEN on a store error, by design. That also made a
+// broken shared store invisible: a wrong or read-only token, or an
+// unreachable URL, switched every limit off with nothing but a log line.
+// Errors are counted here (per instance, since it started) so the founder
+// console's system health can say limits are failing open. The reason is a
+// short class, never the error's message.
+const storeErrorState = { count: 0, lastAt: null, lastReason: null };
+
+export function classifyStoreError(e) {
+  const name = e?.name || '';
+  const msg = String(e?.message || '');
+  if (name === 'TimeoutError' || name === 'AbortError') return 'timeout';
+  const http = msg.match(/^Upstash pipeline (\d{3})/);
+  if (http) return `http_${http[1]}`;
+  const cmd = msg.match(/^Upstash command error ([A-Z_]+)/);
+  if (cmd) return `command_${cmd[1]}`;
+  if (/non-numeric result/.test(msg)) return 'unexpected_response';
+  if (name === 'TypeError') return 'network';
+  return 'error';
+}
+
+/** Called from every fail-open catch around the store. */
+export function noteRateLimitStoreError(e) {
+  storeErrorState.count += 1;
+  storeErrorState.lastAt = Date.now();
+  storeErrorState.lastReason = classifyStoreError(e);
+}
+export function rateLimitStoreErrors() { return { ...storeErrorState }; }
+/** Test hook. */
+export function resetRateLimitStoreErrors() {
+  storeErrorState.count = 0; storeErrorState.lastAt = null; storeErrorState.lastReason = null;
 }
 
 let store = new MemoryStore();
@@ -134,7 +171,10 @@ export function rateLimit({ windowMs = 60_000, max = 100, keyFn = (req) => req.i
   };
   return (req, res, next) => {
     const now = Date.now();
-    const key = `${ns}:${keyFn(req)}:${Math.floor(now / windowMs)}`;
+    // Hashed: keys are IP addresses, user ids or emails, and with Upstash
+    // connected they are stored at a third party (2026-12 production
+    // review). Same counting, nothing personal in the store.
+    const key = `${ns}:${keyDigest(keyFn(req))}:${Math.floor(now / windowMs)}`;
 
     if (store instanceof MemoryStore) {
       // Stays fully synchronous, no `await` anywhere in this branch:
@@ -178,6 +218,7 @@ export function rateLimit({ windowMs = 60_000, max = 100, keyFn = (req) => req.i
         // the real feature matters more than the abuse guard for the
         // narrow window an external store is unreachable.
         console.error('[rateLimit] store error, failing open:', e?.message || e);
+        noteRateLimitStoreError(e);
         next();
       });
   };
