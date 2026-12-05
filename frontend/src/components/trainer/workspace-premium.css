@@ -233,6 +233,11 @@ a.ws-row:hover .ws-row-chev { transform: translateX(2px); }
 }
 .td-bars--ghost { height: 104px; }
 .td-bar { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 7px; height: 100%; min-width: 0; }
+/* The bar's --h is a share of the space ABOVE the month label. It used to
+   be a share of the whole column, label included, so every month over
+   ~60% of the best one was squeezed to the same full height and the six
+   bars looked identical. The track takes what the label leaves. */
+.td-bar b { flex: 1; display: flex; align-items: flex-end; justify-content: center; width: 100%; min-height: 0; }
 .td-bar i {
   display: block; width: 100%; max-width: 46px; height: var(--h); border-radius: 8px 8px 5px 5px;
   background: rgb(var(--tint-rgb) / .13); transform-origin: bottom;
@@ -254,7 +259,8 @@ a.ws-row:hover .ws-row-chev { transform: translateX(2px); }
 .td-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (min-width: 900px) { .td-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; } }
 .td-kpi { gap: 4px; padding: 16px 18px 18px; min-height: 124px; border-radius: 20px; }
-.td-kpi-label { font-size: 14px; font-weight: 600; letter-spacing: -.01em; color: var(--mute); }
+/* One line, so the four numbers sit level with each other. */
+.td-kpi-label { font-size: 14px; font-weight: 600; letter-spacing: -.01em; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .td-kpi-value { margin-top: 6px; font-size: 2rem; font-weight: 750; letter-spacing: -.035em; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .td-kpi-say { display: flex; align-items: center; gap: 5px; margin-top: auto; padding-top: 8px; font-size: 13.5px; color: var(--mute); }
 
