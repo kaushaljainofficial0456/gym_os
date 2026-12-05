@@ -393,6 +393,21 @@ app.use('/uploads', uploadsRoutes(db));
         message: 'Payments are disabled in the demo — everything else is live.',
       });
     }
+    // A client error raised by a library before any route ran: malformed
+    // JSON, an unsupported charset, too many parameters (body-parser sets
+    // a 4xx status on these). That is the caller's mistake, not a fault:
+    // answered with its own status and a fixed sentence -- the parser's
+    // message quotes the body back -- and NOT recorded as a server_error,
+    // or anyone could fill the error log by sending broken JSON
+    // (2026-12 security hardening).
+    if (code >= 400 && code < 500) {
+      if (err.type) {   // body-parser's errors carry a type ('entity.parse.failed', ...)
+        return res.status(code).json({ error: code === 415 ? 'Unsupported request encoding' : 'The request could not be read' });
+      }
+      // Our own errors that set a 4xx status ('Order not found', an unsafe
+      // URL) were written for the user.
+      return res.status(code).json({ error: String(err.message || 'Request refused').slice(0, 300), code: err.code || undefined });
+    }
     // log diagnostics server-side only — never expose SQL/stack/secrets to clients
     console.error(`[error] req=${req.id || '-'}`, err?.message || err);
     // Also persist to the events table (best-effort, never blocks the
@@ -408,7 +423,11 @@ app.use('/uploads', uploadsRoutes(db));
       userId: req.user?.sub || null,
       data: { path: req.originalUrl, method: req.method, status: code, message: String(err?.message || err).slice(0, 500), reqId: req.id || null },
     }).catch(() => {});
-    res.status(500).json({ error: 'Internal server error', message: config.nodeEnv === 'production' ? undefined : err.message });
+    // The internal message (SQL, a file path, a provider's reply) only on a
+    // developer's own machine or in tests -- not in production and not in
+    // staging (a Vercel Preview), which is reachable from the internet too.
+    const showDetail = config.nodeEnv === 'development' || config.nodeEnv === 'test';
+    res.status(500).json({ error: 'Internal server error', message: showDetail ? err.message : undefined });
   });
 
   return app;
