@@ -63,6 +63,12 @@ CREATE TABLE IF NOT EXISTS clients (
 );
 CREATE INDEX IF NOT EXISTS idx_clients_org ON clients(org_id);
 CREATE INDEX IF NOT EXISTS idx_clients_trainer ON clients(trainer_id);
+-- Lookups by gym and role (gym owner, staff lists) and trainer counts were
+-- full scans: Postgres does not index a foreign key by itself. See
+-- database/migrations/2026-12-05_hot_path_indexes.sql (apply that, with
+-- CONCURRENTLY, to an existing database before init-db).
+CREATE INDEX IF NOT EXISTS idx_users_org_role ON users(org_id, role);
+CREATE INDEX IF NOT EXISTS idx_trainers_org ON trainers(org_id);
 
 CREATE TABLE IF NOT EXISTS client_profiles (
   client_id        TEXT PRIMARY KEY REFERENCES clients(id) ON DELETE CASCADE,
@@ -905,6 +911,9 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   payment_status TEXT NOT NULL DEFAULT 'paid' CHECK (payment_status IN ('paid','pending','overdue','failed'))
 );
 CREATE INDEX IF NOT EXISTS idx_subs_org ON subscriptions(org_id, status);
+-- A member's own memberships (profile, renewals, membership actions): was a
+-- full scan. See database/migrations/2026-12-05_hot_path_indexes.sql.
+CREATE INDEX IF NOT EXISTS idx_subscriptions_client ON subscriptions(client_id, end_date);
 
 CREATE TABLE IF NOT EXISTS payments (
   id              TEXT PRIMARY KEY,
@@ -919,6 +928,7 @@ CREATE TABLE IF NOT EXISTS payments (
   external_ref    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_payments_org ON payments(org_id, paid_at);
+CREATE INDEX IF NOT EXISTS idx_payments_client ON payments(client_id, paid_at);
 
 CREATE TABLE IF NOT EXISTS attendance (
   id        TEXT PRIMARY KEY,
@@ -928,6 +938,7 @@ CREATE TABLE IF NOT EXISTS attendance (
   present   INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_att_org ON attendance(org_id, date);
+CREATE INDEX IF NOT EXISTS idx_attendance_client ON attendance(client_id, date);
 
 CREATE TABLE IF NOT EXISTS messages (
   id        TEXT PRIMARY KEY,
@@ -942,6 +953,8 @@ CREATE TABLE IF NOT EXISTS messages (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_org ON messages(org_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_client_created ON messages(client_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_to_unread ON messages(to_user, read);
 
 CREATE TABLE IF NOT EXISTS notifications (
   id        TEXT PRIMARY KEY,
