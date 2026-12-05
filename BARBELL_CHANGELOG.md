@@ -9,6 +9,54 @@ States: **Implemented + tested** (code and tests on the branch, suite green) ·
 
 ## 2026-12-05 — branch `eng/barbell-system-audit` (from `f419477`, local only)
 
+### Approval round (A-01 … A-11)
+Asked about every approval item, the owner answered "DO WHAT IS BEST"; the
+recommended option was applied to each, within the same limits (local only,
+no push, no production database, no provider or Vercel changes). A-02, A-03
+and A-05 approved as committed. A-01, A-09, A-10, A-11 unchanged (production
+database, separate project, scheduler account, red-zone push).
+
+### A-08 investigation — no code change
+Option (a) (switched MANAGER/STAFF → TRAINER token) was approved only if
+login already does it and a TRAINER token grants nothing beyond the
+membership. Neither holds (login signs `users.role` and never reads
+`gym_memberships`; a TRAINER token reaches member-account creation and
+workout/nutrition templates). Code and `multiGymAccess.test.js` unchanged;
+reasons in BARBELL_PENDING_APPROVALS.md A-08.
+
+### A-05 Android check — no code change
+The Android app is a Capacitor WebView on the live site using the same
+httpOnly cookie, so change-password's re-issued cookie keeps it signed in.
+No Bearer token is stored anywhere (checked on the Android branches with
+`git show`, not checked out).
+
+### `03cb791` feat(console): rate-limit store in system health — Implemented + tested (A-04, visibility only)
+- `backend/src/services/platform/systemHealth.js`: `rateLimits` (`rateLimitStore`,
+  `shared`, `warning` while production uses memory); `rateLimitHealth()`.
+- `admin/src/pages/SystemHealth.jsx`: "Rate limits" card + warning banner.
+- Tests: `backend/test/rateLimitHealth.test.js` (3). Nothing connected.
+
+### `566a2ba` feat(auth): per-account sign-in slow-down — Implemented + tested (A-06)
+- `backend/src/loginThrottle.js` (new): per-account failure count across
+  IPs; after ~20 in 15 min, growing gaps (1 s doubling, 5 min cap), one
+  attempt per gap, 429 `ACCOUNT_SLOWDOWN`; cleared by success or reset.
+- `backend/src/rateLimit.js`: `MemoryStore.increment()`; cleanup honours an
+  entry's own expiry; `rateLimitStoreKind()`.
+- `backend/src/routes/auth.js`: gate in `/login`; reset-password clears it.
+- Tests: `backend/test/accountLoginThrottle.test.js` (10) — memory store and
+  Upstash adapter (fake REST API), bursts, cap, fail-open, HTTP from 20 IPs.
+
+### `34b61d9` feat(auth): new-password rule — Implemented + tested (A-07)
+- `backend/src/passwordPolicy.js` (new) applied to register, register-trainer,
+  register-independent, setup-org, `schemas.clientCreate`, change-password,
+  reset-password. Login validation unchanged.
+- `frontend/src/passwordPolicy.js` (new); copy and `minLength` in SignUp,
+  TrainerSignUp, IndependentLogin, SetupOrg, ResetPassword, Settings,
+  trainer Clients (add member).
+- Tests: `backend/test/passwordPolicy.test.js` (8), `frontend/test/passwordPolicy.test.js` (2);
+  fixtures in `accountRecovery.test.js` and `bodyWeight.test.js` updated to
+  passwords that meet the rule (assertions unchanged).
+
 ### `9d9051e` fix(auth): revoke other sessions on password change/reset — Implemented + tested, **awaiting approval (A-05)**; migration **prepared, not executed**
 - `database/schema.sql`, `backend/scripts/init-db.js`: `users.password_changed_at`
   (nullable, no backfill).
@@ -61,9 +109,9 @@ States: **Implemented + tested** (code and tests on the branch, suite green) ·
 ### Validation after all commits
 | Check | Result |
 |---|---|
-| Backend `node --test` | 2,244 tests: 2,229 pass, 15 skipped, 0 fail after `9d9051e` (2,238 / 2,223 before it; baseline 2,223 / 2,208 / 15 / 0) |
-| Frontend `vitest run` | 291 / 291 pass (unchanged code) |
-| Frontend `vite build` + `check:bundle` | builds; all budgets met |
+| Backend `node --test` | 2,265 tests: 2,250 pass, 15 skipped, 0 fail after `03cb791` (2,244 / 2,229 after `9d9051e`; baseline 2,223 / 2,208 / 15 / 0) |
+| Frontend `vitest run` | 293 / 293 pass after `34b61d9` (291 before) |
+| Frontend `vite build` + `check:bundle` | builds; all budgets met (initial JS 93.0 / 95 kB) |
 | Admin `vite build` | builds |
 | Postgres-only suites (`TEST_DATABASE_URL`) | **not run** — no local Postgres; they run in CI's `postgres` job |
 | Lint / type check | none exist in the repo (TD-07) |

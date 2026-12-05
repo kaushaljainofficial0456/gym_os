@@ -7,21 +7,33 @@ says exactly what would happen, what it touches, and how to undo it.
 
 Status key: **Prepared** (ready, waiting on you) · **Decision** (needs a product
 or budget call before anything is built) · **Blocked** (needs something only
-you can provide).
+you can provide) · **Approved** (you said go; built on this branch, still
+local and unmerged).
+
+**2026-12-05 decisions.** Asked about A-01 to A-11, you answered "DO WHAT IS
+BEST". The recommended option was applied to each item, inside the same
+limits as before: local branch only, no push, no production database, no
+provider or Vercel changes. Push/PR (A-11) is a red action and was not
+treated as approved by that answer.
 
 | ID | Item | Kind | Risk | Status |
 |---|---|---|---|---|
-| A-01 | Apply hot-path index migration to production | Production database | Low | Prepared |
-| A-02 | Merge the access-routes mount fix (grants managers/staff the access the matrix gives them) | Authorisation behaviour | Low | Prepared |
-| A-03 | Merge the two auth-edge fixes (login timing, switch-gym) | Auth behaviour | Low | Prepared |
-| A-04 | Turn on a shared rate-limit store in production (Upstash / Vercel KV) | Infrastructure + cost | Low | Decision |
-| A-05 | Revoke other sessions on password change / reset | Auth behaviour + migration | Medium | **Prepared** — code + tests committed; migration not applied |
-| A-06 | Per-account login throttle (across IPs) | Auth behaviour | Low | Decision |
-| A-07 | Raise the minimum password length | Auth behaviour | Low | Decision |
-| A-08 | What a switched-gym MANAGER/STAFF token should carry | Product / auth model | Low | Decision |
+| A-01 | Apply hot-path index migration to production | Production database | Low | Prepared — **your step** (production database) |
+| A-02 | Access-routes mount fix (managers/staff get the access the matrix gives them) | Authorisation behaviour | Low | **Approved** — kept as `735de75` |
+| A-03 | Auth-edge fixes (login timing, switch-gym) | Auth behaviour | Low | **Approved** — kept as `4ff450f` |
+| A-04 | Shared rate-limit store in production (Upstash / Vercel KV) | Infrastructure + cost | Low | Visibility **built** (`03cb791`); connecting Upstash is **your step** |
+| A-05 | Revoke other sessions on password change / reset | Auth behaviour + migration | Medium | **Approved** — kept as `9d9051e`; migration is **your step, before deploy** |
+| A-06 | Per-account sign-in slow-down (across IPs) | Auth behaviour | Low | **Built** — `566a2ba` |
+| A-07 | 8-character minimum + common-password block for new passwords | Auth behaviour | Low | **Built** — `34b61d9` |
+| A-08 | What a switched-gym MANAGER/STAFF token should carry | Product / auth model | Low | **Not changed** — investigation did not back option (a); reasons below |
 | A-09 | Database-level tenant isolation (RLS on every query) | Architecture, separate project | High | Decision (not started, by your instruction) |
 | A-10 | Confirm the scheduler (cron) that drives follow-ups and access jobs | Infrastructure | Low | Blocked (needs your Vercel/cron account) |
-| A-11 | Push the branch and open a PR | Red: GitHub | — | Waiting for your go-ahead |
+| A-11 | Push the branch and open a PR | Red: GitHub | — | Waiting for an explicit go-ahead |
+
+**Your steps, in order, when you want this live:** (1) apply A-01's index
+migration; (2) apply A-05's column migration; (3) optionally connect Upstash
+(A-04); (4) say "push" for A-11; (5) review and merge the PR; (6) deploy.
+`db:check` will refuse the deploy until step 2 is done.
 
 ---
 
@@ -43,7 +55,7 @@ you can provide).
 - **Cost:** a few MB of storage per 100k rows; one extra index write per insert
   on those tables (none is write-hot per request).
 
-## A-02 — Access routes mounted before the owner console (commit `735de75`)
+## A-02 — Access routes mounted before the owner console (commit `735de75`) — Approved
 
 - **What changes for users:** managers and front-desk staff (account role
   TRAINER with a MANAGER/STAFF row in `gym_memberships`) stop getting 403 on
@@ -55,7 +67,7 @@ you can provide).
   it is the documented intent.
 - **Rollback:** revert the commit.
 
-## A-03 — Auth edges (commit `4ff450f`)
+## A-03 — Auth edges (commit `4ff450f`) — Approved
 
 1. **Login timing:** an unknown email now spends one bcrypt comparison against
    a dummy hash, so response time no longer reveals registered emails. Every
@@ -67,9 +79,18 @@ you can provide).
    so no current user is affected.
 - **Rollback:** revert the commit.
 
-## A-04 — Shared rate-limit store (Decision)
+## A-04 — Shared rate-limit store (visibility built; connecting it is your step)
 
-- **Today:** unless `UPSTASH_REDIS_REST_URL` / `_TOKEN` are set, every limit
+- **Built (`03cb791`):** the founder console's System Health now has a
+  "Rate limits" card: `rateLimits.rateLimitStore` (`'memory' | 'upstash'`),
+  whether limits are shared across instances, and a warning banner while
+  production counts them per instance in memory
+  (`backend/src/services/platform/systemHealth.js` `rateLimitHealth`,
+  `admin/src/pages/SystemHealth.jsx`). Test: `backend/test/rateLimitHealth.test.js`.
+- **Still your step:** add Vercel KV / Upstash to the Vercel project (sets the
+  two env vars). Nothing was connected. The new per-account slow-down (A-06)
+  uses the same store, so it becomes shared across instances at the same time.
+- **Before:** unless `UPSTASH_REDIS_REST_URL` / `_TOKEN` are set, every limit
   (login lockout included) is per serverless instance (`backend/src/rateLimit.js:61`,
   `backend/src/index.js:104`). Under concurrent load the effective ceiling is
   limit × instances. The September quality audit kept the security launch gate
@@ -80,11 +101,7 @@ you can provide).
 - **Cost:** Upstash free tier covers ~10k commands/day; at 10 gyms that is
   enough; beyond that pay-as-you-go (check current pricing). Each limited
   request costs one Redis round trip (~1–5 ms from `sin1`).
-- **Also needed:** a way to *see* which store is live — today only a boot log
-  line says so. Proposed: include `rateLimitStore: 'memory' | 'upstash'` in
-  the founder console's system health.
-
-## A-05 — Revoke other sessions on password change/reset (Prepared, needs your OK)
+## A-05 — Revoke other sessions on password change/reset — Approved (`9d9051e`); migration is your step
 
 - **Before:** JWTs live 7 days (`backend/src/config.js:215`) and are stateless.
   Changing or resetting a password did not end sessions on other devices, so
@@ -114,40 +131,88 @@ you can provide).
 - **Order matters:** `schema.sql` now lists the column, so `npm run db:check`
   will hold the Vercel deploy of this branch until the column exists. Apply
   the migration first, then deploy.
-- **Android:** the app must take `token` from the change-password response;
-  until it does, changing a password on Android signs that device out too
-  (a clean 401, same as an expired session). Please confirm that is
-  acceptable or hold this until the Android app reads the field.
-- **To approve:** (1) OK the behaviour, (2) apply the migration to production
-  (yellow action), (3) merge.
+- **Android — no gap, no change needed.** Investigated on the Android branches
+  (`release/android-play-store`, `feat/android-google-signin`,
+  `feat/barbell-android`, read with `git show`, not checked out): the app is
+  a Capacitor shell whose WebView loads the live website (`server.url` in
+  `mobile/capacitor.config.js`) and signs in with the same httpOnly
+  `sk_token` cookie. Nothing stores or sends a Bearer token
+  (`frontend/src/api.js:1-12`; no `Authorization` header in `mobile/`). So
+  change-password's re-issued cookie keeps the phone signed in exactly as in
+  a browser. The `token` in the response body is only for a future
+  Bearer-token client.
+- **Still your step:** apply the migration to production **before** deploying
+  this branch (`db:check` enforces it), then merge.
 
-## A-06 — Per-account login throttle (Decision)
+## A-06 — Per-account sign-in slow-down (Built, `566a2ba`)
 
-- **Today:** failures are counted per *email + IP* (`backend/src/routes/auth.js:36`);
-  an attacker rotating IPs gets 5 tries per IP per minute against one account.
-- **Proposal:** a second counter per email only, with a higher threshold (e.g.
-  20 failures / 15 min → slow down that account for 15 min), and an owner-
-  visible event. Trade-off: an attacker can deliberately lock a victim out
-  for 15 minutes — hence a decision, not a default.
+- **Before:** failures were counted only per *email + IP*; an attacker
+  rotating IPs got 5 tries per IP per minute against one account.
+- **Now** (`backend/src/loginThrottle.js`, wired into `POST /auth/login`):
+  failures are also counted per account across every IP. After about 20 in
+  15 minutes the next attempt waits 1 s, then 2 s, 4 s … doubling per failure,
+  capped at 5 minutes between attempts. One attempt per gap reaches the
+  password check (an atomic claim in the store); the rest get
+  **429 `ACCOUNT_SLOWDOWN`** with `Retry-After` and "Try again in N seconds,
+  or reset your password." **Not a lockout:** the owner waits at most one gap,
+  and a successful sign-in or a password reset ends the slow-down at once;
+  otherwise it ends 15 minutes after the last failure.
+- **Privacy / enumeration:** emails with no account are counted the same and
+  the gate runs before the lookup; store keys hold a SHA-256 of the email.
+- **Stores:** the in-memory store and Upstash (atomic `INCR`); fails open on a
+  store outage like every limiter here. On the memory store it is per
+  instance until A-04 is connected.
+- **Residual:** an attacker who pauses 15 minutes between rounds gets ~20
+  fast guesses per round (~1,700/day per account at most) versus ~288/day
+  while they keep going; with A-07's rule that is far below what an
+  8-character, non-common password needs. Not done: an owner-visible event
+  for slowed accounts (would need a new event type in the console).
+- **Tests:** `backend/test/accountLoginThrottle.test.js` (10).
 
-## A-07 — Minimum password length (Decision)
+## A-07 — Password rule for new passwords (Built, `34b61d9`)
 
-- **Today:** 6 characters at sign-up, change and reset
-  (`backend/src/routes/auth.js:193, 269, 468, 698, 788, 971`); 4 at login.
-- **Proposal:** 8 minimum for *new* passwords (NIST 800-63B) plus a check
-  against a short common-password list; existing passwords keep working.
-  Changes sign-up UX copy in the frontend.
+- **Now:** every place a person chooses a password (register, trainer and
+  independent sign-up, gym setup, member accounts created by a trainer or
+  owner, change-password, reset-password) needs **8–200 characters** and
+  refuses a short common-password list (case-insensitive) and single
+  repeated characters (`backend/src/passwordPolicy.js`). Readable reasons
+  come back in the 422 `issues`.
+- **Unchanged:** sign-in validation (min 4) — existing 6- and 7-character or
+  common passwords keep working until changed (tested).
+- **Frontend:** sign-up, gym setup, independent sign-up, trainer sign-up,
+  reset, Settings and the add-member form now say and check 8
+  (`frontend/src/passwordPolicy.js`). The admin console sets no passwords
+  (sign-in only), so it has no copy to change.
+- **Tests:** `backend/test/passwordPolicy.test.js` (8), `frontend/test/passwordPolicy.test.js` (2).
+  Two existing fixtures were updated, not weakened: `accountRecovery.test.js`
+  used `password123` (now on the list), `bodyWeight.test.js` used `secret1`
+  (7 characters).
 
-## A-08 — What a switched MANAGER/STAFF token should carry (Decision)
+## A-08 — Switched MANAGER/STAFF token (Not changed — option (a) not backed)
 
-- `POST /auth/switch-gym` puts the membership role in the token. No route or
-  screen accepts `MANAGER` or `STAFF` as a token role (searched backend and
-  frontend), so a switched manager can do almost nothing; `multiGymAccess.test.js`
-  pins the current behaviour as intended for a future invite flow.
-- **Options:** (a) map MANAGER/STAFF → TRAINER in the token, as login does for
-  their home gym, and let routes read the gym role from `gym_memberships`
-  (what `access.js` already does); (b) teach `requireRole` about gym roles.
-  (a) is small; (b) is the right long-term model. I changed nothing here.
+You approved option (a) *only if* the investigation backed it. It did not, on
+both conditions, so the code and `multiGymAccess.test.js` are unchanged:
+
+1. **Login does not map MANAGER/STAFF to TRAINER.** `/auth/login` signs
+   `users.role` (`signToken`, `backend/src/auth.js:250`), whose CHECK allows
+   only SUPER_ADMIN/GYM_OWNER/TRAINER/CLIENT, and never reads
+   `gym_memberships`. A manager's home-gym token carries whatever account
+   role they were created with; there is no MANAGER→TRAINER rule to copy.
+   Nothing in this repo even creates MANAGER/STAFF memberships today
+   (`addMembership` has no callers; `syncPrimaryMembership` is only called
+   with CLIENT, GYM_OWNER, TRAINER).
+2. **A TRAINER token grants more than those memberships allow.** It passes
+   `requireRole('GYM_OWNER','TRAINER','SUPER_ADMIN')` on the whole clients
+   router, so a STAFF member could create member accounts at that gym
+   (`backend/src/routes/clients.js:173`, `:300`), which STAFF's matrix
+   (`members.view`, `attendance.manage`, `access.view`) does not include; and
+   it opens workout and nutrition templates (`routes/workouts.js:88-140`,
+   `routes/nutrition.js:36`), which neither MANAGER nor STAFF has.
+- **Recommendation:** when a manager/staff invite flow is built, keep the
+  account role in the token and resolve the gym role per route from
+  `gym_memberships`, as `routes/access.js` already does (option (b)), with
+  each route's role list changed deliberately. Until then, switched
+  MANAGER/STAFF tokens keep failing closed.
 
 ## A-09 — Database-level tenant isolation (Decision, separate project)
 

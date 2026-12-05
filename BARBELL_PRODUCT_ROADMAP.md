@@ -19,7 +19,7 @@ it matters · solution · files · risk · dependencies · testing · impact.
 - **Files:** `database/schema.sql`, `database/migrations/2026-12-05_hot_path_indexes.sql`.
 - **Risk:** low (`CONCURRENTLY`, `IF NOT EXISTS`, droppable). **Impact:** profile/thread/badge latency flat at any scale.
 
-### SEC-05 Shared rate-limit store — **Decision A-04**
+### SEC-05 Shared rate-limit store — **Visibility done (`03cb791`); connecting Upstash is the owner's step (A-04)**
 - **Problem:** limits (incl. login lockout) are per serverless instance (`rateLimit.js:61`).
 - **Solution:** set Upstash/Vercel KV env vars (code exists); expose the active store in founder system health (`services/platform/systemHealth.js`).
 - **Risk:** low; fail-open on store outage is already implemented. **Testing:** existing `upstashRateLimitStore.test.js`; add a health-field test. **Impact:** lifts the security launch gate's main blocker.
@@ -49,7 +49,8 @@ Plan in BARBELL_SECURITY_AUDIT.md §4. Not started, by instruction.
 | PERF-03 | `events` unbounded → 180-day retention job, archive to R2 | `services/events.js`, cron | Low | DB storage cost |
 | COST-01 | Voice TTS per call → cached static segments + per-member name segment | `services/followups/audio.js`, `render.js` | Medium (audio quality) | ~80% TTS saving (estimate) |
 | COST-02 | `followup_audio` base64 in Postgres → R2 | `services/followups/audio.js`, `storage.js` | Low | DB storage |
-| SEC-06/07 | Per-account throttle; 8-char minimum (A-06, A-07) | `routes/auth.js` | Low | Credential stuffing resistance |
+| SEC-06/07 | **Done** — per-account slow-down `566a2ba`; 8-char minimum + common-password block `34b61d9` | `loginThrottle.js`, `passwordPolicy.js` | Low | Credential stuffing resistance |
+| SEC-08 | Gym roles per route for an eventual manager/staff invite flow (A-08 option (b)) | `auth.js`, route role lists, `access.js` pattern | Medium | Managers/staff usable at a second gym without over-granting |
 | SEC-10 | Require `allowed_ips` for eSSL ADMS connections | `routes/access.js`, `routes/adms.js` | Low (owner setup step) | Stops serial-guessing punches |
 | OBS-01 | No error tracking/alerting beyond `events.server_error` → error tracker + uptime on `/api/ready` + alert on 5xx rate | `index.js` error handler | Low | Mean time to detect |
 | TEST-01 | Playwright suite not in CI; Linux baselines missing | `.github/workflows/test.yml`, `frontend/e2e` | Low | Browser regressions caught pre-merge |
@@ -84,8 +85,9 @@ WHOOP/Garmin own the device but not the gym relationship.
 
 ## Sequencing
 
-1. Approve and merge A-02, A-03; apply A-01; decide A-04 (week 1).
-2. Approve A-05 (apply its migration, then merge SEC-02) and confirm OPS-01 (week 1–2).
+1. Apply A-01 and A-05's migrations, connect Upstash (A-04), then push, review
+   and merge this branch (A-02, A-03, A-05, A-06, A-07 approved) (week 1).
+2. Confirm OPS-01 (week 1–2).
 3. OBS-01, TEST-01, DX-01 (week 2–3) — they make everything after safer.
 4. PERF-02/03, COST-01/02 before scaling AI Communication past pilot gyms.
 5. Product: booking + leads first (revenue for gyms), then i18n, then offline.

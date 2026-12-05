@@ -30,10 +30,11 @@ What this audit found that matters:
    production migration prepared.**
 3. **The security launch gate is still NO-GO** for the same structural
    reasons as September: per-instance rate limits (config only), no session
-   revocation, RLS outside transactions. Session revocation on password
-   change/reset is now built and tested on this branch (awaiting approval
-   and a one-column migration); the others have a ready plan and an
-   approval entry.
+   revocation, RLS outside transactions. On this branch: session revocation
+   on password change/reset, a per-account sign-in slow-down and an
+   8-character password rule are built and tested (approved); what remains
+   is the owner's — a one-column migration, connecting Upstash — plus RLS
+   as its own project.
 4. **Compliance:** no DND/NCPR scrub before promotional calling.
 5. **Product:** the biggest gaps against Glofox/Mindbody are class booking and
    lead management; against everyone in India, a Hindi/regional UI.
@@ -66,17 +67,18 @@ Full detail, evidence and status in the linked documents.
 | SEC-01 | P1 | Security | Private photo path traversal via `..` | **Fixed** `735de75` |
 | FN-01 | P1 | Authorisation | Managers/staff 403 on access control (mount order) | **Fixed** `735de75`, approval A-02 |
 | PERF-01 | P1 | Database | 7 per-member lookups were full scans | **Fixed in schema** `91e6bfa`; prod migration A-01 |
-| SEC-05 | P1 | Security | Rate limits per instance (no shared store configured) | Open — A-04 |
-| SEC-02 | P1 | Security | No session revocation on password change/reset | **Prepared + tested** `9d9051e`; migration + approval A-05 |
+| SEC-05 | P1 | Security | Rate limits per instance (no shared store configured) | Visibility built `03cb791`; connect Upstash — owner (A-04) |
+| SEC-02 | P1 | Security | No session revocation on password change/reset | **Fixed** `9d9051e` (approved A-05); migration before deploy — owner |
 | SEC-09 | P1 | Tenancy | RLS only inside `db.tx()` | Open — separate project A-09 |
 | OPS-01 | P1 | Reliability | Scheduled jobs depend on an unconfirmed external cron | Blocked — A-10 |
 | COMP-01 | P1 | Compliance | No DND/NCPR scrub for promotional calls | Open |
 | OPS-03 | P1 (at 100+ gyms) | Scale | Direct Neon endpoint, 5 conns per warm instance | Open — config |
 | TD-02 | P1 | Testing | Route tests never boot the real app | Started (`buildApp({ db })`) |
-| SEC-03 | P2 | Security | Login timing reveals registered emails | **Fixed** `4ff450f`, approval A-03 |
-| SEC-04 | P2 | Security | switch-gym could mint SUPER_ADMIN from a membership row | **Fixed** `4ff450f`, approval A-03 |
-| SEC-06/07 | P2 | Security | No per-account throttle; 6-char passwords | Open — A-06/A-07 |
-| SEC-08 | P2 | Product/auth | Switched MANAGER/STAFF tokens unusable | Decision A-08 |
+| SEC-03 | P2 | Security | Login timing reveals registered emails | **Fixed** `4ff450f` (approved A-03) |
+| SEC-04 | P2 | Security | switch-gym could mint SUPER_ADMIN from a membership row | **Fixed** `4ff450f` (approved A-03) |
+| SEC-06 | P2 | Security | No per-account throttle across IPs | **Fixed** `566a2ba` (A-06) |
+| SEC-07 | P2 | Security | 6-character passwords, no common-password check | **Fixed** `34b61d9` (A-07) |
+| SEC-08 | P2 | Product/auth | Switched MANAGER/STAFF tokens unusable | Kept failing closed; mapping to TRAINER would over-grant (A-08) |
 | SEC-10 | P2 | Security | eSSL ADMS authenticated by serial only | Open |
 | PERF-02 | P2 | Performance | `GET /alerts` recomputes on every read | Open |
 | PERF-03 | P2 | Cost | `events` unbounded | Open |
@@ -128,21 +130,21 @@ BARBELL_PERFORMANCE_AUDIT.md §5. Consent/opt-out exist; DND scrub does not.
 
 | State | Items |
 |---|---|
-| **Implemented + tested** | SEC-01, FN-01, PERF-01 (schema), SEC-02, SEC-03, SEC-04, OPS-02 |
+| **Implemented + tested** | SEC-01, FN-01, PERF-01 (schema), SEC-02, SEC-03, SEC-04, SEC-06, SEC-07, SEC-05 visibility, OPS-02 |
 | **Verified** (failing test before, passing after) | SEC-01, FN-01 (`routeTable.test.js` run against the old `index.js`); SEC-02 (`sessionRevocation.test.js` run against the old auth code); PERF-01 (plans + benchmark) |
-| **Prepared, not executed** | `database/migrations/2026-12-05_hot_path_indexes.sql` (A-01); `database/migrations/2026-12-05_users_password_changed_at.sql` (A-05) |
-| **Awaiting approval before merge** | A-02 (access mount), A-03 (auth edges), A-05 (session revocation; migration first) |
-| **Decision needed** | A-04, A-06 … A-09 |
-| **Blocked** | A-10 (cron account), A-11 (push/PR is a red action) |
+| **Approved** (2026-12-05, "DO WHAT IS BEST") | A-02, A-03, A-05 kept; A-04 (visibility), A-06, A-07 built; A-08 investigated, not changed |
+| **Prepared, not executed — owner's step** | `database/migrations/2026-12-05_hot_path_indexes.sql` (A-01); `database/migrations/2026-12-05_users_password_changed_at.sql` (A-05, before deploy); connecting Upstash (A-04) |
+| **Decision needed** | A-09 (separate project) |
+| **Blocked** | A-10 (cron account), A-11 (push/PR is a red action; needs an explicit go-ahead) |
 
 ## 9. Validation (latest run, on `eng/barbell-system-audit`)
 
 | Check | Command | Result |
 |---|---|---|
-| Backend tests | `cd backend && node --test` | 2,244 tests · 2,229 pass · 15 skipped · 0 fail (62 s), after `9d9051e` |
-| Frontend tests | `cd frontend && npx vitest run` | 29 files · 291 / 291 pass |
+| Backend tests | `cd backend && node --test` | 2,265 tests · 2,250 pass · 15 skipped · 0 fail (50 s), after `03cb791` |
+| Frontend tests | `cd frontend && npx vitest run` | 30 files · 293 / 293 pass |
 | Frontend build | `cd frontend && npx vite build` | success (three.js chunk > 500 kB warning, pre-existing, lazy) |
-| Bundle budget | `node frontend/scripts/check-bundle.mjs` | all budgets met (initial JS 92.9 / 95 kB) |
+| Bundle budget | `node frontend/scripts/check-bundle.mjs` | all budgets met (initial JS 93.0 / 95 kB; CSS 20.7 / 21 kB) |
 | Admin build | `cd admin && npx vite build` | success |
 | Lint / types | — | none configured (TD-07) |
 | Postgres suites | — | not run (no local Postgres) |
