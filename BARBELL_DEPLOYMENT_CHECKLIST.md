@@ -244,12 +244,14 @@ they could not be run locally and an unrun test would first fail in CI):
 - M2 applied statement-by-statement twice; every index `indisvalid`.
 - M3 applied twice; `db:check` passes afterwards.
 
-**Date-dependent failures (pre-existing, not from this branch):** two tests in
-`followupsAiCalls.test.js` (AI 3+5 at line 107, "call back: due" at line 307)
-fail on **Sundays**: "next Monday" is then tomorrow, and the product correctly
-says "tomorrow (Monday …)" while the tests expect the word "Monday". The
-booking itself is correct. CI on a Sunday would be red. Fix in the AI
-Communication suite, not here.
+**Date-dependent failures — fixed (TD-16).** Two tests in
+`followupsAiCalls.test.js` (AI 3+5, "call back: due") failed every **Sunday**:
+"next Monday" is then tomorrow, and the product correctly says "tomorrow
+(Monday …)" while the tests expected "Monday …". The booking itself was
+always right. The tests now expect what `dayLabel()` says for that day, and a
+new test pins both wordings on fixed dates. Run with the clock shifted to each
+weekday: the old file failed 2 tests on Sunday only; the new one passes 29/29
+on all seven days.
 
 ## 7. Production prerequisites — what was and was not verified
 

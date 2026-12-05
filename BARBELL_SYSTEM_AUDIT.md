@@ -145,7 +145,7 @@ BARBELL_PERFORMANCE_AUDIT.md §5. Consent/opt-out exist; DND scrub does not.
 
 | Check | Command | Result |
 |---|---|---|
-| Backend tests | `cd backend && node --test` | 2,274 tests · 2,257 pass · 15 skipped · 2 fail (53 s), after `78cb68e`. The 2 are date-dependent AI Communication tests that fail on Sundays (TD-16; code unchanged since `f419477`). Previous run, 2026-12-05: 2,265 · 2,250 · 15 · 0 |
+| Backend tests | `cd backend && node --test` | 2,275 tests · 2,260 pass · 15 skipped · 0 fail (48 s), 2026-12-06 (a Sunday), after the TD-16 test fix. Before it: 2 Sunday-only failures in `followupsAiCalls.test.js` |
 | Frontend tests | `cd frontend && npx vitest run` | 30 files · 293 / 293 pass |
 | Frontend build | `cd frontend && npx vite build` | success (three.js chunk > 500 kB warning, pre-existing, lazy) |
 | Bundle budget | `node frontend/scripts/check-bundle.mjs` | all budgets met (initial JS 93.0 / 95 kB; CSS 20.7 / 21 kB) |

@@ -21,11 +21,17 @@ const { simulateConversation } = await import('../src/services/followups/simulat
 const { saveAgent, agentPrompt } = await import('../src/services/followups/studio.js');
 const { conversation: ownAgent } = await import('../src/services/followups/providers/http.js');
 const { jobToken, toolKey } = await import('../src/services/followups/config.js');
-const { localToUtc } = await import('../src/services/followups/when.js');
+const { localToUtc, dayLabel } = await import('../src/services/followups/when.js');
 
 const TZ = 'Asia/Kolkata';
 const weekday = (k) => (new Date(`${k}T00:00:00Z`).getUTCDay() + 6) % 7;
 const nextMonday = (() => { const d = (0 - weekday(today) + 7) % 7 || 7; return K(d); })();
+// What the AI calls that Monday. On a Sunday "next Monday" is tomorrow, and
+// the AI rightly says "tomorrow (Monday 7 December)"; on every other day it
+// says "Monday 7 December". These tests used to expect the second wording
+// and failed every Sunday; both wordings are pinned on fixed dates below.
+const mondayLabel = dayLabel(nextMonday, today);
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const num = (v) => Number(v || 0);
 let n = 0;
 
@@ -118,13 +124,20 @@ test('AI 3+5: busy -> "call me next Monday" -> the AI asks the time -> "6 PM" ->
   assert.equal(cb.conversation_id, c.id);
   assert.equal(cb.timezone, TZ);
   const transcript = JSON.parse(c.transcript_json);
-  assert.ok(transcript.some((t) => t.role === 'agent' && /What time on Monday/.test(t.text)), 'the AI asked for the time first');
-  assert.ok(transcript.some((t) => t.role === 'agent' && /I'll call you Monday .* at 6 PM/.test(t.text)), 'and confirmed the booked time');
+  assert.ok(transcript.some((t) => t.role === 'agent' && new RegExp(`What time on ${esc(mondayLabel)} `).test(t.text)), 'the AI asked for the time first');
+  assert.ok(transcript.some((t) => t.role === 'agent' && new RegExp(`I'll call you ${esc(mondayLabel)} at 6 PM`).test(t.text)), 'and confirmed the booked time');
   const tools = JSON.parse(c.tools_json);
   assert.deepEqual(tools.map((t) => t.result), ['need_more', 'scheduled'], 'the confirmation came only after the booking returned "scheduled"');
   assert.equal(c.outcome, 'callback_scheduled');
   assert.equal(num(c.callback_requested), 1);
   assert.match(c.summary, /^Interested in renewing but could not talk then\. Call back booked for Monday \d+ \w+ at 6 PM\.$/);
+});
+
+test('AI 3+5 wording: "next Monday" is "tomorrow (Monday ...)" when asked on a Sunday, the date otherwise', () => {
+  // Fixed dates, so both wordings are checked every day the suite runs.
+  assert.equal(dayLabel('2026-12-07', '2026-12-06'), 'tomorrow (Monday 7 December)', 'asked on Sunday 6 December');
+  assert.equal(dayLabel('2026-12-07', '2026-12-02'), 'Monday 7 December', 'asked on Wednesday 2 December');
+  assert.equal(dayLabel('2026-12-07', '2026-12-07'), 'today (Monday 7 December)');
 });
 
 test('AI 4: "can you call me tomorrow evening?" books tomorrow around 6 PM', async () => {
@@ -315,7 +328,7 @@ test('call back: due -> queued once as an AI call with the same agent and the or
   assert.equal(jobs[0].channel, 'agent');
   assert.equal(jobs[0].dedupe_key, `cb:${cb.id}:1`);
   assert.equal(jobs[0].cycle_key, `s:s_${g.m.cid}`, 'carries the situation it was booked about');
-  assert.match(JSON.parse(jobs[0].variables_json).callback_context, /asked to be called back Monday/);
+  assert.match(JSON.parse(jobs[0].variables_json).callback_context, new RegExp(`asked to be called back ${esc(mondayLabel)} at 6 PM`));
   assert.equal((await cbs.getCallback(db, 'cb1', cb.id)).status, 'processing');
   assert.equal((await cbs.queueDueCallbacks(db, 'cb1', { at })).queued, 0, 'a second tick finds nothing to do');
 

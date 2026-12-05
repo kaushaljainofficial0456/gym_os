@@ -41,11 +41,18 @@ deployed or applied; no environment variable was changed.
   `db:init`. Statuses corrected across the documents (approved items no longer
   shown as awaiting approval; Android uses the cookie, not a Bearer token).
 
+### test(ai-communication): Sunday-only failures — Implemented + tested (TD-16)
+- `backend/test/followupsAiCalls.test.js`: AI 3+5 and "call back: due"
+  expected the word "Monday" for "next Monday", which is "tomorrow (Monday …)"
+  on Sundays. They now take the expected words from `dayLabel()` (exact match,
+  stricter than before), and a new test pins both wordings on fixed dates. No
+  product code changed. Verified by running the file with the clock shifted
+  to each weekday: old 2 failures on Sunday only; new 29/29 every day.
+
 ### Findings recorded, not changed here
 - `origin/main` is 6 commits ahead (Manager Portal); trial merge: one conflict.
 - Manager Portal invite acceptance bypasses A-07 and the SEC-02 stamp (SEC-19).
-- Two AI Communication tests fail on Sundays (TD-16); the coupons PostgreSQL
-  test runs in no CI job (TD-17).
+- The coupons PostgreSQL test runs in no CI job (TD-17).
 
 ## 2026-12-05 — branch `eng/barbell-system-audit` (from `f419477`, local only)
 
@@ -149,7 +156,7 @@ No Bearer token is stored anywhere (checked on the Android branches with
 ### Validation after all commits
 | Check | Result |
 |---|---|
-| Backend `node --test` | 2,274 tests: 2,257 pass, 15 skipped, 2 fail after `78cb68e` (2026-12-06, a Sunday: the two date-dependent AI Communication tests, TD-16; 0 fail on 2026-12-05). 2,265 / 2,250 / 15 / 0 after `03cb791` (2,244 / 2,229 after `9d9051e`; baseline 2,223 / 2,208 / 15 / 0) |
+| Backend `node --test` | 2,275 tests: 2,260 pass, 15 skipped, 0 fail after the TD-16 test fix (run on 2026-12-06, a Sunday). 2,274 / 2,257 / 15 / 2 after `78cb68e` (the two Sunday-only failures). 2,265 / 2,250 / 15 / 0 after `03cb791` (2,244 / 2,229 after `9d9051e`; baseline 2,223 / 2,208 / 15 / 0) |
 | Frontend `vitest run` | 293 / 293 pass after `34b61d9` (291 before) |
 | Frontend `vite build` + `check:bundle` | builds; all budgets met (initial JS 93.0 / 95 kB) |
 | Admin `vite build` | builds |

@@ -21,7 +21,6 @@ step. Items fixed on this branch are kept at the bottom for the record.
 | TD-13 | P3 | **Legacy cookie clearing** for `path=/api` (pre-2026-09-11 cookies, 7-day life) | `backend/src/auth.js` `LEGACY_COOKIE_PATH` | One extra header per logout | Remove (all such cookies expired by 2026-09-18) |
 | TD-14 | P3 | **Dev SQLite `tx()` shares one handle**, so concurrent dev requests can join another's transaction | `backend/src/db.js:50-76` | Confusing local-only bugs | Serialise transactions with a mutex in the SQLite adapter |
 | TD-15 | P3 | **Deprecated dev advisories accepted** (vite dev server, autocannon/uuid) | `docs/DEPENDENCY-AUDIT.md` | None in production | Vite upgrade in a dedicated pass |
-| TD-16 | P2 | **Date-dependent tests**: two AI Communication tests expect the word "Monday" for "next Monday", which the product (correctly) calls "tomorrow" on Sundays | `backend/test/followupsAiCalls.test.js:107,307` (failed on 2026-12-06, a Sunday; unchanged since `f419477`) | CI is red every Sunday | Fix the clock in those tests (as the call-back tests elsewhere do) or accept either wording |
 | TD-17 | P2 | **A PostgreSQL test that runs nowhere**: the coupons `db:init` upgrade test is not in CI's `postgres` job | `backend/test/couponsBarbellPlan.test.js:892`, `.github/workflows/test.yml` | A Postgres-only regression in coupon upgrades merges green | Add a sequential step for it |
 
 ## Paid down on this branch
@@ -33,3 +32,4 @@ step. Items fixed on this branch are kept at the bottom for the record.
 | — | Admin console built in CI (part of TD-06) | `d612db2` |
 | — | Index benchmark script, reproducible (`backend/scripts/index-benchmark.mjs`) | `91e6bfa` |
 | — | Rate-limit store: both Vercel/Upstash variable pairs, command errors surfaced, live probe, hashed keys | `78cb68e` |
+| TD-16 | Two AI Communication tests failed every Sunday ("next Monday" is then "tomorrow"); they now expect what the date-label rule says, and both wordings are pinned on fixed dates | this commit |
