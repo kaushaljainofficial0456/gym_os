@@ -1,0 +1,92 @@
+# BARBELL — prioritised roadmap
+
+Ordered by priority, then by value per unit of risk. Each item: problem · why
+it matters · solution · files · risk · dependencies · testing · impact.
+"Done" items are on branch `eng/barbell-system-audit`, unmerged.
+
+## P0 / P1 — security, reliability, scale
+
+### SEC-01 Private photo path traversal — **Done** (`735de75`)
+- **Problem:** `/uploads/photos/<mine>/../<theirs>/<file>` authorised as *mine*, served *theirs*.
+- **Solution:** strict key grammar before authorisation (`backend/src/routes/uploads.js`).
+- **Testing:** `routeTable.test.js` (raw HTTP, fails on old code). **Impact:** closes a cross-member, cross-gym photo leak.
+
+### FN-01 Managers/staff can use access control — **Done, awaiting approval A-02** (`735de75`)
+- **Problem:** route order sent them to the owner console's 403. **Solution:** mount order. **Risk:** low; widens access exactly to the documented matrix.
+
+### PERF-01 Index per-member lookups — **Done; production migration awaiting A-01** (`91e6bfa`)
+- **Problem:** seven hot lookups were full scans growing with the whole platform (43 ms at 50k members, measured).
+- **Files:** `database/schema.sql`, `database/migrations/2026-12-05_hot_path_indexes.sql`.
+- **Risk:** low (`CONCURRENTLY`, `IF NOT EXISTS`, droppable). **Impact:** profile/thread/badge latency flat at any scale.
+
+### SEC-05 Shared rate-limit store — **Decision A-04**
+- **Problem:** limits (incl. login lockout) are per serverless instance (`rateLimit.js:61`).
+- **Solution:** set Upstash/Vercel KV env vars (code exists); expose the active store in founder system health (`services/platform/systemHealth.js`).
+- **Risk:** low; fail-open on store outage is already implemented. **Testing:** existing `upstashRateLimitStore.test.js`; add a health-field test. **Impact:** lifts the security launch gate's main blocker.
+
+### SEC-02 Revoke sessions on password change/reset — **Decision A-05**
+- **Problem:** 7-day JWTs survive a password reset on other devices.
+- **Solution:** `users.password_changed_at`; extend `isUserDeactivatedCached` (`backend/src/auth.js`) to read it in the same cached query (fallback when the column is absent so an unmigrated DB keeps working); reject `iat` earlier than it; `change-password` re-issues this device's cookie and returns the token for Android.
+- **Files:** `auth.js`, `routes/auth.js`, `scripts/init-db.js` (guarded column), a prepared migration, tests. **Risk:** medium (signs users out elsewhere by design). **Dependency:** none. **Impact:** a reset actually locks an attacker out (within the 30 s cache TTL).
+
+### OPS-01 Scheduler confirmation — **Blocked A-10**
+- **Problem:** no `crons` in `vercel.json`; follow-ups and access sweeps depend on an external caller. **Solution:** Vercel Cron (Pro) or GitHub Actions schedule; alert already exists (`consoleFollowups.js:123`).
+
+### OPS-03 Use Neon's pooled endpoint at 100+ gyms
+- **Problem:** 5 connections per warm instance × instances can exhaust Neon's direct limit. **Solution:** `-pooler` host in `DATABASE_URL` (transaction mode works with `db.tx`'s `set_config(..., true)`). **Risk:** low; verify `pg-validate` passes against the pooler first. **Testing:** `npm run pg:validate`, `scripts/loadtest.mjs`.
+
+### COMP-01 DND/NCPR scrub before promotional calling
+- **Problem:** no registry scrub (BARBELL_SECURITY_AUDIT.md §3). **Solution:** keep the promotional switch off; integrate a scrub provider or restrict to transactional/service messages to own members. **Risk:** regulatory. **Dependency:** legal advice.
+
+### SEC-09 Database-level tenant isolation — separate project (A-09)
+Plan in BARBELL_SECURITY_AUDIT.md §4. Not started, by instruction.
+
+## P2 — performance, maintainability, UX
+
+| ID | Problem → solution | Files | Risk | Impact |
+|---|---|---|---|---|
+| PERF-02 | `GET /alerts` re-evaluates the gym on every read → run in cron tick or cache 5 min per org | `routes/alerts.js:13`, `services/atRisk.js` | Low | Owner dashboard latency |
+| PERF-03 | `events` unbounded → 180-day retention job, archive to R2 | `services/events.js`, cron | Low | DB storage cost |
+| COST-01 | Voice TTS per call → cached static segments + per-member name segment | `services/followups/audio.js`, `render.js` | Medium (audio quality) | ~80% TTS saving (estimate) |
+| COST-02 | `followup_audio` base64 in Postgres → R2 | `services/followups/audio.js`, `storage.js` | Low | DB storage |
+| SEC-06/07 | Per-account throttle; 8-char minimum (A-06, A-07) | `routes/auth.js` | Low | Credential stuffing resistance |
+| SEC-10 | Require `allowed_ips` for eSSL ADMS connections | `routes/access.js`, `routes/adms.js` | Low (owner setup step) | Stops serial-guessing punches |
+| OBS-01 | No error tracking/alerting beyond `events.server_error` → error tracker + uptime on `/api/ready` + alert on 5xx rate | `index.js` error handler | Low | Mean time to detect |
+| TEST-01 | Playwright suite not in CI; Linux baselines missing | `.github/workflows/test.yml`, `frontend/e2e` | Low | Browser regressions caught pre-merge |
+| TEST-02 | Admin console has zero tests | `admin/` | Low | Founder tools safety (coupons, refunds, AI comms) |
+| DX-01 | No lint anywhere → ESLint (flat config) with `no-unused-vars`, `no-floating-promises`-style rules via `eslint-plugin-promise` | all workspaces | Low | Catches the fire-and-forget class of bugs that `process.exit` on unhandled rejection turns into outages |
+| FE-01 | God components (`FoodLogSheet.jsx` 2,304 lines, `Progress.jsx` 1,752, `Workout.jsx` 1,738) → split data hooks from views | `frontend/src/...` | Medium | Change safety |
+| FE-02 | 25 responsive grids with no base column template | `frontend/src` (grep `md:grid-cols` without `grid-cols-`) | Low | Overflow at 320 px |
+
+## P3 — enhancements and product
+
+### Where BARBELL already differs
+AI food estimation tuned for Indian food (`services/food/staples.js`,
+`docs/FOOD_ESTIMATION_*`), voice follow-ups in Indian languages
+(`services/followups/languages.js`), hardware access control with live crowd,
+inter-gym tournaments, wearable reconciliation across five providers, and gym
++ member in one product. Glofox/Mindbody are gym-ops tools with thin member
+apps; Hevy/Strong are member-only loggers; MyFitnessPal is weak on Indian food;
+WHOOP/Garmin own the device but not the gym relationship.
+
+### Gaps worth building (not copying)
+
+| Gap | Leaders | BARBELL's angle | Size |
+|---|---|---|---|
+| **Class & slot booking with waitlists** — no booking/schedule tables exist | Glofox, Mindbody | Tie booking to live crowd: suggest quieter slots, auto-release no-shows using access-control check-ins | L |
+| **Leads & trial conversion (CRM)** — no lead tables | Glofox, Mindbody | Walk-in → trial → member pipeline, with AI follow-up calls already built | M |
+| **Hindi + regional UI** — no i18n in the frontend (0 files) | — (none serve India well) | Voice already speaks Indian languages; the app should too | M |
+| **Offline-first workout logging** | Strong, Hevy | Gyms have poor signal; queue set logs in IndexedDB and sync (a service worker already exists: `frontend/public/sw.js`) | M |
+| **Coach-client async check-ins with media** | Trainerize, TrueCoach | Form-check video against the exercise library's muscle model | M |
+| **Referrals & family plans** | Mindbody | Coupons engine exists (`services/coupons/`); add referral codes on top | S |
+| **Recovery-aware programming** | WHOOP | Reconciled wearable data already exists (`services/health/`): adjust today's prescribed volume from recovery | M |
+| **Owner benchmarks** | — | Anonymised cross-gym retention benchmarks ("your 90-day retention vs similar gyms") — only possible because BARBELL is multi-tenant | M |
+
+## Sequencing
+
+1. Approve and merge A-02, A-03; apply A-01; decide A-04 (week 1).
+2. SEC-02 and OPS-01 (week 1–2).
+3. OBS-01, TEST-01, DX-01 (week 2–3) — they make everything after safer.
+4. PERF-02/03, COST-01/02 before scaling AI Communication past pilot gyms.
+5. Product: booking + leads first (revenue for gyms), then i18n, then offline.
+6. SEC-09 as its own project when you choose to start it.
