@@ -30,6 +30,19 @@
  *    review step now shows everything captured, with each answer tappable
  *    to jump back and change it.
  *
+ *  - A FLOATING CARD ON A PHONE. On a phone the wizard was a card that
+ *    resized itself to every step, so Continue sat at a different height
+ *    on each screen and the card jumped about between steps. Below the
+ *    `sm` breakpoint it now fills the screen, with Back/Continue pinned
+ *    to the bottom (clear of the home indicator); from `sm` up it is the
+ *    same centred card as before.
+ *
+ *  - SMALL PRINT. Descriptions at 11px, the "why" line at 12px and a 12px
+ *    label on the sex buttons were hard to read on a phone. Raised to the
+ *    sizes the owner setup uses, and sex now uses the same full-width
+ *    rows as goal and experience instead of three tiles with the check
+ *    floating above the word.
+ *
  * The data contract is untouched: same seven fields, same single
  * PUT /me/profile. Nothing here computes a target or a calorie figure --
  * that is the backend's job, and guessing one on this screen just to look
@@ -96,7 +109,7 @@ function StepHead({ title, why, t }) {
         {title}
       </h2>
       {why && (
-        <p className="text-[12px] mt-1.5 leading-relaxed" style={{ color: t.mute }}>{why}</p>
+        <p className="text-[13.5px] mt-2 leading-relaxed" style={{ color: t.mute }}>{why}</p>
       )}
     </div>
   );
@@ -152,9 +165,11 @@ function StepWelcome({ t, name }) {
       <h2 className="leading-tight" style={{ fontFamily: SERIF, fontWeight: 400, fontSize: 32, letterSpacing: '-.02em', color: t.ink }}>
         {name ? `Welcome, ${name.split(' ')[0]}` : 'Welcome to Barbell'}
       </h2>
-      <p className="text-[13px] mt-2.5 leading-relaxed" style={{ color: t.mute }}>
-        Six quick questions so your training and nutrition targets are built around
-        you rather than an average. It takes about a minute.
+      {/* The count comes from the steps themselves: this said "Six"
+          while there were seven questions. */}
+      <p className="text-[14.5px] mt-3 leading-relaxed" style={{ color: t.mute }}>
+        {COUNT_WORDS[QUESTION_COUNT] || QUESTION_COUNT} quick questions so your training and nutrition targets are built
+        around you rather than an average. It takes about a minute.
       </p>
       <ul className="mt-6 text-left" style={{ borderTop: `1px solid ${t.border}` }}>
         {[
@@ -163,12 +178,12 @@ function StepWelcome({ t, name }) {
           ['Progress measured against you', 'your starting point, not someone else’s'],
         ].map(([h, s]) => (
           <li key={h} className="py-3" style={{ borderBottom: `1px solid ${t.border}` }}>
-            <span className="block text-[13.5px] font-semibold" style={{ color: t.ink }}>{h}</span>
-            <span className="block text-[12.5px] mt-0.5" style={{ color: t.mute }}>{s}</span>
+            <span className="block text-[15px] font-semibold" style={{ color: t.ink }}>{h}</span>
+            <span className="block text-[13px] mt-0.5" style={{ color: t.mute }}>{s}</span>
           </li>
         ))}
       </ul>
-      <p className="text-[11px] mt-5" style={{ color: t.faint }}>
+      <p className="text-[12.5px] mt-5" style={{ color: t.mute }}>
         You can change any of this later in your profile.
       </p>
     </div>
@@ -205,12 +220,12 @@ function StepSex({ form, setForm, t }) {
         title="What's your sex?"
         why="Energy expenditure formulas differ, so this changes your calorie target."
       />
-      <div className="grid grid-cols-3 gap-2">
+      <div className="space-y-2">
         {options.map((o) => (
           <Choice key={o.id} t={t} selected={form.sex === o.id} onClick={() => setForm({ ...form, sex: o.id })}>
-            <div className="px-2 py-3 flex flex-col items-center gap-2">
+            <div className="flex items-center gap-3 px-4 py-3">
+              <span className="min-w-0 flex-1 font-grotesk text-[15px] font-semibold">{o.label}</span>
               <Check on={form.sex === o.id} t={t} />
-              <span className="font-grotesk text-[12px] font-semibold">{o.label}</span>
             </div>
           </Choice>
         ))}
@@ -256,7 +271,7 @@ function StepAge({ form, setForm, t }) {
           label="Your age in years"
           style={{ background: 'transparent' }}
         />
-        <div className="font-grotesk text-[10px] uppercase tracking-[.14em] mt-1" style={{ color: t.faint }}>
+        <div className="font-grotesk text-[11px] uppercase tracking-[.14em] mt-1" style={{ color: t.faint }}>
           years
         </div>
       </div>
@@ -271,11 +286,11 @@ function StepGoal({ form, setForm, t }) {
       <div className="space-y-2">
         {GOALS.map((g) => (
           <Choice key={g.id} t={t} selected={form.goal === g.id} onClick={() => setForm({ ...form, goal: g.id })}>
-            <div className="flex items-center gap-3 px-3.5 py-3">
+            <div className="flex items-center gap-3 px-4 py-3">
               <span className="shrink-0" style={{ color: t.accent }}><Icon name={g.icon} size={20} /></span>
               <span className="min-w-0 flex-1">
-                <span className="block font-grotesk text-[13.5px] font-bold">{g.label}</span>
-                <span className="block text-[11px] mt-0.5" style={{ color: t.mute }}>{g.desc}</span>
+                <span className="block font-grotesk text-[15px] font-semibold">{g.label}</span>
+                <span className="block text-[12.5px] mt-0.5" style={{ color: t.mute }}>{g.desc}</span>
               </span>
               <Check on={form.goal === g.id} t={t} />
             </div>
@@ -293,10 +308,10 @@ function StepActivity({ form, setForm, t }) {
       <div className="space-y-2">
         {ACTIVITY.map((a) => (
           <Choice key={a.id} t={t} selected={form.experience === a.id} onClick={() => setForm({ ...form, experience: a.id })}>
-            <div className="flex items-center gap-3 px-3.5 py-3">
+            <div className="flex items-center gap-3 px-4 py-3">
               <span className="min-w-0 flex-1">
-                <span className="block font-grotesk text-[13.5px] font-bold">{a.label}</span>
-                <span className="block text-[11px] mt-0.5" style={{ color: t.mute }}>{a.desc}</span>
+                <span className="block font-grotesk text-[15px] font-semibold">{a.label}</span>
+                <span className="block text-[12.5px] mt-0.5" style={{ color: t.mute }}>{a.desc}</span>
               </span>
               <Check on={form.experience === a.id} t={t} />
             </div>
@@ -336,15 +351,15 @@ function StepReview({ form, t, goTo }) {
             key={label}
             type="button"
             onClick={() => goTo(stepIdx)}
-            className="w-full flex items-center justify-between gap-3 px-3.5 text-left transition-colors"
+            className="w-full flex items-center justify-between gap-3 px-4 text-left transition-colors"
             style={{
-              minHeight: 46,
+              minHeight: 50,
               background: t.glass,
               borderTop: i === 0 ? 'none' : `1px solid ${t.border}`,
             }}
           >
-            <span className="text-[11.5px]" style={{ color: t.mute }}>{label}</span>
-            <span className="text-[12.5px] font-semibold truncate" style={{ color: t.ink }}>{val}</span>
+            <span className="text-[13px]" style={{ color: t.mute }}>{label}</span>
+            <span className="text-[14px] font-semibold truncate" style={{ color: t.ink }}>{val}</span>
           </button>
         ))}
       </div>
@@ -355,6 +370,9 @@ function StepReview({ form, t, goTo }) {
 /* ════════════ wizard ════════════ */
 
 const STEPS = ['Welcome', 'Name', 'Sex', 'Height', 'Weight', 'Age', 'Goal', 'Experience', 'Review'];
+// Welcome and Review are not questions.
+const QUESTION_COUNT = STEPS.length - 2;
+const COUNT_WORDS = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 
 export default function OnboardingWizard({ open, onComplete, initialName = '' }) {
   // `resolved` (never the raw choice): 'system' is now a storable
@@ -381,6 +399,11 @@ export default function OnboardingWizard({ open, onComplete, initialName = '' })
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  // The scrolling middle of the panel. A new step starts at its top: the
+  // goal list scrolls on a short phone, and the next step used to open
+  // part-way down because the old scroll position carried over.
+  const bodyRef = useRef(null);
+  useEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [step]);
 
   const canNext = useMemo(() => {
     switch (step) {
@@ -459,11 +482,11 @@ export default function OnboardingWizard({ open, onComplete, initialName = '' })
   // The welcome screen is not a question, so it is not counted in the
   // progress the user is asked to get through.
   const questionIndex = Math.max(0, step - 1);
-  const questionCount = STEPS.length - 2;
+  const questionCount = QUESTION_COUNT;
 
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center p-4 anim-fadeIn"
+      className="fixed inset-0 z-50 flex sm:items-center sm:justify-center sm:p-4 anim-fadeIn"
       style={{ background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(14px)' }}
       role="dialog"
       aria-modal="true"
@@ -471,18 +494,20 @@ export default function OnboardingWizard({ open, onComplete, initialName = '' })
     >
       <div
         ref={panelRef}
-        className="w-full max-w-md rounded-3xl overflow-hidden anim-scaleIn flex flex-col"
+        // Phone: the whole screen, so Back/Continue stay in one place at
+        // the bottom whatever the step. sm and up: the centred card.
+        className="w-full sm:max-w-md sm:max-h-[min(92vh,760px)] sm:rounded-3xl sm:border overflow-hidden anim-scaleIn flex flex-col"
         style={{
           background: t.bg,
-          border: `1px solid ${t.border}`,
+          borderColor: t.border,
           boxShadow: '0 25px 60px rgba(0,0,0,0.5)',
-          maxHeight: 'min(92vh, 760px)',
+          paddingTop: 'env(safe-area-inset-top)',
         }}
       >
         {/* One progress treatment, not two. Hidden on the welcome screen,
             which is not something to get through. */}
         {!isWelcome && (
-          <div className="px-6 pt-5 shrink-0">
+          <div className="px-6 pt-6 sm:pt-5 shrink-0">
             <div className="flex items-center gap-1" aria-hidden="true">
               {Array.from({ length: questionCount }).map((_, i) => (
                 <div
@@ -493,7 +518,7 @@ export default function OnboardingWizard({ open, onComplete, initialName = '' })
               ))}
             </div>
             <div
-              className="font-grotesk text-[10px] uppercase tracking-[.14em] font-semibold mt-2.5"
+              className="font-grotesk text-[11px] uppercase tracking-[.14em] font-semibold mt-3"
               style={{ color: t.faint }}
             >
               {isReview ? 'Review' : `${questionIndex + 1} of ${questionCount} · ${STEPS[step]}`}
@@ -503,7 +528,7 @@ export default function OnboardingWizard({ open, onComplete, initialName = '' })
 
         {/* Sizes to its content. The old fixed 280px floor is what left
             the one-field steps looking half-empty. */}
-        <div className="px-6 pt-5 pb-5 overflow-y-auto flex-1" style={{ minHeight: 180 }}>
+        <div ref={bodyRef} className="px-6 pt-5 pb-5 overflow-y-auto flex-1 flex flex-col" style={{ minHeight: 180 }}>
           {/* ENTER-ONLY, keyed on the step. This was AnimatePresence
               mode="wait", which holds the next step back until the previous
               one finishes animating out. Get started followed by a quick
@@ -515,6 +540,10 @@ export default function OnboardingWizard({ open, onComplete, initialName = '' })
               the slide entirely. */}
             <motion.div
               key={step}
+              // The welcome sits in the middle of a phone screen rather
+              // than at the top with a gap above the button. my-auto, not
+              // justify-center, so a tall step still scrolls from its top.
+              className={isWelcome ? 'my-auto' : undefined}
               custom={direction.current}
               variants={stepVariants}
               initial={reduceMotion ? false : 'enter'}
@@ -536,21 +565,24 @@ export default function OnboardingWizard({ open, onComplete, initialName = '' })
         {error && (
           <div className="px-6 pb-2 shrink-0">
             <div
-              className="text-[11.5px] font-grotesk px-3 py-2 rounded-xl"
+              className="text-[13px] font-grotesk px-3 py-2.5 rounded-xl"
               role="alert"
-              style={{ background: `${t.danger}12`, border: `1px solid ${t.danger}30`, color: t.danger }}
+              // Was `${t.danger}12` -- t.danger is an rgb(var(...)) string,
+              // so that made "rgb(var(--bad-rgb))12", which browsers drop:
+              // the error showed with no box at all.
+              style={{ background: 'rgb(var(--bad-rgb) / .08)', border: '1px solid rgb(var(--bad-rgb) / .3)', color: t.danger }}
             >
               {error}
             </div>
           </div>
         )}
 
-        <div className="px-6 pb-6 pt-1 flex gap-2.5 shrink-0">
+        <div className="px-6 pt-1 flex gap-2.5 shrink-0" style={{ paddingBottom: 'max(24px, env(safe-area-inset-bottom))' }}>
           {step > 0 && (
             <button
               type="button"
               onClick={handleBack}
-              className="px-4 rounded-xl font-grotesk text-[12.5px] font-semibold transition-all active:scale-95"
+              className="px-5 rounded-xl font-grotesk text-[14px] font-semibold transition-all active:scale-95"
               style={{ minHeight: 52, background: 'transparent', border: `1px solid ${t.border}`, color: t.mute }}
             >
               Back

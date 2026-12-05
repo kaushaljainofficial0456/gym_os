@@ -6,6 +6,7 @@
  * quietly moved the stored height by up to half an inch each time.
  */
 import ScrollWheel from './ScrollWheel';
+import UnitSwitch from './UnitSwitch.jsx';
 
 const CM_MIN = 120;
 const CM_MAX = 230;
@@ -28,37 +29,11 @@ export default function HeightSelector({ value, onChange, t, unit, onUnitChange 
   const cmVal = Number(value) || 170;
   const { ft, inches } = cmToFtIn(cmVal);
 
-  const switchUnit = (newUnit) => { if (newUnit !== unit) onUnitChange(newUnit); };
-
   return (
     <div>
-      <label
-        className="font-grotesk text-[10px] uppercase tracking-[.14em] font-semibold mb-2 block"
-        style={{ color: t.mute }}
-      >
-        Height
-      </label>
-
-      {/* Unit switch */}
-      <div className="flex gap-1 mb-3">
-        {[
-          ['ft_in', 'ft / in'],
-          ['cm', 'cm'],
-        ].map(([u, label]) => (
-          <button
-            key={u}
-            onClick={() => switchUnit(u)}
-            className="flex-1 py-1.5 rounded-lg font-grotesk text-[11px] font-semibold transition-all"
-            style={{
-              background: unit === u ? t.accent : 'transparent',
-              color: unit === u ? 'var(--accent-contrast)' : t.mute,
-              border: `1px solid ${unit === u ? t.accent : t.border}`,
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {/* No "Height" caption here: the question above already asks it. */}
+      <UnitSwitch t={t} label="Height unit" value={unit} onChange={onUnitChange}
+        options={[['ft_in', 'ft / in'], ['cm', 'cm']]} />
 
       {/* Wheel(s) */}
       {unit === 'ft_in' ? (
@@ -71,10 +46,11 @@ export default function HeightSelector({ value, onChange, t, unit, onUnitChange 
               min={FT_MIN}
               max={FT_MAX}
               formatItem={(v) => `${v}`}
+              label="Feet"
               style={{ background: 'transparent' }}
             />
             <div
-              className="font-grotesk text-[9px] uppercase tracking-[.14em] mt-1"
+              className="font-grotesk text-[11px] uppercase tracking-[.14em] mt-1"
               style={{ color: t.faint }}
             >
               ft
@@ -96,10 +72,11 @@ export default function HeightSelector({ value, onChange, t, unit, onUnitChange 
               min={IN_MIN}
               max={IN_MAX}
               formatItem={(v) => `${v}`}
+              label="Inches"
               style={{ background: 'transparent' }}
             />
             <div
-              className="font-grotesk text-[9px] uppercase tracking-[.14em] mt-1"
+              className="font-grotesk text-[11px] uppercase tracking-[.14em] mt-1"
               style={{ color: t.faint }}
             >
               in
@@ -114,10 +91,11 @@ export default function HeightSelector({ value, onChange, t, unit, onUnitChange 
             min={CM_MIN}
             max={CM_MAX}
             formatItem={(v) => `${v}`}
+            label="Height in centimetres"
             style={{ background: 'transparent' }}
           />
           <div
-            className="font-grotesk text-[9px] uppercase tracking-[.14em] mt-1"
+            className="font-grotesk text-[11px] uppercase tracking-[.14em] mt-1"
             style={{ color: t.faint }}
           >
             cm
