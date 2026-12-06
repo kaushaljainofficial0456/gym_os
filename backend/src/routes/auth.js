@@ -846,7 +846,12 @@ export default function authRoutes(db) {
   });
 
   // ---- password change (authenticated) ----
-  r.post('/change-password', requireAuth, validate(z.object({
+  // Per ACCOUNT, after sign-in: whoever holds a session (a stolen cookie, an
+  // unlocked phone) could otherwise test guesses at the current password
+  // here without limit -- each one a full password check (2026-12 security
+  // hardening). Ten an hour is far beyond any real use.
+  const changePasswordLimit = rateLimit({ windowMs: 60 * 60_000, max: 10, keyFn: (req) => `user:${req.user?.sub || req.ip}` });
+  r.post('/change-password', requireAuth, changePasswordLimit, validate(z.object({
     current_password: z.string().min(1),
     new_password: newPasswordSchema()
   })), async (req, res) => {

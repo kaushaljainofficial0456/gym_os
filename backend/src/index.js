@@ -294,8 +294,13 @@ app.use('/api/messages', messageRoutes(db));
 // console's gate first. Requests that are not /access/* never reach this
 // router, so the console's gate is unchanged for everything else.
 app.use(['/api/admin/access', '/api/business/access'], accessRoutes(db)); // owner/manager/staff: providers, devices, mappings, events, audit
-app.use('/api/business', adminRoutes(db));
-app.use('/api/admin', adminRoutes(db)); // alias — Business page calls /admin/*
+// ONE router for both paths (/api/admin is the alias the Business page
+// calls). Built twice, each copy had its own rate limiters, so every owner
+// limit -- exports, refunds, membership actions -- allowed double by
+// alternating the two paths (SEC-13, 2026-12 security hardening).
+const businessRouter = adminRoutes(db);
+app.use('/api/business', businessRouter);
+app.use('/api/admin', businessRouter);
 app.use('/api/trainer', trainerRoutes(db)); // trainer-specific: client detail dashboard
 app.use('/api/me', meRoutes(db));      // client personalization: prefs, metrics, foods, meals, workouts, crowd
 app.use('/api/share', shareRoutes(db)); // PUBLIC: preview a shared meals/foods link (no auth) -- saving it requires auth, see POST /api/me/share/:id/save
