@@ -22,6 +22,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole, invalidateOrgBillingCache } from '../auth.js';
+import { invalidateGymAccessCache, resolveGymAccess, decideGymAccess, gymAccessView } from '../services/enterprise/gymAccess.js';
+import { getOrgBillingSnapshot } from '../services/enterprise/subscriptionLifecycle.js';
 import { validate } from '../validate.js';
 import { config } from '../config.js';
 import { rateLimit } from '../rateLimit.js';
@@ -152,7 +154,9 @@ export default function consoleRoutes(db) {
       // as a column, for the same migration-window reason as above: this
       // list must keep working on a database that does not have `is_demo`
       // yet, and there it simply labels nothing.
-      `SELECT o.id, o.name, o.slug, o.type, o.created_at, bs.status AS billing_status,
+      `SELECT o.id, o.name, o.slug, o.type, o.created_at, bs.org_id AS billing_org, bs.status AS billing_status, bs.trial_ends_at,
+              (SELECT COUNT(*) FROM org_subscriptions s WHERE s.org_id = o.id AND s.status = 'ACTIVE') AS live_subs,
+              (SELECT s.end_date FROM org_subscriptions s WHERE s.org_id = o.id AND s.status = 'ACTIVE' ORDER BY s.created_at DESC LIMIT 1) AS sub_end_date,
               (SELECT COUNT(*) FROM clients c WHERE c.org_id = o.id) AS client_count,
               (SELECT COUNT(*) FROM trainers t WHERE t.org_id = o.id) AS trainer_count
          FROM organizations o LEFT JOIN org_billing_state bs ON bs.org_id = o.id
@@ -160,7 +164,18 @@ export default function consoleRoutes(db) {
         ORDER BY o.created_at DESC LIMIT 200`,
       search ? [search] : []);
     const demoIds = new Set(await listDemoOrgIds(db));
-    res.json({ gyms: rows.map((g) => ({ ...g, is_demo: demoIds.has(g.id), client_count: Number(g.client_count || 0), trainer_count: Number(g.trainer_count || 0) })) });
+    const nowMs = Date.now();
+    res.json({ gyms: rows.map(({ billing_org, live_subs, sub_end_date, ...g }) => {
+      // The gym paywall's answer, from the facts this one query already has.
+      const access = decideGymAccess({
+        type: g.type, billing_org, status: g.billing_status, trial_ends_at: g.trial_ends_at,
+        sub: Number(live_subs) > 0 ? { end_date: sub_end_date } : null,
+      }, nowMs);
+      return {
+        ...g, is_demo: demoIds.has(g.id), client_count: Number(g.client_count || 0), trainer_count: Number(g.trainer_count || 0),
+        access: gymAccessView(access, 'GYM_OWNER'),
+      };
+    }) });
   });
 
   r.get('/gyms/:id', async (req, res) => {
@@ -174,9 +189,13 @@ export default function consoleRoutes(db) {
       db.q1('SELECT COUNT(*) AS n FROM trainers WHERE org_id = ?', [org.id]),
       db.q('SELECT * FROM branches WHERE org_id = ?', [org.id]),
     ]);
+    // The gym paywall's answer for this gym (active / trial / locked, and
+    // why), so the founder can see who is locked before unlocking by hand.
+    const access = await resolveGymAccess(db, org.id).catch(() => null);
     res.json({
       org, billing, subscription, owner, branches,
       clientCount: Number(clientCount?.n || 0), trainerCount: Number(trainerCount?.n || 0),
+      access: access ? gymAccessView(access, 'GYM_OWNER') : null,
     });
   });
 
@@ -254,17 +273,32 @@ export default function consoleRoutes(db) {
     // block take effect on the gym's NEXT request rather than up to a
     // minute later.
     invalidateOrgBillingCache(req.params.id);
+    invalidateGymAccessCache(req.params.id);
     res.json({ ok: true });
   });
 
+  // Also the founder's MANUAL UNLOCK for the gym paywall (services/
+  // enterprise/gymAccess.js): ACTIVE with no package behind it lets the
+  // whole gym in until someone suspends it, for pilot and free gyms. A gym
+  // with no billing row yet gets one. A package already past its end date
+  // is marked EXPIRED first (getOrgBillingSnapshot does that), so it cannot
+  // later overwrite this unlock with EXPIRED the next time it is read.
   r.post('/gyms/:id/reactivate', dangerousGymAction, async (req, res) => {
-    const before = await db.q1('SELECT * FROM org_billing_state WHERE org_id = ?', [req.params.id]);
-    if (!before) return res.status(404).json({ error: 'Gym not found' });
+    let before = await db.q1('SELECT * FROM org_billing_state WHERE org_id = ?', [req.params.id]);
+    if (!before) {
+      const org = await db.q1('SELECT type FROM organizations WHERE id = ?', [req.params.id]);
+      if (!org || org.type !== 'gym') return res.status(404).json({ error: 'Gym not found' });
+    } else {
+      await getOrgBillingSnapshot(db, req.params.id);
+      before = await db.q1('SELECT * FROM org_billing_state WHERE org_id = ?', [req.params.id]);
+    }
     await db.tx(async (tx) => {
-      await tx.run(`UPDATE org_billing_state SET status = 'ACTIVE', updated_at = ? WHERE org_id = ?`, [now(), req.params.id]);
+      if (before) await tx.run(`UPDATE org_billing_state SET status = 'ACTIVE', updated_at = ? WHERE org_id = ?`, [now(), req.params.id]);
+      else await tx.run(`INSERT INTO org_billing_state (org_id, status, updated_at) VALUES (?, 'ACTIVE', ?)`, [req.params.id, now()]);
       await writeAuditLog(tx, req, { action: 'gym_reactivated', entityType: 'organization', entityId: req.params.id, before, after: { status: 'ACTIVE' } });
     });
     invalidateOrgBillingCache(req.params.id);
+    invalidateGymAccessCache(req.params.id);
     res.json({ ok: true });
   });
 

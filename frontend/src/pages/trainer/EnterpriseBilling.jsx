@@ -207,6 +207,8 @@ export default function EnterpriseBilling() {
     const knownInvoiceIds = new Set((invoices.data?.invoices || []).map((i) => i.id));
     try {
       await api('/enterprise/payment/verify', { method: 'POST', body: JSON.stringify({ orderId: paidOrder.id, providerPaymentId: paymentId, signature }) });
+      // Lifts the gym paywall's lock screen (components/GymAccess.jsx).
+      window.dispatchEvent(new CustomEvent('barbell:gym-paid'));
       setModal(null);
       setResult({
         payment: 'success',

@@ -5,7 +5,7 @@ import { useFetch, money, formatDate } from '../utils.js';
 import { useToast } from '../components/Toast.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import { SkeletonBlock } from '../components/Skeleton.jsx';
-import { StatusBadge } from './Gyms.jsx';
+import { StatusBadge, AccessBadge } from './Gyms.jsx';
 
 const REFUND_STATUS_TONE = { SUCCESS: 'good', PROCESSING: 'warn', REQUESTED: 'mute', FAILED: 'bad', CANCELLED: 'mute' };
 
@@ -68,9 +68,9 @@ export default function GymDetail() {
     } catch (e) { toast.error(e.message || 'Suspend failed'); }
     finally { setBusy(false); }
   };
-  const doReactivate = async () => {
+  const doReactivate = async (done = 'Gym reactivated') => {
     setBusy(true);
-    try { await api(`/console/gyms/${id}/reactivate`, { method: 'POST' }); reload({ silent: true }); toast.success('Gym reactivated'); }
+    try { await api(`/console/gyms/${id}/reactivate`, { method: 'POST' }); reload({ silent: true }); toast.success(done); }
     catch (e) { toast.error(e.message || 'Reactivate failed'); }
     finally { setBusy(false); }
   };
@@ -113,7 +113,7 @@ export default function GymDetail() {
   if (error) return <div className="error-text">{error.message}</div>;
   if (!data) return null;
 
-  const { org, billing, subscription, owner, branches, clientCount, trainerCount } = data;
+  const { org, billing, subscription, owner, branches, clientCount, trainerCount, access } = data;
 
   return (
     <div>
@@ -125,6 +125,7 @@ export default function GymDetail() {
 
       <div className="kpi-grid">
         <div className="kpi-card"><div className="label">Status</div><div className="value" style={{ fontSize: 18 }}><StatusBadge status={billing?.status} /></div></div>
+        <div className="kpi-card"><div className="label">Barbell access</div><div className="value" style={{ fontSize: 18 }}><AccessBadge access={access} /></div></div>
         <div className="kpi-card"><div className="label">Clients</div><div className="value">{clientCount}</div></div>
         <div className="kpi-card"><div className="label">Trainers</div><div className="value">{trainerCount}</div></div>
         <div className="kpi-card"><div className="label">Branches</div><div className="value">{branches?.length ?? 0}</div></div>
@@ -160,7 +161,14 @@ export default function GymDetail() {
       <div className="card">
         <h2>Actions</h2>
         {billing?.status === 'SUSPENDED' ? (
-          <button className="btn" onClick={doReactivate} disabled={busy}>Reactivate gym</button>
+          <button className="btn" onClick={() => doReactivate()} disabled={busy}>Reactivate gym</button>
+        ) : access?.state === 'locked' ? (
+          <>
+            <p className="faint">Locked: its owner sees "Get subscription" and everyone else in the gym is asked to talk to them. Unlocking lets the whole gym use Barbell without a package (pilot and free gyms) until you suspend it. Audited.</p>
+            <button className="btn" onClick={() => doReactivate('Gym unlocked')} disabled={busy}>Unlock gym</button>
+            <p className="faint" style={{ marginTop: 16 }}>Suspends this gym platform-wide -- a destructive action, confirmed before it runs.</p>
+            <button className="btn danger" onClick={() => setSuspendOpen(true)}>Suspend gym</button>
+          </>
         ) : (
           <>
             <p className="faint">Suspends this gym platform-wide -- a destructive action, confirmed before it runs.</p>

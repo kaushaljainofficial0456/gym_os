@@ -31,6 +31,7 @@ import { issueInvoice } from '../services/payments/invoices.js';
 import { renderInvoicePdf, resolveInvoiceRecipient } from '../services/payments/invoicePdf.js';
 import { getPayoutAccount, payoutView, refreshPayoutStatus, submitPayoutDetails } from '../services/payments/payouts.js';
 import { sendEmail } from '../services/notifications/emailProvider.js';
+import { invalidateGymAccessCache } from '../services/enterprise/gymAccess.js';
 
 export default function enterpriseRoutes(db) {
   const r = Router();
@@ -353,6 +354,8 @@ export default function enterpriseRoutes(db) {
     // held for a founder to refund or honour (see couponEngine.js).
     if (!result.ok && result.heldForReview) return res.status(409).json({ error: result.reason, message: result.message });
     if (!result.ok) return res.status(422).json({ error: result.reason });
+    // Committed: the gym paywall answers afresh for this gym from now on.
+    invalidateGymAccessCache(order.org_id);
     if (!result.alreadyFinalized) {
       await issueInvoice(db, order).catch(() => {}); // best-effort -- a receipt failing to generate must never undo a real payment
     }

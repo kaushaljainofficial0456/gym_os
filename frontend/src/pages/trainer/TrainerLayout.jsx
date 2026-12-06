@@ -7,6 +7,7 @@ import { useFetch } from '../../utils.js';
 import ThemeSwitch from '../../components/trainer/ThemeSwitch.jsx';
 import AnnouncementBanner from '../../components/AnnouncementBanner.jsx';
 import DemoBanner from '../../components/DemoBanner.jsx';
+import { useGymAccess, GymLockScreen, GymTrialBanner, isGymOpenRoute, GYM_OPEN_ROUTES_OWNER } from '../../components/GymAccess.jsx';
 import AppTour, { isTourDone } from '../../components/AppTour.jsx';
 import GlassTabBar from '../../components/GlassTabBar.jsx';
 import Icon from '../../components/Icon.jsx';
@@ -109,6 +110,12 @@ export default function TrainerLayout() {
     return () => window.removeEventListener('sk-os:messages-read', onRead);
   }, [reloadUnread]);
   useEffect(() => { reloadUnread({ silent: true }); }, [loc.pathname, reloadUnread]);
+
+  // The gym paywall: the page is replaced by "Get subscription" (owner) or
+  // "ask your gym owner" (trainer) once the gym's trial or package is over.
+  // An owner can still open the Enterprise screens to pay.
+  const gym = useGymAccess();
+  const showGymLock = gym.locked && !(isOwner && isGymOpenRoute(loc.pathname, GYM_OPEN_ROUTES_OWNER));
 
   const sections = workspaceSections(isOwner);
   const roleLabel = user?.role === 'GYM_OWNER' ? 'Gym owner' : user?.role === 'TRAINER' ? 'Trainer' : 'Admin';
@@ -236,11 +243,12 @@ export default function TrainerLayout() {
               refetches or restarts its countdown) on every navigation. */}
           <DemoBanner />
           <AnnouncementBanner />
+          {isOwner && <GymTrialBanner trial={gym.trial} />}
           {/* Outside the keyed div too: switching tabs within a section
               animates the page, not the tabs above it. */}
-          {isOwner && <SectionTabs badges={badges} />}
+          {isOwner && !showGymLock && <SectionTabs badges={badges} />}
           <div key={loc.pathname} className="ws-route">
-            <Outlet />
+            {showGymLock ? <GymLockScreen info={gym.info} isOwner={isOwner} /> : <Outlet />}
           </div>
         </div>
       </main>

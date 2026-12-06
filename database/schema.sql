@@ -1714,6 +1714,11 @@ CREATE TABLE IF NOT EXISTS org_billing_state (
   -- becomes a real clients-table row instead; failure: the slot returns to
   -- the pool for a future join).
   reserved_slots INTEGER NOT NULL DEFAULT 0,
+  -- The gym's free trial: the whole product until this moment, then locked
+  -- until a package is paid for (backend/src/services/enterprise/
+  -- gymAccess.js). Set at sign-up; NULL means no trial (every gym that
+  -- existed before the paywall).
+  trial_ends_at TEXT,
   updated_at TEXT NOT NULL
 );
 

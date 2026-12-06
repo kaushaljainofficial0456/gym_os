@@ -194,6 +194,8 @@ export default function EnterpriseOnboarding() {
     setSaving(true); setErr('');
     try {
       await api('/enterprise/payment/verify', { method: 'POST', body: JSON.stringify({ orderId: order.id, providerPaymentId: paymentId, signature }) });
+      // Lifts the gym paywall's lock screen (components/GymAccess.jsx).
+      window.dispatchEvent(new CustomEvent('barbell:gym-paid'));
       go('done');
       // Signal TrainerLayout to start the guided app tour on next render.
       // Consumed once by TrainerLayout and cleared immediately.

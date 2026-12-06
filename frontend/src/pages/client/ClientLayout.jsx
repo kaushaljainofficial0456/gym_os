@@ -16,6 +16,7 @@ import Icon from '../../components/Icon.jsx';
 import GlassTabBar from '../../components/GlassTabBar.jsx';
 import AnnouncementBanner from '../../components/AnnouncementBanner.jsx';
 import DemoBanner from '../../components/DemoBanner.jsx';
+import { useGymAccess, GymLockScreen, isGymOpenRoute, GYM_OPEN_ROUTES_MEMBER } from '../../components/GymAccess.jsx';
 import { Avatar } from '../../components/UI.jsx';
 import NotificationBell from '../../components/NotificationBell.jsx';
 import NotificationPermissionPrompt from '../../components/NotificationPermissionPrompt.jsx';
@@ -174,6 +175,11 @@ export default function ClientLayout() {
   const showLock = planLocked && !PLAN_OPEN_ROUTES.some((r) => loc.pathname.startsWith(r));
   const trialEnding = !planLocked && plan?.applies && plan.access === 'trial' && plan.trialDaysLeft <= 3
     && !loc.pathname.startsWith('/app/client/plan');
+
+  // THE GYM PAYWALL (a gym's members; never an independent client, whose
+  // plan is above). The gym owner pays; a member is told to ask them.
+  const gym = useGymAccess();
+  const showGymLock = !isIndependent && gym.locked && !isGymOpenRoute(loc.pathname, GYM_OPEN_ROUTES_MEMBER);
 
   const hasBrief = briefFetch.data?.ok;
   const briefPriority = briefFetch.data?.priority;
@@ -426,6 +432,8 @@ export default function ClientLayout() {
         <div key={loc.pathname} className="anim-route">
           {showLock ? (
             <Suspense fallback={null}><Plan locked /></Suspense>
+          ) : showGymLock ? (
+            <GymLockScreen info={gym.info} isOwner={false} settingsPath="/app/client/settings" />
           ) : (
             <Outlet context={homeCtx} />
           )}
@@ -437,7 +445,7 @@ export default function ClientLayout() {
 
       {/* ── SHARED WITH YOU: a workout or meal someone sent in the app.
           Waits until nothing else owns the screen. ── */}
-      <SharedInboxGate ready={!!clientData && !showOnboarding && !tourActive && !showLock && !showFeaturePopup} onShowing={setShareShowing} />
+      <SharedInboxGate ready={!!clientData && !showOnboarding && !tourActive && !showLock && !showGymLock && !showFeaturePopup} onShowing={setShareShowing} />
 
       {/* ── NOTIFICATION PERMISSION PROMPT ── */}
       <NotificationPermissionPrompt />

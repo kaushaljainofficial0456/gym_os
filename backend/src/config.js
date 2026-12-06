@@ -256,4 +256,8 @@ export const config = {
   whoopClientSecret: process.env.WHOOP_CLIENT_SECRET || null,
   ouraClientId: process.env.OURA_CLIENT_ID || null,
   ouraClientSecret: process.env.OURA_CLIENT_SECRET || null,
+  // The gym paywall (services/enterprise/gymAccess.js): on unless
+  // GYM_PAYWALL=off. The off switch is for an emergency -- every gym open,
+  // nothing in the database changed -- not a way to run without it.
+  gymPaywall: String(process.env.GYM_PAYWALL || '').trim().toLowerCase() !== 'off',
 };

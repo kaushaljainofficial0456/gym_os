@@ -258,6 +258,12 @@ export async function api(path, opts = {}) {
   if (res.status === 402 && data?.error === 'plan_required' && typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('barbell:plan-required'));
   }
+  // A gym that has not paid (trial over, package ended): the layout swaps
+  // the screen for "Get subscription" (owner) or "ask your gym owner"
+  // (everyone else) -- see components/GymAccess.jsx.
+  if (res.status === 402 && data?.error === 'gym_plan_required' && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('barbell:gym-locked', { detail: { gymAccess: data.gymAccess || null } }));
+  }
   if (!res.ok) {
     // Fold validate.js's per-field detail into the message itself (not
     // just err.issues below) -- a real bug, found live: every one of this

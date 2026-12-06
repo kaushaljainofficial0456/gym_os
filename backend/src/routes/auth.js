@@ -18,6 +18,7 @@ import { syncPrimaryMembership, listUserMemberships, getActiveMembership } from 
 import { issueAccountToken, consumeAccountToken } from '../services/accountTokens.js';
 import { sendEmail } from '../services/notifications/emailProvider.js';
 import { config } from '../config.js';
+import { getGymAccessCached, gymAccessView, trialEndsAtFrom } from '../services/enterprise/gymAccess.js';
 
 // Login failed-attempt counter -- 5 failed attempts per email+IP in 60s
 // -> 429, reset immediately on a successful login. Deliberately its own
@@ -674,8 +675,8 @@ export default function authRoutes(db) {
            VALUES (?, ?, ?, ?, 'GYM_OWNER', ?, ?, 1, ?, ?)`,
           [userId, orgId, email, passwordHash, name, payload.picture || null, payload.verified ? 1 : 0, now()]);
         // Enterprise (gym) signups start in SETUP, exactly like
-        // /setup-org's own gym-type branch.
-        await tx.run(`INSERT INTO org_billing_state (org_id, status, updated_at) VALUES (?, 'SETUP', ?)`, [orgId, now()]);
+        // /setup-org's own gym-type branch, with the same free trial.
+        await tx.run(`INSERT INTO org_billing_state (org_id, status, trial_ends_at, updated_at) VALUES (?, 'SETUP', ?, ?)`, [orgId, trialEndsAtFrom(), now()]);
       });
       await track(db, { orgId, userId, type: 'org_created_via_google', data: { orgName } });
       await syncPrimaryMembership(db, { userId, orgId, role: 'GYM_OWNER' }).catch(() => {});
@@ -796,8 +797,10 @@ export default function authRoutes(db) {
         // 'independent', used only by /auth/google's own org bootstrap,
         // never by this route's own UI) have no such concept and never
         // read this table, so leaving it unset for them is correct.
+        // A new gym gets the whole product free for GYM_TRIAL_DAYS, then is
+        // locked until it buys a package (services/enterprise/gymAccess.js).
         if (type === 'gym') {
-          await tx.run(`INSERT INTO org_billing_state (org_id, status, updated_at) VALUES (?, 'SETUP', ?)`, [orgId, now()]);
+          await tx.run(`INSERT INTO org_billing_state (org_id, status, trial_ends_at, updated_at) VALUES (?, 'SETUP', ?, ?)`, [orgId, trialEndsAtFrom(), now()]);
         }
         if (contactPhone || country || city || address) {
           await tx.run(
@@ -937,6 +940,23 @@ export default function authRoutes(db) {
       };
     }
     res.json(body);
+  });
+
+  // ---- the gym paywall, as the app shows it ----
+  // Lock screen ("Get subscription" for the owner, "ask your gym owner" for
+  // everyone else) or the free-trial countdown. Read fresh, never from the
+  // cache, so the app sees a payment the moment it is verified; the fresh
+  // answer also replaces this instance's cached one. Under /api/auth, so a
+  // locked gym can always ask.
+  r.get('/gym-access', requireAuth, async (req, res) => {
+    if (!config.gymPaywall || !req.user.org || req.user.demo || req.user.role === 'SUPER_ADMIN') return res.json({ applies: false, state: 'open' });
+    try {
+      const access = await getGymAccessCached(db, req.user.org, { fresh: true });
+      res.json(gymAccessView(access, req.user.role));
+    } catch {
+      // The same fail-open answer requireAuth gives when it cannot tell.
+      res.json({ applies: false, state: 'open' });
+    }
   });
 
   // ---- logout (F-05) ----

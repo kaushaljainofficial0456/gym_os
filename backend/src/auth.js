@@ -5,6 +5,7 @@ import { getDb, runWithOrg } from './db.js';
 import { getOrgTzCached, DEFAULT_TZ } from './utils/time.js';
 import { enforceSession, touchSession } from './services/demo/session.js';
 import { isMfaRequiredForRole } from './services/mfa/policy.js';
+import { getGymAccessCached, isGymAccessOpenPath, gymLockedBody } from './services/enterprise/gymAccess.js';
 
 // Suspending a gym (SUPER_ADMIN console -> POST /console/gyms/:id/suspend)
 // updated org_billing_state.status but nothing in the actual request path
@@ -544,6 +545,24 @@ export async function requireAuth(req, res, next) {
         return res.status(403).json({ error: 'This gym\'s account has been suspended. Contact support.' });
       }
     } catch { /* lookup failure must never itself block a login -- fail open, same as the tz lookup above */ }
+  }
+
+  // THE GYM PAYWALL (services/enterprise/gymAccess.js). A gym whose free
+  // trial is over, or whose package ran out, or which never paid, can use
+  // only the few routes that let its owner pay and anyone keep their data
+  // rights; everything else answers 402 gym_plan_required, which the app
+  // turns into the "Get subscription" screen (owner) or "ask your gym
+  // owner" (everyone else). Not for: the platform admin (no org), a live
+  // demo, the independent-client org (its own paywall, routes/plan.js).
+  // Fails open, like the suspension check above: a lookup error must not
+  // shut paying gyms out (db:check holds the deploy until the migration's
+  // column exists, so a missing column is not how this fails).
+  if (config.gymPaywall && req.user.org && db && !req.user.demo && req.user.role !== 'SUPER_ADMIN'
+      && !isGymAccessOpenPath(req.originalUrl || req.url)) {
+    let access = null;
+    try { access = await getGymAccessCached(db, req.user.org); }
+    catch { /* fail open, silently, like the lookups above */ }
+    if (access?.state === 'locked') return res.status(402).json(gymLockedBody(access, req.user.role));
   }
   // Scope the authenticated org for the rest of this request (db.tx uses it to
   // engage PostgreSQL RLS). Must wrap next() so the ALS context covers downstream.

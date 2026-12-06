@@ -231,6 +231,10 @@ const MIGRATIONS = [
   // simultaneous-client-joins race caught by
   // test/enterpriseFlow.test.js).
   ['org_billing_state', 'reserved_slots', `reserved_slots INTEGER NOT NULL DEFAULT 0`],
+  // The gym paywall's free trial (services/enterprise/gymAccess.js). NULL
+  // = no trial. Only the column: locking the gyms that existed before the
+  // paywall is a one-off in database/migrations/2026-12-06_gym_paywall.sql.
+  ['org_billing_state', 'trial_ends_at', `trial_ends_at TEXT`],
   // Hardening pass 2: a richer, explicit membership lifecycle state
   // ADDITIVE alongside the pre-existing `status` column -- every
   // existing route that filters on status IN ('active','overdue',

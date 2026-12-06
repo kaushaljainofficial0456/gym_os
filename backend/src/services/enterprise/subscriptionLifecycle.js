@@ -16,6 +16,7 @@ import { id, now } from '../../ids.js';
 import { registerActivationHandler } from '../payments/paymentActivation.js';
 import { notifyOwners } from './notifications.js';
 import { track } from '../events.js';
+import { invalidateGymAccessCache } from './gymAccess.js';
 
 /**
  * TOTAL PURCHASED CAPACITY / ACTIVE CLIENTS / AVAILABLE CAPACITY are
@@ -244,6 +245,10 @@ export async function activateOrgSubscription(db, tx, { orgId, subscriptionId })
   await tx.run(`UPDATE org_subscriptions SET status = 'ACTIVE', start_date = ?, end_date = ?, updated_at = ? WHERE id = ?`,
     [startDate, endDate, now(), subscription.id]);
   await tx.run(`UPDATE org_billing_state SET status = 'ACTIVE', updated_at = ? WHERE org_id = ?`, [now(), orgId]);
+  // Paid: the gym paywall lets everyone in on their next request. (The
+  // verify route clears it again once the transaction has committed; this
+  // covers the webhook, which may be the only confirmation that arrives.)
+  invalidateGymAccessCache(orgId);
 
   await notifyOwners(db, orgId, {
     type: 'gym_package_activated',
