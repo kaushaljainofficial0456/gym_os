@@ -67,6 +67,17 @@ test('no internal message leaves a 500 outside development and test', () => {
   assert.match(src, /message: showDetail \? err\.message : undefined/);
 });
 
+test('API answers are not stored by browsers or proxies; a route that may be cached says so itself', async (t) => {
+  const { db, base } = await boot(t);
+  const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"email":"a@b.in","password":"nope-nope"}' });
+  assert.equal(login.headers.get('cache-control'), 'no-store');
+  assert.equal((await fetch(`${base}/api/no-such-route`)).headers.get('cache-control'), 'no-store');
+  await db.run(`INSERT INTO organizations (id, name, slug, type, created_at) VALUES ('o1', 'Iron Forge', 'ironforge', 'gym', '2026-01-01T00:00:00Z')`);
+  const brand = await fetch(`${base}/api/branding/gym/ironforge`);
+  assert.equal(brand.status, 200);
+  assert.match(brand.headers.get('cache-control'), /^public, max-age=/, 'the public brand keeps its own caching');
+});
+
 test('an unsupported body charset is a 415, not a 500', async (t) => {
   const { base } = await boot(t);
   const r = await fetch(`${base}/api/auth/login`, {
