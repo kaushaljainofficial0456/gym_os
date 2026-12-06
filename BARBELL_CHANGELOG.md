@@ -7,6 +7,57 @@ States: **Implemented + tested** (code and tests on the branch, suite green) ·
 **Prepared, not executed** (file ready, nothing applied) · **Awaiting approval**
 (see BARBELL_PENDING_APPROVALS.md).
 
+## 2026-12-06 — A-12 two-step sign-in (same branch, local only)
+
+Approved by you ("Yes, build A-12"). Built **opt-in**: nobody's sign-in
+changes until they turn it on, or until you set `MFA_REQUIRED_ROLES`.
+Nothing was pushed, merged, deployed or applied; no environment variable was
+changed; no provider is involved (TOTP needs none).
+
+### `867ac22` feat(security): TOTP second factor, backend — Implemented + tested
+- `backend/src/services/mfa/totp.js`: RFC 6238 (HMAC-SHA1, 30 s, 6 digits),
+  ±1 step, constant-time compare; RFC 4226/6238 test vectors pass.
+- `backend/src/services/mfa/mfa.js`: secrets AES-256-GCM under
+  `MFA_SECRET_KEY` (32+ chars; no fallback in production/staging, a
+  `JWT_SECRET`-derived key only in development/test); 15-minute pending
+  set-up; 10 single-use recovery codes, SHA-256 hashed; a used step is
+  refused (conditional UPDATE on `mfa_last_step`); turning it on signs out
+  other devices (`password_changed_at` stamp).
+- `backend/src/routes/mfa.js` under `/api/auth/mfa`: `verify`, status,
+  `setup`, `enable`, `disable`, `recovery-codes`. Password and all Google
+  sign-ins for owners/SUPER_ADMIN end in `finishSignIn()`: a 5-minute
+  challenge (signed with a key `requireAuth` does not accept) instead of a
+  session. Wrong code 422, expired 410, never 401. 6 codes per 15 min per
+  account, 30/min per IP. Set-up from a session needs the password or a
+  sign-in in the last 15 minutes.
+- Console: `POST /api/console/users/:id/mfa/reset` (reason, audited,
+  signs the owner out, not on your own account). System Health `mfa`.
+  `security.mfa_*` events. Boot warning when the key is missing.
+- Schema: 5 `users` columns + `mfa_recovery_codes` in `schema.sql` and
+  `init-db.js`; production migration **M5** prepared, not applied.
+- `backend/test/mfa.test.js` (14).
+
+### `3a35387` feat(security): two-step screens, app and admin console — Implemented + tested
+- App: one `completeSignIn()` for every sign-in; a lazy-loaded dialog for
+  the code, a recovery code, or required set-up (QR, key, recovery codes);
+  Settings → Two-step sign-in for owners; hub row with On/Off.
+- Admin console: code step and required set-up at sign-in; owner reset on
+  gym detail; System Health card.
+- `frontend/test/twoStepSignIn.test.jsx` (6; five fail on the old code).
+
+### Verification
+- Backend full suite: 2,316 tests, 2,301 pass, 0 fail, 15 skipped (the
+  PostgreSQL-only ones). `mfa.test.js` 14/14. The TD-18 latency test, which
+  can flake under parallel load, passed this run.
+- Frontend vitest 299/299; build; bundle budgets met (initial JS 93.3 of
+  95 kB). Admin build passes.
+
+### Found, not changed
+- **SEC-31:** `services/access/secrets.js` guards on `config.isProd`, which
+  does not exist, so production access-provider secrets are encrypted under
+  a `JWT_SECRET`-derived key. Live-behaviour fix, so it waits for you
+  (BARBELL_PENDING_APPROVALS.md).
+
 ## 2026-12-06 — security hardening pass (same branch, local only)
 
 Target: OWASP ASVS 4.0.3 Level 2 (position and roadmap in

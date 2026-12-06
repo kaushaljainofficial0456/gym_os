@@ -29,6 +29,9 @@ treated as approved by that answer.
 | A-09 | Database-level tenant isolation (RLS on every query) | Architecture, separate project | High | Decision (not started, by your instruction) |
 | A-10 | Confirm the scheduler (cron) that drives follow-ups and access jobs | Infrastructure | Low | Blocked (needs your Vercel/cron account) |
 | A-11 | Push the branch and open a PR | Red: GitHub | Medium | Waiting for an explicit go-ahead — the branch is 6 commits behind `origin/main` and carries AI Communication 2.0 (see below) |
+| A-12 | Two-step sign-in (TOTP) for owners and SUPER_ADMIN | Auth behaviour + migration | Low while opt-in | **Approved, built** — `867ac22`, `3a35387`; migration M5 and `MFA_SECRET_KEY` are **your steps, before deploy** |
+| A-13 | zod 4 | Dependency upgrade | Medium | Proposed, not built |
+| SEC-31 | Access-provider secret key in production | Live behaviour | Low if ordered | **Decision** — found while building A-12 |
 
 **Your steps, in order, when you want this live** (full checklist with
 commands and checks: BARBELL_DEPLOYMENT_CHECKLIST.md, 2026-12-06 production
@@ -37,7 +40,10 @@ migration; (3) the AI Communication migration (`../ai-communication-migration.sq
 because this branch contains AI Communication 2.0; (4) connect Upstash (A-04);
 (5) say "push" for A-11; (6) merge `main` into the PR (Manager Portal) and fix
 the three points listed in the checklist §1; (7) review and merge; (8) deploy.
-`db:check` will refuse the deploy until steps 2 and 3 are done.
+`db:check` will refuse the deploy until steps 2 and 3 are done. **A-12 adds:**
+apply M5 (`database/migrations/2026-12-06_mfa_totp.sql`) with steps 1–3, and
+set `MFA_SECRET_KEY` before step 8; `db:check` also refuses the deploy
+without M5.
 
 ---
 
@@ -268,7 +274,40 @@ detail in BARBELL_DEPLOYMENT_CHECKLIST.md §5):
 - **Why approval:** it is the first step that leaves this machine and is a
   red action by your rules.
 
-## A-12 — Second factor (TOTP) for SUPER_ADMIN and gym owners (Proposed, not built)
+## A-12 — Second factor (TOTP) for SUPER_ADMIN and gym owners (Approved 2026-12-06 — built, opt-in; production steps are yours)
+
+**Status:** built on this branch (backend `867ac22`; app, admin console and
+docs in the commits after it). Decision taken: **opt-in for everyone**;
+`MFA_REQUIRED_ROLES` is empty by default, so nobody's sign-in changes until
+you set it.
+
+**What exists now**
+- Sign-in: password (or any Google sign-in) → for an account with two-step
+  on, a 5-minute challenge instead of a session → 6-digit code or a recovery
+  code → session. The app shows this as a dialog; the admin console as a
+  second screen. Accounts without two-step sign in exactly as before.
+- Owners: Settings → Two-step sign-in (turn on with a QR code, new recovery
+  codes, turn off with a code). SUPER_ADMIN: the same page in the app's
+  workspace, or set-up at console sign-in once `SUPER_ADMIN` is required.
+- Admin console: gym → Actions → "Reset owner's two-step sign-in" (reason
+  required, typed confirmation, audited, signs the owner out everywhere);
+  System Health → Two-step sign-in card (configured or not, adoption).
+- Tests: `backend/test/mfa.test.js` (14), `frontend/test/twoStepSignIn.test.jsx` (6).
+
+**Your steps, in order**
+1. Apply **M5** `database/migrations/2026-12-06_mfa_totp.sql` (owner role,
+   `psql -f`). Required before this branch deploys: `db:check` holds the
+   deploy until the columns and table exist.
+2. Set **`MFA_SECRET_KEY`** (32+ random characters, e.g.
+   `openssl rand -base64 48`) for Production (and Preview/staging if they
+   should offer it). Keep a copy in your password manager: losing or changing
+   it after people enrol locks them out until a console reset.
+3. Deploy, then turn it on for your own SUPER_ADMIN account and test sign-in.
+4. Optional, when ready: `MFA_REQUIRED_ROLES=SUPER_ADMIN` (then
+   `SUPER_ADMIN,GYM_OWNER`). A required account that has not enrolled is
+   walked through set-up at its next sign-in.
+
+**Original proposal (kept for the record)**
 
 **Why:** SEC-28. A SUPER_ADMIN password opens every gym; an owner password
 opens payouts, refunds and every member's data. A password alone, however
@@ -289,8 +328,22 @@ step left towards ASVS Level 2 (V2).
 
 **Why approval:** it changes live sign-in for owners and the platform (yellow:
 live auth behaviour), needs a migration, and the "required from" date is a
-business decision. Your call: build it opt-in now, required for SUPER_ADMIN
-from launch?
+business decision. Answered 2026-12-06: build it (opt-in; enforcement stays
+an environment variable you set).
+
+## SEC-31 — Access-provider secret key in production (Decision needed)
+
+**Found while building A-12.** `services/access/secrets.js` means to refuse
+storing eSSL/gate credentials in production without `ACCESS_SECRET_KEY`, but
+checks `config.isProd`, which does not exist. In production those secrets are
+therefore encrypted under a key derived from `JWT_SECRET`.
+
+**Fix (prepared in words, not applied):** check `config.nodeEnv` for
+production and staging, as two-step sign-in does. **Why approval:** it changes
+live behaviour: without `ACCESS_SECRET_KEY` set, saving access credentials
+would start failing, and credentials already saved would need re-entering
+once the key is set. Suggested order: set `ACCESS_SECRET_KEY`, ship the fix,
+re-enter the eSSL/gate credentials of gyms that use them.
 
 ## A-13 — zod 4 (Proposed, not built)
 
