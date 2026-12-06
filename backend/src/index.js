@@ -8,6 +8,7 @@ import { config } from './config.js';
 import { setRateLimitStore } from './rateLimit.js';
 import { upstashStoreFromEnv, upstashEnvConfig } from './upstashRateLimitStore.js';
 import { mfaConfig } from './services/mfa/mfa.js';
+import { accessSecretsConfig } from './services/access/secrets.js';
 
 let server = null;
 let dbInstance = null;
@@ -120,6 +121,11 @@ export async function buildApp({ db: injectedDb } = {}) {
       // An error, not a warning, when a role REQUIRES it: those accounts
       // cannot sign in at all until the key is set (fail closed).
       (mfa.requiredRoles.length ? console.error : console.warn)(`[sk-os] Two-step sign-in: unavailable -- ${mfa.problem}.`);
+    }
+    // SEC-31: door-access credentials need their own key to be saved.
+    const access = accessSecretsConfig();
+    if (access.problem && (config.nodeEnv === 'production' || config.nodeEnv === 'staging')) {
+      console.warn(`[sk-os] Door-access credentials: ${access.problem}.`);
     }
   }
 
