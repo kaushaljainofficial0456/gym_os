@@ -97,6 +97,7 @@ export default function SystemHealth() {
         </div>
       )}
       {health?.rateLimits?.warning && <div className="notice" role="status" style={{ marginBottom: 16 }}>{health.rateLimits.warning}</div>}
+      {health?.accessSecrets?.warning && <div className="notice" role="status" style={{ marginBottom: 16 }}>Door-access credentials: {health.accessSecrets.warning}</div>}
 
       <div className="card">
         <h2>Error center</h2>

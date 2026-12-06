@@ -8,6 +8,7 @@ import { config } from './config.js';
 import { setRateLimitStore } from './rateLimit.js';
 import { jsonShapeGuard } from './jsonShapeGuard.js';
 import { upstashStoreFromEnv, upstashEnvConfig } from './upstashRateLimitStore.js';
+import { accessSecretsConfig } from './services/access/secrets.js';
 
 let server = null;
 let dbInstance = null;
@@ -113,6 +114,14 @@ export async function buildApp({ db: injectedDb } = {}) {
     // console's System Health, with a live check of the store.
     const { problem } = upstashEnvConfig();
     console.warn(`[sk-os] Rate limiting: in memory, per server instance -- limits and sign-in guards are not shared.${problem ? ` Ignored: ${problem}.` : ' Set UPSTASH_REDIS_REST_URL/_TOKEN or KV_REST_API_URL/_TOKEN to share them.'}`);
+  }
+
+  // SEC-31: door-access credentials need their own key to be saved.
+  {
+    const access = accessSecretsConfig();
+    if (access.problem && (config.nodeEnv === 'production' || config.nodeEnv === 'staging')) {
+      console.warn(`[sk-os] Door-access credentials: ${access.problem}.`);
+    }
   }
 
   dbInstance = injectedDb || await getDb();
