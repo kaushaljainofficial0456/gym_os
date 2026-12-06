@@ -36,6 +36,15 @@ CREATE TABLE IF NOT EXISTS users (
   -- reset). requireAuth refuses tokens issued before it, so a reset signs
   -- out every other device. NULL = never changed = nothing to refuse.
   password_changed_at TEXT,
+  -- A-12 two-step sign-in (TOTP), backend/src/services/mfa/mfa.js. The
+  -- secret is AES-256-GCM encrypted with MFA_SECRET_KEY; mfa_last_step is
+  -- the last 30-second step accepted (a code is never accepted twice).
+  -- All NULL = two-step off, which is every account until it opts in.
+  mfa_totp_secret_enc    TEXT,
+  mfa_enabled_at         TEXT,
+  mfa_last_step          INTEGER,
+  mfa_pending_secret_enc TEXT,
+  mfa_pending_at         TEXT,
   created_at    TEXT NOT NULL
 );
 
@@ -1817,6 +1826,18 @@ CREATE TABLE IF NOT EXISTS account_tokens (
   created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_account_tokens_user ON account_tokens(user_id, purpose, status);
+
+-- A-12 two-step sign-in: ten single-use recovery codes per account, kept
+-- as SHA-256 hashes (each code holds 50 random bits). Per user, no org_id:
+-- like account_tokens, it is reached only through the signed-in account.
+CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
+  id         TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash  TEXT NOT NULL,
+  used_at    TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mfa_recovery_codes_user ON mfa_recovery_codes(user_id, code_hash);
 
 -- Generic payment engine -- shared by gym-package purchases (SK OS
 -- billing the org) and client-membership purchases (member billing the

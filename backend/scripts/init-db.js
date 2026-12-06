@@ -308,6 +308,14 @@ const MIGRATIONS = [
   // Code reads it with a fallback, so it is safe in either order, but
   // db:check (schema.sql) will hold the deploy until it exists. ---
   ['users', 'password_changed_at', `password_changed_at TEXT`],
+  // --- A-12 two-step sign-in (TOTP). Nullable, no backfill: NULL = off,
+  // so nobody's sign-in changes when they land. The mfa_recovery_codes
+  // table is in schema.sql. Production: database/migrations/2026-12-06_mfa_totp.sql. ---
+  ['users', 'mfa_totp_secret_enc', `mfa_totp_secret_enc TEXT`],
+  ['users', 'mfa_enabled_at', `mfa_enabled_at TEXT`],
+  ['users', 'mfa_last_step', `mfa_last_step INTEGER`],
+  ['users', 'mfa_pending_secret_enc', `mfa_pending_secret_enc TEXT`],
+  ['users', 'mfa_pending_at', `mfa_pending_at TEXT`],
   // --- Flexible Calorie Balance: CUSTOM strategy (user-chosen duration +
   // protein target) -- table already exists in production from the
   // feature's first migration, these two columns are additive to it ---

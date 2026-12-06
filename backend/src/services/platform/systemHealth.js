@@ -16,6 +16,21 @@ import { rateLimitStoreKind, rateLimitStoreErrors, getRateLimitStore, classifySt
 import { upstashEnvConfig } from '../../upstashRateLimitStore.js';
 import { config } from '../../config.js';
 import { securitySummary } from '../securityEvents.js';
+import { mfaConfig, MFA_ELIGIBLE_ROLES } from '../mfa/mfa.js';
+
+/** Two-step sign-in (A-12): can this server store secrets, which roles
+ *  must use it, and how many of those accounts have it on. */
+export async function mfaHealth(db, env = process.env) {
+  const cfg = mfaConfig(env);
+  const adoption = Object.fromEntries(MFA_ELIGIBLE_ROLES.map((r) => [r, { active: 0, enabled: 0 }]));
+  try {
+    const rows = await db.q(
+      `SELECT role, COUNT(*) AS active, SUM(CASE WHEN mfa_enabled_at IS NOT NULL THEN 1 ELSE 0 END) AS enabled
+         FROM users WHERE active = 1 AND role IN ('SUPER_ADMIN','GYM_OWNER') GROUP BY role`);
+    for (const r of rows) adoption[r.role] = { active: Number(r.active), enabled: Number(r.enabled || 0) };
+  } catch { /* before the A-12 migration: no columns yet */ }
+  return { ...cfg, adoption, warning: cfg.problem };
+}
 
 export const RATE_LIMIT_MEMORY_WARNING =
   'Rate limits and sign-in protection are counted per server instance, so an attacker spread over many instances gets more attempts than the limits say. Connect Upstash (Vercel KV) to share them.';
@@ -120,7 +135,7 @@ export async function getSystemHealth(db) {
     dbHealthy = false;
   }
 
-  const [errorsLastHour, errorsLastDay, payment, ai, email, rateLimitProbe, security] = await Promise.all([
+  const [errorsLastHour, errorsLastDay, payment, ai, email, rateLimitProbe, security, mfa] = await Promise.all([
     countErrors(db, hourAgo),
     countErrors(db, dayAgo),
     Promise.resolve(paymentConfigSummary()),
@@ -128,6 +143,7 @@ export async function getSystemHealth(db) {
     Promise.resolve(emailConfigSummary()),
     probeRateLimitStore(),
     securitySummary(db),
+    mfaHealth(db),
   ]);
 
   return {
@@ -144,5 +160,6 @@ export async function getSystemHealth(db) {
     // Sign-in failures, slow-downs and password changes over the last 24
     // hours (services/securityEvents.js). Counts and network prefixes only.
     security,
+    mfa,
   };
 }

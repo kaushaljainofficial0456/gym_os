@@ -7,6 +7,7 @@ import { getDb } from './db.js';
 import { config } from './config.js';
 import { setRateLimitStore } from './rateLimit.js';
 import { upstashStoreFromEnv, upstashEnvConfig } from './upstashRateLimitStore.js';
+import { mfaConfig } from './services/mfa/mfa.js';
 
 let server = null;
 let dbInstance = null;
@@ -110,6 +111,14 @@ export async function buildApp({ db: injectedDb } = {}) {
     // console's System Health, with a live check of the store.
     const { problem } = upstashEnvConfig();
     console.warn(`[sk-os] Rate limiting: in memory, per server instance -- limits and sign-in guards are not shared.${problem ? ` Ignored: ${problem}.` : ' Set UPSTASH_REDIS_REST_URL/_TOKEN or KV_REST_API_URL/_TOKEN to share them.'}`);
+  }
+
+  // Two-step sign-in (A-12): say so if it cannot work here. Names only.
+  {
+    const mfa = mfaConfig();
+    if (mfa.problem && (config.nodeEnv === 'production' || config.nodeEnv === 'staging')) {
+      console.warn(`[sk-os] Two-step sign-in: unavailable -- ${mfa.problem}.`);
+    }
   }
 
   dbInstance = injectedDb || await getDb();
