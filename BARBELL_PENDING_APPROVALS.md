@@ -474,9 +474,10 @@ trial with a countdown.
 deploys (yellow: live billing and a breaking change; red to deploy). Run
 M6's "who will be locked" query before deciding the date.
 
-**Not changed, worth a decision:** during the 7-day trial a gym cannot add
-members by QR code: joining has always required an ACTIVE billing state and
-package capacity (`routes/enrollment.js`). A trial gym can explore
-everything, but can only bring members in after paying. See ROADMAP
-BILL-02.
+**Trial seats (your answer: "Yes, 10 trial seats"):** during the 7-day
+trial up to 10 members can join by QR code, and trainers without limit
+(as on every plan). Paying replaces the 10 seats with the package's
+capacity. Codes made during the trial stop working if it ends unpaid. See
+ROADMAP BILL-02. A gym you unlock by hand without a package still has no
+member seats for QR joins (unchanged): give it a package if it needs them.
 

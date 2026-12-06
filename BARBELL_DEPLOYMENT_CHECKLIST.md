@@ -388,9 +388,12 @@ lifts on the next request after the payment is verified (or after the
 Razorpay webhook confirms it if the browser closed); other server
 instances may take up to 10 seconds.
 
-**Not covered by the trial (decision for you, ROADMAP BILL-02):** members
-join a gym by QR code only once it has an ACTIVE package with capacity, as
-before; a gym in its free trial cannot bring members in yet.
+**Trial seats (ROADMAP BILL-02):** a gym in its free trial can bring in up
+to 10 members by QR code (trainers unlimited); paying replaces those seats
+with the package's capacity. A gym unlocked by hand with no package has no
+member seats for QR joins, as before: give it a package if it needs them.
+Check after deploy: a new test gym can make a client QR code during its
+trial, and `/enterprise/status` shows `trial.seats: 10`.
 
 ## 5. A-11 — push and pull request
 

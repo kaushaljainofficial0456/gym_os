@@ -7,6 +7,43 @@ States: **Implemented + tested** (code and tests on the branch, suite green) ·
 **Prepared, not executed** (file ready, nothing applied) · **Awaiting approval**
 (see BARBELL_PENDING_APPROVALS.md).
 
+## 2026-12-06 — Trial seats: 10 members during the free trial (same branch, local only)
+
+Asked for: "Yes, 10 trial seats" (gyms in their free trial can add members
+by QR code). Nothing pushed, deployed or applied; no migration needed.
+
+### `604b205` feat(billing): 10 member seats during the free trial — Implemented + tested
+- `GYM_TRIAL_SEATS = 10` (`services/enterprise/gymAccess.js`, with
+  `inTrial()`). `getOrgBillingSnapshot` reports `trial: { endsAt, seats }`
+  and 10 seats of capacity while the trial runs; `/enterprise/status`
+  returns it. A package's capacity replaces the seats once paid (75, not
+  85).
+- `reserveCapacitySlot`: a second branch in the same atomic UPDATE for a
+  trial gym (unpaid, trial not over, no ACTIVE package, fewer than 10
+  members + reservations), so concurrent joins still cannot overshoot.
+- `routes/enrollment.js`: client QR codes can be made during the trial;
+  preview, client join and trainer join accept a trial gym
+  (`gymTakesJoins`). Trainers unlimited, as on every plan. Codes made
+  during the trial stop working if it ends unpaid.
+- App: Plan & billing shows "Free trial · N days left", the seats used and
+  left, Get subscription and Join QR codes; Settings shows the trial.
+- Tests: `gymPaywall.test.js` +3 (10th member joins, 11th refused, trainer
+  joins, paying gives 75 not 85; trial over → codes refused; the
+  reservation's trial branch for running, over, abandoned-checkout,
+  expired and pre-paywall gyms), `gymPaywall.test.jsx` +1. Two existing
+  tests assumed a just-signed-up gym has no capacity
+  (`enterpriseFlow.test.js` "client join rejects a QR for a gym whose
+  Barbell package is not yet active", `hardeningPass2.test.js` tenant
+  isolation): each now ends the gym's trial first and keeps every original
+  assertion; the tenant test also checks Gym A sees only its own 10 trial
+  seats. No line removed from either.
+- Not changed: a gym unlocked by hand with no package still has 0 member
+  seats for QR joins.
+
+Validation: backend 2,356 tests, 2,341 pass, 15 skipped, 0 fail; frontend
+308/308, build, bundle budgets met; admin build. Not run: PostgreSQL
+suites, `db:check`.
+
 ## 2026-12-06 — Gym paywall: 7-day free trial, then "Get subscription" (same branch, local only)
 
 Asked for: lock every feature behind a "Get subscription" button that

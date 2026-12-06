@@ -70,9 +70,11 @@ Plan in BARBELL_SECURITY_AUDIT.md §4. Not started, by instruction.
 - **Files:** also `routes/auth.js` (`/auth/gym-access`), `routes/console.js`, `routes/enterprise.js`, `subscriptionLifecycle.js`, both layouts, admin Gyms/GymDetail, `database/migrations/2026-12-06_gym_paywall.sql` (M6).
 - **Risk:** high on deploy day by design (unpaid gyms are locked). **Dependency:** M6 before deploy (`db:check`). **Testing:** `backend/test/gymPaywall.test.js` (12), `frontend/test/gymPaywall.test.jsx` (6). **Impact:** revenue: the product is no longer free to gyms that have not paid.
 
-### BILL-02 Let a gym in its free trial bring members in — **Decision needed**
-- **Problem:** joining by QR needs an ACTIVE billing state and package capacity (`routes/enrollment.js`), so a trial gym can explore but not onboard members until it pays.
-- **Options:** a small trial capacity (e.g. 10 members) honoured by `reserveCapacitySlot`; or keep it as is (members only after paying). **Risk:** low either way; product choice.
+### BILL-02 Let a gym in its free trial bring members in — **Built (owner chose 10 trial seats), not deployed**
+- **Problem:** joining by QR needed an ACTIVE billing state and package capacity, so a trial gym could explore but not onboard members until it paid.
+- **Solution:** `GYM_TRIAL_SEATS = 10` (`services/enterprise/gymAccess.js`). During the trial: client QR codes can be made, members join while fewer than 10 are in (the same atomic `reserveCapacitySlot` UPDATE, with a trial branch), trainers join without limit as on every plan. Paying replaces the 10 seats with the package's capacity (not added to it). When the trial ends unpaid, codes made during it stop working.
+- **Files:** `subscriptionLifecycle.js` (snapshot `trial`, `reserveCapacitySlot`), `routes/enrollment.js` (`gymTakesJoins`), `routes/enterprise.js` (`/status` `trial`), `EnterpriseDashboard.jsx`, `SettingsHub.jsx`. **Testing:** `gymPaywall.test.js` (+3), `gymPaywall.test.jsx` (+1). **Risk:** low; no migration.
+- **Not changed:** a gym unlocked by hand with no package still has 0 member seats for QR joins (as before the paywall); give such a gym a package (or ask for a pilot-seat rule) if it should enrol members by QR.
 
 ### BILL-03 Trial reminders — **Proposed**
 - Email the owner 2 days and 1 day before the trial ends, and on the day it locks (the notifications service already sends owner emails). **Impact:** fewer gyms that lapse by surprise.
