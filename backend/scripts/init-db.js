@@ -316,6 +316,8 @@ const MIGRATIONS = [
   ['users', 'mfa_last_step', `mfa_last_step INTEGER`],
   ['users', 'mfa_pending_secret_enc', `mfa_pending_secret_enc TEXT`],
   ['users', 'mfa_pending_at', `mfa_pending_at TEXT`],
+  ['users', 'mfa_failed_attempts', `mfa_failed_attempts INTEGER`],
+  ['users', 'mfa_locked_until', `mfa_locked_until TEXT`],
   // --- Flexible Calorie Balance: CUSTOM strategy (user-chosen duration +
   // protein target) -- table already exists in production from the
   // feature's first migration, these two columns are additive to it ---

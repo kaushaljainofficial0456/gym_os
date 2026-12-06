@@ -24,7 +24,7 @@ import { brandingForOrg } from '../services/branding.js';
 import { Router } from 'express';
 import { effectiveMembershipStatus } from '../services/enterprise/membershipLifecycle.js';
 import { z } from 'zod';
-import { requireAuth, requireRole, orgScope, signToken, setAuthCookie } from '../auth.js';
+import { requireAuth, requireRole, orgScope, signToken, setAuthCookie, carriedAuthTime } from '../auth.js';
 import { validate } from '../validate.js';
 import { rateLimit } from '../rateLimit.js';
 import { id, now } from '../ids.js';
@@ -433,10 +433,11 @@ export default function enrollmentRoutes(db) {
       // is already stale. Without this the client is enrolled in the
       // database but their session still believes they have no gym.
       const freshUser = await db.q1('SELECT * FROM users WHERE id = ?', [req.user.sub]);
+      // auth_time carried: joining a gym is not signing in again.
       const token = signToken({
         id: freshUser.id, org_id: freshUser.org_id, role: freshUser.role,
         name: freshUser.name, email: freshUser.email,
-      });
+      }, { authTime: carriedAuthTime(req.user) });
       setAuthCookie(res, token);
       return res.json({
         free: !payAtDesk,
@@ -495,7 +496,7 @@ export default function enrollmentRoutes(db) {
     let token;
     if (client) {
       const freshUser = await db.q1('SELECT id, org_id, role, name, email FROM users WHERE id = ?', [req.user.sub]);
-      token = signToken({ id: freshUser.id, org_id: freshUser.org_id, role: freshUser.role, name: freshUser.name, email: freshUser.email });
+      token = signToken({ id: freshUser.id, org_id: freshUser.org_id, role: freshUser.role, name: freshUser.name, email: freshUser.email }, { authTime: carriedAuthTime(req.user) });
       setAuthCookie(res, token);
     }
     res.json({ ok: true, membershipActive: !!client, token });
@@ -671,7 +672,7 @@ export default function enrollmentRoutes(db) {
     // this response goes out -- the OLD token (org: null) would still
     // be stale otherwise. See the client/payment/verify route's own
     // comment for the full reasoning.
-    const token = signToken({ id: req.user.sub, org_id: org.id, role: 'TRAINER', name: req.user.name, email: req.user.email });
+    const token = signToken({ id: req.user.sub, org_id: org.id, role: 'TRAINER', name: req.user.name, email: req.user.email }, { authTime: carriedAuthTime(req.user) });
     setAuthCookie(res, token);
     res.json({ ok: true, gym: { id: org.id, name: org.name }, token });
   });

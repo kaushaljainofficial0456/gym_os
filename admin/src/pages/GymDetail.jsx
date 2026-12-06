@@ -58,6 +58,7 @@ export default function GymDetail() {
   const [mfaOpen, setMfaOpen] = useState(false);
   const [mfaReason, setMfaReason] = useState('');
   const [mfaError, setMfaError] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
 
   const doSuspend = async () => {
     setBusy(true);
@@ -100,11 +101,11 @@ export default function GymDetail() {
     if (!owner?.id) return;
     setBusy(true); setMfaError('');
     try {
-      await api(`/console/users/${owner.id}/mfa/reset`, { method: 'POST', body: JSON.stringify({ reason: mfaReason }) });
-      setMfaOpen(false); setMfaReason('');
+      await api(`/console/users/${owner.id}/mfa/reset`, { method: 'POST', body: JSON.stringify({ reason: mfaReason, code: mfaCode }) });
+      setMfaOpen(false); setMfaReason(''); setMfaCode('');
       reload({ silent: true });
       toast.success('Two-step sign-in reset. The owner has been signed out everywhere.');
-    } catch (e) { setMfaError(e.message || 'Reset failed'); }
+    } catch (e) { setMfaError(e.message || 'Reset failed'); setMfaCode(''); }
     finally { setBusy(false); }
   };
 
@@ -168,7 +169,7 @@ export default function GymDetail() {
         )}
         {owner?.mfa_enabled_at && (
           <div style={{ marginTop: 16 }}>
-            <p className="faint">The owner lost their phone and their recovery codes? Turns their two-step sign-in off and signs them out everywhere. Confirm it is really them first.</p>
+            <p className="faint">The owner lost their phone and their recovery codes? Turns their two-step sign-in off and signs them out everywhere, and emails them. Confirm it is really them first; you will need a code from your own authenticator app.</p>
             <button className="btn ghost" onClick={() => { setMfaOpen(true); setMfaError(''); }}>Reset owner’s two-step sign-in</button>
           </div>
         )}
@@ -209,13 +210,18 @@ export default function GymDetail() {
         confirmLabel="Reset"
         confirmText="RESET"
         busy={busy}
-        confirmDisabled={mfaReason.trim().length < 3}
+        confirmDisabled={mfaReason.trim().length < 3 || mfaCode.length !== 6}
         onConfirm={doMfaReset}
-        onCancel={() => { setMfaOpen(false); setMfaError(''); }}
+        onCancel={() => { setMfaOpen(false); setMfaError(''); setMfaCode(''); }}
       >
         <div className="field">
           <label>Reason (required): how you confirmed it is them</label>
           <input className="input" placeholder="e.g. called owner on their registered number" value={mfaReason} onChange={(e) => setMfaReason(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="reset-mfa-code">Your own two-step code (required)</label>
+          <input id="reset-mfa-code" className="input" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit code from your app"
+            value={mfaCode} onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
         </div>
         {mfaError && <p className="error-text" style={{ marginTop: -8 }}>{mfaError}</p>}
       </ConfirmDialog>

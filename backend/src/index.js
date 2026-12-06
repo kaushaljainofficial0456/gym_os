@@ -117,7 +117,9 @@ export async function buildApp({ db: injectedDb } = {}) {
   {
     const mfa = mfaConfig();
     if (mfa.problem && (config.nodeEnv === 'production' || config.nodeEnv === 'staging')) {
-      console.warn(`[sk-os] Two-step sign-in: unavailable -- ${mfa.problem}.`);
+      // An error, not a warning, when a role REQUIRES it: those accounts
+      // cannot sign in at all until the key is set (fail closed).
+      (mfa.requiredRoles.length ? console.error : console.warn)(`[sk-os] Two-step sign-in: unavailable -- ${mfa.problem}.`);
     }
   }
 

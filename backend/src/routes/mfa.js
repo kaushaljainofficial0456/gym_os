@@ -14,11 +14,15 @@
 //
 // Answers never use 401 for a wrong code: the apps read any 401 as "your
 // session has ended" and sign out. A wrong code is 422; an expired or
-// unknown challenge is 410 (start signing in again).
+// unknown challenge is 410 (start signing in again); ten wrong codes in a
+// row lock the account's second step (429 with Retry-After).
+//
+// Every change to the second factor emails the account holder
+// (services/mfa/notify.js) and leaves a security.* event.
 // ============================================================
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireAuth, signToken, setAuthCookie, reissueToken, verifyPassword, tokenPredatesPasswordChange } from '../auth.js';
+import { requireAuth, signToken, setAuthCookie, reissueToken, verifyPassword, tokenPredatesPasswordChange, invalidateUserActive } from '../auth.js';
 import { rateLimit } from '../rateLimit.js';
 import { validate } from '../validate.js';
 import { securityEvent, SECURITY_EVENT } from '../services/securityEvents.js';
@@ -27,6 +31,7 @@ import {
   mfaStatus, startSetup, confirmSetup, checkSecondFactor, disableMfa, regenerateRecoveryCodes,
   revokeOtherSessions, sessionIsFresh, MfaNotConfiguredError,
 } from '../services/mfa/mfa.js';
+import { notifyMfaChange } from '../services/mfa/notify.js';
 
 const CODE = z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code');
 const RECOVERY = z.string().trim().min(10).max(20);
@@ -51,7 +56,7 @@ export async function issueSession(db, req, res, user, { method, status = 200, e
  * session. Required for this role but not set up: a set-up challenge.
  * Otherwise: the session.
  */
-export async function finishSignIn(db, req, res, user, { method }) {
+export async function finishSignIn(db, req, res, user, { method, status = 200 }) {
   if (isEnrolled(user)) {
     if (!mfaConfigured()) {
       // Fail closed: the secret cannot be read, so the code cannot be
@@ -62,16 +67,43 @@ export async function finishSignIn(db, req, res, user, { method }) {
     return res.json({ mfaRequired: true, mfaToken: signChallenge({ userId: user.id, purpose: 'mfa', method }), methods: ['totp', 'recovery'] });
   }
   if (mustEnrol(user)) {
+    if (!mfaConfigured()) {
+      // Required, not set up, and this server cannot store a secret: no
+      // session on the password alone (fail closed, 2026-12-06 audit).
+      console.error('[mfa] MFA_SECRET_KEY missing: an account that must use two-step sign-in cannot set it up');
+      return res.status(503).json({ error: 'Two-step sign-in is required for your account but cannot be set up right now. Please try again shortly.', code: 'mfa_unavailable' });
+    }
     return res.json({ mfaEnrollmentRequired: true, mfaToken: signChallenge({ userId: user.id, purpose: 'mfa-enrol', method }) });
   }
-  return issueSession(db, req, res, user, { method });
+  return issueSession(db, req, res, user, { method, status });
 }
 
 const challengeGone = (res) => res.status(410).json({ error: 'This sign-in has expired. Please sign in again.', code: 'mfa_challenge_expired' });
-const wrongCode = (res, reason) => res.status(422).json({
-  error: reason === 'code_already_used' ? 'That code was already used. Wait for the next one.' : 'That code is not right. Try the current one from your app.',
-  code: reason,
-});
+const wrongCode = (res, result) => {
+  // Locked (now, or already): 429 with when to try again. Nothing in the
+  // answer says whether the code just sent would have been right.
+  if (result.reason === 'locked' || result.lockedNow) {
+    const mins = Math.max(1, Math.ceil((result.retryAfterSec || 60) / 60));
+    res.setHeader('Retry-After', String(result.retryAfterSec || 60));
+    return res.status(429).json({
+      error: `Too many wrong codes. Two-step sign-in is paused for ${mins} minute${mins === 1 ? '' : 's'}. Resetting your password ends the pause.`,
+      code: 'mfa_locked',
+    });
+  }
+  return res.status(422).json({
+    error: result.reason === 'code_already_used' ? 'That code was already used. Wait for the next one.' : 'That code is not right. Try the current one from your app.',
+    code: result.reason,
+  });
+};
+
+/** A failed second step: the event, and the owner told when it locks. */
+function failed(db, req, user, result, at) {
+  void securityEvent(db, SECURITY_EVENT.MFA_FAILED, { req, userId: user.id, orgId: user.org_id || null, data: { reason: result.reason, at } });
+  if (result.lockedNow) {
+    void securityEvent(db, SECURITY_EVENT.MFA_LOCKED, { req, userId: user.id, orgId: user.org_id || null, data: { failures: result.failures, at } });
+    void notifyMfaChange(db, user.id, 'locked');
+  }
+}
 
 export default function mfaRoutes(db) {
   const r = Router();
@@ -79,8 +111,12 @@ export default function mfaRoutes(db) {
   // ---------------- sign-in: the second step ----------------
   // The challenge is checked BEFORE the limiter so the limit is per
   // ACCOUNT (its id comes from a token we signed, not from the request):
-  // six codes per 15 minutes. With a +/-1 step window that is ~0.07% of
-  // guessing a code in a day, after the password has already been proven.
+  // six codes per 15 minutes. With a +/-1 step window each guess has a
+  // 3-in-a-million chance; six per 15 minutes was ~0.17% a day per server
+  // instance. The database lockout (services/mfa/mfa.js: ten wrong in a
+  // row, then 15 min, doubling with each further miss, cap 24 h) holds it to
+  // ~16 guesses on the first day and about one a day after, across every
+  // instance: ~0.005% on day one, after the password.
   const readChallenge = (purpose) => (req, res, next) => {
     req.mfaChallenge = verifyChallenge(req.body?.mfaToken, purpose);
     if (!req.mfaChallenge) return challengeGone(res);
@@ -101,7 +137,7 @@ export default function mfaRoutes(db) {
       // two-step switched off): the challenge no longer describes this account.
       if (!user || !user.active || !isEnrolled(user)) return challengeGone(res);
       const changedAtMs = user.password_changed_at ? Date.parse(user.password_changed_at) : null;
-      if (tokenPredatesPasswordChange(c.iat, changedAtMs)) return challengeGone(res);
+      if (tokenPredatesPasswordChange(c.iat, changedAtMs, c.iat_ms)) return challengeGone(res);
       let result;
       try {
         result = await checkSecondFactor(db, user.id, { code: req.body.code, recoveryCode: req.body.recoveryCode });
@@ -110,11 +146,12 @@ export default function mfaRoutes(db) {
         throw e;
       }
       if (!result.ok) {
-        void securityEvent(db, SECURITY_EVENT.MFA_FAILED, { req, userId: user.id, orgId: user.org_id || null, data: { reason: result.reason, at: 'sign_in' } });
-        return wrongCode(res, result.reason);
+        failed(db, req, user, result, 'sign_in');
+        return wrongCode(res, result);
       }
       if (result.via === 'recovery') {
         void securityEvent(db, SECURITY_EVENT.MFA_RECOVERY_USED, { req, userId: user.id, orgId: user.org_id || null, data: { left: result.recoveryCodesLeft } });
+        void notifyMfaChange(db, user.id, 'recovery_used');
       }
       return issueSession(db, req, res, user, {
         method: `${c.method || 'password'}+${result.via}`,
@@ -131,6 +168,11 @@ export default function mfaRoutes(db) {
       if (!c) return challengeGone(res);
       const user = await db.q1('SELECT * FROM users WHERE id = ?', [c.sub]);
       if (!user || !user.active) return challengeGone(res);
+      // The password changed since this set-up challenge was issued (the
+      // owner noticed something and reset it): whoever holds the challenge
+      // proved the OLD password, and must not bind a phone to the account.
+      const changedAtMs = user.password_changed_at ? Date.parse(user.password_changed_at) : null;
+      if (tokenPredatesPasswordChange(c.iat, changedAtMs, c.iat_ms)) return challengeGone(res);
       req.mfaChallenge = c;
       req.mfaUser = user;
       req.mfaVia = 'enrol';
@@ -185,9 +227,10 @@ export default function mfaRoutes(db) {
       if (!result.ok) {
         if (result.reason === 'already_enabled') return res.status(409).json({ error: 'Two-step sign-in is already on.' });
         if (result.reason === 'setup_expired') return res.status(410).json({ error: 'Setting up took too long. Start again.', code: 'setup_expired' });
-        return wrongCode(res, result.reason);
+        return wrongCode(res, result);
       }
       void securityEvent(db, SECURITY_EVENT.MFA_ENABLED, { req, userId: user.id, orgId: user.org_id || null, data: { via: req.mfaVia } });
+      void notifyMfaChange(db, user.id, 'enabled');
       // Every other device is signed out: whoever else may have had a
       // session now needs the code too.
       await revokeOtherSessions(db, user.id);
@@ -210,11 +253,13 @@ export default function mfaRoutes(db) {
       }
       const result = await checkSecondFactor(db, user.id, { code: req.body.code, recoveryCode: req.body.recoveryCode });
       if (!result.ok) {
-        void securityEvent(db, SECURITY_EVENT.MFA_FAILED, { req, userId: user.id, orgId: user.org_id || null, data: { reason: result.reason, at: 'disable' } });
-        return wrongCode(res, result.reason);
+        failed(db, req, user, result, 'disable');
+        return wrongCode(res, result);
       }
       await disableMfa(db, user.id);
+      invalidateUserActive(user.id);
       void securityEvent(db, SECURITY_EVENT.MFA_DISABLED, { req, userId: user.id, orgId: user.org_id || null });
+      void notifyMfaChange(db, user.id, 'disabled');
       res.json({ ok: true });
     });
 
@@ -225,11 +270,12 @@ export default function mfaRoutes(db) {
       if (!isEnrolled(user)) return res.status(409).json({ error: 'Turn on two-step sign-in first.' });
       const result = await checkSecondFactor(db, user.id, { code: req.body.code }, { allowRecovery: false });
       if (!result.ok) {
-        void securityEvent(db, SECURITY_EVENT.MFA_FAILED, { req, userId: user.id, orgId: user.org_id || null, data: { reason: result.reason, at: 'recovery_codes' } });
-        return wrongCode(res, result.reason);
+        failed(db, req, user, result, 'recovery_codes');
+        return wrongCode(res, result);
       }
       const recoveryCodes = await regenerateRecoveryCodes(db, user.id);
       void securityEvent(db, SECURITY_EVENT.MFA_RECOVERY_REGENERATED, { req, userId: user.id, orgId: user.org_id || null });
+      void notifyMfaChange(db, user.id, 'recovery_new');
       res.json({ recoveryCodes });
     });
 
