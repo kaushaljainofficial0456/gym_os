@@ -46,6 +46,7 @@ Portal** (`62abf13`, `6191d2d`). So:
 | M2 | `database/migrations/2026-12-05_hot_path_indexes.sql` (A-01) | 7 × `CREATE INDEX CONCURRENTLY IF NOT EXISTS` on `subscriptions(client_id, end_date)`, `payments(client_id, paid_at)`, `attendance(client_id, date)`, `messages(client_id, created_at)`, `messages(to_user, read)`, `users(org_id, role)`, `trainers(org_id)` | None that block writes (`CONCURRENTLY`); cannot run in a transaction | No — `db:check` checks tables and columns, not indexes |
 | M3 | `database/migrations/2026-12-05_users_password_changed_at.sql` (A-05) | `ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TEXT;` | Brief `ACCESS EXCLUSIVE` on `users`; metadata-only (nullable, no default — no rewrite) | **Yes** — the column is in `schema.sql` and `init-db.js` MIGRATIONS |
 | M5 | `database/migrations/2026-12-06_mfa_totp.sql` (A-12, revised by the 2026-12-06 audit) | 7 × `ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_…` (nullable, no default; `mfa_failed_attempts` and `mfa_locked_until` are new) + `CREATE TABLE IF NOT EXISTS mfa_recovery_codes` + 1 index. Idempotent: re-running it after an earlier version adds only what is missing | Brief `ACCESS EXCLUSIVE` on `users` per column, metadata-only; the new table is empty | **Yes** — columns and table are in `schema.sql` and `init-db.js` |
+| M6 | `database/migrations/2026-12-06_gym_paywall.sql` (A-14, gym paywall) | `BEGIN;` `ALTER TABLE org_billing_state ADD COLUMN IF NOT EXISTS trial_ends_at TEXT;` and one `INSERT … SELECT … ON CONFLICT DO NOTHING` giving every `type='gym'` org with no billing row a `SETUP` row with no trial; `COMMIT;`. Idempotent | Brief `ACCESS EXCLUSIVE` on `org_billing_state`, metadata-only; the insert touches only new rows | **Yes** — the column is in `schema.sql` and `init-db.js` |
 | M4 | Manager Portal schema — only after merging `main` (`backend/scripts/lib/managerPortalSchema.js`, applied by `npm run db:init`) | New tables/columns, `users` role CHECK re-created wider, 4 indexes incl. `idx_payments_client` (same name and definition as M2's) | `ADD CONSTRAINT CHECK` scans `users` under `ACCESS EXCLUSIVE`; its indexes build without `CONCURRENTLY` | **Yes**, for its tables/columns |
 
 Schema compatibility: all five are additive. None drops or rewrites data. M2
@@ -69,6 +70,10 @@ privileges on `users` already cover a new column. M1 grants its own tables to
    Required before the deploy: `db:check` holds it until all seven columns
    exist (the audit added two; if the first version was applied anywhere,
    run the file again).
+2c. **M6 (A-14 gym paywall)** — any time before the deploy; harmless to the
+   running code (it already reads a SETUP row exactly as no row). Run its
+   "who will be locked" query first (§4c). `npm run db:init` adds only the
+   column, not the rows that lock old gyms: use `psql -f`.
 3. **M1 (AI Communication)** — before the first deploy that contains `f419477`.
 4. **M4 (Manager Portal)** — only if production does not already have it
    (the `db:check` output of the last `main` deploy, or query D5 below, says).
@@ -188,6 +193,7 @@ traffic.
 - [ ] D2. Check: `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;` → no rows; `SELECT indexname FROM pg_indexes WHERE indexname IN ('idx_subscriptions_client','idx_payments_client','idx_attendance_client','idx_messages_client_created','idx_messages_to_unread','idx_users_org_role','idx_trainers_org');` → 7 rows
 - [ ] D3. M3 — `psql "$ADMIN_DATABASE_URL" -f database/migrations/2026-12-05_users_password_changed_at.sql`; check `SELECT column_name FROM information_schema.columns WHERE table_name='users' AND column_name='password_changed_at';` → 1 row
 - [ ] D3b. M5 — `psql "$ADMIN_DATABASE_URL" -f database/migrations/2026-12-06_mfa_totp.sql`; check `SELECT column_name FROM information_schema.columns WHERE table_name='users' AND column_name LIKE 'mfa\_%';` → 7 rows and `SELECT has_table_privilege('skos_app','mfa_recovery_codes','INSERT');` → true (else the GRANT in the file's header)
+- [ ] D3c. M6 — run the "who will be locked" query in the file's header and keep the list; then `psql "$ADMIN_DATABASE_URL" -f database/migrations/2026-12-06_gym_paywall.sql`; check the two queries under "Verify" in its header (1 row; 0)
 - [ ] D4. M1 — `psql "$ADMIN_DATABASE_URL" -f ../ai-communication-migration.sql` (wrapped in its own `BEGIN/COMMIT`)
 - [ ] D5. Manager Portal present? `SELECT to_regclass('public.account_invites'), to_regclass('public.gym_audit_logs'), to_regclass('public.gym_leads');` and compare with `managerPortalSchema.js`; if missing, `npm run db:init` with `DATABASE_URL` set to the owner URL (after D1, so no blocking index builds)
 - [ ] D6. Runtime role can use new tables: `SELECT has_table_privilege('skos_app', 'followup_settings', 'SELECT');` → true (repeat for `account_invites`, `gym_leads`)
@@ -209,6 +215,7 @@ traffic.
 - [ ] F10. In the console, resetting an owner's two-step asks for your own current code; a wrong one is refused (and counts toward your own lockout)
 - [ ] F11. Your mailbox: the "two-step sign-in was turned on" email arrived after F7, with no code or link in it
 - [ ] F12. Only after F7 and F10: set `MFA_REQUIRED_ROLES=SUPER_ADMIN`, redeploy, confirm you can still sign in to the console with a code
+- [ ] F13. Gym paywall (§4c): console → Gyms → "Barbell access" column matches the D3c list; unlock each pilot/free gym (Unlock gym); a paid gym's owner and a member sign in normally; a locked gym's owner sees "Get subscription" and the button opens the package checkout; a member of a locked gym sees "ask your gym owner"; an independent client is unaffected
 
 **Rollback**
 - Code: promote the previous Vercel deployment (instant). Every migration
@@ -220,6 +227,7 @@ traffic.
 - M5: see its header (`DROP TABLE mfa_recovery_codes; ALTER TABLE users DROP COLUMN …`, 7 columns) — only after the code is reverted, and it erases everyone's two-step set-up. Reverting the code alone is enough to stop asking for codes.
 - `ACCESS_SECRET_KEY` and door credentials: a code rollback is NOT always safe for them — follow the matrix in §4b before promoting an older deployment.
 - `MFA_REQUIRED_ROLES`: remove the variable and redeploy; nobody is asked to set two-step up any more (accounts that have it keep it).
+- Gym paywall (A-14): `GYM_PAYWALL=off` and redeploy opens every gym with no data change; or promote the previous deployment (it reads M6's rows exactly as no row). M6 never needs undoing.
 
 ## 4b. Secrets, order and rollback for two-step sign-in (A-12) and door credentials (SEC-31)
 
@@ -346,6 +354,43 @@ COMMIT;
   recovery codes included (they are keyed from it). Restore the old value if
   at all possible. Otherwise: the SQL above for your own administrator
   account, then console resets for each enrolled owner.
+
+## 4c. The gym paywall (A-14): order, unlocking by hand, switching it off
+
+What deploy day does: every gym that has no paid, unexpired package and
+that you have not unlocked by hand is **locked** the moment the new code is
+live. Its owner sees "Get subscription" (the existing package checkout);
+its trainers and members see "ask your gym owner"; sign-in, buying a
+package, invoices, data export and account deletion stay open. Gyms that
+sign up after the deploy get 7 days free first. Independent clients, the
+live demo and the console are not affected.
+
+**Order**
+1. Before choosing the date: run the "who will be locked" query in M6's
+   header (read-only). Every gym on that list will see the lock screen.
+2. Apply M6 with the other migrations (§2.2, step 2c). Nothing changes yet.
+3. Deploy (§4 E).
+4. Straight after: console → Gyms. The "Barbell access" column says Paid,
+   Unlocked by hand, Free trial or Locked (and why). For each pilot or
+   free gym: open it → **Unlock gym** (audited). Unlocked gyms stay
+   unlocked until you suspend them.
+   To spare pilot gyms even a few minutes of the lock screen, set them
+   ACTIVE before the deploy instead (a production data change, your call):
+   `UPDATE org_billing_state SET status = 'ACTIVE', updated_at = to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') WHERE org_id IN ('…');`
+5. F13 in §4 F.
+
+**If it has to come off quickly:** `GYM_PAYWALL=off` for Production in
+Vercel and redeploy (variables apply only to new deployments). Every gym is
+open; no data changes; remove the variable and redeploy to turn it back on.
+
+**How a gym unlocks itself:** paying for a package in the app. The lock
+lifts on the next request after the payment is verified (or after the
+Razorpay webhook confirms it if the browser closed); other server
+instances may take up to 10 seconds.
+
+**Not covered by the trial (decision for you, ROADMAP BILL-02):** members
+join a gym by QR code only once it has an ACTIVE package with capacity, as
+before; a gym in its free trial cannot bring members in yet.
 
 ## 5. A-11 — push and pull request
 

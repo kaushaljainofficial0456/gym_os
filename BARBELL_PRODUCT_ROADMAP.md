@@ -64,6 +64,19 @@ it matters · solution · files · risk · dependencies · testing · impact.
 ### SEC-09 Database-level tenant isolation — separate project (A-09)
 Plan in BARBELL_SECURITY_AUDIT.md §4. Not started, by instruction.
 
+### BILL-01 Gym paywall: 7-day trial, then "Get subscription" — **Built at the owner's request (A-14), not deployed**
+- **Problem:** Barbell is sold to gyms, but an unpaid gym could use everything.
+- **Solution:** `backend/src/services/enterprise/gymAccess.js` (rule, cache, open paths), enforced in `requireAuth` (402 `gym_plan_required`); `trial_ends_at` at sign-up; console Unlock gym; `frontend/src/components/GymAccess.jsx` (lock screen, trial banner); `GYM_PAYWALL=off` switch.
+- **Files:** also `routes/auth.js` (`/auth/gym-access`), `routes/console.js`, `routes/enterprise.js`, `subscriptionLifecycle.js`, both layouts, admin Gyms/GymDetail, `database/migrations/2026-12-06_gym_paywall.sql` (M6).
+- **Risk:** high on deploy day by design (unpaid gyms are locked). **Dependency:** M6 before deploy (`db:check`). **Testing:** `backend/test/gymPaywall.test.js` (12), `frontend/test/gymPaywall.test.jsx` (6). **Impact:** revenue: the product is no longer free to gyms that have not paid.
+
+### BILL-02 Let a gym in its free trial bring members in — **Decision needed**
+- **Problem:** joining by QR needs an ACTIVE billing state and package capacity (`routes/enrollment.js`), so a trial gym can explore but not onboard members until it pays.
+- **Options:** a small trial capacity (e.g. 10 members) honoured by `reserveCapacitySlot`; or keep it as is (members only after paying). **Risk:** low either way; product choice.
+
+### BILL-03 Trial reminders — **Proposed**
+- Email the owner 2 days and 1 day before the trial ends, and on the day it locks (the notifications service already sends owner emails). **Impact:** fewer gyms that lapse by surprise.
+
 ## P2 — performance, maintainability, UX
 
 | ID | Problem → solution | Files | Risk | Impact |

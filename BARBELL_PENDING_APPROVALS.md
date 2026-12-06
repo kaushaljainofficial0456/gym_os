@@ -34,6 +34,7 @@ treated as approved by that answer.
 | SEC-31 | Access-provider secret key in production | Live behaviour | Low if ordered | **Built (backwards compatible)** — `6843fba`; setting `ACCESS_SECRET_KEY` and re-encrypting are **your steps** (checklist §4b) |
 | SEC-32 | Encrypt health-provider OAuth tokens (WHOOP, Oura) | Live integration storage + new key | Low if ordered | **Proposed**, not built |
 | SEC-33 | Admin console session out of `localStorage` | Auth behaviour (console) | Low | **Proposed**, not built |
+| A-14 | Gym paywall: 7-day free trial, then "Get subscription"; every unpaid gym locked | Live billing + migration + breaking change for unpaid gyms | **High** (locks customers out on deploy day) | **Built at your request, not deployed** — migration M6 and the deploy are **your steps**; unlock pilot gyms in the console (§A-14 below) |
 
 **Your steps, in order, when you want this live** (full checklist with
 commands and checks: BARBELL_DEPLOYMENT_CHECKLIST.md, 2026-12-06 production
@@ -51,7 +52,12 @@ the file if an earlier version was applied: it is idempotent); set
 while the old code is the one deploying; after step 8 run
 `npm run access:secrets -- --reencrypt`, then `--reencrypt --apply`; set
 `MFA_REQUIRED_ROLES` last, after enrolling your own account. Full order and
-rollback: BARBELL_DEPLOYMENT_CHECKLIST.md §4b.
+rollback: BARBELL_DEPLOYMENT_CHECKLIST.md §4b. **The gym paywall (A-14)
+adds:** apply M6 (`database/migrations/2026-12-06_gym_paywall.sql`) with
+the other migrations (`db:check` refuses the deploy without its column),
+run its "who will be locked" query first, and right after the deploy unlock
+your pilot and free gyms in the admin console (Gyms → the gym → Unlock
+gym). Order and checks: BARBELL_DEPLOYMENT_CHECKLIST.md §4c.
 
 ---
 
@@ -426,3 +432,51 @@ sinks make that unlikely today. **Proposal:** an httpOnly cookie as the app
 uses (needs the console and API on the same site), or a 12-hour token for
 SUPER_ADMIN. **Why approval:** it changes how administrators sign in to the
 console (yellow: live auth).
+
+## A-14 — Gym paywall (Built 2026-12-06 at your request; deploy and migration are your steps)
+
+**What you asked for:** Barbell is sold to gyms, so every feature is locked
+behind a "Get subscription" button until the gym pays; not for independent
+clients. Your answers: lock every gym without an active paid plan on
+deploy day and unlock pilot/free gyms by hand; new gyms get a 7-day free
+trial with a countdown.
+
+**What it does (built, tested, local only):**
+- Server: `backend/src/services/enterprise/gymAccess.js`, enforced in
+  `requireAuth`. Every signed-in request from a gym that is not paid, not in
+  its trial and not unlocked by hand answers **402 `gym_plan_required`**,
+  except signing in/out and two-step (`/api/auth/*`), buying a package and
+  its invoices (`/api/enterprise/status|onboarding|packages|billing/quote|
+  payment/order|payment/verify|invoices`), the user's own data rights
+  (`/api/me/profile|export|delete-account|announcements`) and
+  notifications. Suspension still answers 403 first.
+- Who: owner, trainers and members of the gym. Not independent clients,
+  not a live demo, not SUPER_ADMIN, not a gym with no billing row.
+- Unlocked by: a paid package that has not run out (the moment the payment
+  is verified, or the webhook confirms it), or the console's **Unlock gym**
+  (the existing Reactivate, now also for locked gyms and gyms with no
+  billing row; audited). A lapsed package is marked EXPIRED first so it
+  cannot overwrite the unlock later.
+- New gyms: `org_billing_state.trial_ends_at` = sign-up + 7 days, for both
+  `/setup-org` and Google enterprise sign-up.
+- App: owner sees "Get subscription" (to the existing package checkout),
+  trainers and members see "ask your gym owner"; a trial countdown for the
+  owner; paying lifts the lock without a reload
+  (`frontend/src/components/GymAccess.jsx`). Console: a "Barbell access"
+  column and card (Paid / Unlocked by hand / Free trial · N days left /
+  Locked · why).
+- Off switch: `GYM_PAYWALL=off` opens every gym without touching data.
+- Migration M6 (`database/migrations/2026-12-06_gym_paywall.sql`, **not
+  applied**): adds the column, and gives every gym that has no billing row
+  one with no trial, which is what locks the old gyms.
+
+**Why approval:** it changes what paying customers can do on the day it
+deploys (yellow: live billing and a breaking change; red to deploy). Run
+M6's "who will be locked" query before deciding the date.
+
+**Not changed, worth a decision:** during the 7-day trial a gym cannot add
+members by QR code: joining has always required an ACTIVE billing state and
+package capacity (`routes/enrollment.js`). A trial gym can explore
+everything, but can only bring members in after paying. See ROADMAP
+BILL-02.
+

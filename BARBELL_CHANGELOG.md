@@ -7,6 +7,63 @@ States: **Implemented + tested** (code and tests on the branch, suite green) ·
 **Prepared, not executed** (file ready, nothing applied) · **Awaiting approval**
 (see BARBELL_PENDING_APPROVALS.md).
 
+## 2026-12-06 — Gym paywall: 7-day free trial, then "Get subscription" (same branch, local only)
+
+Asked for: lock every feature behind a "Get subscription" button that
+unlocks the full product once the gym pays; not for independent clients.
+Decisions taken with you: every gym without an active paid plan is locked
+on deploy day (pilot and free gyms unlocked by hand in the console); new
+gyms get 7 days free with a countdown. Nothing was pushed, merged,
+deployed or applied; no environment variable was set.
+
+### `a6b9949` feat(billing): gym paywall — Implemented + tested
+- Server: `backend/src/services/enterprise/gymAccess.js` (the rule, a
+  short per-instance cache, the paths a locked gym can still reach),
+  enforced in `requireAuth` → **402 `gym_plan_required`**. Open while
+  locked: `/api/auth/*`, the package purchase and invoices under
+  `/api/enterprise`, `/api/me/profile|export|delete-account|announcements`,
+  `/api/notifications`. Not applied to independent clients, live demos,
+  SUPER_ADMIN, or a gym with no billing row.
+- A live package wins over a stale billing row; a package past its end
+  date locks even if the row still says ACTIVE; ACTIVE with no package is
+  the console's manual unlock.
+- New gyms: `trial_ends_at` = sign-up + 7 days (`/setup-org` and Google
+  enterprise). `GET /api/auth/gym-access` for the app.
+- Paying unlocks on the next request (verify route and the activation
+  handler clear the cache; the webhook path too).
+- Console: Reactivate doubles as **Unlock gym** (locked gyms, gyms with no
+  billing row; audited; a lapsed package is expired first so it cannot
+  undo the unlock); "Barbell access" column and card.
+- `GYM_PAYWALL=off` opens every gym without touching data.
+- App: `frontend/src/components/GymAccess.jsx` — owner lock screen with
+  "Get subscription" (the existing package checkout), "ask your gym
+  owner" for trainers and members (members keep account settings), trial
+  countdown for the owner, lock lifted on payment without a reload.
+- Schema: `org_billing_state.trial_ends_at` in `schema.sql` and
+  `init-db.js`. **M6** `database/migrations/2026-12-06_gym_paywall.sql`
+  (Prepared, not executed): the column, plus a SETUP row with no trial for
+  every gym that has none (the step that locks gyms from before the
+  paywall). Idempotent.
+- Tests: `backend/test/gymPaywall.test.js` (12: the rule, open paths,
+  every role locked, data rights open, expired package, paid/trial/manual
+  open, no-row gyms, M6's own INSERT run twice, independent client + live
+  demo + SUPER_ADMIN untouched, the off switch, sign-up → day 8 locked →
+  pay → unlocked, console unlock incl. lapsed package and no-row gym, and
+  suspension still 403); `frontend/test/gymPaywall.test.jsx` (6).
+- Found while testing: the first version logged a warning when the check
+  could not read its database; four calorie tests that mount routes
+  without the app's database counted it. It now fails open silently,
+  like the timezone, suspension and demo checks beside it.
+
+Validation: backend 2,353 tests, 2,338 pass, 15 skipped, 0 fail; frontend
+307/307, build, bundle budgets met; admin build. Not run: PostgreSQL
+suites, `db:check`, the app in a browser (the preview runner here starts a
+different checkout).
+
+### Docs
+BARBELL_PENDING_APPROVALS.md (A-14), BARBELL_DEPLOYMENT_CHECKLIST.md (M6,
+D3c, F13, rollback, §4c), BARBELL_PRODUCT_ROADMAP.md (BILL-01 to BILL-03).
+
 ## 2026-12-06 — Independent audit of A-12 and SEC-31 (same branch, local only)
 
 Asked for: a detailed independent audit of A-12 and SEC-31, the safest
