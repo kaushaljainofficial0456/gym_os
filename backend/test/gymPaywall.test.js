@@ -385,3 +385,110 @@ test('the founder unlocks a locked gym by hand from the console; it stays unlock
   assert.equal((await api.call('POST', '/console/gyms/g_pilot/suspend', {}, admin)).status, 200);
   assert.equal((await api.call('GET', FEATURE, null, owner)).status, 403);
 });
+
+// ======================================================================
+// Trial seats: a gym in its free trial can bring members in
+// ======================================================================
+
+test('a gym in its free trial: 10 members can join by QR, the 11th cannot, trainers are unlimited; paying replaces the seats with the package', async (t) => {
+  const api = await boot(t);
+  await api.db.run(`INSERT INTO sk_packages (id, name, client_capacity, price, currency, duration_days, version, status, effective_from, created_at)
+                    VALUES ('p75', '75 Clients', 75, 12000, 'INR', 365, 1, 'active', ?, ?)`, [T0, T0]);
+  await api.db.run(`INSERT INTO sk_pricing_rules (id, base_package_id, additional_client_rate, max_capacity, version, status, effective_from, created_at)
+                    VALUES ('r75', 'p75', 155, 100, 1, 'active', ?, ?)`, [T0, T0]);
+  const signup = await api.call('POST', '/auth/setup-org', {
+    orgName: 'Trial Gym', ownerName: 'Owner', email: 'owner@trialgym.example', password: 'Owner-Pass-2026',
+  });
+  assert.equal(signup.status, 201, JSON.stringify(signup.json));
+  const owner = signup.json.token;
+  const orgId = signup.json.user.orgId;
+  users.push(signup.json.user.id);
+  await api.db.run(`INSERT INTO packages (id, org_id, name, amount, currency, period_days) VALUES ('mp_free', ?, 'Trial membership', 0, 'INR', 30)`, [orgId]);
+
+  let status = await api.call('GET', '/enterprise/status', null, owner);
+  assert.equal(status.json.billingStatus, 'SETUP');
+  assert.equal(status.json.trial.seats, 10);
+  assert.deepEqual([status.json.purchasedCapacity, status.json.availableCapacity], [10, 10]);
+
+  // Nine members are already in; the tenth joins by QR.
+  for (let i = 0; i < 9; i += 1) {
+    await api.db.run('INSERT INTO clients (id, org_id, created_at) VALUES (?, ?, ?)', [`c_seed_${i}`, orgId, T0]);
+  }
+  const join = async (uid) => {
+    const qr = await api.call('POST', '/enrollment/qr/client', { membershipPlanId: 'mp_free' }, owner);
+    assert.equal(qr.status, 200, JSON.stringify(qr.json));
+    const member = await addUser(api.db, uid, 'CLIENT', null);
+    return api.call('POST', '/enrollment/client/join', { payload: qr.json.payload }, member);
+  };
+  const tenth = await join('u_member_10');
+  assert.equal(tenth.status, 200, JSON.stringify(tenth.json));
+  assert.equal((await api.db.q1('SELECT org_id FROM clients WHERE user_id = ?', ['u_member_10'])).org_id, orgId);
+
+  // Full: no new code, and an earlier code cannot squeeze an eleventh in.
+  status = await api.call('GET', '/enterprise/status', null, owner);
+  assert.equal(status.json.availableCapacity, 0);
+  assert.equal((await api.call('POST', '/enrollment/qr/client', { membershipPlanId: 'mp_free' }, owner)).status, 409);
+  await api.db.run('DELETE FROM clients WHERE id = ?', ['c_seed_0']);
+  const spareQr = await api.call('POST', '/enrollment/qr/client', { membershipPlanId: 'mp_free' }, owner);
+  assert.equal(spareQr.status, 200);
+  await api.db.run('INSERT INTO clients (id, org_id, created_at) VALUES (?, ?, ?)', ['c_seed_0', orgId, T0]);
+  const eleventh = await api.call('POST', '/enrollment/client/join', { payload: spareQr.json.payload }, await addUser(api.db, 'u_member_11', 'CLIENT', null));
+  assert.equal(eleventh.status, 409);
+  assert.equal(eleventh.json.error, 'capacity_exhausted');
+
+  // Trainers: unlimited, as on every plan.
+  const tqr = await api.call('POST', '/enrollment/qr/trainer', {}, owner);
+  assert.equal(tqr.status, 200);
+  const trainerJoin = await api.call('POST', '/enrollment/trainer/join', { payload: tqr.json.payload }, await addUser(api.db, 'u_trainer_1', 'TRAINER', null));
+  assert.equal(trainerJoin.status, 200, JSON.stringify(trainerJoin.json));
+
+  // Paying: the package's 75 replaces the 10 trial seats (not 85).
+  const quote = await api.call('POST', '/enterprise/billing/quote', { kind: 'ORG_PACKAGE', capacity: 75 }, owner);
+  const order = await api.call('POST', '/enterprise/payment/order', { quoteId: quote.json.quote.id }, owner);
+  const { paymentId, signature } = mockSimulateCheckout(order.json.order.provider_order_id);
+  assert.equal((await api.call('POST', '/enterprise/payment/verify', { orderId: order.json.order.id, providerPaymentId: paymentId, signature }, owner)).status, 200);
+  status = await api.call('GET', '/enterprise/status', null, owner);
+  assert.deepEqual([status.json.billingStatus, status.json.trial, status.json.purchasedCapacity, status.json.availableCapacity], ['ACTIVE', null, 75, 65]);
+});
+
+test('when the trial ends unpaid, a join code made during it no longer works, and the seats are gone', async (t) => {
+  const api = await boot(t);
+  await addGym(api.db, 'g_tr', { billing: 'SETUP', trialEndsAt: iso(Date.now() + DAY) });
+  const owner = await addUser(api.db, 'u_tr_own', 'GYM_OWNER', 'g_tr');
+  await api.db.run(`INSERT INTO packages (id, org_id, name, amount, currency, period_days) VALUES ('mp_tr', 'g_tr', 'Membership', 0, 'INR', 30)`);
+  const qr = await api.call('POST', '/enrollment/qr/client', { membershipPlanId: 'mp_tr' }, owner);
+  assert.equal(qr.status, 200, JSON.stringify(qr.json));
+  const tqr = await api.call('POST', '/enrollment/qr/trainer', {}, owner);
+  assert.equal(tqr.status, 200);
+
+  await api.db.run('UPDATE org_billing_state SET trial_ends_at = ? WHERE org_id = ?', [iso(Date.now() - 1000), 'g_tr']);
+  invalidateGymAccessCache('g_tr');
+  const member = await addUser(api.db, 'u_tr_mem', 'CLIENT', null);
+  assert.equal((await api.call('POST', '/enrollment/preview', { payload: qr.json.payload }, member)).json.error, 'gym_not_active');
+  const j = await api.call('POST', '/enrollment/client/join', { payload: qr.json.payload }, member);
+  assert.deepEqual([j.status, j.json.error], [409, 'gym_not_active']);
+  const tj = await api.call('POST', '/enrollment/trainer/join', { payload: tqr.json.payload }, await addUser(api.db, 'u_tr_trn', 'TRAINER', null));
+  assert.deepEqual([tj.status, tj.json.error], [409, 'gym_not_active']);
+  // The owner is locked out of making new codes like everything else.
+  assert.ok(locked(await api.call('POST', '/enrollment/qr/client', { membershipPlanId: 'mp_tr' }, owner)));
+  // And the seats are gone from the billing picture.
+  const status = await api.call('GET', '/enterprise/status', null, owner);
+  assert.deepEqual([status.json.trial, status.json.purchasedCapacity], [null, 0]);
+});
+
+test('reserveCapacitySlot: trial seats only while the trial runs, never alongside a package, never past 10', async () => {
+  const { reserveCapacitySlot } = await import('../src/services/enterprise/subscriptionLifecycle.js');
+  const db = await memDb();
+  await addGym(db, 'g_a', { billing: 'SETUP', trialEndsAt: iso(Date.now() + DAY) });
+  await addGym(db, 'g_b', { billing: 'SETUP', trialEndsAt: iso(Date.now() - 1000) });
+  await addGym(db, 'g_c', { billing: 'PAYMENT_PENDING', trialEndsAt: iso(Date.now() + DAY) });
+  await addGym(db, 'g_d', { billing: 'EXPIRED', trialEndsAt: iso(Date.now() + DAY) });
+  await addGym(db, 'g_e', { billing: 'SETUP' });
+  let claimed = 0;
+  for (let i = 0; i < 12; i += 1) if (await reserveCapacitySlot(db, 'g_a')) claimed += 1;
+  assert.equal(claimed, 10, 'ten seats, then no more (reservations count until released)');
+  assert.equal(await reserveCapacitySlot(db, 'g_b'), false, 'trial over');
+  assert.equal(await reserveCapacitySlot(db, 'g_c'), true, 'an abandoned checkout keeps its trial seats');
+  assert.equal(await reserveCapacitySlot(db, 'g_d'), false, 'an expired gym has no trial');
+  assert.equal(await reserveCapacitySlot(db, 'g_e'), false, 'no trial at all (a gym from before the paywall)');
+});

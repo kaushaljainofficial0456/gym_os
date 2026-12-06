@@ -302,6 +302,12 @@ test('client join rejects a QR for a gym whose Barbell package is not yet active
   const signup = await api.call('POST', '/api/auth/setup-org', { orgName: 'Unpaid Gym', ownerName: 'Owner', email: 'owner3@test.in', password: 'ownerpass1' });
   const ownerToken = signup.json.token;
   // No package payment made -- org_billing_state stays SETUP.
+  // A new gym now starts with a 7-day free trial that has 10 member seats
+  // (services/enterprise/gymAccess.js; trial seats are covered in
+  // gymPaywall.test.js). This test is about a gym with NO package and NO
+  // trial, so the trial is over before the QR is asked for.
+  await db.run('UPDATE org_billing_state SET trial_ends_at = ? WHERE org_id = ?',
+    [new Date(Date.now() - 1000).toISOString(), signup.json.user.orgId]);
 
   await db.run(`INSERT INTO packages (id, org_id, name, amount, currency, period_days) VALUES (?, ?, ?, ?, ?, ?)`,
     ['plan_y', signup.json.user.orgId, 'Monthly', 1500, 'INR', 30]);

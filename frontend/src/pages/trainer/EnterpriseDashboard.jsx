@@ -24,6 +24,30 @@ export default function EnterpriseDashboard() {
   if (status.error) return <ErrorState error={status.error} onRetry={status.reload} />;
   const d = status.data;
 
+  // The free trial (backend gymAccess.js): the whole product, and up to
+  // d.trial.seats members by QR code, until it ends or the gym subscribes.
+  if (d.billingStatus !== 'ACTIVE' && d.trial) {
+    const left = Math.max(0, daysUntil(d.trial.endsAt) ?? 0);
+    const until = new Date(d.trial.endsAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    return (
+      <Card className="p-8 text-center max-w-lg mx-auto">
+        <div className="font-grotesk font-bold text-lg mb-1">
+          {left <= 1 ? 'Your free trial ends today' : `Free trial · ${left} days left`}
+        </div>
+        <p className="text-sm mb-2" style={{ color: 'var(--mute)' }}>
+          All of Barbell is open until {until}.
+        </p>
+        <p className="text-sm mb-5" style={{ color: 'var(--mute)' }}>
+          Up to {d.trial.seats} members can join by QR code during the trial ({d.activeClients} joined, {d.availableCapacity} left). Trainers are unlimited. Your package's capacity takes over when you subscribe.
+        </p>
+        <div className="flex flex-wrap gap-2 justify-center">
+          <button className="btn-primary" onClick={() => nav('/app/trainer/enterprise/onboarding')}>Get subscription</button>
+          <button className="btn" onClick={() => nav('/app/trainer/enterprise/qr')}>Join QR codes</button>
+        </div>
+      </Card>
+    );
+  }
+
   if (d.billingStatus !== 'ACTIVE') {
     return (
       <Card className="p-8 text-center max-w-lg mx-auto">

@@ -31,6 +31,7 @@ import { id, now } from '../ids.js';
 import { track } from '../services/events.js';
 import { issueEnrollmentToken, verifyEnrollmentToken, consumeEnrollmentToken, revokeEnrollmentToken } from '../services/enterprise/enrollmentToken.js';
 import { getOrgBillingSnapshot, reserveCapacitySlot, releaseCapacitySlot } from '../services/enterprise/subscriptionLifecycle.js';
+import { resolveGymAccess } from '../services/enterprise/gymAccess.js';
 import { syncPrimaryMembership } from '../services/enterprise/gymMemberships.js';
 import { isIndependentOrg } from '../services/orgKind.js';
 import { notify, notifyOwners } from '../services/enterprise/notifications.js';
@@ -48,6 +49,17 @@ import { memberCheckout, onlinePaymentsOpen } from '../services/payments/payouts
 registerReleaseHandler('CLIENT_MEMBERSHIP', async (db, order, tx) => {
   await releaseCapacitySlot(tx, order.org_id);
 });
+
+// May people join this gym by QR code right now? A paid gym (billing
+// ACTIVE, as always), or a gym in its free trial, which has
+// GYM_TRIAL_SEATS member seats (reserveCapacitySlot enforces the count)
+// and unlimited trainers, like every plan. `org` carries billing_status.
+async function gymTakesJoins(db, org) {
+  if (!org) return false;
+  if (org.billing_status === 'ACTIVE') return true;
+  const access = await resolveGymAccess(db, org.id).catch(() => null);
+  return access?.state === 'trial';
+}
 
 /**
  * RENEWAL activation -- the OTHER shape CLIENT_MEMBERSHIP orders can
@@ -249,7 +261,8 @@ export default function enrollmentRoutes(db) {
     const plan = await db.q1('SELECT * FROM packages WHERE id = ? AND org_id = ?', [req.body.membershipPlanId, req.orgId]);
     if (!plan) return res.status(404).json({ error: 'Membership plan not found' });
     const snapshot = await getOrgBillingSnapshot(db, req.orgId);
-    if (snapshot.status !== 'ACTIVE') return res.status(409).json({ error: 'Your Barbell package is not active yet' });
+    // A paid package, or the free trial's member seats (snapshot.trial).
+    if (snapshot.status !== 'ACTIVE' && !snapshot.trial) return res.status(409).json({ error: 'Your Barbell package is not active yet' });
     if (snapshot.availableCapacity <= 0) return res.status(409).json({ error: 'No client capacity remaining', availableCapacity: 0 });
     const issued = await issueEnrollmentToken(db, { orgId: req.orgId, createdBy: req.user.sub, purpose: 'CLIENT', membershipPlanId: plan.id });
     await track(db, { type: 'client_qr_generated', orgId: req.orgId, userId: req.user.sub, data: { tokenId: issued.id, membershipPlanId: plan.id } }).catch(() => {});
@@ -318,7 +331,7 @@ export default function enrollmentRoutes(db) {
     const verified = await verifyEnrollmentToken(db, req.body.payload);
     if (!verified.ok) return res.status(422).json({ error: verified.reason });
     const org = await db.q1('SELECT o.*, bs.status AS billing_status FROM organizations o LEFT JOIN org_billing_state bs ON bs.org_id = o.id WHERE o.id = ?', [verified.token.org_id]);
-    if (!org || org.billing_status !== 'ACTIVE') return res.status(409).json({ error: 'gym_not_active' });
+    if (!(await gymTakesJoins(db, org))) return res.status(409).json({ error: 'gym_not_active' });
     const plan = verified.token.purpose === 'CLIENT' && verified.token.membership_plan_id
       ? await db.q1('SELECT id, name, amount, currency, period_days FROM packages WHERE id = ?', [verified.token.membership_plan_id])
       : null;
@@ -361,7 +374,7 @@ export default function enrollmentRoutes(db) {
     if (!consumed.ok) return res.status(422).json({ error: consumed.reason });
 
     const org = await db.q1('SELECT o.*, bs.status AS billing_status FROM organizations o LEFT JOIN org_billing_state bs ON bs.org_id = o.id WHERE o.id = ?', [consumed.token.org_id]);
-    if (!org || org.billing_status !== 'ACTIVE') return res.status(409).json({ error: 'gym_not_active' });
+    if (!(await gymTakesJoins(db, org))) return res.status(409).json({ error: 'gym_not_active' });
 
     // Claim a capacity slot as ONE atomic conditional UPDATE (see
     // reserveCapacitySlot) rather than "read availableCapacity, then
@@ -657,7 +670,7 @@ export default function enrollmentRoutes(db) {
     const consumed = await consumeEnrollmentToken(db, req.body.payload, { expectedPurpose: 'TRAINER', consumedBy: req.user.sub });
     if (!consumed.ok) return res.status(422).json({ error: consumed.reason });
     const org = await db.q1('SELECT o.*, bs.status AS billing_status FROM organizations o LEFT JOIN org_billing_state bs ON bs.org_id = o.id WHERE o.id = ?', [consumed.token.org_id]);
-    if (!org || org.billing_status !== 'ACTIVE') return res.status(409).json({ error: 'gym_not_active' });
+    if (!(await gymTakesJoins(db, org))) return res.status(409).json({ error: 'gym_not_active' });
 
     // Trainer capacity is unlimited and there's no payment step -- the
     // consumed QR activates the trainer immediately (spec: "If no

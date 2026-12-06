@@ -91,6 +91,8 @@ export default function enterpriseRoutes(db) {
       billingStatus: snapshot.status,
       onboardingCompleted: !!onboarding?.completed_at,
       subscription: snapshot.subscription,
+      // { endsAt, seats } while the gym is in its free trial, else null.
+      trial: snapshot.trial,
       purchasedCapacity: snapshot.purchasedCapacity,
       activeClients: snapshot.activeClients,
       availableCapacity: snapshot.availableCapacity,

@@ -132,3 +132,34 @@ describe('the gym paywall in the app', () => {
     expect(isGymOpenRoute('/app/trainer/enterprise', GYM_OPEN_ROUTES_MEMBER)).toBe(false);
   });
 });
+
+describe('the free trial on the owner\'s Plan & billing page', () => {
+  beforeEach(() => { vi.stubGlobal('fetch', vi.fn()); localStorage.clear(); });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows the days left and the trial member seats, with Get subscription and Join QR codes', async () => {
+    const { default: EnterpriseDashboard } = await import('../src/pages/trainer/EnterpriseDashboard.jsx');
+    const endsAt = new Date(Date.now() + 3 * 86_400_000 - 60_000).toISOString();
+    fakeServer(OWNER, {
+      '/enterprise/status': () => [200, {
+        billingStatus: 'SETUP', onboardingCompleted: false, subscription: null,
+        trial: { endsAt, seats: 10 }, purchasedCapacity: 10, activeClients: 4, availableCapacity: 6, activeTrainers: 1,
+      }],
+    });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/app/trainer/enterprise']}>
+          <Routes>
+            <Route path="/app/trainer/enterprise" element={<EnterpriseDashboard />} />
+            <Route path="*" element={<output data-testid="page">{'moved'}</output>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+    expect(await screen.findByText('Free trial · 3 days left')).toBeTruthy();
+    expect(screen.getByText(/Up to 10 members can join by QR code during the trial \(4 joined, 6 left\)/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Join QR codes' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Get subscription' }));
+    expect(await screen.findByTestId('page')).toBeTruthy();
+  });
+});

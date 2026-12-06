@@ -58,9 +58,11 @@ export default function SettingsHub() {
   const code = brand?.code || user?.orgSlug || user?.org_slug;
 
   const plan = status.data;
+  const trialDays = plan?.trial ? Math.max(0, Math.ceil((Date.parse(plan.trial.endsAt) - Date.now()) / 86_400_000)) : 0;
   const planValue = plan?.billingStatus === 'ACTIVE'
     ? `${plan.purchasedCapacity} clients${plan.subscription?.end_date ? ` · renews ${date(plan.subscription.end_date)}` : ''}`
-    : plan ? 'Not active' : '';
+    : plan?.trial ? `Free trial · ${trialDays} ${trialDays === 1 ? 'day' : 'days'} left`
+      : plan ? 'Not active' : '';
   const account = payout.data?.account;
   const paid = account?.connected ? ['On', 'good'] : account ? ['Not set up', 'warn'] : ['', null];
   const twoStep = mfa.data ? (mfa.data.enabled ? ['On', 'good'] : ['Off', 'warn']) : ['', null];

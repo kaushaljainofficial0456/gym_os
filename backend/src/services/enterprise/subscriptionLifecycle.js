@@ -16,7 +16,7 @@ import { id, now } from '../../ids.js';
 import { registerActivationHandler } from '../payments/paymentActivation.js';
 import { notifyOwners } from './notifications.js';
 import { track } from '../events.js';
-import { invalidateGymAccessCache } from './gymAccess.js';
+import { invalidateGymAccessCache, inTrial, GYM_TRIAL_SEATS } from './gymAccess.js';
 
 /**
  * TOTAL PURCHASED CAPACITY / ACTIVE CLIENTS / AVAILABLE CAPACITY are
@@ -70,7 +70,14 @@ export async function getOrgBillingSnapshot(db, orgId) {
   // blocked QR generation from a stale/loading availableCapacity of 0
   // in the frontend before this fetch even resolved -- see
   // EnterpriseQR.jsx's own fix for that half of it).
-  const purchasedCapacity = (subscription?.client_capacity || 0) + Number(addonRows[0]?.total || 0);
+  // A gym in its free trial has GYM_TRIAL_SEATS member seats and no
+  // package; the package's capacity replaces them once it is paid for.
+  const trial = inTrial(billingState, subscription?.status === 'ACTIVE')
+    ? { endsAt: billingState.trial_ends_at, seats: GYM_TRIAL_SEATS }
+    : null;
+  const purchasedCapacity = trial
+    ? GYM_TRIAL_SEATS
+    : (subscription?.client_capacity || 0) + Number(addonRows[0]?.total || 0);
   const activeClientsRow = await db.q1(`SELECT COUNT(*) AS n FROM clients WHERE org_id = ?`, [orgId]);
   const activeClients = Number(activeClientsRow?.n || 0);
   const reservedSlots = billingState?.reserved_slots || 0;
@@ -113,6 +120,7 @@ export async function getOrgBillingSnapshot(db, orgId) {
   return {
     status,
     subscription,
+    trial,
     purchasedCapacity,
     activeClients,
     reservedSlots,
@@ -140,26 +148,42 @@ export async function getOrgBillingSnapshot(db, orgId) {
  * than a stale snapshot. Returns true iff a slot was actually claimed.
  */
 export async function reserveCapacitySlot(db, orgId) {
+  // Two ways to have a seat, both inside the one atomic UPDATE: a paid
+  // package's capacity (status ACTIVE), or the free trial's
+  // GYM_TRIAL_SEATS (unpaid, trial not over, no ACTIVE package -- the same
+  // test as gymAccess.js's inTrial). trial_ends_at and the clock are both
+  // toISOString() text, so comparing them as text compares the times.
+  const nowIso = now();
   const result = await db.run(
     `UPDATE org_billing_state
      SET reserved_slots = reserved_slots + 1, updated_at = ?
      WHERE org_id = ?
-       AND status = 'ACTIVE'
        AND (
-         COALESCE((
-           SELECT os.client_capacity + COALESCE((
-             SELECT SUM(ocp.increment) FROM org_capacity_purchases ocp
-             LEFT JOIN payment_orders po ON po.id = ocp.payment_order_id
-             WHERE ocp.subscription_id = os.id AND (po.status IS NULL OR po.status != 'REFUNDED')
-           ), 0)
-           FROM org_subscriptions os
-           WHERE os.org_id = org_billing_state.org_id AND os.status = 'ACTIVE'
-           ORDER BY os.created_at DESC LIMIT 1
-         ), 0)
-         - (SELECT COUNT(*) FROM clients c WHERE c.org_id = org_billing_state.org_id)
-         - reserved_slots
-       ) > 0`,
-    [now(), orgId]);
+         (status = 'ACTIVE'
+          AND (
+            COALESCE((
+              SELECT os.client_capacity + COALESCE((
+                SELECT SUM(ocp.increment) FROM org_capacity_purchases ocp
+                LEFT JOIN payment_orders po ON po.id = ocp.payment_order_id
+                WHERE ocp.subscription_id = os.id AND (po.status IS NULL OR po.status != 'REFUNDED')
+              ), 0)
+              FROM org_subscriptions os
+              WHERE os.org_id = org_billing_state.org_id AND os.status = 'ACTIVE'
+              ORDER BY os.created_at DESC LIMIT 1
+            ), 0)
+            - (SELECT COUNT(*) FROM clients c WHERE c.org_id = org_billing_state.org_id)
+            - reserved_slots
+          ) > 0)
+         OR
+         (status IN ('SETUP', 'PAYMENT_PENDING')
+          AND trial_ends_at IS NOT NULL AND trial_ends_at > ?
+          AND NOT EXISTS (SELECT 1 FROM org_subscriptions os WHERE os.org_id = org_billing_state.org_id AND os.status = 'ACTIVE')
+          AND (?
+            - (SELECT COUNT(*) FROM clients c WHERE c.org_id = org_billing_state.org_id)
+            - reserved_slots
+          ) > 0)
+       )`,
+    [nowIso, orgId, nowIso, GYM_TRIAL_SEATS]);
   return result.changes === 1;
 }
 

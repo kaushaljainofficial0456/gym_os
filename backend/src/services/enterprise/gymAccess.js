@@ -34,7 +34,21 @@
 // ============================================================
 
 export const GYM_TRIAL_DAYS = 7;
+// Members a gym in its free trial can bring in by QR code before paying
+// (a package's capacity replaces it from the moment it is paid for).
+// Trainers are not counted: trainer seats are unlimited on every plan.
+export const GYM_TRIAL_SEATS = 10;
 const DAY_MS = 86_400_000;
+
+// Is this billing row in its free trial right now? Unpaid (SETUP or
+// PAYMENT_PENDING), a trial end in the future, and no ACTIVE package (a
+// package's own capacity takes over; see getOrgBillingSnapshot).
+export function inTrial(billingRow, hasActivePackage, nowMs = Date.now()) {
+  if (!billingRow || hasActivePackage) return false;
+  if (billingRow.status !== 'SETUP' && billingRow.status !== 'PAYMENT_PENDING') return false;
+  const end = billingRow.trial_ends_at ? Date.parse(billingRow.trial_ends_at) : NaN;
+  return end > nowMs;
+}
 
 export function trialEndsAtFrom(startMs = Date.now()) {
   return new Date(startMs + GYM_TRIAL_DAYS * DAY_MS).toISOString();

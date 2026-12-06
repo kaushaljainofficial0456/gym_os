@@ -370,6 +370,13 @@ test('tenant isolation: Gym A owner cannot suspend, view, or act on Gym B\'s cli
   assert.equal(stillAvailable.status, 'AVAILABLE', "Gym B's QR must be completely unaffected by Gym A's attempt");
 
   // A's own billing status must never reflect B's purchased capacity.
+  // A is a new gym, so it is in its own 7-day free trial with 10 member
+  // seats of its own (services/enterprise/gymAccess.js): its own, never B's.
+  const trialA = await api.call('GET', '/api/enterprise/status', undefined, ownerA.token);
+  assert.equal(trialA.json.subscription, null, "A has no package -- B's must not show through");
+  assert.equal(trialA.json.purchasedCapacity, 10, "A's own trial seats, not B's 75");
+  // With A's trial over, A has no capacity at all.
+  await db.run('UPDATE org_billing_state SET trial_ends_at = ? WHERE org_id = ?', [new Date(Date.now() - 1000).toISOString(), ownerA.orgId]);
   const statusA = await api.call('GET', '/api/enterprise/status', undefined, ownerA.token);
   assert.equal(statusA.json.purchasedCapacity, 0);
 });
