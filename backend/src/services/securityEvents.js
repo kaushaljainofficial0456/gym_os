@@ -39,6 +39,8 @@ export const SECURITY_EVENT = Object.freeze({
   MFA_RECOVERY_USED: 'security.mfa_recovery_code_used',
   MFA_RECOVERY_REGENERATED: 'security.mfa_recovery_codes_regenerated',
   MFA_RESET_BY_ADMIN: 'security.mfa_reset_by_admin',
+  MFA_LOCKED: 'security.mfa_locked',
+  MFA_RESET_REFUSED: 'security.mfa_reset_refused',
 });
 export const SECURITY_EVENT_TYPES = Object.values(SECURITY_EVENT);
 

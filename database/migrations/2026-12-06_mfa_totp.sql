@@ -1,10 +1,15 @@
 -- ============================================================
 -- A-12: two-step sign-in (TOTP) for SUPER_ADMIN and gym owners
 -- Prepared 2026-12-06. NOT APPLIED.
+-- Revised 2026-12-06 (security audit of A-12): two more users columns,
+-- mfa_failed_attempts and mfa_locked_until, for a lockout every server
+-- instance shares. Every statement is IF NOT EXISTS: if an earlier version
+-- of this file was applied anywhere, running this one adds only what is
+-- missing. db:check holds the deploy until all seven columns exist.
 -- ============================================================
 --
 -- What it does
---   Five nullable columns on users and one new table, mfa_recovery_codes.
+--   Seven nullable columns on users and one new table, mfa_recovery_codes.
 --   backend/src/services/mfa/mfa.js and backend/src/routes/mfa.js read and
 --   write them.
 --
@@ -37,20 +42,23 @@
 --
 -- Verify
 --   SELECT column_name FROM information_schema.columns
---    WHERE table_name = 'users' AND column_name LIKE 'mfa\_%' ORDER BY 1;   -- 5 rows
+--    WHERE table_name = 'users' AND column_name LIKE 'mfa\_%' ORDER BY 1;   -- 7 rows
 --   SELECT to_regclass('public.mfa_recovery_codes');                         -- not null
 --
 -- Roll back (only after reverting the code)
 --   DROP TABLE IF EXISTS mfa_recovery_codes;
 --   ALTER TABLE users DROP COLUMN IF EXISTS mfa_totp_secret_enc,
 --     DROP COLUMN IF EXISTS mfa_enabled_at, DROP COLUMN IF EXISTS mfa_last_step,
---     DROP COLUMN IF EXISTS mfa_pending_secret_enc, DROP COLUMN IF EXISTS mfa_pending_at;
+--     DROP COLUMN IF EXISTS mfa_pending_secret_enc, DROP COLUMN IF EXISTS mfa_pending_at,
+--     DROP COLUMN IF EXISTS mfa_failed_attempts, DROP COLUMN IF EXISTS mfa_locked_until;
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_totp_secret_enc TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enabled_at TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_last_step INTEGER;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_pending_secret_enc TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_pending_at TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_failed_attempts INTEGER;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_locked_until TEXT;
 
 CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
   id         TEXT PRIMARY KEY,

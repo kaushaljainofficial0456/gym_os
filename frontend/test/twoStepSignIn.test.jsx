@@ -158,3 +158,62 @@ describe('two-step sign-in in the app', () => {
     expect(calls.find((c) => c.path === '/auth/mfa/enable').body).toEqual({ mfaToken: 'enrol-token-123', code: '654321' });
   });
 });
+
+/* A gym's very first owner (Enterprise sign-up, /auth/setup-org). When
+   Barbell requires two-step for owners the server answers with a set-up
+   challenge instead of a session (2026-12-06 audit); the app must walk the
+   new owner through it, exactly as at sign-in, and not count them signed in
+   before. */
+function SetupOrgHarness() {
+  const { setupOrg, user } = useAuth();
+  const [outcome, setOutcome] = useState('');
+  const go = () => setupOrg({ orgName: 'New Gym', ownerName: 'Owner', email: 'o@example.test', password: 'Strong-Owner-Pass-1' }).then(
+    (u) => setOutcome(`in:${u.id}`),
+    (e) => setOutcome(`out:${e.message}`));
+  return (
+    <div>
+      <button type="button" onClick={go}>Create my gym</button>
+      <output data-testid="outcome">{outcome}</output>
+      <output data-testid="user">{user?.id || ''}</output>
+    </div>
+  );
+}
+
+describe('a new gym owner and two-step sign-in', () => {
+  beforeEach(() => { vi.stubGlobal('fetch', vi.fn()); localStorage.clear(); });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const create = async () => {
+    render(<AuthProvider><SetupOrgHarness /></AuthProvider>);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Create my gym' }));
+  };
+
+  it('without the requirement, is signed straight in as before', async () => {
+    fakeServer({ '/auth/setup-org': () => [200, { token: 't', user: OWNER }] });
+    await create();
+    await waitFor(() => expect(screen.getByTestId('outcome').textContent).toBe('in:u1'));
+    expect(screen.queryByText('Two-step sign-in')).toBeNull();
+  });
+
+  it('when owners must use it, sets it up before being signed in', async () => {
+    const calls = fakeServer({
+      '/auth/setup-org': () => [200, { mfaEnrollmentRequired: true, mfaToken: 'enrol-token-456' }],
+      '/auth/mfa/setup': () => [200, { secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', otpauthUrl: 'otpauth://totp/Barbell:o%40example.test?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Barbell', account: 'o@example.test', issuer: 'Barbell' }],
+      '/auth/mfa/enable': (b) => (b.code === '654321'
+        ? [200, { token: 't', user: OWNER, recoveryCodes: ['aaaaa-bbbbb', 'ccccc-ddddd'] }]
+        : [422, { error: 'That code is not right. Try the current one from your app.' }]),
+    });
+    await create();
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up' }));
+    expect(screen.getByTestId('user').textContent).toBe('');   // no session while setting up
+    fireEvent.change(await screen.findByLabelText('Then enter the code it shows'), { target: { value: '654321' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    await screen.findByTestId('mfa-recovery-codes');
+    expect(screen.getByTestId('outcome').textContent).toBe('');
+    fireEvent.click(screen.getByLabelText('I have saved these codes'));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(screen.getByTestId('outcome').textContent).toBe('in:u1'));
+    expect(calls.find((c) => c.path === '/auth/mfa/enable').body).toEqual({ mfaToken: 'enrol-token-456', code: '654321' });
+  });
+});

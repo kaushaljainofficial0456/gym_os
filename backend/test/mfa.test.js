@@ -327,14 +327,29 @@ test('an administrator can reset an owner who lost their phone (audited, signs t
   const admin = await api.login(ADMIN);
   const gym = await api.call('GET', '/console/gyms/o1', null, admin.cookie);
   assert.ok(gym.json.owner.mfa_enabled_at, 'the console can see it is on');
+  const why = 'lost phone, identity checked by call';
 
   assert.equal((await api.call('POST', '/console/users/u_own/mfa/reset', {}, admin.cookie)).status, 422, 'a reason is required');
-  assert.equal((await api.call('POST', '/console/users/u_adm/mfa/reset', { reason: 'testing' }, admin.cookie)).status, 403);
-  assert.equal((await api.call('POST', '/console/users/u_own/mfa/reset', { reason: 'lost phone, identity checked by call' }, ownerSession)).status, 403, 'owners cannot');
+  assert.equal((await api.call('POST', '/console/users/u_own/mfa/reset', { reason: why }, admin.cookie)).status, 422, 'and the administrator’s own code (2026-12-06 audit)');
+  assert.equal((await api.call('POST', '/console/users/u_adm/mfa/reset', { reason: 'testing', code: '123456' }, admin.cookie)).status, 403);
+  assert.equal((await api.call('POST', '/console/users/u_own/mfa/reset', { reason: why, code: '123456' }, ownerSession)).status, 403, 'owners cannot');
+  const noMfa = await api.call('POST', '/console/users/u_own/mfa/reset', { reason: why, code: '123456' }, admin.cookie);
+  assert.equal(noMfa.status, 403, 'an administrator without two-step cannot remove anyone else’s');
+  assert.equal(noMfa.json.code, 'actor_without_mfa');
+
+  // The administrator turns it on, then resets with a current code.
+  const adminSetup = await api.call('POST', '/auth/mfa/setup', {}, admin.cookie);
+  const adminOn = await api.call('POST', '/auth/mfa/enable', { code: totpNow(adminSetup.json.secret) }, admin.cookie);
+  assert.equal(adminOn.status, 200);
+  const adminSession = adminOn.cookie;
+  const wrong = String((Number(totpNow(adminSetup.json.secret, NEXT())) + 500_000) % 1_000_000).padStart(6, '0');
+  const bad = await api.call('POST', '/console/users/u_own/mfa/reset', { reason: why, code: wrong }, adminSession);
+  assert.equal(bad.status, 422, 'a wrong administrator code resets nothing');
+  assert.ok((await api.db.q1('SELECT mfa_enabled_at FROM users WHERE id = ?', ['u_own'])).mfa_enabled_at);
 
   await new Promise((r) => setTimeout(r, 1100));
-  const reset = await api.call('POST', '/console/users/u_own/mfa/reset', { reason: 'lost phone, identity checked by call' }, admin.cookie);
-  assert.equal(reset.status, 200);
+  const reset = await api.call('POST', '/console/users/u_own/mfa/reset', { reason: why, code: totpNow(adminSetup.json.secret, NEXT()) }, adminSession);
+  assert.equal(reset.status, 200, JSON.stringify(reset.json));
   assert.equal((await api.db.q1('SELECT mfa_enabled_at FROM users WHERE id = ?', ['u_own'])).mfa_enabled_at, null);
   const audit = await api.db.q1(`SELECT admin_id, entity_id FROM admin_audit_logs WHERE action = 'user_mfa_reset'`);
   assert.deepEqual([audit.admin_id, audit.entity_id], ['u_adm', 'u_own']);

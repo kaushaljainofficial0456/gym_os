@@ -45,6 +45,11 @@ CREATE TABLE IF NOT EXISTS users (
   mfa_last_step          INTEGER,
   mfa_pending_secret_enc TEXT,
   mfa_pending_at         TEXT,
+  -- Wrong codes in a row, and the lock they trigger (10 in a row: 15 min,
+  -- doubling, cap 24 h). Counted in the database so every server instance
+  -- sees the same count (2026-12-06 audit).
+  mfa_failed_attempts    INTEGER,
+  mfa_locked_until       TEXT,
   created_at    TEXT NOT NULL
 );
 

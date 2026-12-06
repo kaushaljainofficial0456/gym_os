@@ -150,13 +150,11 @@ export function AuthProvider({ children }) {
 
   // "Enterprise" on the login screen -- a gym's very first visit, before
   // any account exists. Creates the org + its GYM_OWNER account in one call.
+  // A new owner may have to set two-step sign-in up first, when Barbell
+  // requires it for owners (MFA_REQUIRED_ROLES): same path as signing in.
   const setupOrg = async (data) => {
     const res = await api('/auth/setup-org', { method: 'POST', body: JSON.stringify(data) });
-    setSession(res);
-    const { user: full } = await api('/auth/me');
-    setStoredUser(full);
-    setUser(full);
-    return full;
+    return completeSignIn(res);
   };
 
   // "Independent client" on the login screen -- Google Identity Services
