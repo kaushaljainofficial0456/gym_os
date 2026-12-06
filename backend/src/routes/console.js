@@ -48,6 +48,8 @@ import { seedDemoTenant, findDemoOrg, listDemoOrgIds, DEMO_ORG_SLUG, DEMO_GYM_NA
 import { sendDemoLinkEmail } from '../services/demo/notify.js';
 import consoleCouponRoutes from './consoleCoupons.js';
 import consoleFollowupRoutes from './consoleFollowups.js';
+import { disableMfa, revokeOtherSessions } from '../services/mfa/mfa.js';
+import { securityEvent, SECURITY_EVENT } from '../services/securityEvents.js';
 
 const safeParse = (json) => { try { return JSON.parse(json || 'null'); } catch { return null; } };
 
@@ -166,7 +168,7 @@ export default function consoleRoutes(db) {
     const [billing, subscription, owner, clientCount, trainerCount, branches] = await Promise.all([
       db.q1('SELECT * FROM org_billing_state WHERE org_id = ?', [org.id]),
       db.q1(`SELECT * FROM org_subscriptions WHERE org_id = ? AND status = 'ACTIVE' ORDER BY created_at DESC LIMIT 1`, [org.id]),
-      db.q1(`SELECT id, name, email FROM users WHERE org_id = ? AND role = 'GYM_OWNER' LIMIT 1`, [org.id]),
+      db.q1(`SELECT id, name, email, mfa_enabled_at FROM users WHERE org_id = ? AND role = 'GYM_OWNER' LIMIT 1`, [org.id]),
       db.q1('SELECT COUNT(*) AS n FROM clients WHERE org_id = ?', [org.id]),
       db.q1('SELECT COUNT(*) AS n FROM trainers WHERE org_id = ?', [org.id]),
       db.q('SELECT * FROM branches WHERE org_id = ?', [org.id]),
@@ -178,6 +180,32 @@ export default function consoleRoutes(db) {
   });
 
   const dangerousGymAction = rateLimit({ windowMs: 60_000, max: 10, keyFn: (req) => req.user?.sub || 'anon' });
+
+  // ---- Two-step sign-in reset (A-12) ----
+  // The support path for an owner who lost both their phone and their
+  // recovery codes. Turns two-step off for that account AND signs out every
+  // device it is signed in on (whoever has the phone must not keep a
+  // session), and is audited. Never on your own account: that would let a
+  // stolen administrator session remove the administrator's own second
+  // factor; use Settings with a current code instead.
+  r.post('/users/:id/mfa/reset', dangerousGymAction, validate(z.object({ reason: z.string().trim().min(3).max(500) })), async (req, res) => {
+    if (req.params.id === req.user.sub) {
+      return res.status(403).json({ error: 'You cannot reset your own two-step sign-in here. Turn it off in your settings with a current code.' });
+    }
+    const target = await db.q1('SELECT id, org_id, role, email, mfa_enabled_at FROM users WHERE id = ?', [req.params.id]);
+    if (!target) return res.status(404).json({ error: 'Account not found' });
+    if (!target.mfa_enabled_at) return res.status(409).json({ error: 'Two-step sign-in is not on for this account.' });
+    await db.tx(async (tx) => {
+      await disableMfa(tx, target.id);
+      await writeAuditLog(tx, req, {
+        action: 'user_mfa_reset', entityType: 'user', entityId: target.id,
+        before: { mfa_enabled_at: target.mfa_enabled_at }, after: { mfa_enabled_at: null, reason: req.body.reason },
+      });
+    });
+    await revokeOtherSessions(db, target.id);
+    void securityEvent(db, SECURITY_EVENT.MFA_RESET_BY_ADMIN, { req, userId: target.id, orgId: target.org_id || null, data: { by: req.user.sub } });
+    res.json({ ok: true });
+  });
 
   r.post('/gyms/:id/suspend', dangerousGymAction, validate(z.object({ reason: z.string().max(500).optional() })), async (req, res) => {
     const before = await db.q1('SELECT * FROM org_billing_state WHERE org_id = ?', [req.params.id]);

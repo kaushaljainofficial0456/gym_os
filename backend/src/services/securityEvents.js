@@ -32,6 +32,13 @@ export const SECURITY_EVENT = Object.freeze({
   PASSWORD_CHANGE_REFUSED: 'security.password_change_refused',
   PASSWORD_RESET_REQUESTED: 'security.password_reset_requested',
   PASSWORD_RESET: 'security.password_reset',
+  // Two-step sign-in (A-12).
+  MFA_ENABLED: 'security.mfa_enabled',
+  MFA_DISABLED: 'security.mfa_disabled',
+  MFA_FAILED: 'security.mfa_failed',
+  MFA_RECOVERY_USED: 'security.mfa_recovery_code_used',
+  MFA_RECOVERY_REGENERATED: 'security.mfa_recovery_codes_regenerated',
+  MFA_RESET_BY_ADMIN: 'security.mfa_reset_by_admin',
 });
 export const SECURITY_EVENT_TYPES = Object.values(SECURITY_EVENT);
 

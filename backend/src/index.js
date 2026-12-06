@@ -9,6 +9,7 @@ import { setRateLimitStore } from './rateLimit.js';
 import { jsonShapeGuard } from './jsonShapeGuard.js';
 import { upstashStoreFromEnv, upstashEnvConfig } from './upstashRateLimitStore.js';
 import { accessSecretsConfig } from './services/access/secrets.js';
+import { mfaConfig } from './services/mfa/mfa.js';
 
 let server = null;
 let dbInstance = null;
@@ -122,6 +123,13 @@ export async function buildApp({ db: injectedDb } = {}) {
     const access = accessSecretsConfig();
     if (access.problem && (config.nodeEnv === 'production' || config.nodeEnv === 'staging')) {
       console.warn(`[sk-os] Door-access credentials: ${access.problem}.`);
+    }
+  }
+  // Two-step sign-in (A-12): say so if it cannot work here. Names only.
+  {
+    const mfa = mfaConfig();
+    if (mfa.problem && (config.nodeEnv === 'production' || config.nodeEnv === 'staging')) {
+      console.warn(`[sk-os] Two-step sign-in: unavailable -- ${mfa.problem}.`);
     }
   }
 
