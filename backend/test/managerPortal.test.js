@@ -616,6 +616,20 @@ test('dashboard and reports come from the database; financials need permission',
   const methods = Object.fromEntries(dash.body.finance.byMethod.map((x) => [x.key, x.amount]));
   assert.equal(methods.upi, 3000);
   assert.equal(methods.cash, 3200);
+  // Comparison with the same-length window before, and the 14-day visits.
+  assert.equal(dash.body.membership.owing, 2, 'the partly paid and the unpaid member owe money');
+  assert.deepEqual(dash.body.previous.range, { from: K(-181), to: K(-91) });
+  assert.equal(dash.body.previous.newInRange, 0);
+  assert.equal(dash.body.previous.collectedInRange, 0);
+  assert.equal(dash.body.visits.length, 14);
+  assert.equal(dash.body.visits[13].date, today);
+  // The member list's tab counts and "owes money" filter agree with it.
+  const owes = await w.call('GET', '/manager/members?owes=1', { token: owner('A') });
+  assert.equal(owes.body.total, 2);
+  assert.ok(owes.body.members.every((x) => x.outstanding > 0));
+  assert.equal(owes.body.counts.ALL, 4, 'gym B\'s member is not counted');
+  assert.equal(owes.body.counts.OWES, 2);
+  assert.equal(owes.body.counts.EXPIRED, 1);
 
   const m = await managerOf(w, 'A');
   const mDash = await w.call('GET', '/manager/dashboard', { token: m.token });

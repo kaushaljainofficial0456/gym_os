@@ -16,6 +16,7 @@ export default function Staff() {
   const { data, loading, error, reload } = useFetch(() => (portal.isOwner ? api('/manager/staff') : Promise.resolve(null)), []);
   const audit = useFetch(() => (portal.isOwner ? api('/manager/audit') : Promise.resolve(null)), []);
   const [dialog, setDialog] = useState(null);
+  const [auditAll, setAuditAll] = useState(false);
   const [toast, setToast] = useState('');
   const [notice, setNotice] = useState(null);
 
@@ -50,8 +51,8 @@ export default function Staff() {
                 <div className="min-w-0">
                   <div className="font-semibold">{s.name} <Chip tone={s.status === 'ACTIVE' ? 'good' : 'mute'}>{s.status === 'ACTIVE' ? 'Active' : 'Deactivated'}</Chip> {!s.accountSetUp && <Chip tone="warn">Invite pending</Chip>}</div>
                   <div className="t-sub text-sm">{s.email}{s.phone ? ` · ${s.phone}` : ''} · added {fmtDate(s.joinedAt)}</div>
-                  <div className="t-sub mt-2" style={{ fontSize: '.78rem' }}>
-                    Can: {s.permissions.length ? s.permissions.map((k) => catalogue.find((c) => c.key === k)?.label || k).join(' · ') : 'nothing yet'}
+                  <div className="t-sub mt-1" style={{ fontSize: '.78rem' }}>
+                    {s.permissions.length ? `${s.permissions.length} of ${catalogue.length} permissions` : 'No permissions yet'}
                   </div>
                 </div>
                 <div className="flex gap-2 flex-wrap">
@@ -68,12 +69,13 @@ export default function Staff() {
       )}
 
       <Card>
-        <div className="mp-section-title">Audit log</div>
+        <div className="mp-section-title">Activity log</div>
         {audit.error ? <p className="t-sub text-sm">Couldn't load the audit log.</p> : !audit.data ? <Spinner /> : !audit.data.entries.length ? <p className="t-sub text-sm">Nothing recorded yet.</p> : (
           <ul className="grid gap-1.5 text-sm">
-            {audit.data.entries.map((e) => <li key={e.id}><b>{e.actor || 'Someone'}</b> <span className="t-sub">({e.actorRole === 'GYM_OWNER' ? 'owner' : String(e.actorRole || '').toLowerCase()})</span> {actionText(e.action)} <span className="t-sub">· {fmtDateTime(e.at)}</span></li>)}
+            {audit.data.entries.slice(0, auditAll ? undefined : 15).map((e) => <li key={e.id}><b>{e.actor || 'Someone'}</b> {actionText(e.action)}{e.subject ? <> <b>{e.subject}</b></> : ''} <span className="t-sub">· {fmtDateTime(e.at)}</span></li>)}
           </ul>
         )}
+        {audit.data?.entries.length > 15 && !auditAll && <button className="btn-ghost btn-sm mt-3" onClick={() => setAuditAll(true)}>Show all {audit.data.entries.length}</button>}
       </Card>
 
       {dialog?.t === 'add' && (

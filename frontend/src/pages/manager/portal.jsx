@@ -69,8 +69,7 @@ const PAY_STATUS = { PAID: ['Paid', 'good'], PARTIAL: ['Partially paid', 'warn']
 
 export function Chip({ tone = 'mute', children }) {
   return (
-    <span className="inline-flex items-center rounded-full px-2.5 py-0.5 whitespace-nowrap font-grotesk"
-      style={{ fontSize: '.72rem', fontWeight: 650, ...TONES[tone] }}>{children}</span>
+    <span className="mp-chip" style={TONES[tone]}>{children}</span>
   );
 }
 export function MemberStatus({ status }) {

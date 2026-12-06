@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom';
 import { api, downloadFile } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { PageHeader, Spinner, ErrorState, Empty } from '../../components/UI.jsx';
-import { usePortal, inr, fmtDate, METHOD_OPTIONS, METHOD_LABEL, Table, Pager, Chip, Notice, errText, Forbidden } from './portal.jsx';
+import { usePortal, inr, fmtDate, METHOD_OPTIONS, METHOD_LABEL, Table, Pager, Notice, errText, Forbidden } from './portal.jsx';
 
 export default function Payments() {
   const portal = usePortal();
@@ -24,19 +24,21 @@ export default function Payments() {
   return (
     <div className="grid gap-5">
       <PageHeader title="Payments" sub={data ? `${data.total} payment${data.total === 1 ? '' : 's'} · ${inr(data.netTotal)} net of adjustments` : ' '} />
-      <div className="card p-4 grid gap-3 grid-cols-2 md:grid-cols-4">
-        <input className="input col-span-2 md:col-span-1" type="search" placeholder="Member, receipt or reference" aria-label="Search payments" value={f.q} onChange={set('q')} />
-        <select className="input" aria-label="Method" value={f.method} onChange={set('method')}>
-          <option value="">Any method</option>
-          {METHOD_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
-        <input className="input" type="date" aria-label="From" title="From" value={f.from} onChange={set('from')} />
-        <input className="input" type="date" aria-label="To" title="To" value={f.to} onChange={set('to')} />
+      <div className="card p-4 grid gap-3 grid-cols-2 md:grid-cols-4 items-end">
+        <label className="field col-span-2 md:col-span-1"><span className="field-label">Search</span>
+          <input className="input" type="search" placeholder="Member, receipt or reference" value={f.q} onChange={set('q')} /></label>
+        <label className="field"><span className="field-label">Method</span>
+          <select className="input" value={f.method} onChange={set('method')}>
+            <option value="">Any method</option>
+            {METHOD_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select></label>
+        <label className="field"><span className="field-label">Paid from</span><input className="input" type="date" value={f.from} onChange={set('from')} /></label>
+        <label className="field"><span className="field-label">Paid to</span><input className="input" type="date" value={f.to} onChange={set('to')} /></label>
       </div>
       {problem && <Notice tone="bad" onClose={() => setProblem('')}>{problem}</Notice>}
       {error ? <ErrorState error={error} onRetry={reload} /> : !data ? <Spinner /> : (
         <>
-          <Table head={['Date', 'Member', 'Plan', { label: 'Amount', right: true }, 'Method', 'Receipt', 'Recorded by', '']}
+          <Table head={['Date', 'Member', 'Plan', { label: 'Amount', right: true }, 'Method', 'Receipt', '']}
             empty={!data.payments.length && <Empty title="No payments found" hint="Payments appear here as they are recorded." />}>
             {data.payments.map((p) => (
               <tr key={p.id}>
@@ -45,8 +47,7 @@ export default function Payments() {
                 <td>{p.planName || '—'}</td>
                 <td className="mp-num"><b>{inr(p.amount)}</b>{p.adjusted !== 0 && <div className="t-sub" style={{ fontSize: '.72rem' }}>adjusted {p.adjusted < 0 ? '−' : '+'}{inr(Math.abs(p.adjusted))}</div>}</td>
                 <td>{METHOD_LABEL[p.method] || p.method || '—'}{p.reference && <div className="t-sub" style={{ fontSize: '.72rem' }}>{p.reference}</div>}</td>
-                <td className="whitespace-nowrap">{p.receiptNumber || '—'}<div><Chip tone={p.manual ? 'mute' : 'good'}>{p.manual ? 'Manual' : 'Gateway'}</Chip></div></td>
-                <td>{p.recordedBy || '—'}</td>
+                <td className="whitespace-nowrap">{p.receiptNumber || '—'}{(p.recordedBy || !p.manual) && <div className="t-sub" style={{ fontSize: '.72rem' }}>{p.manual ? `by ${p.recordedBy}` : 'Paid online · verified'}</div>}</td>
                 <td className="text-right">{portal.can('receipts.generate') && <button className="btn-ghost btn-sm" onClick={() => receipt(p)}>Receipt</button>}</td>
               </tr>
             ))}

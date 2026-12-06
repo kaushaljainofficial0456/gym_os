@@ -326,6 +326,7 @@ export default function managerRoutes(db) {
     else if (status) out = out.filter((m) => m.status === status);
     if (qs.plan) out = out.filter((m) => m.current?.planId === qs.plan);
     if (qs.payment) out = out.filter((m) => m.current?.paymentState === qs.payment);
+    if (qs.owes === '1') out = out.filter((m) => m.active && m.outstanding > 0);
     if (isDayKey(qs.from)) out = out.filter((m) => String(m.registeredAt || '').slice(0, 10) >= qs.from);
     if (isDayKey(qs.to)) out = out.filter((m) => String(m.registeredAt || '').slice(0, 10) <= qs.to);
     const dir = qs.dir === 'asc' ? 1 : -1;
@@ -346,9 +347,20 @@ export default function managerRoutes(db) {
     const page = Math.min(pages, Math.max(1, parseInt(qs.page, 10) || 1));
     // The money columns are part of the front-desk job (who still owes) --
     // shown to anyone who can see members.
+    // Gym-wide counts for the status tabs (not narrowed by the filters, so a
+    // tab's number does not change as you click between tabs).
+    const counts = {
+      ALL: rows.length,
+      ACTIVE: rows.filter((m) => m.status === 'ACTIVE' || m.status === 'EXPIRING').length,
+      EXPIRING: rows.filter((m) => m.status === 'EXPIRING').length,
+      EXPIRED: rows.filter((m) => m.status === 'EXPIRED').length,
+      PENDING_PAYMENT: rows.filter((m) => m.status === 'PENDING_PAYMENT').length,
+      PAUSED: rows.filter((m) => m.status === 'PAUSED').length,
+      OWES: rows.filter((m) => m.active && m.outstanding > 0).length,
+    };
     res.json({
       members: out.slice((page - 1) * pageSize, page * pageSize).map(memberRowOut),
-      total, page, pageSize, pages,
+      total, page, pageSize, pages, counts,
     });
   });
 
@@ -1197,6 +1209,16 @@ export default function managerRoutes(db) {
         pendingPayment: live.filter((m) => m.status === 'PENDING_PAYMENT').length,
         newInRange: rows.filter((m) => inRange(m.registeredAt, rg)).length,
         renewalsInRange: allViews.filter((v) => v.kind === 'RENEWAL' && inRange(v.createdAt, rg)).length,
+        owing: live.filter((m) => m.outstanding > 0).length,
+      };
+      // The same-length window just before this one, so each headline number
+      // can say whether it went up or down.
+      const days = Math.round((Date.parse(`${rg.to}T00:00:00Z`) - Date.parse(`${rg.from}T00:00:00Z`)) / 86400000) + 1;
+      const prev = { from: shiftDayKey(rg.from, -days), to: shiftDayKey(rg.from, -1) };
+      const previous = {
+        range: prev,
+        newInRange: rows.filter((m) => inRange(m.registeredAt, prev)).length,
+        renewalsInRange: allViews.filter((v) => v.kind === 'RENEWAL' && inRange(v.createdAt, prev)).length,
       };
       const openViews = allViews.filter((v) => !['CANCELLED', 'REFUNDED'].includes(v.status));
       const nameOf = new Map(rows.map((m) => [m.id, m.name]));
@@ -1205,26 +1227,39 @@ export default function managerRoutes(db) {
         .map((m) => ({ id: m.id, name: m.name, planName: m.current.planName, endDate: m.current.endDate, daysLeft: m.current.daysLeft, outstanding: m.outstanding }));
       const recentMembers = [...rows].sort((a, b) => String(b.registeredAt).localeCompare(String(a.registeredAt))).slice(0, 6)
         .map((m) => ({ id: m.id, name: m.name, registeredAt: m.registeredAt, planName: m.current?.planName || null, paymentState: m.current?.paymentState || null }));
-      const [checkins, activity] = await Promise.all([
+      const seeVisits = req.portal.permissions.includes('attendance.view') || req.portal.permissions.includes('checkin.record');
+      const visitsFrom = shiftDayKey(t, -13);
+      const [checkins, activity, visitRows] = await Promise.all([
         req.portal.permissions.includes('attendance.view')
           ? q.q1(`SELECT COUNT(DISTINCT client_id) AS n FROM attendance WHERE org_id = ? AND date = ? AND present = 1`, [req.orgId, t]) : null,
         q.q(`SELECT g.action, g.entity_id, g.created_at, u.name AS actor FROM gym_audit_logs g LEFT JOIN users u ON u.id = g.actor_id
               WHERE g.org_id = ? AND g.entity_type = 'member' ORDER BY g.created_at DESC LIMIT 10`, [req.orgId]),
+        seeVisits
+          ? q.q(`SELECT date, COUNT(DISTINCT client_id) AS n FROM attendance WHERE org_id = ? AND date >= ? AND date <= ? AND present = 1 GROUP BY date`, [req.orgId, visitsFrom, t]) : null,
       ]);
+      // Visits per day for the last 14 days, zero-filled so quiet days show.
+      let visits = null;
+      if (visitRows) {
+        const byDay = new Map(visitRows.map((v) => [String(v.date).slice(0, 10), Number(v.n || 0)]));
+        visits = [];
+        for (let i = 0; i < 14; i += 1) { const d = shiftDayKey(visitsFrom, i); visits.push({ date: d, count: byDay.get(d) || 0 }); }
+      }
       const body = {
-        range: rg, today: t, membership,
+        range: rg, today: t, membership, previous, visits,
         checkinsToday: checkins ? Number(checkins.n || 0) : null,
         upcomingExpirations: upcoming,
         recentRegistrations: recentMembers,
         activity: activity.map((a) => ({ action: a.action, memberId: a.entity_id, memberName: nameOf.get(a.entity_id) || null, actor: a.actor, at: a.created_at })),
       };
       if (fin) {
-        const [inRangeMoney, allTime, recentPays] = await Promise.all([
+        const [inRangeMoney, allTime, recentPays, prevMoney] = await Promise.all([
           moneyIn(q, req, rg),
           moneyIn(q, req, { from: '1970-01-01', to: t }),
           q.q(`SELECT p.id, p.amount, p.method, p.paid_at, p.client_id, u.name FROM payments p LEFT JOIN clients c ON c.id = p.client_id LEFT JOIN users u ON u.id = c.user_id
                 WHERE p.org_id = ? AND p.status = 'paid' ORDER BY p.paid_at DESC LIMIT 8`, [req.orgId]),
+          moneyIn(q, req, prev),
         ]);
+        previous.collectedInRange = prevMoney.total;
         const trendFrom = (() => { const [y, mo] = t.split('-').map(Number); const d = new Date(Date.UTC(y, mo - 6, 1)); return d.toISOString().slice(0, 10); })();
         const trendMoney = await moneyIn(q, req, { from: trendFrom, to: t });
         const months = [];
@@ -1444,9 +1479,21 @@ export default function managerRoutes(db) {
 
   r.get('/audit', ownerOnly, async (req, res) => {
     const rows = await scoped(req, (q) => q.q(
-      `SELECT g.*, u.name AS actor_name FROM gym_audit_logs g LEFT JOIN users u ON u.id = g.actor_id
+      // The name of what each entry is about (the member, enquiry, plan or
+      // manager), so the log reads "checked in Rhea", not just "checked in".
+      `SELECT g.*, u.name AS actor_name,
+              COALESCE(cu.name, l.name, p.name, su.name, uu.name) AS subject_name
+         FROM gym_audit_logs g
+         LEFT JOIN users u ON u.id = g.actor_id
+         LEFT JOIN clients c ON g.entity_type = 'member' AND c.id = g.entity_id AND c.org_id = g.org_id
+         LEFT JOIN users cu ON cu.id = c.user_id
+         LEFT JOIN gym_leads l ON g.entity_type = 'lead' AND l.id = g.entity_id AND l.org_id = g.org_id
+         LEFT JOIN packages p ON g.entity_type = 'plan' AND p.id = g.entity_id AND p.org_id = g.org_id
+         LEFT JOIN gym_memberships gm ON g.entity_type = 'staff' AND gm.id = g.entity_id AND gm.org_id = g.org_id
+         LEFT JOIN users su ON su.id = gm.user_id
+         LEFT JOIN users uu ON g.entity_type = 'user' AND uu.id = g.entity_id
         WHERE g.org_id = ? ORDER BY g.created_at DESC LIMIT 200`, [req.orgId]));
-    res.json({ entries: rows.map((g) => ({ id: g.id, action: g.action, actor: g.actor_name, actorRole: g.actor_role, entityType: g.entity_type, entityId: g.entity_id, at: g.created_at })) });
+    res.json({ entries: rows.map((g) => ({ id: g.id, action: g.action, actor: g.actor_name, actorRole: g.actor_role, entityType: g.entity_type, entityId: g.entity_id, subject: g.subject_name || null, at: g.created_at })) });
   });
 
   /* ───────────────────────── global search ─────────────────────────

@@ -61,8 +61,8 @@ export default function ManagerLayout() {
   const [counts, setCounts] = useState({});
 
   useEffect(() => {
-    document.documentElement.classList.add('ws');
-    return () => document.documentElement.classList.remove('ws');
+    document.documentElement.classList.add('ws', 'mp-portal');
+    return () => document.documentElement.classList.remove('ws', 'mp-portal');
   }, []);
 
   // Ctrl/Cmd+K, or "/" outside a text field, opens search from any screen.

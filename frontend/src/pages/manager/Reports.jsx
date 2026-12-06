@@ -61,13 +61,12 @@ export default function Reports() {
         <>
           <div className="mp-grid">
             <Box label="New registrations" value={data.members.newRegistrations} />
-            <Box label="Memberships ended" value={data.members.expirations} />
-            <Box label="Renewed (within 30 days)" value={data.members.renewals} sub={data.members.renewalRate != null ? `${data.members.renewalRate}% renewal rate` : 'Nothing ended in this range'} />
+            <Box label="Renewed (within 30 days)" value={data.members.renewals}
+              sub={data.members.expirations ? `of ${data.members.expirations} that ended · ${data.members.renewalRate}%` : 'Nothing ended in this range'} />
             <Box label="Active members now" value={data.members.active} sub={`${data.members.total} total`} />
-            <Box label="Collected (net)" value={inr(data.finance.collected)} sub={`${data.finance.payments} payment${data.finance.payments === 1 ? '' : 's'}`} />
-            <Box label="Gross received" value={inr(data.finance.gross)} />
-            <Box label="Refunded" value={inr(data.finance.refunds)} />
-            <Box label="Outstanding dues now" value={inr(data.finance.pendingDues)} />
+            <Box label="Collected" value={inr(data.finance.collected)}
+              sub={data.finance.refunds > 0 ? `${inr(data.finance.gross)} received − ${inr(data.finance.refunds)} refunded` : `${data.finance.payments} payment${data.finance.payments === 1 ? '' : 's'}`} />
+            {data.finance.pendingDues > 0 && <Box label="Outstanding dues now" value={inr(data.finance.pendingDues)} />}
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
@@ -101,7 +100,7 @@ function Box({ label, value, sub }) {
   return (
     <div className="card p-4">
       <div className="stat-label mb-2">{label}</div>
-      <div className="font-grotesk tabular-nums" style={{ fontSize: '1.4rem', fontWeight: 800 }}>{value}</div>
+      <div className="mp-stat-value">{value}</div>
       {sub && <div className="t-sub mt-1" style={{ fontSize: '.75rem' }}>{sub}</div>}
     </div>
   );

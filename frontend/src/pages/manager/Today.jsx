@@ -60,7 +60,6 @@ export default function Today() {
           {portal.can('checkin.record') && <button className="btn-primary" onClick={() => nav('/manager/checkin')}>Check a member in</button>}
           {portal.can('members.create') && <button className="btn-secondary" onClick={() => nav('/manager/members/new')}>Register member</button>}
           {portal.can('leads.manage') && <button className="btn-secondary" onClick={() => nav('/manager/leads?new=1')}>Add enquiry</button>}
-          <button className="btn-ghost" onClick={portal.openSearch}>Search <kbd className="ml-1" style={{ fontSize: '.66rem' }}>Ctrl K</kbd></button>
         </div>
       </div>
 

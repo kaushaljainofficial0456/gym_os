@@ -46,14 +46,14 @@ export default function Plans() {
         )} />
       {problem && <Notice tone="bad" onClose={() => setProblem('')}>{problem}</Notice>}
       {error ? <ErrorState error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : (
-        <Table head={['Plan', 'Duration', { label: 'Price', right: true }, 'Benefits', '']}
+        <Table head={['Plan', 'Duration', { label: 'Price', right: true }, ...(data.plans.some((p) => p.benefits.length) ? ['Benefits'] : []), '']}
           empty={!data.plans.length && <Empty title="No plans yet" hint="Create the memberships your gym sells." action={canEdit && <button className="btn-primary" onClick={() => setEditing({})}>New plan</button>} />}>
           {data.plans.map((p) => (
             <tr key={p.id}>
               <td><div className="font-semibold">{p.name} {p.archived && <Chip>Archived</Chip>}</div>{p.description && <div className="t-sub" style={{ fontSize: '.75rem' }}>{p.description}</div>}</td>
               <td className="whitespace-nowrap">{p.durationLabel}</td>
               <td className="mp-num"><b>{inr(p.price)}</b></td>
-              <td>{p.benefits.length ? <span className="t-sub" style={{ fontSize: '.8rem' }}>{p.benefits.join(' · ')}</span> : <span className="t-sub">—</span>}</td>
+              {data.plans.some((x) => x.benefits.length) && <td>{p.benefits.length ? <span className="t-sub" style={{ fontSize: '.8rem' }}>{p.benefits.join(' · ')}</span> : <span className="t-sub">—</span>}</td>}
               <td className="whitespace-nowrap text-right">
                 {canEdit && <button className="btn-ghost btn-sm" onClick={() => setEditing(p)}>Edit</button>}
                 {canEdit && <button className="btn-ghost btn-sm" onClick={() => toggleArchive(p)}>{p.archived ? 'Restore' : 'Archive'}</button>}

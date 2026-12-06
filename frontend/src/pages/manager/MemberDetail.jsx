@@ -6,7 +6,7 @@
  * Training data stays private: the profile shows how much a member uses
  * Barbell (days trained, days logged), never what they ate or lifted.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, downloadFile } from '../../api.js';
 import { useFetch } from '../../utils.js';
@@ -118,9 +118,11 @@ export default function MemberDetail() {
             {portal.can('checkin.record') && m.active && <Button loading={checkBusy} onClick={checkIn}>Check in</Button>}
             <ContactButtons phone={m.phone} text={waText} size="md" />
             {portal.can('members.edit') && <button className="btn-secondary" onClick={() => setDialog({ t: 'edit' })}>Edit details</button>}
-            {portal.can('members.deactivate') && (m.active
-              ? <button className="btn-danger-quiet" onClick={() => setDialog({ t: 'deactivate' })}>Deactivate</button>
-              : <button className="btn-secondary" onClick={() => setDialog({ t: 'reactivate' })}>Reactivate</button>)}
+            {portal.can('members.deactivate') && (
+              <MoreMenu items={[m.active
+                ? { label: 'Deactivate member', danger: true, run: () => setDialog({ t: 'deactivate' }) }
+                : { label: 'Reactivate member', run: () => setDialog({ t: 'reactivate' }) }]} />
+            )}
           </div>
         )} />
 
@@ -146,7 +148,7 @@ export default function MemberDetail() {
                 <dt>Plan</dt><dd><b>{cur.planName}</b> · {KIND_LABEL[cur.kind] || cur.kind}</dd>
                 <dt>Dates</dt><dd>{fmtDate(cur.startDate)} – {fmtDate(cur.endDate)}{cur.daysLeft != null && cur.status === 'ACTIVE' && <span className="t-sub"> · {cur.daysLeft} day{cur.daysLeft === 1 ? '' : 's'} left</span>}</dd>
                 <dt>Status</dt><dd><MemberStatus status={cur.status} /></dd>
-                <dt>Payment</dt><dd><PayStatus state={cur.paymentState} /> <span className="t-sub">{inr(cur.paid)} of {inr(cur.payable)} paid{cur.discount > 0 ? ` · ${inr(cur.discount)} discount` : ''}</span></dd>
+                <dt>Payment</dt><dd><PayStatus state={cur.paymentState} /> <span className="t-sub">{cur.paid >= cur.payable ? inr(cur.payable) : `${inr(cur.paid)} of ${inr(cur.payable)} paid`}{cur.discount > 0 ? ` · ${inr(cur.discount)} discount` : ''}</span></dd>
                 {cur.outstanding > 0 && (<><dt>Outstanding</dt><dd><b style={{ color: 'rgb(var(--warn-rgb))' }}>{inr(cur.outstanding)}</b></dd></>)}
               </dl>
               <div className="flex gap-2 flex-wrap mt-4">
@@ -187,7 +189,7 @@ export default function MemberDetail() {
           <div className="mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
             <div className="text-sm mb-2">
               Barbell account: {m.account.claimed ? <Chip tone="good">Set up</Chip>
-                : m.account.invite?.status === 'AVAILABLE' ? <Chip tone="warn">Setup link issued {fmtDate(m.account.invite.sentAt)}, not yet used</Chip>
+                : m.account.invite?.status === 'AVAILABLE' ? <><Chip tone="warn">Invite pending</Chip><div className="t-sub text-xs mt-1">Setup link sent {fmtDate(m.account.invite.sentAt)}, not used yet</div></>
                 : <Chip>Not set up</Chip>}
             </div>
             {!m.account.claimed && m.active && portal.can('members.edit', 'members.create') && (
@@ -200,7 +202,7 @@ export default function MemberDetail() {
       <Card>
         <div className="mp-section-title">Payments</div>
         {data.payments.length ? (
-          <Table head={['Date', 'Plan', { label: 'Amount', right: true }, 'Method', 'Receipt', 'Recorded by', '']}>
+          <Table head={['Date', 'Plan', { label: 'Amount', right: true }, 'Method', 'Receipt', '']}>
             {data.payments.map((p) => {
               const sub = data.memberships.find((x) => x.id === p.membershipId);
               const adj = adjustmentsFor(p.id);
@@ -213,8 +215,7 @@ export default function MemberDetail() {
                     {adj.map((a) => <div key={a.id} className="t-sub" style={{ fontSize: '.72rem' }}>{a.kind === 'REFUND' ? 'Refund' : 'Correction'} {a.amount < 0 ? '−' : '+'}{inr(Math.abs(a.amount))}</div>)}
                   </td>
                   <td>{METHOD_LABEL[p.method] || p.method || '—'}{p.reference && <div className="t-sub" style={{ fontSize: '.72rem' }}>{p.reference}</div>}</td>
-                  <td className="whitespace-nowrap">{p.receiptNumber || '—'}<div><Chip tone={p.manual ? 'mute' : 'good'}>{p.manual ? 'Recorded manually' : 'Gateway verified'}</Chip></div></td>
-                  <td>{p.recordedBy || '—'}</td>
+                  <td className="whitespace-nowrap">{p.receiptNumber || '—'}{(p.recordedBy || !p.manual) && <div className="t-sub" style={{ fontSize: '.72rem' }}>{p.manual ? `by ${p.recordedBy}` : 'Paid online · verified'}</div>}</td>
                   <td className="whitespace-nowrap text-right">
                     {portal.can('receipts.generate') && <button className="btn-ghost btn-sm" onClick={() => receipt(p)}>Receipt</button>}
                     {portal.can('payments.adjust') && p.status === 'paid' && <button className="btn-ghost btn-sm" onClick={() => setDialog({ t: 'adjust', payment: p })}>Adjust</button>}
@@ -226,9 +227,10 @@ export default function MemberDetail() {
         ) : <p className="t-sub text-sm">No payments recorded.</p>}
       </Card>
 
+      {(data.memberships.length > 1 || data.statusHistory.length > 1) && (
       <Card>
         <div className="mp-section-title">Membership history</div>
-        {data.memberships.length ? (
+        {data.memberships.length > 1 ? (
           <Table head={['Plan', 'Type', 'Dates', 'Status', 'Payment', { label: 'Payable', right: true }, { label: 'Paid', right: true }]}>
             {data.memberships.map((s) => (
               <tr key={s.id}>
@@ -247,7 +249,7 @@ export default function MemberDetail() {
               </tr>
             ))}
           </Table>
-        ) : <p className="t-sub text-sm">No memberships yet.</p>}
+        ) : <p className="t-sub text-sm">Only the current membership so far.</p>}
         {data.statusHistory.length > 0 && (
           <details className="mt-4">
             <summary className="text-sm cursor-pointer" style={{ color: 'var(--accent)' }}>Status changes ({data.statusHistory.length})</summary>
@@ -259,6 +261,7 @@ export default function MemberDetail() {
           </details>
         )}
       </Card>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
@@ -279,13 +282,14 @@ export default function MemberDetail() {
         <Card>
           <div className="mp-section-title">Activity</div>
           <dl className="mp-dl mb-3">
-            <dt>Workout days (30 days)</dt><dd>{data.engagement.workoutDays30}{data.engagement.lastWorkout && <span className="t-sub"> · last {fmtDate(data.engagement.lastWorkout)}</span>}</dd>
-            <dt>Meal-logging days (7 days)</dt><dd>{data.engagement.mealDays7}</dd>
+            {/* App usage only shows for members who actually use the app. */}
+            {(data.engagement.workoutDays30 > 0 || data.engagement.lastWorkout) && <><dt>Workout days (30 days)</dt><dd>{data.engagement.workoutDays30}{data.engagement.lastWorkout && <span className="t-sub"> · last {fmtDate(data.engagement.lastWorkout)}</span>}</dd></>}
+            {data.engagement.mealDays7 > 0 && <><dt>Meal-logging days (7 days)</dt><dd>{data.engagement.mealDays7}</dd></>}
             {data.attendance && (<><dt>Check-ins (recent)</dt><dd>{data.attendance.length}{data.attendance[0] && <span className="t-sub"> · last {fmtDate(data.attendance[0])}</span>}</dd></>)}
           </dl>
           {data.activity.length > 0 && (
             <ul className="grid gap-1.5 text-sm">
-              {data.activity.slice(0, 12).map((a, i) => <li key={i}><b>{a.actor || 'Someone'}</b> {actionText(a.action)} <span className="t-sub">· {fmtDateTime(a.at)}</span></li>)}
+              {data.activity.slice(0, 12).map((a, i) => <li key={i}><b>{a.actor || 'Someone'}</b> {actionText(a.action)} {m.name} <span className="t-sub">· {fmtDateTime(a.at)}</span></li>)}
             </ul>
           )}
         </Card>
@@ -320,5 +324,30 @@ function UnfreezeConfirm({ membership, onClose, onDone }) {
       <p className="t-sub text-sm">The {membership.planName} membership becomes active again, and the days it was frozen are added to the end date.</p>
       {error && <div className="mt-3"><Notice tone="bad">{error}</Notice></div>}
     </Modal>
+  );
+}
+
+/** A "⋯" button for the rare actions, so they do not crowd the everyday ones. */
+function MoreMenu({ items }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !box.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); };
+  }, [open]);
+  return (
+    <div className="mp-menu" ref={box}>
+      <button className="btn-ghost" aria-haspopup="menu" aria-expanded={open} aria-label="More actions" onClick={() => setOpen((o) => !o)}>⋯</button>
+      {open && (
+        <div className="mp-menu-pop" role="menu">
+          {items.map((it) => (
+            <button key={it.label} role="menuitem" className={it.danger ? 'is-danger' : ''} onClick={() => { setOpen(false); it.run(); }}>{it.label}</button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

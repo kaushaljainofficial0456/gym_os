@@ -102,3 +102,178 @@ a.mp-stat:hover { transform: translateY(-2px); border-color: var(--accent); }
 /* Grid items may shrink below their content's width, so a wide table scrolls
    inside its own .mp-table-wrap instead of widening the whole page on a phone. */
 .mp-shell .ws-content .grid > * { min-width: 0; }
+
+/* ── dashboard ── */
+.mp-delta { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--mute); }
+.mp-delta.is-up { color: rgb(var(--good-rgb)); }
+.mp-delta.is-down { color: rgb(var(--bad-rgb)); }
+.mp-dot { flex: none; width: 8px; height: 8px; border-radius: 99px; }
+.mp-allclear { display: flex; gap: 12px; align-items: center; padding: 14px; border-radius: 14px; background: rgb(var(--good-rgb) / .08); }
+.mp-allclear > span { flex: none; width: 30px; height: 30px; border-radius: 99px; display: grid; place-items: center; font-weight: 800; color: rgb(var(--good-rgb)); background: rgb(var(--good-rgb) / .14); }
+.mp-visits { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 6px; height: 150px; align-items: end; }
+.mp-visit { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; }
+.mp-visit-bar { width: 100%; max-width: 22px; border-radius: 6px 6px 3px 3px; background: rgb(var(--tint-rgb) / .16); }
+.mp-visit.is-today .mp-visit-bar { background: var(--accent); }
+.mp-visit-n { font-size: .66rem; font-weight: 700; color: var(--mute); font-variant-numeric: tabular-nums; min-height: 1em; }
+.mp-visit-day { font-size: .64rem; color: var(--faint); }
+.mp-days { flex: none; font-size: .74rem; font-weight: 700; padding: 3px 8px; border-radius: 99px; background: rgb(var(--tint-rgb) / .08); color: var(--mute); font-variant-numeric: tabular-nums; }
+.mp-days.is-soon { background: rgb(var(--warn-rgb) / .14); color: rgb(var(--warn-rgb)); }
+
+/* ── members toolbar ── */
+.mp-toolbar { display: flex; gap: 8px; align-items: center; }
+.mp-toolbar .input { flex: 1; }
+.mp-filter-row { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 900px) { .mp-filter-row { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+
+/* ── "More" menu ── */
+.mp-menu { position: relative; }
+.mp-menu-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 200px; padding: 6px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); box-shadow: 0 20px 50px -18px rgba(0,0,0,.5); animation: mp-pop .14s ease-out; }
+.mp-menu-pop button { display: block; width: 100%; text-align: left; padding: 9px 12px; border-radius: 9px; font-size: .86rem; color: var(--ink); }
+.mp-menu-pop button:hover { background: rgb(var(--tint-rgb) / .06); }
+.mp-menu-pop button.is-danger { color: rgb(var(--bad-rgb)); }
+
+/* ════════════════════════════════════════════════════════════════════
+   PORTAL IDENTITY -- "front-desk ledger".
+   One type family (Archivo, self-hosted, OFL -- public/fonts/archivo-OFL.txt)
+   used at three widths: condensed and heavy for names and numbers, normal
+   for reading, expanded small caps for labels. One signal colour for
+   what to act on. Ruled lines instead of soft floating cards. Scoped to
+   html.mp-portal (set by ManagerLayout while the portal is open, so
+   modals and toasts rendered outside the shell match), so the rest of
+   the product is untouched.
+   ════════════════════════════════════════════════════════════════════ */
+@font-face {
+  font-family: 'Archivo'; font-style: normal; font-display: swap;
+  font-weight: 100 900; font-stretch: 62% 125%;
+  src: url('/fonts/archivo-var-latin.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: 'Archivo'; font-style: normal; font-display: swap;
+  font-weight: 100 900; font-stretch: 62% 125%;
+  src: url('/fonts/archivo-var-latin-ext.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
+html.mp-portal {
+  --font-ui: 'Archivo';
+  --mp-signal: #FF7A3D;
+  --accent: var(--mp-signal);
+  --accent-rgb: 255 122 61;
+  --accent-soft: rgba(255,122,61,.13);
+  --accent-grad: var(--mp-signal);
+  --accent-grad-shadow: none;
+  --accent-grad-shadow-hover: none;
+  --cta-ink: #1B0C04;
+  --cta-edge: transparent;
+  --r-lg: 12px;
+  --mp-rule: var(--line);
+  font-family: 'Archivo', system-ui, sans-serif;
+}
+html.mp-portal.light {
+  --mp-signal: #C4470F;
+  --accent-rgb: 196 71 15;
+  --accent-soft: rgba(196,71,15,.09);
+  --cta-ink: #FFF7F2;
+}
+
+/* ── type: condensed for names & numbers, expanded caps for labels ── */
+html.mp-portal .t-title, html.mp-portal .t-display, .mp-hero h1 {
+  font-stretch: 74%; font-weight: 800; letter-spacing: -.005em; line-height: .98;
+  font-size: clamp(2rem, 1.5rem + 1.8vw, 2.75rem);
+}
+html.mp-portal .t-sub { font-size: .84rem; }
+html.mp-portal .stat-label, html.mp-portal .mp-section-title, html.mp-portal .field-label, html.mp-portal .ws-nav-title,
+html.mp-portal .mp-table th, .mp-pal-kind {
+  font-stretch: 118%; font-weight: 640; text-transform: uppercase;
+  font-size: .64rem; letter-spacing: .1em; color: var(--mute);
+}
+html.mp-portal .mp-section-title { margin-bottom: 12px; }
+html.mp-portal .mp-stat-value, html.mp-portal .t-metric, html.mp-portal .stat-value {
+  font-stretch: 72%; font-weight: 780; letter-spacing: -.005em; line-height: 1;
+  font-size: clamp(2.1rem, 1.8rem + 1vw, 2.6rem); font-variant-numeric: tabular-nums;
+}
+html.mp-portal .tabular-nums, html.mp-portal .mp-num, html.mp-portal .mp-table td { font-variant-numeric: tabular-nums; }
+html.mp-portal .mp-row-title { font-weight: 600; font-size: .92rem; }
+
+/* ── shell: flush sidebar, accent bar on the current page ── */
+@media (min-width: 1024px) {
+  html.mp-portal .ws-side {
+    inset: 0 auto 0 0; width: 248px; border-radius: 0; box-shadow: none;
+    border: 0; border-right: 1px solid var(--mp-rule); background: var(--bg2); padding: 22px 12px 14px;
+  }
+  html.mp-portal .ws-main { padding-left: 248px; }
+  html.mp-portal .ws-content { padding: 34px 44px 64px; max-width: 1280px; }
+}
+html.mp-portal .ws-brand-name { font-stretch: 78%; font-weight: 800; font-size: 17px; letter-spacing: .01em; text-transform: uppercase; }
+html.mp-portal .ws-brand-gym { font-stretch: 118%; font-size: 10.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
+html.mp-portal .ws-nav-title { padding: 10px 12px 6px; }
+html.mp-portal .ws-nav-item {
+  border-radius: 8px; min-height: 36px; font-size: 14.5px; font-weight: 500; letter-spacing: 0;
+}
+html.mp-portal .ws-nav-item.is-active { background: rgb(var(--tint-rgb) / .07); color: var(--ink); font-weight: 650; }
+html.mp-portal .ws-nav-item.is-active::before {
+  content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent);
+}
+html.mp-portal .ws-badge { border-radius: 5px; font-size: 11px; font-weight: 750; color: var(--cta-ink); background: var(--accent); }
+.mp-searchbar { border-radius: 9px; background: transparent; }
+
+/* ── surfaces: ruled, not floating ── */
+html.mp-portal .card { border-radius: 12px; box-shadow: none; }
+.mp-hero { background: none; border: 0; border-radius: 0; padding: 0 0 22px; border-bottom: 1px solid var(--mp-rule); }
+.mp-hero p { max-width: 60ch; }
+
+/* Stat blocks read as one scoreboard: shared rules, no gaps between cards. */
+html.mp-portal .mp-grid { gap: 1px; background: var(--mp-rule); border: 1px solid var(--mp-rule); border-radius: 12px; overflow: hidden; }
+html.mp-portal .mp-grid > * { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: var(--panel); padding: 18px 20px 16px; }
+html.mp-portal .mp-grid > a.mp-stat:hover { transform: none; background: color-mix(in srgb, var(--panel) 92%, var(--accent)); }
+html.mp-portal .mp-grid .stat-label { margin-bottom: 14px; }
+
+/* ── tabs: underline, not pills ── */
+html.mp-portal .mp-tabs { gap: 0; border-bottom: 1px solid var(--mp-rule); }
+html.mp-portal .mp-tabs button {
+  border: 0; border-radius: 0; padding: 10px 14px 11px; margin-bottom: -1px; background: none;
+  font-size: .86rem; font-weight: 550; color: var(--mute); border-bottom: 2px solid transparent;
+}
+html.mp-portal .mp-tabs button:hover { color: var(--ink); }
+html.mp-portal .mp-tabs button[aria-selected="true"] { color: var(--ink); background: none; border-bottom-color: var(--accent); font-weight: 650; }
+html.mp-portal .mp-tabs b { font-weight: 600; color: var(--faint); font-size: .78rem; }
+html.mp-portal .mp-tabs button[aria-selected="true"] b { color: var(--accent); }
+
+/* ── tables: a ledger ── */
+html.mp-portal .mp-table-wrap { border-radius: 12px; background: var(--panel); }
+html.mp-portal .mp-table th { background: transparent; padding: 12px 16px; border-bottom-color: var(--mp-rule); }
+html.mp-portal .mp-table td { padding: 13px 16px; font-size: .88rem; }
+html.mp-portal .mp-table tr.mp-click:hover td { background: rgb(var(--accent-rgb) / .05); }
+html.mp-portal .mp-table tr.mp-click:hover td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+
+/* ── controls: tighter corners, same family ── */
+html.mp-portal .btn-primary, html.mp-portal .btn-secondary, html.mp-portal .btn-ghost, html.mp-portal .btn-danger-quiet, html.mp-portal .btn {
+  border-radius: 9px; font-weight: 620; letter-spacing: 0;
+}
+html.mp-portal .btn-primary { font-weight: 700; }
+html.mp-portal .btn-primary::after { display: none; }
+html.mp-portal .btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
+html.mp-portal .input { border-radius: 9px; }
+html.mp-portal .segmented { border-radius: 10px; }
+html.mp-portal .segmented-item, html.mp-portal .segmented-thumb { border-radius: 7px; }
+
+/* Status chips: square, small caps, a dot of colour. */
+.mp-chip {
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  padding: 3px 8px 3px 7px; border-radius: 5px;
+  font-stretch: 112%; font-size: .62rem; font-weight: 680; letter-spacing: .08em; text-transform: uppercase;
+}
+.mp-chip::before { content: ''; width: 6px; height: 6px; border-radius: 99px; background: currentColor; opacity: .9; }
+
+/* Small things that carried the generic look. */
+html.mp-portal .mp-count { border-radius: 5px; font-size: .68rem; }
+html.mp-portal .mp-row { border-radius: 8px; }
+html.mp-portal .mp-days { border-radius: 5px; }
+.mp-checkin-result { border-radius: 12px; }
+.mp-palette { border-radius: 14px; }
+.mp-palette-list li { border-radius: 8px; }
+
+/* One orange thing per screen: the primary action. Secondary buttons stay neutral. */
+html.mp-portal .btn-secondary { color: var(--ink); border-color: var(--line); background: rgb(var(--tint-rgb) / .05); box-shadow: none; }
+html.mp-portal .btn-secondary:hover:not(:disabled) { border-color: rgb(var(--tint-rgb) / .22); background: rgb(var(--tint-rgb) / .09); }

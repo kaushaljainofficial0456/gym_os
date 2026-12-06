@@ -124,6 +124,40 @@ Both are in the default set for **new** managers. Managers created before this c
 - On a phone, a wide payments table widened the whole member page. It now scrolls inside its own box.
 - Check-in warnings show dates as "9 Nov 2026", not "2026-11-09".
 
+**Decluttered (2026-12-06, second pass).**
+- **Dashboard.** 13 stat cards and 8 panels became:
+  - 4 headline numbers, each compared with the same-length period before: active members, money in, new members, checked in today;
+  - a "Needs attention" list that shows only real problems, or "All clear";
+  - the money-in chart and a new 14-day visits chart;
+  - three short lists.
+  Removed as duplicate or noise: "Inactive" (it repeated Expired), the all-time total, zero-value cards, and the breakdowns by method and plan (still in Reports). The two date boxes became period buttons (this month, last month, 30 days, this year, custom).
+- **Members.** Status tabs with gym-wide counts, including a new "Owe money" tab (`owes=1`), replace the seven-control filter bar. Plan, payment, other statuses and join dates sit behind "Filters". Sorting is one menu with each sort's natural direction. The Payment and Owes columns became one Balance column, and the phone number shows under the name.
+- **Member profile.** Deactivate and Reactivate moved into a "⋯" menu, away from the everyday buttons.
+- **API.** All additions, nothing renamed or removed:
+  - the dashboard gains `previous`, `visits` and `membership.owing`;
+  - the member list gains `counts` and the `owes=1` filter.
+
+**Third pass (2026-12-06).**
+- **Payments.** The "Recorded by" column is gone; the receipt cell says who recorded a payment, or "Paid online · verified". Filters have labels.
+- **Plans.** The Benefits column shows only when some plan has benefits.
+- **Reports.** Five plain numbers: new registrations, renewals (with the renewal rate), active members, money collected (gross and refunds shown only when there were refunds), and dues only when someone owes money.
+- **Managers.** Each manager shows "N of M permissions" instead of the full list. The audit trail is now "Activity log" and names who was affected (`/audit` gains `subject`). It shows 15 entries, with "Show all" for the rest.
+- **Today.** The extra Search button is gone; Ctrl+K and the sidebar already do it.
+
+**Visual identity (2026-12-06).** The portal had the stock look: one rounded sans font, gradient buttons, pill badges. It now has its own look, scoped to the portal: the `mp-portal` class goes on `<html>` while the portal is open, so the rest of Barbell is unchanged.
+- **Type.** Archivo, a variable font with a width axis, is self-hosted in `public/fonts` because the CSP allows only same-origin fonts. It is under the SIL Open Font License (`archivo-OFL.txt`).
+  - Titles and big numbers are condensed and heavy, with tabular figures.
+  - Labels and table headers are wide, small capitals.
+- **Colour.** One signal orange (#FF7A3D dark, #C4470F light) marks the primary action and the active item. There are no gradients. Secondary buttons are neutral.
+- **Shapes.**
+  - The sidebar sits flush against the content, and the active item has a bar.
+  - Headline numbers sit in a ruled scoreboard.
+  - Tabs are underlined, and tables are ledgers with a hover marker.
+  - Status badges are square chips with a dot.
+  - Corners are tighter throughout.
+- **Weight.** The styles live in the portal's own lazy-loaded `manager.css`, so the initial CSS bundle stays inside its budget.
+- **Checked.** In the browser, in dark and light mode, at desktop and phone width (no horizontal overflow).
+
 ## 4. Tests
 
 - **Manager portal backend tests** (`backend/test/managerPortal.test.js`): 28 pass, including enquiries, check-in, Today, search, and each new route refusing another gym's ids. The Postgres RLS test is skipped without `TEST_DATABASE_URL`.
