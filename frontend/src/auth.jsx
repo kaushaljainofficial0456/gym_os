@@ -1,5 +1,9 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { api, getStoredUser, setSession, setStoredUser, clearSession, clearStoredUser } from './api.js';
+
+// Only gym owners and Barbell administrators ever see it, so it (and its QR
+// library) loads on demand rather than in every member's first download.
+const TwoStepDialog = lazy(() => import('./components/auth/TwoStep.jsx'));
 
 /** Roles that work in the trainer/owner workspace rather than the client app. */
 export const isTrainerRole = (role) => ['GYM_OWNER', 'TRAINER', 'SUPER_ADMIN'].includes(role);
@@ -35,6 +39,10 @@ export function AuthProvider({ children }) {
   // would make the app render a countdown for a demo that is already
   // over. Absent until /auth/me answers, which is the correct default.
   const [demo, setDemo] = useState(null);
+  // A sign-in waiting on its second step (A-12): { kind, mfaToken }. The
+  // promise it settles lives in a ref so a re-render never loses it.
+  const [challenge, setChallenge] = useState(null);
+  const pending = useRef(null);
 
   useEffect(() => {
     let alive = true;
@@ -69,15 +77,45 @@ export function AuthProvider({ children }) {
     return () => { alive = false; };
   }, []);
 
-  const login = async (email, password) => {
-    const res = await api('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
-    setSession(res);
-    // Re-fetch /auth/me so the user object includes terms status and all
-    // server-side fields (the login response is a minimal shape).
+  // Two-step sign-in (A-12). For an owner or administrator who has it on,
+  // a correct password answers { mfaRequired, mfaToken } and NO session:
+  // the dialog asks for the code and hands back the session the server
+  // issues then. An account that must have it but does not yet answers
+  // { mfaEnrollmentRequired, mfaToken }: the dialog sets it up first.
+  // Everyone else gets their session straight away, exactly as before.
+  // Closing the dialog rejects with an empty message, so the sign-in form
+  // shows no error, just itself again.
+  const secondStep = (res) => {
+    if (!res?.mfaRequired && !res?.mfaEnrollmentRequired) return Promise.resolve(res);
+    return new Promise((resolve, reject) => {
+      pending.current = { resolve, reject };
+      setChallenge({ kind: res.mfaRequired ? 'verify' : 'enrol', mfaToken: res.mfaToken });
+    });
+  };
+  const settleChallenge = (session, error) => {
+    const p = pending.current;
+    pending.current = null;
+    setChallenge(null);
+    if (!p) return;
+    if (session) p.resolve(session);
+    else p.reject(error || Object.assign(new Error(''), { cancelled: true }));
+  };
+
+  // Every sign-in ends here: the second step if there is one, then the
+  // session, then /auth/me for the full user (the sign-in answers are a
+  // minimal shape: no terms status and the like).
+  const completeSignIn = async (res) => {
+    const session = await secondStep(res);
+    setSession(session);
     const { user: full } = await api('/auth/me');
     setStoredUser(full);
     setUser(full);
     return full;
+  };
+
+  const login = async (email, password) => {
+    const res = await api('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    return completeSignIn(res);
   };
 
   const register = async (data) => {
@@ -126,11 +164,7 @@ export function AuthProvider({ children }) {
   // and finds-or-creates a CLIENT account under the shared independent org.
   const loginWithGoogle = async (credential) => {
     const res = await api('/auth/google', { method: 'POST', body: JSON.stringify({ credential }) });
-    setSession(res);
-    const { user: full } = await api('/auth/me');
-    setStoredUser(full);
-    setUser(full);
-    return full;
+    return completeSignIn(res);
   };
 
   // "Independent client" with email and password (POST
@@ -150,11 +184,7 @@ export function AuthProvider({ children }) {
   // account made with Google had no way back in from Sign in.
   const signInWithGoogle = async (credential) => {
     const res = await api('/auth/google/signin', { method: 'POST', body: JSON.stringify({ credential }) });
-    setSession(res);
-    const { user: full } = await api('/auth/me');
-    setStoredUser(full);
-    setUser(full);
-    return full;
+    return completeSignIn(res);
   };
 
   // "Enterprise" screen's Google option -- same ID-token verification as
@@ -164,11 +194,7 @@ export function AuthProvider({ children }) {
   // SetupOrg.jsx for where that comes from), mirroring setupOrg() above.
   const loginWithGoogleEnterprise = async (credential, orgName) => {
     const res = await api('/auth/google/enterprise', { method: 'POST', body: JSON.stringify({ credential, orgName }) });
-    setSession(res);
-    const { user: full } = await api('/auth/me');
-    setStoredUser(full);
-    setUser(full);
-    return full;
+    return completeSignIn(res);
   };
 
   // `await` is load-bearing, not decoration: clearSession()'s POST
@@ -241,6 +267,13 @@ export function AuthProvider({ children }) {
   return (
     <AuthCtx.Provider value={{ user, demo, ready, login, register, registerTrainer, setupOrg, loginWithGoogle, registerIndependent, signInWithGoogle, loginWithGoogleEnterprise, completeOnboarding, refreshSession, logout, isTrainer, isOwner, isClient, isIndependent, termsAccepted, acceptTerms, requiredTermsVersion: REQUIRED_TERMS_VERSION }}>
       {children}
+      {challenge && (
+        <Suspense fallback={null}>
+          <TwoStepDialog challenge={challenge}
+            onDone={(session) => settleChallenge(session)}
+            onCancel={(error) => settleChallenge(null, error)} />
+        </Suspense>
+      )}
     </AuthCtx.Provider>
   );
 }

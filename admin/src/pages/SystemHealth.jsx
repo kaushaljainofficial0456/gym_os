@@ -94,9 +94,24 @@ export default function SystemHealth() {
               )}
             </div>
           )}
+          {health.mfa && (
+            <div className="kpi-card">
+              <div className="label">Two-step sign-in</div>
+              <div className="value" style={{ fontSize: 16 }}>
+                <span className={`badge ${health.mfa.configured ? 'good' : 'warn'}`}>{health.mfa.configured ? 'Available' : 'Not configured'}</span>
+              </div>
+              <div className="faint" style={{ marginTop: 8 }}>
+                Owners: {health.mfa.adoption?.GYM_OWNER?.enabled ?? 0} of {health.mfa.adoption?.GYM_OWNER?.active ?? 0} on. Administrators: {health.mfa.adoption?.SUPER_ADMIN?.enabled ?? 0} of {health.mfa.adoption?.SUPER_ADMIN?.active ?? 0} on.
+              </div>
+              <div className="faint" style={{ marginTop: 4 }}>
+                Required for: {health.mfa.requiredRoles?.length ? health.mfa.requiredRoles.join(', ') : 'nobody (optional)'}
+              </div>
+            </div>
+          )}
         </div>
       )}
       {health?.rateLimits?.warning && <div className="notice" role="status" style={{ marginBottom: 16 }}>{health.rateLimits.warning}</div>}
+      {health?.mfa?.warning && <div className="notice" role="status" style={{ marginBottom: 16 }}>{health.mfa.warning}</div>}
 
       <div className="card">
         <h2>Error center</h2>

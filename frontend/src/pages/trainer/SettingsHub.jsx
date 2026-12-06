@@ -53,6 +53,7 @@ export default function SettingsHub() {
   const { brand } = useBrand();
   const status = useFetch(() => api('/enterprise/status').catch(() => null));
   const payout = useFetch(() => api('/enterprise/payment-account').catch(() => null));
+  const mfa = useFetch(() => api('/auth/mfa').catch(() => null));
   const [copied, setCopied] = useState(false);
   const code = brand?.code || user?.orgSlug || user?.org_slug;
 
@@ -62,6 +63,7 @@ export default function SettingsHub() {
     : plan ? 'Not active' : '';
   const account = payout.data?.account;
   const paid = account?.connected ? ['On', 'good'] : account ? ['Not set up', 'warn'] : ['', null];
+  const twoStep = mfa.data ? (mfa.data.enabled ? ['On', 'good'] : ['Off', 'warn']) : ['', null];
 
   const copy = async () => {
     try { await navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* clipboard blocked */ }
@@ -123,6 +125,8 @@ export default function SettingsHub() {
           <span className="ws-row-main"><span className="ws-row-title">Appearance</span></span>
           <ThemeSwitch compact />
         </div>
+        <Row to="/app/trainer/settings/security" icon="shield" tint={TINT.green} title="Two-step sign-in"
+          sub="A code from your phone as well as your password" value={twoStep[0]} tone={twoStep[1]} />
         <button type="button" className="ws-row ws-row--danger" onClick={logout}>Sign out</button>
       </Group>
     </div>

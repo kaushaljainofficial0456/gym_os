@@ -69,6 +69,7 @@ const GymBranding = lazy(() => import('./pages/trainer/GymBranding.jsx'));
 const SettingsHub = lazy(() => import('./pages/trainer/SettingsHub.jsx'));
 const SettingsGym = lazy(() => import('./pages/trainer/SettingsGym.jsx'));
 const SettingsPayouts = lazy(() => import('./pages/trainer/SettingsPayouts.jsx'));
+const SettingsSecurity = lazy(() => import('./pages/trainer/SettingsSecurity.jsx'));
 const EnterpriseBilling = lazy(() => import('./pages/trainer/EnterpriseBilling.jsx'));
 const Home = lazy(() => import('./pages/client/Home.jsx'));
 const Workout = lazy(() => import('./pages/client/Workout.jsx'));
@@ -373,6 +374,7 @@ export default function App() {
         <Route path="settings" element={<OwnerOnly ok={isOwner} ready={ready}>{page(SettingsHub)}</OwnerOnly>} />
         <Route path="settings/gym" element={<OwnerOnly ok={isOwner} ready={ready}>{page(SettingsGym)}</OwnerOnly>} />
         <Route path="settings/payouts" element={<OwnerOnly ok={isOwner} ready={ready}>{page(SettingsPayouts)}</OwnerOnly>} />
+        <Route path="settings/security" element={<OwnerOnly ok={isOwner} ready={ready}>{page(SettingsSecurity)}</OwnerOnly>} />
         <Route path="enterprise/billing" element={<OwnerOnly ok={isOwner} ready={ready}>{page(EnterpriseBilling)}</OwnerOnly>} />
       </Route>
       <Route path="/app/client" element={

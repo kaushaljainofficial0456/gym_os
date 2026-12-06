@@ -55,6 +55,9 @@ export default function GymDetail() {
   const [refundOpen, setRefundOpen] = useState(false);
   const [refundReason, setRefundReason] = useState('');
   const [refundError, setRefundError] = useState('');
+  const [mfaOpen, setMfaOpen] = useState(false);
+  const [mfaReason, setMfaReason] = useState('');
+  const [mfaError, setMfaError] = useState('');
 
   const doSuspend = async () => {
     setBusy(true);
@@ -88,6 +91,23 @@ export default function GymDetail() {
     finally { setBusy(false); }
   };
 
+  // Two-step sign-in reset (A-12): for an owner who lost their phone AND
+  // their recovery codes. Turns it off, signs the owner out everywhere and
+  // is audited; the reason is required. Confirm who is asking (a call from
+  // the owner's known number, not just an email) before doing this.
+  const doMfaReset = async () => {
+    const owner = data?.owner;
+    if (!owner?.id) return;
+    setBusy(true); setMfaError('');
+    try {
+      await api(`/console/users/${owner.id}/mfa/reset`, { method: 'POST', body: JSON.stringify({ reason: mfaReason }) });
+      setMfaOpen(false); setMfaReason('');
+      reload({ silent: true });
+      toast.success('Two-step sign-in reset. The owner has been signed out everywhere.');
+    } catch (e) { setMfaError(e.message || 'Reset failed'); }
+    finally { setBusy(false); }
+  };
+
   if (loading) return <div><SkeletonBlock height={110} /><div style={{ height: 14 }} /><SkeletonBlock height={180} /></div>;
   if (error) return <div className="error-text">{error.message}</div>;
   if (!data) return null;
@@ -113,6 +133,7 @@ export default function GymDetail() {
         <h2>Profile</h2>
         <dl className="kv">
           <dt>Owner</dt><dd>{owner ? `${owner.name} (${owner.email})` : <span className="muted">No owner found</span>}</dd>
+          {owner && <><dt>Two-step sign-in</dt><dd>{owner.mfa_enabled_at ? `On since ${formatDate(owner.mfa_enabled_at)}` : <span className="muted">Off</span>}</dd></>}
           <dt>Created</dt><dd>{formatDate(org.created_at)}</dd>
           <dt>Type</dt><dd>{org.type}</dd>
         </dl>
@@ -145,6 +166,12 @@ export default function GymDetail() {
             <button className="btn danger" onClick={() => setSuspendOpen(true)}>Suspend gym</button>
           </>
         )}
+        {owner?.mfa_enabled_at && (
+          <div style={{ marginTop: 16 }}>
+            <p className="faint">The owner lost their phone and their recovery codes? Turns their two-step sign-in off and signs them out everywhere. Confirm it is really them first.</p>
+            <button className="btn ghost" onClick={() => { setMfaOpen(true); setMfaError(''); }}>Reset owner’s two-step sign-in</button>
+          </div>
+        )}
       </div>
 
       <ConfirmDialog
@@ -173,6 +200,24 @@ export default function GymDetail() {
           <input className="input" placeholder="e.g. duplicate charge" value={refundReason} onChange={(e) => setRefundReason(e.target.value)} />
         </div>
         {refundError && <p className="error-text" style={{ marginTop: -8 }}>{refundError}</p>}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={mfaOpen}
+        title="Reset the owner’s two-step sign-in?"
+        description={owner ? `${owner.name} (${owner.email}) will be signed out on every device and can sign in with their password alone until they set two-step sign-in up again. This is recorded in the audit log.` : ''}
+        confirmLabel="Reset"
+        confirmText="RESET"
+        busy={busy}
+        confirmDisabled={mfaReason.trim().length < 3}
+        onConfirm={doMfaReset}
+        onCancel={() => { setMfaOpen(false); setMfaError(''); }}
+      >
+        <div className="field">
+          <label>Reason (required): how you confirmed it is them</label>
+          <input className="input" placeholder="e.g. called owner on their registered number" value={mfaReason} onChange={(e) => setMfaReason(e.target.value)} />
+        </div>
+        {mfaError && <p className="error-text" style={{ marginTop: -8 }}>{mfaError}</p>}
       </ConfirmDialog>
     </div>
   );

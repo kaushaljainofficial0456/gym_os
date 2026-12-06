@@ -30,9 +30,10 @@ export function AuthProvider({ children }) {
     return () => { alive = false; };
   }, []);
 
-  const login = async (email, password) => {
-    const { token, user: loggedInUser } = await api('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
-    if (loggedInUser.role !== 'SUPER_ADMIN') {
+  // Finishes any sign-in once the server has issued a session: from the
+  // password alone, or after two-step sign-in (A-12).
+  const finish = async ({ token, user: loggedInUser }) => {
+    if (loggedInUser?.role !== 'SUPER_ADMIN') {
       // await before throwing: /auth/login has already handed this
       // non-admin a valid sk_token cookie, and it must be revoked before
       // the caller surfaces the rejection.
@@ -41,7 +42,27 @@ export function AuthProvider({ children }) {
     }
     setSession({ token, user: loggedInUser });
     setUser(loggedInUser);
+    return { done: true };
   };
+
+  // With two-step sign-in on, a correct password answers { mfaRequired,
+  // mfaToken } and no session; an account that must have it but has not
+  // set it up answers { mfaEnrollmentRequired, mfaToken }. Login.jsx then
+  // shows the code step (or set-up) and calls verifyCode / enrol below.
+  const login = async (email, password) => {
+    const res = await api('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    if (res.mfaRequired) return { step: 'verify', mfaToken: res.mfaToken };
+    if (res.mfaEnrollmentRequired) return { step: 'enrol', mfaToken: res.mfaToken };
+    return finish(res);
+  };
+  const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) });
+  const verifyCode = async (mfaToken, { code, recoveryCode }) =>
+    finish(await post('/auth/mfa/verify', code ? { mfaToken, code } : { mfaToken, recoveryCode }));
+  // Set-up during sign-in: the key, then the first code. enrolConfirm's
+  // answer holds the session AND the recovery codes; Login.jsx shows the
+  // codes, then calls finish() with it.
+  const enrolStart = (mfaToken) => post('/auth/mfa/setup', { mfaToken });
+  const enrolConfirm = (mfaToken, code) => post('/auth/mfa/enable', { mfaToken, code });
 
   // async + await: clearSession() now also POSTs /auth/logout to clear the
   // httpOnly sk_token cookie this console was silently holding (see
@@ -51,7 +72,7 @@ export function AuthProvider({ children }) {
   // caller that chains a redirect onto it inherits that guarantee.
   const logout = async () => { await clearSession(); setUser(null); };
 
-  return <AuthCtx.Provider value={{ user, ready, authed: !!user, login, logout }}>{children}</AuthCtx.Provider>;
+  return <AuthCtx.Provider value={{ user, ready, authed: !!user, login, verifyCode, enrolStart, enrolConfirm, finish, logout }}>{children}</AuthCtx.Provider>;
 }
 
 export const useAuth = () => useContext(AuthCtx);
