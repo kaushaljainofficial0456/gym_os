@@ -154,7 +154,13 @@ export async function buildApp({ db: injectedDb } = {}) {
   // no legitimate directive to relax the way the frontend genuinely needs
   // script-src/style-src exceptions for Razorpay, Google Sign-In, and its
   // own inline styles.
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
+    // API answers carry session tokens, health and payment data: no browser
+    // or proxy keeps a copy (on a shared phone or front-desk PC, the disk
+    // cache would otherwise hold them). A route that is safe to cache --
+    // the gym logo, its brand -- sets its own Cache-Control, which replaces
+    // this one (2026-12 security hardening; OWASP ASVS 8.2.1).
+    if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
     // Prevent MIME sniffing
     res.setHeader('X-Content-Type-Options', 'nosniff');
     // Clickjacking protection (legacy header; frame-ancestors below is
