@@ -13,6 +13,7 @@ noted.
 | AI Communication 2.0 (`feat/ai-communication-complete`, `f419477`) | 6 (`c7a3889` … `f419477`) | **No** |
 | System audit + approval round | 11 (`735de75` … `d9ca732`) | No |
 | This review | see BARBELL_CHANGELOG.md | No |
+| Security hardening pass (2026-12-06) | 8 (`7543b8c` … `79c4284`, plus docs) | No |
 
 `origin/main` (`6191d2d`, 2026-12-06) has **6 commits this branch does not**:
 onboarding and owner-dashboard clean-ups (PRs #31, #32) and the **Manager
@@ -282,6 +283,14 @@ Upstash. Queries D2–D6 above answer the database questions read-only.
   counts and hashed keys (this review).
 - PERF-01 indexes in `schema.sql` (production gets them through M2).
 - OPS-02 admin build in CI.
+- Security hardening pass, no migration needed: SSRF guard on resolved
+  addresses (SEC-21), byte-checked images (SEC-12), error handling (SEC-22),
+  security event trail in the existing `events` table (SEC-23), owner limits
+  counted once and true Retry-After (SEC-13), change-password limit (SEC-24),
+  API `no-store` (SEC-25), patched react-router and cross-spawn (SEC-26).
+  What users can notice: an upload that is not really a PNG/JPEG/WebP/GIF is
+  refused; an eleventh password-change attempt in an hour waits; a Preview
+  deployment no longer shows internal error text.
 
 ### B. Requires production configuration
 - M2, M3, M1 (and M4 after the merge) on the production database, in §2.2 order.
@@ -308,3 +317,7 @@ Upstash. Queries D2–D6 above answer the database questions read-only.
 | eSSL ADMS authenticated by serial only (SEC-10) | P2 | Make `allowed_ips` required |
 | Email+IP lockout is get-then-set (undercounts under concurrency) | P3 | Bounded by A-06 |
 | `JWT_SECRET` reused for QR/invite/URL signing (SEC-11) | P3 | Rotation breaks in-flight links |
+| No second factor for SUPER_ADMIN or gym owners (SEC-28) | P2 | A-12 |
+| zod 3 memory advisory (SEC-27) | P3 | Bounded by body caps; A-13 |
+| Progress photos cacheable in the browser (SEC-29) | P3 | Product call: privacy vs re-download |
+| Security events: no retention, no alerting (SEC-30) | P3 | After A-10 |

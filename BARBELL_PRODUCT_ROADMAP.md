@@ -38,6 +38,19 @@ it matters · solution · files · risk · dependencies · testing · impact.
 ### COMP-01 DND/NCPR scrub before promotional calling
 - **Problem:** no registry scrub (BARBELL_SECURITY_AUDIT.md §3). **Solution:** keep the promotional switch off; integrate a scrub provider or restrict to transactional/service messages to own members. **Risk:** regulatory. **Dependency:** legal advice.
 
+### SEC-21…26 Security hardening pass — **Done** (`7543b8c` … `79c4284`)
+- **Problem:** SSRF by resolved address, upload types trusted from labels, no security event trail, doubled owner limits, unlimited change-password, cacheable API answers, two vulnerable front-end packages.
+- **Solution / testing / files:** BARBELL_CHANGELOG.md (2026-12-06 hardening pass). **Risk:** low; no migration. **Impact:** ASVS L2 chapters V5, V7, V8, V10, V12, V13 now met (BARBELL_SECURITY_AUDIT.md §5).
+
+### SEC-28 Second factor for SUPER_ADMIN and owners — **Proposed (A-12)**
+- **Problem:** a password alone protects the whole platform and every gym's money. **Solution:** TOTP with recovery codes, opt-in for owners, required for SUPER_ADMIN. **Risk:** medium (live sign-in change, migration). **Impact:** closes the largest remaining ASVS V2 gap.
+
+### SEC-11 Separate signing secrets — **Proposed**
+- **Problem:** `JWT_SECRET` also keys QR, invite and follow-up URL HMACs. **Solution:** per-purpose secrets with a `JWT_SECRET` fallback, so adding them breaks nothing. **Risk:** low.
+
+### SEC-27 zod 4 — **Proposed (A-13)**
+- **Problem:** memory advisory fixed only in zod 4. **Solution:** a dedicated upgrade pass. **Risk:** medium (validation error shapes).
+
 ### SEC-09 Database-level tenant isolation — separate project (A-09)
 Plan in BARBELL_SECURITY_AUDIT.md §4. Not started, by instruction.
 
@@ -93,3 +106,7 @@ WHOOP/Garmin own the device but not the gym relationship.
 4. PERF-02/03, COST-01/02 before scaling AI Communication past pilot gyms.
 5. Product: booking + leads first (revenue for gyms), then i18n, then offline.
 6. SEC-09 as its own project when you choose to start it.
+7. Security, after the deploy: A-12 (TOTP) first, then SEC-11 secrets,
+   SEC-10 eSSL IP pinning, A-13 (zod 4), event retention and alerting
+   (SEC-30, after OPS-01), CI audit and secret-scan gates, then an external
+   penetration test before scaling paid gyms.

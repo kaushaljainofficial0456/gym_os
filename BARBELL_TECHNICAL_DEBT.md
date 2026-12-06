@@ -17,10 +17,11 @@ step. Items fixed on this branch are kept at the bottom for the record.
 | TD-09 | P2 | **Schema changes live in three places**: `schema.sql`, guarded migrations in `init-db.js` (e.g. `idx_notif_user` at `:806/895`), and hand-run files (`../ai-communication-migration.sql`, `database/migrations/`) | `backend/scripts/init-db.js`, `database/` | "Is this index in production?" has no single answer (the benchmark had to special-case one) | Adopt numbered migrations with a `schema_migrations` table; `db:check` reads it |
 | TD-10 | P3 | **`JWT_SECRET` reused** as HMAC key for QR codes, invites and follow-up URLs | BARBELL_SECURITY_AUDIT.md SEC-11 | Rotation breaks unrelated features | Derive per-purpose keys from a separate `SIGNING_SECRET` |
 | TD-11 | P3 | **`translateSql` naive `?` replacement** | `backend/src/db.js:84-88` | Latent break on JSON operators/literals | Skip `?` inside quotes; test |
-| TD-12 | P3 | **`adminRoutes(db)` instantiated twice** for `/api/business` and `/api/admin` (separate limiter buckets) | `backend/src/index.js:292-293` | Doubled limits; double memory | Build once, mount the same router at both paths |
 | TD-13 | P3 | **Legacy cookie clearing** for `path=/api` (pre-2026-09-11 cookies, 7-day life) | `backend/src/auth.js` `LEGACY_COOKIE_PATH` | One extra header per logout | Remove (all such cookies expired by 2026-09-18) |
 | TD-14 | P3 | **Dev SQLite `tx()` shares one handle**, so concurrent dev requests can join another's transaction | `backend/src/db.js:50-76` | Confusing local-only bugs | Serialise transactions with a mutex in the SQLite adapter |
 | TD-15 | P3 | **Deprecated dev advisories accepted** (vite dev server, autocannon/uuid) | `docs/DEPENDENCY-AUDIT.md` | None in production | Vite upgrade in a dedicated pass |
+| TD-18 | P3 | **A wall-clock latency assertion in a unit test**: `foodBenchmarkGate.test.js` fails "V2 p95 latency > 4x V1" when the whole suite runs in parallel on a busy machine, and passes alone (7/7, 2026-12-06) | `backend/test/foodBenchmarkGate.test.js:86` | A red run that is not a regression teaches people to ignore red runs | Compare latency only when `BENCH=1`, or measure V1 and V2 interleaved in the same loop |
+| TD-19 | P3 | **`cross-env` is a production dependency** of the frontend (it only runs npm scripts), which brought cross-spawn's advisories into the production audit | `frontend/package.json` | Noise in `npm audit --omit=dev` | Move to devDependencies once the Vercel install is confirmed to include dev packages |
 | TD-17 | P2 | **A PostgreSQL test that runs nowhere**: the coupons `db:init` upgrade test is not in CI's `postgres` job | `backend/test/couponsBarbellPlan.test.js:892`, `.github/workflows/test.yml` | A Postgres-only regression in coupon upgrades merges green | Add a sequential step for it |
 
 ## Paid down on this branch
@@ -32,4 +33,5 @@ step. Items fixed on this branch are kept at the bottom for the record.
 | — | Admin console built in CI (part of TD-06) | `d612db2` |
 | — | Index benchmark script, reproducible (`backend/scripts/index-benchmark.mjs`) | `91e6bfa` |
 | — | Rate-limit store: both Vercel/Upstash variable pairs, command errors surfaced, live probe, hashed keys | `78cb68e` |
+| TD-12 | `adminRoutes(db)` built once and mounted at both paths (SEC-13) | `f3e7e10` |
 | TD-16 | Two AI Communication tests failed every Sunday ("next Monday" is then "tomorrow"); they now expect what the date-label rule says, and both wordings are pinned on fixed dates | this commit |

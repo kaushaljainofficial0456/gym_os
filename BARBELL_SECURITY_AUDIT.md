@@ -28,6 +28,18 @@ goes first), SEC-05 is configuration only (the store code is ready, and System
 Health checks it live), and SEC-09 stays a separate project. The 2026-12-06
 production review (BARBELL_DEPLOYMENT_CHECKLIST.md) added SEC-16 to SEC-20.
 
+**2026-12-06 hardening pass** (target: OWASP ASVS 4.0.3 Level 2; section 5).
+Fixed and tested on this branch: the SSRF guard now checks resolved
+addresses (SEC-21); stored images are typed by their bytes (SEC-12);
+client errors are no longer logged as server errors and staging no longer
+shows internal detail (SEC-22); sign-ins, failures, slow-downs and password
+changes leave a security trail (SEC-23); owner limits are counted once and
+Retry-After is true (SEC-13); change-password is limited (SEC-24); API
+answers are `no-store` (SEC-25); react-router and cross-spawn are patched
+(SEC-26). Open: MFA (SEC-28, A-12), zod 4 (SEC-27, A-13), photo caching
+(SEC-29), event retention and alerting (SEC-30), and the standing SEC-09,
+SEC-10 and SEC-11.
+
 ## 2. Findings
 
 | ID | Sev | Finding | Evidence | Status |
@@ -44,8 +56,8 @@ production review (BARBELL_DEPLOYMENT_CHECKLIST.md) added SEC-16 to SEC-20.
 | SEC-09 | P1 | **RLS covers only `db.tx()`**; ordinary `db.q/q1/run` run with `app.org_id` unset, where policies pass all rows. App-level `WHERE org_id` is the real boundary. | `backend/src/db.js:159-197`; `docs/RLS-BOUNDARY.md` | Open — separate project (A-09) |
 | SEC-10 | P2 | **eSSL/ZKTeco ADMS has no signature** (protocol limit): a registered serial is the credential; IP pinning is optional. Punches are stored `unverified`. | `backend/src/routes/adms.js:9-20,50-80` | Open — recommend making `allowed_ips` required for eSSL connections |
 | SEC-11 | P3 | **One secret, many purposes.** `JWT_SECRET` also keys attendance-QR HMACs, community-invite HMACs and follow-up URL signing; rotating it breaks in-flight links and calls. Domain-separated by prefixes, so not a forgery risk. | `routes/attendance.js:64`; `services/friendCommunities/invites.js:69`; `services/followups/config.js:75` | Open |
-| SEC-12 | P3 | **Upload MIME trusted from the data-URL header**, not the bytes. Served with `nosniff` and API CSP `default-src 'none'`, so not executable. | `backend/src/storage.js` `parseDataUrl` | Open — add magic-byte check |
-| SEC-13 | P3 | **Limiter instances duplicated** by mounting `adminRoutes(db)` twice (`/api/business`, `/api/admin`): each owner limit is effectively doubled. `Retry-After` is computed from the first hit, not the window start. | `backend/src/index.js:292-293`; `backend/src/rateLimit.js:102` | Open |
+| SEC-12 | P3 | **Upload MIME trusted from the data-URL header**, not the bytes. Served with `nosniff` and API CSP `default-src 'none'`, so not executable. | `backend/src/storage.js` `parseDataUrl` | **Fixed** `c2d3f02` — the bytes decide the type (PNG/JPEG/GIF/WebP signatures) for progress photos, the gym logo and avatars; a non-image is refused, a mislabelled image is stored as what it is |
+| SEC-13 | P3 | **Limiter instances duplicated** by mounting `adminRoutes(db)` twice (`/api/business`, `/api/admin`): each owner limit is effectively doubled. `Retry-After` is computed from the first hit, not the window start. | `backend/src/index.js:292-293`; `backend/src/rateLimit.js:102` | **Fixed** `f3e7e10` — one router serves both paths; Retry-After runs to the end of the fixed window |
 | SEC-14 | P3 | **`translateSql` rewrites every `?`**, including any inside a string literal or a Postgres JSON operator (`?|`). No current query does this; a future one would silently break. | `backend/src/db.js:84-88` | Open |
 | SEC-15 | P3 | Login and sign-up return the JWT in the JSON body as well as the cookie (needed by the Android app); web code must never store it. | `backend/src/routes/auth.js:150-157` | **Verified** 2026-12-06: the web app stores only the user object (`frontend/src/api.js:42`); the token lives only in the httpOnly cookie. The Android app is a WebView on the same cookie |
 | SEC-16 | P2 | **Connecting Upstash from Vercel could leave limits per instance.** The store read only `UPSTASH_REDIS_REST_URL/_TOKEN`; Vercel's Upstash integration (formerly Vercel KV) injects `KV_REST_API_URL/_TOKEN`. | `backend/src/upstashRateLimitStore.js` `upstashStoreFromEnv` at `03cb791` | **Fixed** `78cb68e` — both pairs, never the read-only token or a `redis://` URL; ignored configs reported by variable name |
@@ -53,6 +65,16 @@ production review (BARBELL_DEPLOYMENT_CHECKLIST.md) added SEC-16 to SEC-20.
 | SEC-18 | P3 | **Personal data in rate-limit keys.** Keys held raw IP addresses and (`login-attempts:<email>\|<ip>`) the email address — stored at a third party once Upstash is connected. | `backend/src/rateLimit.js:171`, `routes/auth.js` `loginAttemptKey` at `03cb791` | **Fixed** `78cb68e` — keys are SHA-256 hashes |
 | SEC-19 | P2 | **Manager Portal (on `main`) invite acceptance** sets a password with only `min(8)` and writes `password_hash` directly: no common-password block (A-07) and no `password_changed_at` stamp (SEC-02). | `origin/main` `routes/manager.js:104`, `services/manager/invites.js:82` | Open — fix when this branch is merged with `main` (BARBELL_DEPLOYMENT_CHECKLIST.md §1) |
 | SEC-20 | P2 | **Targeted sign-in slow-down.** Anyone who knows an email can keep that account in A-06's slow-down by claiming each opening first. | `backend/src/loginThrottle.js` | Accepted trade-off of A-06: never a lockout; a password reset clears it at once; Google sign-in unaffected |
+| SEC-21 | P2 | **SSRF guard checked hostname text, not addresses.** Owner-supplied access-control URLs passed if the *name* looked public, so a public name resolving to a private address (`127.0.0.1.nip.io`, DNS rebinding), IPv4 written as IPv6 (`[::ffff:127.0.0.1]`) and unlisted ranges (`[::]`, `0.0.0.0/8`, multicast, reserved) got through. | `backend/src/services/access/safeUrl.js` at `ce7428b` | **Fixed** `7543b8c` — `net.BlockList` per family; names resolved first and refused if ANY answer is private; the socket connects to the vetted address (pinned lookup); redirects, timeout, 2 MB cap kept |
+| SEC-22 | P3 | **Client errors answered as server errors.** Malformed JSON became `500` plus a `server_error` row, so anyone could flood the error log; a 500's internal message was hidden only when `NODE_ENV=production`, so staging (a public Vercel Preview) showed SQL and paths. | `backend/src/index.js` error handler | **Fixed** `f739f0e` |
+| SEC-23 | P2 | **No security event trail** (ASVS V7). Sign-ins, failures, slow-downs and password changes were not recorded anywhere; a takeover or credential-stuffing run left no trace. | `backend/src/routes/auth.js` | **Fixed** `276a46e` — seven `security.*` event types in `events`; network prefix not IP, client kind not user agent, never the email typed; unknown emails recorded the same way so SEC-03 holds; 24-hour summary in System Health |
+| SEC-24 | P3 | **`/auth/change-password` had no limit**: a session holder could test guesses at the current password without end. | `backend/src/routes/auth.js` | **Fixed** `f3e7e10` — 10 an hour per account |
+| SEC-25 | P3 | **API answers cacheable.** No `/api` response set `Cache-Control`, so tokens, health and payment data could stay in a shared device's browser cache (ASVS 8.2.1). | `backend/src/index.js` | **Fixed** `9533172` — `no-store` by default; cacheable routes set their own |
+| SEC-26 | P3 | **Known-vulnerable dependencies**: react-router 7.18.3 (frontend, admin; SSR DoS, turbo-stream prototype pollution, meta-refresh XSS — the first and third need SSR, which the SPA does not do) and cross-spawn 7.0.6 (frontend build tooling; Windows-only injection). | `frontend/`, `admin/` lockfiles | **Fixed** `79c4284` — 7.18.7 and 7.1.2, lockfile-only; `npm audit --omit=dev` clean for both |
+| SEC-27 | P3 | **zod 3.25.76** (backend): GHSA-mrhx-c7xc-m3w5, memory use on oversized constrained collections (CWE-770). Fixed only in zod 4. Bounded by the 1 MB body cap (8 MB on photo routes). | `backend/package.json` | Open — zod 4 is a major upgrade across every schema in `validate.js` and the routes: see A-13 |
+| SEC-28 | P2 | **No second factor** for any account, including SUPER_ADMIN (whole platform) and gym owners (payouts, member data, refunds). | `backend/src/routes/auth.js` | Open — see A-12 (TOTP for SUPER_ADMIN and owners first) |
+| SEC-29 | P3 | **Progress photos cacheable in the browser.** `/uploads` is served with Express's default `public, max-age=0`: revalidated each time, but kept in a shared device's disk cache. | `backend/src/routes/uploads.js:86` | Open — `private, no-store` trades a re-download per view for privacy; a product call |
+| SEC-30 | P3 | **Security events have no retention or alerting.** They accumulate in `events` with no pruning, and nothing alerts on a spike; System Health shows the last 24 hours when someone looks. | `backend/src/services/securityEvents.js` | Open — prune after 180 days in the scheduled tick; alert on a failure spike (A-10 scheduler first) |
 
 ### Checked and fine (evidence)
 - **Injection:** the three dynamic `ORDER BY` / column lists are whitelists
@@ -112,3 +134,50 @@ inside `db.tx()`. Recommended path, as its own project (A-09):
 4. Only then change policies so unset `app.org_id` returns **no** rows.
 5. Extend `financialRls.test.js` / `communityPg.test.js` to assert a released
    connection carries no `app.org_id`.
+
+## 5. OWASP ASVS 4.0.3 Level 2 — where Barbell stands (2026-12-06)
+
+ASVS Level 2 is the usual bar for an application holding personal data and
+taking payments. "Meets" means the chapter's L2 requirements that apply here
+are met, with evidence in this file; "Partial" names what is missing.
+
+| Chapter | Position | Evidence / gap |
+|---|---|---|
+| V1 Architecture | Partial | Threat boundaries documented (`docs/RLS-BOUNDARY.md`, this file). Gap: database tenant isolation outside `db.tx()` (SEC-09, A-09). |
+| V2 Authentication | Partial | bcrypt 12 + rehash, 10-character rule with a common-password list (A-07), per-account slow-down (A-06), timing-equal unknown emails (SEC-03), limited reset and change-password (SEC-24). Gap: no second factor for privileged accounts (SEC-28); Manager Portal invites bypass the rule until merged with the fix (SEC-19). |
+| V3 Session management | Meets | httpOnly, `Secure` in prod/staging, `SameSite=strict` cookie; HS256 pinned; other sessions revoked on password change or reset (SEC-02, after migration A-05); 7-day lifetime. Nice-to-have: a "sign out everywhere" button and a list of active devices. |
+| V4 Access control | Partial | Role and org checks on every route, `orgScope`, permission table for gym roles, route-table tests (SEC-01, FN-01). Gap: same as V1 (SEC-09). |
+| V5 Validation, sanitisation, encoding | Meets | zod on request bodies, whitelisted dynamic SQL, no XSS sinks, images typed by bytes (SEC-12), SSRF guard on resolved addresses (SEC-21). zod 3 advisory open (SEC-27). |
+| V6 Stored cryptography | Partial | AES-GCM for access-provider secrets, HMACs timing-safe. Gap: one `JWT_SECRET` keys several unrelated HMACs (SEC-11). |
+| V7 Errors and logging | Meets (new) | No internal detail to clients outside dev/test (SEC-22); `server_error` and `security.*` events (SEC-23); URLs redacted in logs. Gap: retention and alerting (SEC-30). |
+| V8 Data protection | Meets | API `no-store` (SEC-25); minimal data in events and rate-limit keys (SEC-18). Open: photo caching (SEC-29). |
+| V9 Communications | Meets | HTTPS only on Vercel, HSTS; outbound calls over TLS with the name checked. |
+| V10 Malicious code | Meets | Lockfiles committed; `npm audit --omit=dev`: frontend and admin 0, backend 1 (SEC-27). Recommendation: run that audit in CI. |
+| V11 Business logic | Meets | Payments fail closed, idempotent webhooks, reconciliation, demo tenants blocked from the gateway. |
+| V12 Files and resources | Meets | Uploads: size cap, byte-checked type, traversal-safe paths (SEC-01), served `nosniff` with API CSP; SSRF guarded (SEC-21). |
+| V13 API and web services | Meets | JSON only, CORS allow-list with credentials, rate limits on every public endpoint (shared store once A-04 is connected), signed webhooks. |
+| V14 Configuration | Partial | Boot refuses weak secrets, mock payments, a missing database and the BYPASSRLS role; strict CSP and headers. Gap: SEC-11; rate limits per instance until Upstash is connected (SEC-05). |
+
+### Roadmap to a clean Level 2
+
+In order of risk reduced per unit of effort. None of these is done here:
+each changes live behaviour or needs your decision (BARBELL_PENDING_APPROVALS.md).
+
+1. **Connect Upstash** (A-04): configuration only; makes every limit, the
+   sign-in slow-down included, hold across instances.
+2. **TOTP second factor for SUPER_ADMIN and gym owners** (A-12, SEC-28).
+3. **Database tenant isolation** (A-09, SEC-09): its own project.
+4. **Separate secrets per purpose** (SEC-11): `QR_SECRET`, `INVITE_SECRET`,
+   `FOLLOWUP_SIGNING_SECRET`, falling back to `JWT_SECRET` so nothing breaks
+   on the day they are added.
+5. **eSSL connections require IP pinning** (SEC-10).
+6. **zod 4** (A-13, SEC-27).
+7. **Security event retention and alerting** (SEC-30), once the scheduler is
+   confirmed (A-10).
+8. **"Sign out everywhere" and active devices** for members and owners.
+9. **CI gates**: `npm audit --omit=dev --audit-level=high` and a secret
+   scanner (gitleaks) on every pull request. The audit gate would fail today
+   on SEC-27, so it lands with or after A-13.
+10. **An external penetration test** before scaling paid gyms: an outside
+    view of what this review cannot give itself.
+

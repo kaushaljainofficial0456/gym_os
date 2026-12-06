@@ -267,3 +267,41 @@ detail in BARBELL_DEPLOYMENT_CHECKLIST.md §5):
   scope first.
 - **Why approval:** it is the first step that leaves this machine and is a
   red action by your rules.
+
+## A-12 — Second factor (TOTP) for SUPER_ADMIN and gym owners (Proposed, not built)
+
+**Why:** SEC-28. A SUPER_ADMIN password opens every gym; an owner password
+opens payouts, refunds and every member's data. A password alone, however
+strong, falls to phishing and reuse. A second factor is the single largest
+step left towards ASVS Level 2 (V2).
+
+**Proposal:** TOTP (any authenticator app; no SMS cost, no provider):
+1. Opt-in first for owners, required for SUPER_ADMIN from a date you choose.
+2. Enrolment: secret shown once as a QR code, confirmed with one code; ten
+   single-use recovery codes, stored hashed.
+3. Sign-in: password, then a short-lived "second step" token; the session
+   cookie is issued only after the code. Google sign-in for owners also asks.
+4. Secrets encrypted at rest like the access-provider secrets; codes checked
+   timing-safe with ±1 step; replay of the same step refused; attempts limited.
+5. Security events for enrolment, removal, failures (SEC-23 trail).
+6. A migration adds `users.totp_secret_enc`, `totp_enabled_at` and a
+   recovery-code table.
+
+**Why approval:** it changes live sign-in for owners and the platform (yellow:
+live auth behaviour), needs a migration, and the "required from" date is a
+business decision. Your call: build it opt-in now, required for SUPER_ADMIN
+from launch?
+
+## A-13 — zod 4 (Proposed, not built)
+
+**Why:** SEC-27 (GHSA-mrhx-c7xc-m3w5) is fixed only in zod 4. Exposure today
+is bounded by the request-body caps.
+
+**What it involves:** zod 4 changes error shapes and some APIs
+(`.email()`, error maps, `z.record`), so every schema in `validate.js` and the
+routes is re-checked, and tests that read validation messages are updated.
+A dedicated pass of its own, with the full suite as the gate.
+
+**Why approval:** a major dependency upgrade that can change API error
+responses the apps read (yellow: breaking API change).
+

@@ -7,6 +7,67 @@ States: **Implemented + tested** (code and tests on the branch, suite green) ·
 **Prepared, not executed** (file ready, nothing applied) · **Awaiting approval**
 (see BARBELL_PENDING_APPROVALS.md).
 
+## 2026-12-06 — security hardening pass (same branch, local only)
+
+Target: OWASP ASVS 4.0.3 Level 2 (position and roadmap in
+BARBELL_SECURITY_AUDIT.md §5). Nothing was pushed, merged, deployed or
+applied; no environment variable was changed; no migration is needed; no
+provider was called (tests use a fake DNS resolver, a local server and the
+mock email provider).
+
+### `7543b8c` fix(security): SSRF guard checks the resolved address — Implemented + tested
+- `backend/src/services/access/safeUrl.js`: `net.BlockList` per address
+  family over every non-public range; names resolved first and refused if any
+  answer is private; the request connects to the vetted address through a
+  pinned `lookup`; redirects, timeout and 2 MB cap kept; same return shape.
+- `backend/test/ssrfGuard.test.js` (7): rebinding, mapped IPv6, decimal and
+  hex IPv4, single-label names, pinning, redirects, size, timeout (SEC-21).
+
+### `c2d3f02` fix(security): stored images typed by their bytes — Implemented + tested
+- `backend/src/imageSniff.js` (new); used by `storage.js` (progress photos),
+  `services/branding.js` + `routes/branding.js` (logo; stored and served under
+  its real type, a stored non-image is not served) and `routes/me.js`
+  (avatar). Size checks still run first (SEC-12).
+- Tests: `imageSniff.test.js` (3) plus route tests in `branding.test.js` and
+  `api-contract-fixes.test.js`; the route tests fail on the old code.
+
+### `f739f0e` fix(security): error handler — Implemented + tested
+- Body-parser 4xx answered with its status and a fixed sentence, not logged
+  as `server_error`; our own 4xx errors keep their message; internal 500
+  detail only in development and test (SEC-22). `errorHandler.test.js`.
+
+### `276a46e` feat(security): security event trail — Implemented + tested
+- `backend/src/services/securityEvents.js` (new): seven `security.*` types,
+  network prefix, client kind, `securitySummary()`.
+- `backend/src/routes/auth.js`: password and Google sign-in, failures
+  (unknown emails too, not awaited, so SEC-03 holds), slow-down start,
+  password change/refusal, reset request/completion.
+- System Health `security` block and an admin card (SEC-23).
+  `securityEvents.test.js` (7) on the production route table.
+
+### `f3e7e10` fix(security): limits — Implemented + tested
+- One owner router for `/api/business` and `/api/admin` (SEC-13, TD-12);
+  Retry-After to the end of the fixed window; change-password 10 an hour per
+  account (SEC-24). `rateLimitFixes.test.js` (3, all fail on the old code).
+
+### `9533172` fix(security): API `no-store` — Implemented + tested
+- `Cache-Control: no-store` on `/api/*` unless a route sets its own (SEC-25).
+
+### `79c4284` fix(deps): react-router 7.18.7, cross-spawn 7.1.2 — Implemented
+- Lockfile-only (no `node_modules` touched); frontend and admin
+  `npm audit --omit=dev` at 0 (SEC-26). Backend zod 3 advisory left for A-13.
+- Secret scan of tracked files and history: no committed keys or env files
+  (two pattern hits, both false positives: a fake key in a redaction test and
+  minified decoder data).
+
+### Validation (2026-12-06)
+- Backend full suite: 2,302 tests, 2,286 pass, 15 skipped, 1 fail. The failure
+  is `foodBenchmarkGate.test.js` "V2 p95 latency > 4x V1", a wall-clock
+  comparison under parallel load; it passes alone (7/7) and no food code
+  changed (TD-18).
+- Frontend: vitest 293/293; build; bundle budgets met. Admin: build.
+- Not run: PostgreSQL suites (no local Postgres).
+
 ## 2026-12-06 — production readiness review (same branch, local only)
 
 Review of every outstanding item before go-live; full report and deployment
