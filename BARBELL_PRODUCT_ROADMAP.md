@@ -42,11 +42,18 @@ it matters · solution · files · risk · dependencies · testing · impact.
 - **Problem:** SSRF by resolved address, upload types trusted from labels, no security event trail, doubled owner limits, unlimited change-password, cacheable API answers, two vulnerable front-end packages.
 - **Solution / testing / files:** BARBELL_CHANGELOG.md (2026-12-06 hardening pass). **Risk:** low; no migration. **Impact:** ASVS L2 chapters V5, V7, V8, V10, V12, V13 now met (BARBELL_SECURITY_AUDIT.md §5).
 
-### SEC-28 Second factor for SUPER_ADMIN and owners — **Built, opt-in (A-12: `867ac22`, `3a35387`)**
-- **Problem:** a password alone protects the whole platform and every gym's money. **Solution:** TOTP with recovery codes after password and Google sign-in; owners turn it on in Settings; an audited console reset for a lost phone. **Left (yours):** apply M5, set `MFA_SECRET_KEY`, deploy, then `MFA_REQUIRED_ROLES=SUPER_ADMIN`. **Risk:** low while opt-in. **Impact:** closes the largest remaining ASVS V2 gap once enforced.
+### SEC-28 Second factor for SUPER_ADMIN and owners — **Built, opt-in, audited (A-12: `867ac22`, `3a35387`, hardened `763966a`)**
+- **Problem:** a password alone protects the whole platform and every gym's money. **Solution:** TOTP with recovery codes after password and Google sign-in; owners turn it on in Settings; an audited console reset for a lost phone. The 2026-12-06 independent audit closed ten bypasses (BARBELL_SECURITY_AUDIT.md §6), with 17 negative tests. **Left (yours):** apply M5 (7 columns), set `MFA_SECRET_KEY`, deploy, enrol, then `MFA_REQUIRED_ROLES=SUPER_ADMIN` (BARBELL_DEPLOYMENT_CHECKLIST.md §4b). **Risk:** low while opt-in. **Impact:** closes the largest remaining ASVS V2 gap once enforced.
+- **Next:** "replace my authenticator" for required accounts; eligibility from gym roles before the Manager Portal merge; passkeys for SUPER_ADMIN.
 
-### SEC-31 Access-provider secret key in production — **Decision needed**
-- **Problem:** a dead production guard (`config.isProd`) lets eSSL/gate credentials be encrypted under a `JWT_SECRET`-derived key. **Solution:** guard on `nodeEnv`, after `ACCESS_SECRET_KEY` is set; re-enter stored credentials. **Risk:** low if done in that order.
+### SEC-31 Access-provider secret key in production — **Built (`6843fba`); your steps left**
+- **Problem:** a dead production guard (`config.isProd`) let eSSL/gate credentials be encrypted under a `JWT_SECRET`-derived key. **Solution:** reads try the new key, a previous key and the old key, so nothing stored stops working; production writes need `ACCESS_SECRET_KEY`; `npm run access:secrets` re-encrypts safely. Nobody re-enters anything. **Left (yours):** set `ACCESS_SECRET_KEY` with the deploy, then re-encrypt (checklist §4b). **Risk:** low in that order.
+
+### SEC-32 Encrypt health-provider OAuth tokens — **Proposed**
+- **Problem:** WHOOP/Oura tokens stored in plaintext. **Solution:** the SEC-31 pattern under its own key. **Risk:** low if ordered.
+
+### SEC-33 Admin console session out of `localStorage` — **Proposed**
+- **Problem:** a SUPER_ADMIN token readable by script in the console's origin. **Solution:** httpOnly cookie or a 12-hour admin token. **Risk:** low.
 
 ### SEC-11 Separate signing secrets — **Proposed**
 - **Problem:** `JWT_SECRET` also keys QR, invite and follow-up URL HMACs. **Solution:** per-purpose secrets with a `JWT_SECRET` fallback, so adding them breaks nothing. **Risk:** low.
@@ -109,8 +116,9 @@ WHOOP/Garmin own the device but not the gym relationship.
 4. PERF-02/03, COST-01/02 before scaling AI Communication past pilot gyms.
 5. Product: booking + leads first (revenue for gyms), then i18n, then offline.
 6. SEC-09 as its own project when you choose to start it.
-7. Security, after the deploy: enrol and enforce A-12 (TOTP, built), SEC-31
-   access-secret key, then SEC-11 secrets,
+7. Security, with and after the deploy: `ACCESS_SECRET_KEY` and the
+   re-encryption (SEC-31, built), enrol and enforce A-12 (TOTP, built and
+   audited), then SEC-32 health tokens, SEC-33, SEC-11 secrets,
    SEC-10 eSSL IP pinning, A-13 (zod 4), event retention and alerting
    (SEC-30, after OPS-01), CI audit and secret-scan gates, then an external
    penetration test before scaling paid gyms.

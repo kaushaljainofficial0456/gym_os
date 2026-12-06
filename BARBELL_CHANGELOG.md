@@ -7,6 +7,70 @@ States: **Implemented + tested** (code and tests on the branch, suite green) ·
 **Prepared, not executed** (file ready, nothing applied) · **Awaiting approval**
 (see BARBELL_PENDING_APPROVALS.md).
 
+## 2026-12-06 — Independent audit of A-12 and SEC-31 (same branch, local only)
+
+Asked for: a detailed independent audit of A-12 and SEC-31, the safest
+SEC-31 fix after documenting its impact, tests that try to bypass the
+second factor, and a complete deployment checklist. Nothing was pushed,
+merged, deployed or applied; no secret or environment variable was set or
+changed; no stored credential was touched. Findings and evidence:
+BARBELL_SECURITY_AUDIT.md §6.
+
+### `763966a` fix(security): close two-step sign-in bypasses — Implemented + tested
+- Ten findings (MFA-01 to MFA-10; three P1), each fixed with a negative
+  test: required roles fail closed without `MFA_SECRET_KEY`;
+  `MFA_REQUIRED_ROLES` enforced by `requireAuth` on every request and by
+  `/switch-gym`; new owners (`/setup-org`, Google) go through
+  `finishSignIn`; `auth_time` claim (freshness no longer renewed by
+  re-signs); `iat_ms` claim (revocation to the millisecond); set-up
+  challenges die with a password reset; database lockout (10 wrong codes,
+  15 min doubling to 24 h, cleared by a password reset); recovery codes
+  salted and keyed (`r2:`), old hashes still read; console reset needs the
+  acting admin's own code and refuses SUPER_ADMIN targets; email notices
+  for every change (`services/mfa/notify.js`).
+- New: `services/mfa/policy.js`, `services/mfa/notify.js`; events
+  `security.mfa_locked`, `security.mfa_reset_refused`.
+- Schema: `users.mfa_failed_attempts`, `users.mfa_locked_until` in
+  `schema.sql` and `init-db.js`; **M5 revised** to 7 columns, still
+  idempotent, still not applied.
+- App: `setupOrg` uses the second-step path. Console: the reset dialog asks
+  for the administrator's own code.
+- Tests: `backend/test/mfaAudit.test.js` (17, new, including a static list
+  of every session-issuing call site); `mfa.test.js` reset test made
+  stricter (no assertion removed); `frontend/test/twoStepSignIn.test.jsx`
+  +2 (new owner who must enrol; new owner without the requirement).
+
+### `6843fba` fix(security): door-access credentials under `ACCESS_SECRET_KEY` (SEC-31) — Implemented + tested
+- Reads: `ACCESS_SECRET_KEY`, then `ACCESS_SECRET_KEY_PREVIOUS`, then the
+  legacy `JWT_SECRET`-derived key; every stored credential keeps working.
+- Writes in production/staging need `ACCESS_SECRET_KEY`; refused with 503
+  before anything is written (create and rotate-secret).
+- `backend/scripts/access-secrets.js` (`npm run access:secrets`): report,
+  dry run, `--apply`, `--to-legacy`; System Health counts credentials per
+  key; boot warning.
+- Tests: `backend/test/accessSecretsKey.test.js` (8): legacy rows readable
+  with the key set; new rows readable by the pre-fix code; production
+  refuses before writing and the door keeps opening; dry run, apply,
+  idempotence, reversal, compare-and-swap against a concurrent rotation,
+  unreadable rows untouched, previous key, tampering, System Health.
+
+### Verification (2026-12-06, this branch, local)
+- Backend `npm test`: 2,341 tests, 2,326 pass, 0 fail, 15 skipped (PostgreSQL
+  tests; no `TEST_DATABASE_URL` here, see BARBELL_DEPLOYMENT_CHECKLIST.md §6).
+- Frontend vitest: 301 pass (31 files); one unrelated test failed once while
+  the backend suite was loading the machine and passed on the re-run.
+- Frontend production build and bundle budget: pass. Admin build: pass (the
+  admin app has no test suite).
+- Not run: `db:check` (needs a database URL), the re-encryption script
+  against any real database, PostgreSQL integration tests.
+
+### Docs
+- BARBELL_SECURITY_AUDIT.md §6 (new), SEC-28/31 rows, SEC-32/33 (new), ASVS
+  V2/V3/V6; BARBELL_PENDING_APPROVALS.md (A-12, SEC-31, SEC-32, SEC-33);
+  BARBELL_DEPLOYMENT_CHECKLIST.md §4b (variables, order, rollback matrix,
+  re-encryption, credential re-entry, break-glass), C5–C7, D3b, F9–F12;
+  BARBELL_PRODUCT_ROADMAP.md.
+
 ## 2026-12-06 — A-12 two-step sign-in (same branch, local only)
 
 Approved by you ("Yes, build A-12"). Built **opt-in**: nobody's sign-in

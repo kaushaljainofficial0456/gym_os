@@ -29,9 +29,11 @@ treated as approved by that answer.
 | A-09 | Database-level tenant isolation (RLS on every query) | Architecture, separate project | High | Decision (not started, by your instruction) |
 | A-10 | Confirm the scheduler (cron) that drives follow-ups and access jobs | Infrastructure | Low | Blocked (needs your Vercel/cron account) |
 | A-11 | Push the branch and open a PR | Red: GitHub | Medium | Waiting for an explicit go-ahead — the branch is 6 commits behind `origin/main` and carries AI Communication 2.0 (see below) |
-| A-12 | Two-step sign-in (TOTP) for owners and SUPER_ADMIN | Auth behaviour + migration | Low while opt-in | **Approved, built** — `867ac22`, `3a35387`; migration M5 and `MFA_SECRET_KEY` are **your steps, before deploy** |
+| A-12 | Two-step sign-in (TOTP) for owners and SUPER_ADMIN | Auth behaviour + migration | Low while opt-in | **Approved, built, audited** — `867ac22`, `3a35387`, hardened `763966a` (BARBELL_SECURITY_AUDIT.md §6); migration M5 (now 7 columns) and `MFA_SECRET_KEY` are **your steps, before deploy** |
 | A-13 | zod 4 | Dependency upgrade | Medium | Proposed, not built |
-| SEC-31 | Access-provider secret key in production | Live behaviour | Low if ordered | **Decision** — found while building A-12 |
+| SEC-31 | Access-provider secret key in production | Live behaviour | Low if ordered | **Built (backwards compatible)** — `6843fba`; setting `ACCESS_SECRET_KEY` and re-encrypting are **your steps** (checklist §4b) |
+| SEC-32 | Encrypt health-provider OAuth tokens (WHOOP, Oura) | Live integration storage + new key | Low if ordered | **Proposed**, not built |
+| SEC-33 | Admin console session out of `localStorage` | Auth behaviour (console) | Low | **Proposed**, not built |
 
 **Your steps, in order, when you want this live** (full checklist with
 commands and checks: BARBELL_DEPLOYMENT_CHECKLIST.md, 2026-12-06 production
@@ -43,7 +45,13 @@ the three points listed in the checklist §1; (7) review and merge; (8) deploy.
 `db:check` will refuse the deploy until steps 2 and 3 are done. **A-12 adds:**
 apply M5 (`database/migrations/2026-12-06_mfa_totp.sql`) with steps 1–3, and
 set `MFA_SECRET_KEY` before step 8; `db:check` also refuses the deploy
-without M5.
+without M5. **The 2026-12-06 audit adds:** M5 has two more columns (re-run
+the file if an earlier version was applied: it is idempotent); set
+`ACCESS_SECRET_KEY` together with `MFA_SECRET_KEY` before step 8 and never
+while the old code is the one deploying; after step 8 run
+`npm run access:secrets -- --reencrypt`, then `--reencrypt --apply`; set
+`MFA_REQUIRED_ROLES` last, after enrolling your own account. Full order and
+rollback: BARBELL_DEPLOYMENT_CHECKLIST.md §4b.
 
 ---
 
@@ -292,12 +300,29 @@ you set it.
 - Admin console: gym → Actions → "Reset owner's two-step sign-in" (reason
   required, typed confirmation, audited, signs the owner out everywhere);
   System Health → Two-step sign-in card (configured or not, adoption).
-- Tests: `backend/test/mfa.test.js` (14), `frontend/test/twoStepSignIn.test.jsx` (6).
+- Tests: `backend/test/mfa.test.js` (14), `backend/test/mfaAudit.test.js`
+  (17, the audit's bypass attempts), `frontend/test/twoStepSignIn.test.jsx` (8).
+
+**2026-12-06 independent audit** (BARBELL_SECURITY_AUDIT.md §6, fixed in
+`763966a`): ten findings, three of them P1 (required roles failed open
+without the key; the requirement was checked only at sign-in; new owners
+skipped the second step). What changes for people, compared with `867ac22`:
+- With `MFA_REQUIRED_ROLES` set, an account of that role without two-step is
+  signed out within 30 s and walked through set-up at the next sign-in. Set
+  it only after your own account is enrolled.
+- Ten wrong codes in a row pause two-step sign-in for that account (15 min,
+  longer if it continues); the owner is emailed; resetting the password
+  ends the pause.
+- Resetting another account's two-step in the console now needs your own
+  current code, and never works on another SUPER_ADMIN (break-glass SQL in
+  the checklist §4b instead).
+- Every change to an account's two-step is emailed to its holder.
 
 **Your steps, in order**
 1. Apply **M5** `database/migrations/2026-12-06_mfa_totp.sql` (owner role,
-   `psql -f`). Required before this branch deploys: `db:check` holds the
-   deploy until the columns and table exist.
+   `psql -f`; 7 columns and one table, every statement `IF NOT EXISTS`).
+   Required before this branch deploys: `db:check` holds the deploy until
+   the columns and table exist.
 2. Set **`MFA_SECRET_KEY`** (32+ random characters, e.g.
    `openssl rand -base64 48`) for Production (and Preview/staging if they
    should offer it). Keep a copy in your password manager: losing or changing
@@ -305,7 +330,9 @@ you set it.
 3. Deploy, then turn it on for your own SUPER_ADMIN account and test sign-in.
 4. Optional, when ready: `MFA_REQUIRED_ROLES=SUPER_ADMIN` (then
    `SUPER_ADMIN,GYM_OWNER`). A required account that has not enrolled is
-   walked through set-up at its next sign-in.
+   signed out within 30 s and walked through set-up at its next sign-in.
+   Never set it while `MFA_SECRET_KEY` is missing: required accounts could
+   not sign in at all (fail closed).
 
 **Original proposal (kept for the record)**
 
@@ -331,19 +358,40 @@ live auth behaviour), needs a migration, and the "required from" date is a
 business decision. Answered 2026-12-06: build it (opt-in; enforcement stays
 an environment variable you set).
 
-## SEC-31 — Access-provider secret key in production (Decision needed)
+## SEC-31 — Access-provider secret key in production (Built 2026-12-06 — your steps left)
 
-**Found while building A-12.** `services/access/secrets.js` means to refuse
-storing eSSL/gate credentials in production without `ACCESS_SECRET_KEY`, but
-checks `config.isProd`, which does not exist. In production those secrets are
-therefore encrypted under a key derived from `JWT_SECRET`.
+**Found while building A-12; fixed in `6843fba`** after you asked for the
+safest solution. The guard meant to refuse storing eSSL/gate credentials in
+production without `ACCESS_SECRET_KEY` checked `config.isProd`, which does
+not exist, so production encrypted them under a key derived from
+`JWT_SECRET`.
 
-**Fix (prepared in words, not applied):** check `config.nodeEnv` for
-production and staging, as two-step sign-in does. **Why approval:** it changes
-live behaviour: without `ACCESS_SECRET_KEY` set, saving access credentials
-would start failing, and credentials already saved would need re-entering
-once the key is set. Suggested order: set `ACCESS_SECRET_KEY`, ship the fix,
-re-enter the eSSL/gate credentials of gyms that use them.
+**What was built (nothing applied, no variable set):**
+- Reading tries `ACCESS_SECRET_KEY`, `ACCESS_SECRET_KEY_PREVIOUS`, then the
+  old `JWT_SECRET`-derived key: every credential stored today keeps working,
+  with or without the new key. No gym re-enters anything on deploy.
+- Saving a new credential (or rotating one) in production or staging needs
+  `ACCESS_SECRET_KEY` (32+ characters); without it the owner gets a clear
+  "cannot be saved right now" (503) and nothing is written.
+- `npm run access:secrets` (in `backend/`): a read-only report of which key
+  each credential is under, `--reencrypt` (dry run), `--reencrypt --apply`,
+  and `--to-legacy` for a rollback. Prints counts only.
+- System Health → a warning while any credential is still under the old key
+  or under no key this server has.
+
+**What changes for people:** nothing, if `ACCESS_SECRET_KEY` is set when this
+deploys. If it is not, owners cannot add or rotate door connections until it
+is (existing doors keep opening).
+
+**Your steps (red/yellow: production secrets and data; checklist §4b has the
+commands and the rollback matrix):**
+1. Generate `ACCESS_SECRET_KEY` (`openssl rand -base64 48`), store it in your
+   password manager, add it to Vercel Production (and Preview/staging if they
+   have door connections). Never lose or change it afterwards.
+2. Deploy this branch (the variable only reaches a NEW deployment).
+3. `npm run access:secrets` → see the counts; `--reencrypt` → dry run;
+   `--reencrypt --apply` → System Health shows no legacy credentials.
+4. Only then may `JWT_SECRET` ever be rotated, as far as door credentials go.
 
 ## A-13 — zod 4 (Proposed, not built)
 
@@ -358,3 +406,23 @@ A dedicated pass of its own, with the full suite as the gate.
 **Why approval:** a major dependency upgrade that can change API error
 responses the apps read (yellow: breaking API change).
 
+## SEC-32 — Encrypt health-provider OAuth tokens (Proposed 2026-12-06, not built)
+
+**Why:** `health_connections.access_token` and `refresh_token` (WHOOP, Oura)
+are stored in plaintext. They are never returned by the API, but a database
+leak or a read-only SQL injection would hand over members' wearable
+accounts. **Proposal:** the same pattern as SEC-31: AES-GCM under a new
+`HEALTH_TOKEN_KEY`, plaintext rows read as legacy and encrypted in place by a
+script, writes refused in production without the key. **Why approval:** it
+changes a live integration's storage and needs a new production secret
+(yellow).
+
+## SEC-33 — Admin console session out of `localStorage` (Proposed 2026-12-06, not built)
+
+**Why:** the console keeps its SUPER_ADMIN token in `localStorage`
+(`admin/src/api.js`), readable by any script that runs in its origin, for up
+to 7 days. The console's CSP (`script-src 'self'`) and the absence of HTML
+sinks make that unlikely today. **Proposal:** an httpOnly cookie as the app
+uses (needs the console and API on the same site), or a 12-hour token for
+SUPER_ADMIN. **Why approval:** it changes how administrators sign in to the
+console (yellow: live auth).

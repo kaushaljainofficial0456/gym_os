@@ -45,7 +45,7 @@ Portal** (`62abf13`, `6191d2d`). So:
 | M1 | `../ai-communication-migration.sql` (outside the repo, 750 lines) | `BEGIN; …26 tables, 30 indexes, RLS on 23 tables, 40 upgrade columns…; GRANT … TO skos_app; COMMIT;` | Normal DDL locks on new tables; two widened CHECKs on existing `followup_*` tables (none exist in production per its header) | **Yes** — `followup_*` tables are in `schema.sql` |
 | M2 | `database/migrations/2026-12-05_hot_path_indexes.sql` (A-01) | 7 × `CREATE INDEX CONCURRENTLY IF NOT EXISTS` on `subscriptions(client_id, end_date)`, `payments(client_id, paid_at)`, `attendance(client_id, date)`, `messages(client_id, created_at)`, `messages(to_user, read)`, `users(org_id, role)`, `trainers(org_id)` | None that block writes (`CONCURRENTLY`); cannot run in a transaction | No — `db:check` checks tables and columns, not indexes |
 | M3 | `database/migrations/2026-12-05_users_password_changed_at.sql` (A-05) | `ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TEXT;` | Brief `ACCESS EXCLUSIVE` on `users`; metadata-only (nullable, no default — no rewrite) | **Yes** — the column is in `schema.sql` and `init-db.js` MIGRATIONS |
-| M5 | `database/migrations/2026-12-06_mfa_totp.sql` (A-12) | 5 × `ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_…` (nullable, no default) + `CREATE TABLE IF NOT EXISTS mfa_recovery_codes` + 1 index | Brief `ACCESS EXCLUSIVE` on `users` per column, metadata-only; the new table is empty | **Yes** — columns and table are in `schema.sql` and `init-db.js` |
+| M5 | `database/migrations/2026-12-06_mfa_totp.sql` (A-12, revised by the 2026-12-06 audit) | 7 × `ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_…` (nullable, no default; `mfa_failed_attempts` and `mfa_locked_until` are new) + `CREATE TABLE IF NOT EXISTS mfa_recovery_codes` + 1 index. Idempotent: re-running it after an earlier version adds only what is missing | Brief `ACCESS EXCLUSIVE` on `users` per column, metadata-only; the new table is empty | **Yes** — columns and table are in `schema.sql` and `init-db.js` |
 | M4 | Manager Portal schema — only after merging `main` (`backend/scripts/lib/managerPortalSchema.js`, applied by `npm run db:init`) | New tables/columns, `users` role CHECK re-created wider, 4 indexes incl. `idx_payments_client` (same name and definition as M2's) | `ADD CONSTRAINT CHECK` scans `users` under `ACCESS EXCLUSIVE`; its indexes build without `CONCURRENTLY` | **Yes**, for its tables/columns |
 
 Schema compatibility: all five are additive. None drops or rewrites data. M2
@@ -66,7 +66,9 @@ privileges on `users` already cover a new column. M1 grants its own tables to
 2. **M3 (A-05 column)** — any time; harmless to the running code.
 2b. **M5 (A-12 two-step columns and table)** — any time; harmless to the
    running code (old code never reads them; all NULL means "two-step off").
-   Required before the deploy: `db:check` holds it until they exist.
+   Required before the deploy: `db:check` holds it until all seven columns
+   exist (the audit added two; if the first version was applied anywhere,
+   run the file again).
 3. **M1 (AI Communication)** — before the first deploy that contains `f419477`.
 4. **M4 (Manager Portal)** — only if production does not already have it
    (the `db:check` output of the last `main` deploy, or query D5 below, says).
@@ -175,8 +177,9 @@ traffic.
 - [ ] C1. Upstash database in ap-southeast-1, connected to the API project for Production
 - [ ] C2. Confirm the scheduler that calls `/api/followups/cron/tick` and `/api/access/cron/tick` with `CRON_SECRET` (A-10) before switching AI Communication on
 - [ ] C3. AI Communication provider variables as in `docs/AI_COMMUNICATION_DEPLOYMENT.md` (leave unset to keep it off)
-- [ ] C5. `MFA_SECRET_KEY` (32+ random characters) for Production, saved in your password manager. Without it two-step sign-in cannot be set up (System Health says so); never change or lose it once anyone has enrolled
-- [ ] C6. Leave `MFA_REQUIRED_ROLES` unset for the first deploy. After enrolling your own account: `SUPER_ADMIN`, later `SUPER_ADMIN,GYM_OWNER`
+- [ ] C5. `MFA_SECRET_KEY` (32+ random characters) for Production, saved in your password manager. Without it two-step sign-in cannot be set up, and an account that has it on cannot sign in (fail closed; System Health says so); never change or lose it once anyone has enrolled (§4b)
+- [ ] C6. Leave `MFA_REQUIRED_ROLES` unset for the first deploy. After enrolling your own account: `SUPER_ADMIN`, later `SUPER_ADMIN,GYM_OWNER`. Setting it signs out, within 30 s, every session of that role without two-step (§4b step 7)
+- [ ] C7. `ACCESS_SECRET_KEY` (32+ random characters) for Production (and Preview if it has door connections), saved in your password manager, **added just before the deploy of this branch and never while the old code is the one being deployed** (§4b). Without it, owners cannot add or rotate door connections (existing doors keep working)
 - [ ] C4. Unchanged boot requirements still hold: `JWT_SECRET` ≥ 16 chars, `DATABASE_URL` not the `neondb_owner` role, Razorpay all-or-nothing (`backend/src/config.js`)
 
 **D. Database (your step, in order, owner role)**
@@ -184,7 +187,7 @@ traffic.
 - [ ] D1. M2 — `psql "$ADMIN_DATABASE_URL" -f database/migrations/2026-12-05_hot_path_indexes.sql`
 - [ ] D2. Check: `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;` → no rows; `SELECT indexname FROM pg_indexes WHERE indexname IN ('idx_subscriptions_client','idx_payments_client','idx_attendance_client','idx_messages_client_created','idx_messages_to_unread','idx_users_org_role','idx_trainers_org');` → 7 rows
 - [ ] D3. M3 — `psql "$ADMIN_DATABASE_URL" -f database/migrations/2026-12-05_users_password_changed_at.sql`; check `SELECT column_name FROM information_schema.columns WHERE table_name='users' AND column_name='password_changed_at';` → 1 row
-- [ ] D3b. M5 — `psql "$ADMIN_DATABASE_URL" -f database/migrations/2026-12-06_mfa_totp.sql`; check `SELECT column_name FROM information_schema.columns WHERE table_name='users' AND column_name LIKE 'mfa\_%';` → 5 rows and `SELECT has_table_privilege('skos_app','mfa_recovery_codes','INSERT');` → true (else the GRANT in the file's header)
+- [ ] D3b. M5 — `psql "$ADMIN_DATABASE_URL" -f database/migrations/2026-12-06_mfa_totp.sql`; check `SELECT column_name FROM information_schema.columns WHERE table_name='users' AND column_name LIKE 'mfa\_%';` → 7 rows and `SELECT has_table_privilege('skos_app','mfa_recovery_codes','INSERT');` → true (else the GRANT in the file's header)
 - [ ] D4. M1 — `psql "$ADMIN_DATABASE_URL" -f ../ai-communication-migration.sql` (wrapped in its own `BEGIN/COMMIT`)
 - [ ] D5. Manager Portal present? `SELECT to_regclass('public.account_invites'), to_regclass('public.gym_audit_logs'), to_regclass('public.gym_leads');` and compare with `managerPortalSchema.js`; if missing, `npm run db:init` with `DATABASE_URL` set to the owner URL (after D1, so no blocking index builds)
 - [ ] D6. Runtime role can use new tables: `SELECT has_table_privilege('skos_app', 'followup_settings', 'SELECT');` → true (repeat for `account_invites`, `gym_leads`)
@@ -202,6 +205,10 @@ traffic.
 - [ ] F6. Error Center: no new `server_error` spike
 - [ ] F7. System Health → Two-step sign-in: "Available". Turn it on for your SUPER_ADMIN account in the app (Settings → Two-step sign-in), sign out, sign in to the app and to the admin console with a code; a used code is refused the second time
 - [ ] F8. An owner without two-step on still signs in with the password alone
+- [ ] F9. `npm run access:secrets` (§4b) → every stored door credential under `ACCESS_SECRET_KEY` or `legacy`, `unreadable: 0`; then `--reencrypt`, `--reencrypt --apply`; System Health shows no door-access warning; a door that uses a webhook still opens (one real punch)
+- [ ] F10. In the console, resetting an owner's two-step asks for your own current code; a wrong one is refused (and counts toward your own lockout)
+- [ ] F11. Your mailbox: the "two-step sign-in was turned on" email arrived after F7, with no code or link in it
+- [ ] F12. Only after F7 and F10: set `MFA_REQUIRED_ROLES=SUPER_ADMIN`, redeploy, confirm you can still sign in to the console with a code
 
 **Rollback**
 - Code: promote the previous Vercel deployment (instant). Every migration
@@ -210,7 +217,135 @@ traffic.
 - M3: `ALTER TABLE users DROP COLUMN IF EXISTS password_changed_at;` — only
   after the code is reverted (`db:check` would block the new code without it).
 - M1: see its own header; restoring the Neon backup branch is the clean undo.
-- M5: see its header (`DROP TABLE mfa_recovery_codes; ALTER TABLE users DROP COLUMN …`) — only after the code is reverted, and it erases everyone's two-step set-up. Reverting the code alone is enough to stop asking for codes.
+- M5: see its header (`DROP TABLE mfa_recovery_codes; ALTER TABLE users DROP COLUMN …`, 7 columns) — only after the code is reverted, and it erases everyone's two-step set-up. Reverting the code alone is enough to stop asking for codes.
+- `ACCESS_SECRET_KEY` and door credentials: a code rollback is NOT always safe for them — follow the matrix in §4b before promoting an older deployment.
+- `MFA_REQUIRED_ROLES`: remove the variable and redeploy; nobody is asked to set two-step up any more (accounts that have it keep it).
+
+## 4b. Secrets, order and rollback for two-step sign-in (A-12) and door credentials (SEC-31)
+
+Added by the 2026-12-06 independent audit (BARBELL_SECURITY_AUDIT.md §6).
+Everything here is your step; nothing was set, applied or run against
+production. Vercel applies a variable change only to deployments made after
+it, and promoting an older deployment brings back the variables it was
+built with: both facts matter below.
+
+### The variables
+
+| Variable | What it does | Set when | Never |
+|---|---|---|---|
+| `MFA_SECRET_KEY` (32+) | Encrypts authenticator secrets; keys the recovery-code HMAC | Before the deploy of this branch (C5) | Lose or change it once anyone has enrolled: every enrolled account, recovery codes included, is locked out (break-glass below) |
+| `ACCESS_SECRET_KEY` (32+) | Encrypts door-access credentials (SEC-31) | Just before the deploy of this branch (C7) | Set it while the OLD code is the one deploying (old code + key = every door credential stored today unreadable); lose or change it after re-encryption |
+| `ACCESS_SECRET_KEY_PREVIOUS` | Read-only fallback for a future key rotation | Only while rotating (below) | Leave it set after re-encryption shows 0 rows under it |
+| `MFA_REQUIRED_ROLES` | `SUPER_ADMIN` and/or `GYM_OWNER` must use two-step | Last: after the key is set, the code is deployed and your own account is enrolled | Set it without `MFA_SECRET_KEY` (required accounts could not sign in at all) |
+| `JWT_SECRET` | Sessions; also the old door-credential key | — | Rotate it before `npm run access:secrets` shows `legacy: 0` |
+
+### The order
+
+1. D-steps first (backup branch, M2, M3, **M5 with 7 columns**, M1).
+2. Generate both keys (`openssl rand -base64 48`, twice: different values),
+   store them in your password manager.
+3. Add `MFA_SECRET_KEY` and `ACCESS_SECRET_KEY` to Vercel Production. The
+   running (old) deployment is unaffected.
+4. Deploy this branch (E-steps). From here new door credentials are written
+   under `ACCESS_SECRET_KEY`; the old ones keep opening doors.
+5. Re-encrypt the door credentials (next heading). Afterwards System Health
+   shows no door-access warning.
+6. Enrol your own SUPER_ADMIN account (F7), check the console reset (F10).
+7. Set `MFA_REQUIRED_ROLES=SUPER_ADMIN` and redeploy (F12). Later, after
+   telling owners, `SUPER_ADMIN,GYM_OWNER`: every owner without two-step is
+   signed out within 30 s and asked to set it up at the next sign-in.
+
+### Re-encrypting door credentials (`npm run access:secrets`)
+
+Run from `backend/` in a shell holding the production values of
+`DATABASE_URL` (the runtime `skos_app` URL: the code refuses `neondb_owner`
+in production), `JWT_SECRET` and `ACCESS_SECRET_KEY`, with
+`VERCEL_ENV=production`. Values already in the shell win over any local
+`.env`. If you pull them into a file, keep it outside the repository and
+delete it afterwards. The script prints counts and variable names, never a
+value.
+
+```
+npm run access:secrets                          # report: rows per key, unreadable rows
+npm run access:secrets -- --reencrypt           # dry run: what would change
+npm run access:secrets -- --reencrypt --apply   # write; prints the counts after
+```
+
+Each row is rewritten only after its new ciphertext was decrypted back to
+the same value, and only if nobody changed it meanwhile; unreadable rows are
+left alone. Running it twice changes nothing. If the report already shows
+every row under `ACCESS_SECRET_KEY`, production had the key set before (the
+old code used it when present): nothing to do.
+
+### What works in each state (rows = where the stored credentials are)
+
+| State | Rows | Key in that deployment | New code | Old code (production today) |
+|---|---|---|---|---|
+| A | legacy | not set | Doors work; adding/rotating a connection refused (503) | Works |
+| B | legacy (+ any written since the deploy under the key) | set | Works | **Broken**: legacy rows unreadable |
+| C | all under the key (after `--apply`) | set | Works | Works |
+| D | all under the key | not set | **Broken** | **Broken** |
+
+Rollback of the code:
+- **After step 5 (state C):** redeploy the previous commit as a NEW deployment
+  (it picks up `ACCESS_SECRET_KEY`). Do not promote an older deployment
+  built before the key existed: it runs without the key (state D).
+- **Between steps 4 and 5:** first `npm run access:secrets -- --to-legacy --apply`
+  (moves every row back to the `JWT_SECRET`-derived key), then promote the
+  previous deployment (built without the key, state A). Nobody should add or
+  rotate a door connection in between: the new code would write it under
+  the key.
+- Never remove `ACCESS_SECRET_KEY` from Vercel after step 5.
+
+### Credential re-entry (only for rows the report calls unreadable)
+
+An unreadable row is a credential no configured key opens (for example
+written under a key that was later lost). It cannot be recovered; the gym
+sets a new one: owner app → Access → the connection → Rotate secret. For a
+webhook connection that generates a new signing secret, shown once, which
+the gym enters in its gate controller; for a REST provider the owner pastes
+the vendor's key. eSSL/ZKTeco ADMS connections store no secret (serial
+only) and are never affected.
+
+### Rotating `ACCESS_SECRET_KEY` later
+
+Set `ACCESS_SECRET_KEY_PREVIOUS` = current key and `ACCESS_SECRET_KEY` = new
+key, deploy, `--reencrypt --apply`, check the report shows 0 under
+`ACCESS_SECRET_KEY_PREVIOUS`, then remove it and redeploy.
+
+### Break-glass: a SUPER_ADMIN who cannot complete two-step sign-in
+
+The console refuses to reset another administrator (MFA-09), on purpose.
+- **Locked after ten wrong codes:** Forgot password on the sign-in screen;
+  the reset ends the lock at once. Or wait (15 minutes, doubling).
+- **Lost phone, recovery codes at hand:** sign in with a recovery code. If
+  `SUPER_ADMIN` is not in `MFA_REQUIRED_ROLES`, turn two-step off in Settings
+  (another recovery code) and on again with the new phone. If it is
+  required, turning it off is refused (by design) and there is no
+  "replace my authenticator" flow yet (BARBELL_SECURITY_AUDIT.md §6.5): use
+  the SQL below.
+- **Lost phone and codes:** after checking identity out of band, with the
+  owner role, after a Neon backup branch:
+
+```sql
+BEGIN;
+UPDATE users
+   SET mfa_totp_secret_enc = NULL, mfa_enabled_at = NULL, mfa_last_step = NULL,
+       mfa_pending_secret_enc = NULL, mfa_pending_at = NULL,
+       mfa_failed_attempts = 0, mfa_locked_until = NULL,
+       password_changed_at = to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+ WHERE id = '<the administrator''s user id>' AND role = 'SUPER_ADMIN';   -- expect UPDATE 1
+DELETE FROM mfa_recovery_codes WHERE user_id = '<the administrator''s user id>';
+COMMIT;
+```
+
+  This signs that account out everywhere; with `SUPER_ADMIN` required it is
+  asked to set two-step up again at the next sign-in. Write down who did it
+  and why: a direct SQL change leaves no `admin_audit_logs` row.
+- **`MFA_SECRET_KEY` lost or changed:** every enrolled account is locked out,
+  recovery codes included (they are keyed from it). Restore the old value if
+  at all possible. Otherwise: the SQL above for your own administrator
+  account, then console resets for each enrolled owner.
 
 ## 5. A-11 — push and pull request
 
@@ -304,7 +439,8 @@ Upstash. Queries D2–D6 above answer the database questions read-only.
 
 ### B. Requires production configuration
 - M2, M3, M5, M1 (and M4 after the merge) on the production database, in §2.2 order.
-- `MFA_SECRET_KEY` for two-step sign-in (A-12); `MFA_REQUIRED_ROLES` when you choose to enforce it.
+- `MFA_SECRET_KEY` for two-step sign-in (A-12) and `ACCESS_SECRET_KEY` for door credentials (SEC-31), both before the deploy; `MFA_REQUIRED_ROLES` last, when you choose to enforce it (§4b).
+- After the deploy: re-encrypt door credentials (`npm run access:secrets`, §4b).
 - Upstash in ap-southeast-1, connected for Production (§3).
 - Preview environment must not point at the production database (§5).
 - Scheduler for AI Communication (A-10).
@@ -329,7 +465,9 @@ Upstash. Queries D2–D6 above answer the database questions read-only.
 | Email+IP lockout is get-then-set (undercounts under concurrency) | P3 | Bounded by A-06 |
 | `JWT_SECRET` reused for QR/invite/URL signing (SEC-11) | P3 | Rotation breaks in-flight links |
 | Second factor is optional until `MFA_REQUIRED_ROLES` is set (SEC-28) | P2 → P3 once SUPER_ADMIN is required | A-12 built; enforcement is an environment variable |
-| Access-provider secrets keyed from `JWT_SECRET` in production (SEC-31) | P2 | Decision needed; see BARBELL_PENDING_APPROVALS.md |
+| Access-provider secrets keyed from `JWT_SECRET` in production (SEC-31) | P2 → closed after §4b step 5 | Fixed `6843fba`; until the re-encryption runs, stored credentials still depend on `JWT_SECRET` (do not rotate it) |
+| Health-provider OAuth tokens stored in plaintext (SEC-32) | P2 | Proposed; same pattern as SEC-31 |
+| Admin console token in `localStorage` (SEC-33) | P3 | Proposed; console CSP is `script-src 'self'` |
 | zod 3 memory advisory (SEC-27) | P3 | Bounded by body caps; A-13 |
 | Progress photos cacheable in the browser (SEC-29) | P3 | Product call: privacy vs re-download |
 | Security events: no retention, no alerting (SEC-30) | P3 | After A-10 |
