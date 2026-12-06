@@ -163,7 +163,12 @@ export function rateLimit({ windowMs = 60_000, max = 100, keyFn = (req) => req.i
   const ns = ++instanceSeq;
   const respond = (res, next, bucket, now) => {
     if (bucket.count > max) {
-      const retryAfter = Math.max(1, Math.ceil((bucket.resetAt + windowMs - now) / 1000));
+      // The key names a fixed window (floor(now / windowMs)), so the count
+      // starts again at the window's end -- not windowMs after the first
+      // hit, which the in-memory bucket's resetAt recorded and which
+      // overstated the wait by up to a whole window (SEC-13).
+      const windowEnd = (Math.floor(now / windowMs) + 1) * windowMs;
+      const retryAfter = Math.max(1, Math.ceil((windowEnd - now) / 1000));
       res.set('Retry-After', String(retryAfter));
       return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
     }
