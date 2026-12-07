@@ -277,3 +277,12 @@ html.mp-portal .mp-days { border-radius: 5px; }
 /* One orange thing per screen: the primary action. Secondary buttons stay neutral. */
 html.mp-portal .btn-secondary { color: var(--ink); border-color: var(--line); background: rgb(var(--tint-rgb) / .05); box-shadow: none; }
 html.mp-portal .btn-secondary:hover:not(:disabled) { border-color: rgb(var(--tint-rgb) / .22); background: rgb(var(--tint-rgb) / .09); }
+
+/* Today: each queue (Renewals, Dues...) is headed in bold signal colour,
+   so the front desk can scan the page by section. */
+.mp-today-title {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 2px;
+  font-size: 1.15rem; font-weight: 800; letter-spacing: -.01em; color: var(--accent);
+}
+html.mp-portal .mp-today-title { font-stretch: 82%; font-size: 1.3rem; }
+.mp-today-title .mp-count { background: var(--accent-soft); color: var(--accent); }
