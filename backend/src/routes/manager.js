@@ -761,7 +761,9 @@ export default function managerRoutes(db) {
       });
       await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'member.health_declared', entityType: 'member', entityId: m.id,
         after: { source: 'DESK', flagged: checked.value.flagged, waiverVersion: row.waiver_version }, ip: req.ip });
-      return row;
+      // Who took it at the desk, as the GET shows it.
+      const by = await tx.q1('SELECT name FROM users WHERE id = ?', [req.user.sub]);
+      return { ...row, recorded_by_name: by?.name || null };
     });
     if (!out) return res.status(404).json({ error: 'Member not found' });
     res.status(201).json({ ok: true, health: declarationView(out) });

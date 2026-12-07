@@ -27,7 +27,11 @@ async function startApi() {
     async q(sql, p = []) { const st = raw.prepare(sql); return p.length ? st.all(...p) : st.all(); },
     async q1(sql, p = []) { const rows = await mk().q(sql, p); return rows[0] || null; },
     async run(sql, p = []) { const st = raw.prepare(sql); const r = p.length ? st.run(...p) : st.run(); return { changes: Number(r.changes) }; },
-    async tx(fn) { return fn(mk()); },
+    // A real transaction, so a failure inside one rolls back as on PostgreSQL.
+    async tx(fn) {
+      raw.exec('BEGIN');
+      try { const out = await fn(mk()); raw.exec('COMMIT'); return out; } catch (e) { try { raw.exec('ROLLBACK'); } catch { /* */ } throw e; }
+    },
   });
   const db = mk();
   const express = (await import('express')).default;
@@ -36,6 +40,9 @@ async function startApi() {
   const meRoutes = (await import('../src/routes/me.js')).default;
   const { resetRateLimits } = await import('../src/rateLimit.js');
   resetRateLimits();
+  // Every test reuses the same user ids; a fresh database is a fresh account.
+  const { invalidateUserActive } = await import('../src/auth.js');
+  for (const u of ['u1', 'u2', 'u3']) invalidateUserActive(u);
 
   await db.run('INSERT INTO organizations (id, name, slug, created_at) VALUES (?,?,?,?)', ['o1', 'Gym', 'gym', ts]);
   const people = [['u1', 'c1', 'member@x.in', 'CLIENT'], ['u2', 'c2', 'other@x.in', 'CLIENT'], ['u3', null, 'owner@x.in', 'GYM_OWNER']];
@@ -47,6 +54,10 @@ async function startApi() {
       await db.run('INSERT INTO client_profiles (client_id, medical_notes) VALUES (?, ?)', [c, 'knee surgery 2024']);
       await db.run('INSERT INTO weight_logs (id, client_id, date, weight, created_at) VALUES (?,?,?,?,?)', [`w_${c}`, c, '2026-10-01', 80, ts]);
       await db.run('INSERT INTO payments (id, org_id, client_id, amount, status, paid_at) VALUES (?,?,?,?,?,?)', [`p_${c}`, 'o1', c, 1999, 'paid', ts]);
+      // A signed health declaration: medical answers and the signed name.
+      await db.run(`INSERT INTO health_declarations (id, org_id, client_id, answers_json, details, flagged, waiver_version, waiver_text,
+                    signed_name, source, recorded_by, ip, created_at) VALUES (?,?,?,?,?,1,'v1','waiver',?,'MEMBER',NULL,NULL,?)`,
+        [`hd_${c}`, 'o1', c, '{"heart":true}', 'Heart murmur', `Signed ${u}`, ts]);
     }
   }
   await db.run(`INSERT INTO health_provider_connections (id, user_id, org_id, provider, access_token, refresh_token, oauth_state, connected_at, created_at, updated_at)
@@ -89,6 +100,8 @@ test('export: the member\'s own data, as a download, with every secret stripped'
   assert.equal(conn.provider, 'whoop');
   for (const k of ['access_token', 'refresh_token', 'oauth_state']) assert.equal(conn[k], undefined, `${k} never leaves the server`);
   assert.ok(!JSON.stringify(out).includes('live-access-token'));
+  assert.equal(out.data.health_declarations.length, 1, 'their health declaration is part of their data');
+  assert.equal(out.data.health_declarations[0].client_id, 'c1');
 });
 
 test('delete: refused unless the account email is typed, and nothing changes', async (t) => {
@@ -119,6 +132,9 @@ test('delete: the person is gone, the gym\'s books stay, and the open session st
   const c = await db.q1('SELECT age, height_cm, current_weight, status FROM clients WHERE id = ?', ['c1']);
   assert.deepEqual({ ...c }, { age: null, height_cm: null, current_weight: null, status: 'INACTIVE' });
   assert.equal((await db.q('SELECT id FROM payments WHERE client_id = ?', ['c1'])).length, 1, 'payments kept for the gym');
+  assert.equal((await db.q('SELECT id FROM health_declarations WHERE client_id = ?', ['c1'])).length, 0, 'health declarations gone');
+  assert.equal((await db.q("SELECT id FROM health_declarations WHERE signed_name = 'Signed u1'")).length, 0, 'no signed name left anywhere');
+  assert.equal((await db.q('SELECT id FROM health_declarations WHERE client_id = ?', ['c2'])).length, 1, 'another member\'s declaration is untouched');
 
   // Someone else is untouched.
   assert.equal((await db.q('SELECT id FROM weight_logs WHERE client_id = ?', ['c2'])).length, 1);
@@ -134,4 +150,56 @@ test('delete: owners are refused -- their account is the gym', async (t) => {
   assert.equal(res.status, 403);
   assert.match(res.json.error, /support/);
   assert.equal((await db.q1('SELECT active FROM users WHERE id = ?', ['u3'])).active, 1);
+});
+
+/* F1 (audit 2026-12-07): a deletion that cannot remove the health
+   declarations must say so, and leave the account as it was -- never report
+   success with medical answers and a signed name still stored. */
+const UNTOUCHED = { name: 'Real Name', email: 'member@x.in', active: 1 };
+const userOf = async (db) => ({ ...(await db.q1('SELECT name, email, active FROM users WHERE id = ?', ['u1'])) });
+
+test('delete: if the health declarations cannot be removed, nothing is deleted and the member is told', async (t) => {
+  const { db, call, close } = await startApi(); t.after(close);
+  // The database refuses to delete them (a lock, a permission, an outage).
+  await db.run(`CREATE TRIGGER no_health_delete BEFORE DELETE ON health_declarations BEGIN SELECT RAISE(ABORT, 'simulated failure'); END`);
+  const res = await call('POST', '/api/me/delete-account', { body: { confirm: 'member@x.in' } });
+  assert.equal(res.status, 500, JSON.stringify(res.json));
+  assert.match(res.json.error, /could not be deleted/);
+  assert.notEqual(res.json.ok, true);
+  assert.deepEqual(await userOf(db), UNTOUCHED, 'the account is not anonymised or closed');
+  assert.equal((await db.q('SELECT id FROM health_declarations WHERE client_id = ?', ['c1'])).length, 1);
+  assert.equal((await db.q('SELECT id FROM weight_logs WHERE client_id = ?', ['c1'])).length, 1, 'nothing else was touched: a consistent account');
+  assert.equal((await call('GET', '/api/me/export')).status, 200, 'they can still sign in and use it');
+
+  // Once the database recovers, trying again deletes everything.
+  await db.run('DROP TRIGGER no_health_delete');
+  const retry = await call('POST', '/api/me/delete-account', { body: { confirm: 'member@x.in' } });
+  assert.equal(retry.status, 200, JSON.stringify(retry.json));
+  assert.equal((await db.q('SELECT id FROM health_declarations WHERE client_id = ?', ['c1'])).length, 0);
+  assert.equal((await userOf(db)).name, 'Deleted member');
+});
+
+test('delete: a delete that silently leaves health rows behind is caught, not reported as success', async (t) => {
+  const { db, call, close } = await startApi(); t.after(close);
+  // The statement "succeeds" but removes nothing -- as a row-level security
+  // policy without the gym's context would on PostgreSQL.
+  await db.run(`CREATE TRIGGER skip_health_delete BEFORE DELETE ON health_declarations BEGIN SELECT RAISE(IGNORE); END`);
+  const res = await call('POST', '/api/me/delete-account', { body: { confirm: 'member@x.in' } });
+  assert.equal(res.status, 500, JSON.stringify(res.json));
+  assert.deepEqual(await userOf(db), UNTOUCHED);
+  assert.equal((await db.q('SELECT id FROM weight_logs WHERE client_id = ?', ['c1'])).length, 1);
+});
+
+test('delete: any later failure stops before the account is closed, and a retry finishes it', async (t) => {
+  const { db, call, close } = await startApi(); t.after(close);
+  await db.run(`CREATE TRIGGER no_weight_delete BEFORE DELETE ON weight_logs BEGIN SELECT RAISE(ABORT, 'simulated failure'); END`);
+  const res = await call('POST', '/api/me/delete-account', { body: { confirm: 'member@x.in' } });
+  assert.equal(res.status, 500, JSON.stringify(res.json));
+  assert.deepEqual(await userOf(db), UNTOUCHED, 'not anonymised: they can sign in and try again');
+  assert.equal((await db.q('SELECT id FROM health_declarations WHERE client_id = ?', ['c1'])).length, 0, 'the health data, removed first, stays removed');
+  await db.run('DROP TRIGGER no_weight_delete');
+  const retry = await call('POST', '/api/me/delete-account', { body: { confirm: 'member@x.in' } });
+  assert.equal(retry.status, 200, JSON.stringify(retry.json));
+  assert.equal((await db.q('SELECT id FROM weight_logs WHERE client_id = ?', ['c1'])).length, 0);
+  assert.equal((await userOf(db)).name, 'Deleted member');
 });

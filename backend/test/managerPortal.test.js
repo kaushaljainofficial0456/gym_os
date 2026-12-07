@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../src/config.js';
-import { memDb, pgPoolDb, PG_URL } from './helpers/followupsDb.js';
+import { memDb, restrictedPgDb, PG_URL } from './helpers/followupsDb.js';
 import { applyManagerPortalSqlite, applyManagerPortalPg } from '../scripts/lib/managerPortalSchema.js';
 import managerRoutes from '../src/routes/manager.js';
 import authRoutes from '../src/routes/auth.js';
@@ -656,10 +656,19 @@ test('dashboard and reports come from the database; financials need permission',
 /* ─────────────── PostgreSQL row-level security ─────────────── */
 
 test('RLS: inside a gym-scoped transaction the database itself hides other gyms\' rows', { skip: !PG_URL && 'set TEST_DATABASE_URL to run against PostgreSQL' }, async (t) => {
-  const { db, admin } = await pgPoolDb({ t });
+  // Every statement below runs as a NOSUPERUSER, NOBYPASSRLS role (the
+  // server's test user is usually a superuser, which skips RLS and would
+  // make this test pass whatever the policies say).
+  const { db, admin, grant, whoami, role } = await restrictedPgDb({ t });
   await applyManagerPortalPg((s) => admin.query(s));
   await admin.query(`ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS address TEXT, ADD COLUMN IF NOT EXISTS city TEXT, ADD COLUMN IF NOT EXISTS contact_phone TEXT`);
   await admin.query(`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS is_demo INTEGER NOT NULL DEFAULT 0`);
+  await grant(); // the tables the portal migration just added
+  const me = await whoami();
+  assert.equal(me.name, role, 'statements run as the restricted role');
+  assert.equal(me.super, false, 'not a superuser');
+  assert.equal(me.bypass, false, 'not BYPASSRLS');
+
   // RLS applies to the table owner too (FORCE), so seed with it unset.
   await seedGym(db, 'A');
   await seedGym(db, 'B');
@@ -670,8 +679,11 @@ test('RLS: inside a gym-scoped transaction the database itself hides other gyms\
     await db.run(`INSERT INTO gym_audit_logs (id, org_id, action, created_at) VALUES (?, ?, 'x', ?)`, [`g_${org}`, org, ts]);
     await db.run(`INSERT INTO member_notes (id, org_id, client_id, body, created_at) VALUES (?, ?, ?, 'n', ?)`, [`n_${org}`, org, `c_${org}`, ts]);
     await db.run(`INSERT INTO payment_adjustments (id, org_id, client_id, kind, amount, reason, created_by, created_at) VALUES (?, ?, ?, 'CORRECTION', 1, 'r', ?, ?)`, [`a_${org}`, org, `c_${org}`, `owner_${org}`, ts]);
+    // Health declarations can only be written inside their own gym's context.
+    await db.tx((tx) => tx.run(`INSERT INTO health_declarations (id, org_id, client_id, answers_json, details, flagged, waiver_version, waiver_text, signed_name, source, created_at)
+      VALUES (?, ?, ?, '{}', 'secret ${org}', 1, 'v1', 'w', 'Signed ${org}', 'MEMBER', ?)`, [`h_${org}`, org, `c_${org}`, ts]), { orgId: org });
   }
-  for (const table of ['gym_audit_logs', 'member_notes', 'payment_adjustments', 'clients', 'packages']) {
+  for (const table of ['gym_audit_logs', 'member_notes', 'payment_adjustments', 'clients', 'packages', 'health_declarations']) {
     // A query with NO org filter at all -- the miswritten query RLS exists for.
     const seen = await db.tx((tx) => tx.q(`SELECT org_id FROM ${table}`), { orgId: 'A' });
     assert.ok(seen.length > 0, `${table}: gym A sees its own rows`);
@@ -680,11 +692,84 @@ test('RLS: inside a gym-scoped transaction the database itself hides other gyms\
   await assert.rejects(
     db.tx((tx) => tx.run(`INSERT INTO member_notes (id, org_id, client_id, body, created_at) VALUES ('evil', 'B', 'c_B', 'x', ?)`, [ts]), { orgId: 'A' }),
     /row-level security/i, 'cannot write into another gym from gym A\'s transaction');
-  // And the real routes run on this database too.
+
+  // HEALTH DECLARATIONS ARE STRICT (audit F2): a missing, empty or unknown
+  // gym context sees nothing and writes nothing -- never "every gym".
+  const count = (orgId) => db.tx((tx) => tx.q1('SELECT COUNT(*) AS n FROM health_declarations'), { orgId }).then((r) => Number(r.n));
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM health_declarations')).n), 0, 'no context at all: nothing');
+  assert.equal(await count(''), 0, 'empty context: nothing');
+  assert.equal(await count('no_such_gym'), 0, 'a gym that does not exist: nothing');
+  assert.equal(await count('A'), 1, 'gym A: exactly its own');
+  assert.equal(await count('B'), 1, 'gym B: exactly its own');
+  const insert = (org, ctx, idv) => db.tx((tx) => tx.run(`INSERT INTO health_declarations (id, org_id, client_id, answers_json, details, flagged, waiver_version, waiver_text, signed_name, source, created_at)
+      VALUES (?, ?, ?, '{}', '', 0, 'v1', 'w', 'x', 'MEMBER', ?)`, [idv, org, `c_${org}`, ts]), ctx === undefined ? {} : { orgId: ctx });
+  await assert.rejects(insert('A', undefined, 'h_noctx'), /row-level security/i, 'no context: cannot write');
+  await assert.rejects(insert('A', '', 'h_empty'), /row-level security/i, 'empty context: cannot write');
+  await assert.rejects(insert('B', 'A', 'h_cross'), /row-level security/i, 'gym A cannot write a declaration for gym B');
+  const crossUpd = await db.tx((tx) => tx.run(`UPDATE health_declarations SET details = 'tampered' WHERE org_id = 'B'`), { orgId: 'A' });
+  assert.equal(crossUpd.changes, 0, 'gym A cannot alter gym B\'s');
+  const crossDel = await db.tx((tx) => tx.run(`DELETE FROM health_declarations WHERE org_id = 'B'`), { orgId: 'A' });
+  assert.equal(crossDel.changes, 0, 'gym A cannot delete gym B\'s');
+  const noCtxDel = await db.run('DELETE FROM health_declarations');
+  assert.equal(noCtxDel.changes, 0, 'a delete with no context removes nothing');
+  await assert.rejects(
+    db.tx((tx) => tx.run(`UPDATE health_declarations SET org_id = 'B' WHERE id = 'h_A'`), { orgId: 'A' }),
+    /row-level security/i, 'a declaration cannot be moved to another gym');
+  assert.equal(await count('B'), 1);
+  assert.equal((await db.tx((tx) => tx.q1(`SELECT details FROM health_declarations WHERE id = 'h_B'`), { orgId: 'B' })).details, 'secret B', 'gym B\'s row unchanged');
+
+  // And the real routes run on this database too, with legitimate access intact.
   const w = await world(t, { dbOverride: db });
   const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
   assert.equal((await w.call('GET', '/manager/members', { token: owner('B') })).body.total, 1, 'gym B sees only its own seeded member');
+  const mid = reg.body.memberId;
+  const desk = await w.call('POST', `/manager/members/${mid}/health`, { token: owner('A'), body: declaration() });
+  assert.equal(desk.status, 201, JSON.stringify(desk.body));
+  assert.equal(desk.body.health.recordedBy, 'Owner A');
+  const read = await w.call('GET', `/manager/members/${mid}/health`, { token: owner('A') });
+  assert.equal(read.status, 200);
+  assert.equal(read.body.current.status, 'CURRENT', 'the gym reads its own declaration through the portal');
+  assert.equal((await w.call('GET', `/manager/members/${mid}/health`, { token: owner('B') })).status, 404, 'another gym cannot');
+  assert.equal((await w.call('GET', '/manager/members?waiver=missing', { token: owner('A') })).body.members.some((m) => m.id === mid), false);
+
+  // The member's own app, export and account deletion -- each runs inside the gym's context.
+  const uid = (await db.q1('SELECT user_id FROM clients WHERE id = ?', [mid])).user_id;
+  const email = (await db.q1('SELECT email FROM users WHERE id = ?', [uid])).email;
+  const member = tokenFor({ sub: uid, role: 'CLIENT', org: 'A' });
+  assert.equal((await w.call('PUT', '/manager/settings', { token: owner('A'), body: { healthFormInApp: true } })).status, 200);
+  const mine = await w.call('GET', '/me/health-declaration', { token: member });
+  assert.equal(mine.body.current.status, 'CURRENT', JSON.stringify(mine.body));
+  assert.equal((await w.call('POST', '/me/health-declaration', { token: member, body: declaration() })).status, 201);
+  const exp = await w.call('GET', '/me/export', { token: member });
+  assert.equal(exp.status, 200);
+  const exported = Buffer.isBuffer(exp.body) ? JSON.parse(exp.body.toString('utf8')) : exp.body;
+  assert.equal(exported.data.health_declarations.length, 2, 'the export includes their declarations');
+  assert.equal(await count('A'), 3);
+
+  // Deletion that cannot remove them fails honestly (audit F1): revoke the
+  // app role's DELETE on the table, as a broken grant would.
+  await admin.query(`REVOKE DELETE ON health_declarations FROM ${role}`);
+  const failed = await w.call('POST', '/me/delete-account', { token: member, body: { confirm: email } });
+  assert.equal(failed.status, 500, JSON.stringify(failed.body));
+  assert.equal((await db.q1('SELECT name, active FROM users WHERE id = ?', [uid])).active, 1, 'not closed');
+  assert.notEqual((await db.q1('SELECT name FROM users WHERE id = ?', [uid])).name, 'Deleted member', 'not anonymised');
+  assert.equal(await count('A'), 3, 'their declarations are still there, and the account says so');
+  await admin.query(`GRANT DELETE ON health_declarations TO ${role}`);
+  const done = await w.call('POST', '/me/delete-account', { token: member, body: { confirm: email } });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(await count('A'), 1, 'both of their declarations are gone; the other member\'s stays');
+  const left = await admin.query(`SELECT COUNT(*)::int AS n FROM health_declarations WHERE client_id = $1`, [mid]);
+  assert.equal(left.rows[0].n, 0, 'checked as the superuser too: nothing left behind');
+  assert.equal((await db.q1('SELECT name FROM users WHERE id = ?', [uid])).name, 'Deleted member');
+
+  // Removing a gym's member (cascade) still removes their declarations.
+  await db.tx(async (tx) => {
+    await tx.run("DELETE FROM member_notes WHERE client_id = 'c_B'");
+    await tx.run("DELETE FROM payment_adjustments WHERE client_id = 'c_B'");
+    await tx.run("DELETE FROM clients WHERE id = 'c_B'");
+  }, { orgId: 'B' });
+  assert.equal(await count('B'), 0, 'ON DELETE CASCADE removes them beneath row-level security');
 });
 
 test('member photo: set and removed at the desk, shared with the member’s own profile photo', async (t) => {
@@ -858,6 +943,7 @@ test('health declaration: taken at the desk, signed in the app, private to the g
   const signed = await w.call('POST', `/manager/members/${id}/health`, { token: owner('A'),
     body: declaration({ answers: { ...allNo(), joints: true }, details: 'Lower back pain when deadlifting' }) });
   assert.equal(signed.status, 201, JSON.stringify(signed.body));
+  assert.equal(signed.body.health.recordedBy, 'Owner A', 'the save names who took it at the desk, as the GET does');
   const detail = await w.call('GET', `/manager/members/${id}`, { token: owner('A') });
   assert.equal(detail.body.health.status, 'CURRENT');
   assert.equal(detail.body.health.flagged, true);

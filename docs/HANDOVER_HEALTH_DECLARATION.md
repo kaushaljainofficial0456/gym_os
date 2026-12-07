@@ -42,7 +42,7 @@ Why it exists: registration collected contact and emergency details but nothing 
 |---|---|
 | `backend/src/services/manager/healthDeclaration.js` | **The single source of truth.** `QUESTIONS` (8, stable ids), `WAIVER_VERSION` (`'v1'`), `VALID_DAYS` (365), `waiverText(gymName)`, `formFor()`, `checkSubmission()` (validation), `recordDeclaration()` (insert), `latestDeclaration()`, `declarationStatus()` (`CURRENT`/`EXPIRED`/`NONE`), `declarationView()` (summary or full). |
 | `backend/src/routes/manager.js` | Desk API. `GET /api/manager/members/:id/health` (needs `members.view`) and `POST /api/manager/members/:id/health` (needs `members.edit`; source `DESK`; audited without answers). `GET /members/:id` now returns `health` (summary). `loadGym()` computes each member's `waiver` status; `GET /members` supports `?waiver=missing` and returns `counts.NO_WAIVER`; `GET /dashboard` returns `membership.noWaiver`. `gymSettings()` returns `healthFormInApp`; `PUT /settings` (owner only) accepts `healthFormInApp` and/or `activationPolicy`. Helper `needsWaiver(m)`. |
-| `backend/src/routes/me.js` | Member API. `GET /api/me/health-declaration` returns `{ required:false }` for independent members or when the gym has not turned it on, else `{ required:true, gym, form, current }`. `POST /api/me/health-declaration` (source `MEMBER`, rate-limited 10/min). Writes run in `db.tx(..., { orgId })` so RLS applies. `health_declarations` added to `EXPORT_CLIENT_TABLES` (data export) and `CLIENT_DATA_TABLES` (account deletion). |
+| `backend/src/routes/me.js` | Member API. `GET /api/me/health-declaration` returns `{ required:false }` for independent members or when the gym has not turned it on, else `{ required:true, gym, form, current }`. `POST /api/me/health-declaration` (source `MEMBER`, rate-limited 10/min). Writes run in `db.tx(..., { orgId })` so RLS applies. Data export and account deletion read and delete `health_declarations` inside the gym's context (`db.tx(..., { orgId })`), because its RLS policy is strict. Deletion removes them **first**, all or nothing; if that or any later personal-data step fails, it returns 500 before the account is closed, and a retry finishes it (audit F1). |
 | `backend/scripts/lib/managerPortalSchema.js` | Adds column `gym_settings.health_form_in_app INTEGER NOT NULL DEFAULT 0` (applied by `init-db` and by tests). |
 | `backend/test/managerPortal.test.js` | Two new tests (see §7). The test harness now also mounts `/api/me`. |
 
@@ -50,7 +50,7 @@ Why it exists: registration collected contact and emergency details but nothing 
 | File | What it does |
 |---|---|
 | `database/schema.sql` | `CREATE TABLE IF NOT EXISTS health_declarations` + index `idx_health_decl_client`. |
-| `database/rls.sql` | `ENABLE`/`FORCE ROW LEVEL SECURITY` on `health_declarations`; added to the `tenant_isolation` policy loop with the other portal tables. |
+| `database/rls.sql` | `ENABLE`/`FORCE ROW LEVEL SECURITY` on `health_declarations`, with its own **strict** `tenant_isolation` policy (`org_id = NULLIF(current_setting('app.org_id', true), '')`): no gym context means no rows, unlike the other portal tables' fail-open policy (audit F2). |
 
 ### Frontend
 | File | What it does |
@@ -130,7 +130,7 @@ Dashboard → Needs attention → **"N training without a health form"** → Mem
 - **Authentication:** the desk routes sit behind the portal's `requireAuth` → portal access (owner or active manager at this gym, re-read each request) → `can(permission)`. The member routes use `requireAuth` + `orgScope`, and the client is found by `user_id`.
 - **Authorization:** reading answers needs `members.view` (the desk must know who to watch on the floor). Recording at the desk needs `members.edit`. The settings toggle is owner only. Staff cannot sign "as" a member remotely; the desk form is for the member to fill in on the gym's device. This is a process expectation shown in the UI, not something the code can enforce.
 - **Tenant isolation:** the gym is always `req.user.org`, never from the URL or body. Every query filters `org_id = ?`. Member lookups go through `getMember(q, orgId, id)`. Tests prove gym B gets 404 for gym A's member (read and write).
-- **RLS:** `health_declarations` has `ENABLE` + `FORCE ROW LEVEL SECURITY` and the same `tenant_isolation` policy as the other portal tables. Desk reads use `scoped()`, and writes and member routes use `db.tx(fn, { orgId })`, so `app.org_id` is set on PostgreSQL.
+- **RLS:** `health_declarations` has `ENABLE` + `FORCE ROW LEVEL SECURITY` and a **strict** policy: a query without the gym's context sees and writes nothing. Desk reads use `scoped()`; writes, member routes, export and deletion use `db.tx(fn, { orgId })`. **Any new code that touches this table must set the org context, or it will silently see zero rows on PostgreSQL.**
 - **Sensitive data:** health answers and details are **never** written to `gym_audit_logs`. The audit row stores only `{ source, flagged, waiverVersion }`, and a test asserts this. Answers are not in the member list or dashboard payloads, only in the per-member health endpoint and the member's own endpoint.
 - **Export/deletion:** included in the member's data export; deleted on account deletion.
 - **Rate limits:** member POST 10/min per user; desk POST uses the portal's `writeLimit` (60/min).
@@ -163,7 +163,7 @@ Manually verified in the browser (local throwaway DB, dark mode):
 - "Later" works.
 
 **Gaps:**
-- The PostgreSQL RLS test is skipped without `TEST_DATABASE_URL`. RLS for this table has **not** been exercised on a real Postgres database.
+- The PostgreSQL RLS test is skipped without `TEST_DATABASE_URL`. It has since been run on PostgreSQL 16 as a restricted (NOBYPASSRLS) role, and CI now runs it: see `docs/AUDIT_HEALTH_DECLARATION_2026-12-07.md` §0.
 - There are no frontend unit tests for the new components.
 - Light mode and phone width were not re-checked for the new screens specifically; they use existing styles.
 
@@ -188,7 +188,7 @@ Manually verified in the browser (local throwaway DB, dark mode):
 ## 10. Exact next steps (in priority order)
 
 1. **Get approval, then migrate production.** With the owner's go-ahead, run `npm run db:check` against Vercel's Production `DATABASE_URL`, then `npm run db:init` (additive, no `--force`), then `npm run db:check` again until it says OK. Do not paste the secret into chat or commit it.
-2. **Run the PostgreSQL tests** with `TEST_DATABASE_URL` pointing at a disposable Postgres database (`node --test test/managerPortal.test.js`) to exercise RLS. Consider adding `health_declarations` to the RLS test's table checks.
+2. **PostgreSQL tests:** done; see the audit doc §0 (RLS test as a restricted role, covers `health_declarations`; CI step added). Re-run with `TEST_DATABASE_URL` after any change to this table or its policy.
 3. **Lawyer review of the waiver text.** If it changes, edit `waiverText()` and bump `WAIVER_VERSION`.
 4. **Merge `feat/manager-portal` into `main`** only after steps 1–3, and with the owner's approval, because `main` deploys to production. Then redeploy on Vercel and smoke-test: profile → Fill in at the desk; Settings toggle; member app gate.
 5. Nice to have, in order: frontend tests for `HealthDeclarationForm`; WhatsApp/email reminder for missing or expiring forms; printable PDF of a signed declaration; per-gym waiver wording (would need a stored, versioned text per gym).

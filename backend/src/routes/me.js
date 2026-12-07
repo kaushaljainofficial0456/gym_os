@@ -111,7 +111,7 @@ export default function meRoutes(db) {
   const EXPORT_CLIENT_TABLES = ['client_profiles', 'goals', 'weight_logs', 'measurements', 'progress_photos',
     'meal_logs', 'water_logs', 'sleep_logs', 'supplements', 'workouts', 'workout_logs', 'exercise_set_logs',
     'cardio_sessions', 'personal_records', 'attendance', 'custom_metrics', 'metric_entries', 'payments',
-    'subscriptions', 'messages', 'health_declarations'];
+    'subscriptions', 'messages'];
   const EXPORT_USER_TABLES = ['health_provider_connections', 'health_daily_summaries', 'health_canonical_workouts',
     'notification_preferences'];
   const SECRET_KEY = /(password|token|secret|hash|api_?key|credential|refresh|cookie|otp|oauth)/i;
@@ -128,6 +128,11 @@ export default function meRoutes(db) {
     const data = {};
     if (client) {
       for (const t of EXPORT_CLIENT_TABLES) { const rows = await rowsOf(t, 'client_id', client.id); if (rows) data[t] = rows; }
+      // Health declarations are visible only inside their gym's context
+      // (strict row-level security), so they are read there.
+      const health = await db.tx((tx) => tx.q('SELECT * FROM health_declarations WHERE client_id = ?', [client.id]),
+        { orgId: client.org_id }).catch(() => null);
+      if (health) data.health_declarations = health.map(scrubRow);
     }
     for (const t of EXPORT_USER_TABLES) { const rows = await rowsOf(t, 'user_id', req.user.sub); if (rows) data[t] = rows; }
     data.tournaments = await db.q(
@@ -206,10 +211,14 @@ export default function meRoutes(db) {
     'nutrition_balance_prompts', 'community_comments', 'community_reactions', 'community_event_comments',
     'community_event_reactions', 'community_workout_shares', 'community_members', 'community_memberships',
     'community_invites', 'shared_meals', 'shared_workouts', 'messages', 'access_member_mappings', 'alerts',
-    'client_workout_schedule', 'client_workouts', 'health_declarations'];
+    'client_workout_schedule', 'client_workouts'];
   const USER_DATA_TABLES = ['health_records', 'health_energy_intervals', 'health_reconciliation_log',
     'health_canonical_workouts', 'health_daily_summaries', 'health_provider_connections', 'notifications',
     'notification_preferences', 'account_tokens'];
+  // "This deployment does not have that table/column" -- PostgreSQL 42P01 /
+  // 42703, SQLite's message. Nothing else counts as harmless.
+  const isMissingTable = (e) => e?.code === '42P01' || e?.code === '42703'
+    || /no such (table|column)/i.test(String(e?.message || ''));
   const deleteLimit = rateLimit({ windowMs: 60 * 60_000, max: 5, keyFn: (req) => req.user?.sub || 'anon' });
   r.post('/delete-account', deleteLimit, async (req, res) => {
     if (req.demoSession || req.user.demo) return res.status(403).json({ error: 'Demo accounts cannot be deleted.' });
@@ -226,40 +235,77 @@ export default function meRoutes(db) {
     if (!typed || typed !== String(user.email).toLowerCase()) {
       return res.status(422).json({ error: 'Type your account email exactly to confirm.' });
     }
-    const client = await db.q1('SELECT id FROM clients WHERE user_id = ?', [user.id]);
+    const client = await db.q1('SELECT id, org_id FROM clients WHERE user_id = ?', [user.id]);
+    const failed = () => res.status(500).json({
+      error: 'Your account could not be deleted. Nothing was closed: you can still sign in. Please try again, or contact support.',
+    });
+    // Health declarations first, and all or nothing: they hold the member's
+    // medical answers and signed name, so a deletion that reports success
+    // with one left behind would be a privacy breach. Inside the gym's own
+    // context (row-level security hides them without it), and counted again
+    // before commit. If this fails, nothing else has been touched yet: the
+    // account is exactly as it was, and the member is told so.
+    if (client) {
+      try {
+        await db.tx(async (tx) => {
+          await tx.run('DELETE FROM health_declarations WHERE client_id = ?', [client.id]);
+          const left = await tx.q1('SELECT COUNT(*) AS n FROM health_declarations WHERE client_id = ?', [client.id]);
+          if (Number(left?.n) > 0) throw new Error('health declarations were not removed');
+        }, { orgId: client.org_id });
+      } catch (e) {
+        if (!isMissingTable(e)) { console.error('[delete-account] health declarations', e?.message); return failed(); }
+      }
+    }
     const photos = client
       ? await db.q('SELECT storage_key FROM progress_photos WHERE client_id = ?', [client.id]).catch(() => [])
       : [];
-    // Each table on its own savepoint-free statement: a table this
-    // deployment does not have is skipped, never a reason to stop halfway
-    // through someone's deletion.
-    const wipe = async (sql, params) => { try { await db.run(sql, params); } catch { /* table absent */ } };
-    if (client) {
-      await wipe('DELETE FROM progress_photos WHERE client_id = ?', [client.id]);
-      // Posts the member authored, and anything hanging off them.
-      await wipe('DELETE FROM community_event_comments WHERE event_id IN (SELECT id FROM community_events WHERE client_id = ?)', [client.id]);
-      await wipe('DELETE FROM community_event_reactions WHERE event_id IN (SELECT id FROM community_events WHERE client_id = ?)', [client.id]);
-      for (const t of CLIENT_DATA_TABLES) await wipe(`DELETE FROM ${t} WHERE client_id = ?`, [client.id]);
-      await wipe('DELETE FROM community_events WHERE client_id = ?', [client.id]);
-      await wipe("DELETE FROM workouts WHERE client_id = ? AND status <> 'completed'", [client.id]);
-      await wipe('UPDATE workouts SET name = ?, progress_json = NULL WHERE client_id = ?', ['Workout', client.id]);
-      await wipe('DELETE FROM client_profiles WHERE client_id = ?', [client.id]);
-      await wipe(
-        `UPDATE clients SET status = 'INACTIVE', start_weight = NULL, current_weight = NULL, target_weight = NULL,
-                goal_date = NULL, height_cm = NULL, age = NULL, sex = NULL WHERE id = ?`, [client.id]);
+    // Each table on its own statement. A table (or column) this deployment
+    // does not have is skipped; any other failure stops the deletion BEFORE
+    // the account is anonymised and closed, and the member is told it did
+    // not happen. They can still sign in and try again: every step below
+    // is safe to repeat.
+    const wipe = async (sql, params) => {
+      try { await db.run(sql, params); } catch (e) { if (!isMissingTable(e)) throw e; }
+    };
+    try {
+      if (client) {
+        await wipe('DELETE FROM progress_photos WHERE client_id = ?', [client.id]);
+        // Posts the member authored, and anything hanging off them.
+        await wipe('DELETE FROM community_event_comments WHERE event_id IN (SELECT id FROM community_events WHERE client_id = ?)', [client.id]);
+        await wipe('DELETE FROM community_event_reactions WHERE event_id IN (SELECT id FROM community_events WHERE client_id = ?)', [client.id]);
+        for (const t of CLIENT_DATA_TABLES) await wipe(`DELETE FROM ${t} WHERE client_id = ?`, [client.id]);
+        await wipe('DELETE FROM community_events WHERE client_id = ?', [client.id]);
+        await wipe("DELETE FROM workouts WHERE client_id = ? AND status <> 'completed'", [client.id]);
+        await wipe('UPDATE workouts SET name = ?, progress_json = NULL WHERE client_id = ?', ['Workout', client.id]);
+        await wipe('DELETE FROM client_profiles WHERE client_id = ?', [client.id]);
+        await wipe(
+          `UPDATE clients SET status = 'INACTIVE', start_weight = NULL, current_weight = NULL, target_weight = NULL,
+                  goal_date = NULL, height_cm = NULL, age = NULL, sex = NULL WHERE id = ?`, [client.id]);
+      }
+      for (const t of USER_DATA_TABLES) await wipe(`DELETE FROM ${t} WHERE user_id = ?`, [user.id]);
+      // Past leaderboards keep their shape, not the person: the place stays,
+      // the name and body weight go. Hosting ends with the account.
+      await wipe(`UPDATE tournament_entrants SET name = 'Deleted member', gym_label = NULL, body_weight = NULL, gender = NULL WHERE user_id = ?`, [user.id]);
+      await wipe(`DELETE FROM tournament_hosts WHERE user_id = ? AND role <> 'prime'`, [user.id]);
+    } catch (e) {
+      console.error('[delete-account] personal data', e?.message);
+      return failed();
     }
-    for (const t of USER_DATA_TABLES) await wipe(`DELETE FROM ${t} WHERE user_id = ?`, [user.id]);
     const unusable = await hashPassword(crypto.randomUUID() + crypto.randomUUID());
     await db.run(
       `UPDATE users SET name = 'Deleted member', email = ?, phone = NULL, avatar = NULL, password_hash = ?,
               active = 0, email_verified = 0 WHERE id = ?`,
       [`deleted-${user.id}@deleted.invalid`, unusable, user.id]);
-    await wipe('UPDATE users SET google_id = NULL WHERE id = ?', [user.id]);
-    // Past leaderboards keep their shape, not the person: the place stays,
-    // the name and body weight go. Hosting ends with the account.
-    await wipe(`UPDATE tournament_entrants SET name = 'Deleted member', gym_label = NULL, body_weight = NULL, gender = NULL WHERE user_id = ?`, [user.id]);
-    await wipe(`DELETE FROM tournament_hosts WHERE user_id = ? AND role <> 'prime'`, [user.id]);
-    await wipe('UPDATE users SET username = NULL, findable = 0 WHERE id = ?', [user.id]);
+    try {
+      await wipe('UPDATE users SET google_id = NULL WHERE id = ?', [user.id]);
+      await wipe('UPDATE users SET username = NULL, findable = 0 WHERE id = ?', [user.id]);
+    } catch (e) {
+      // The account is already closed and renamed; say so rather than "ok".
+      console.error('[delete-account] sign-in links', e?.message);
+      invalidateUserActive(user.id);
+      clearAuthCookie(res);
+      return res.status(500).json({ error: 'Your account was closed, but one last step failed. Contact support and we will finish it.' });
+    }
     // Stored photo files go after the rows: a storage hiccup must not
     // leave the account half-deleted, and the rows no longer point at them.
     const { deleteObject } = await import('../storage.js');

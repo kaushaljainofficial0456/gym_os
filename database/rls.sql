@@ -798,7 +798,7 @@ ALTER TABLE health_declarations FORCE ROW LEVEL SECURITY;
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['payment_adjustments','gym_audit_logs','account_invites','member_notes','gym_leads','health_declarations'] LOOP
+  FOREACH t IN ARRAY ARRAY['payment_adjustments','gym_audit_logs','account_invites','member_notes','gym_leads'] LOOP
     EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
     EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (
       NULLIF(current_setting(''app.org_id'', true), '''') IS NULL
@@ -808,4 +808,20 @@ BEGIN
       OR org_id = current_setting(''app.org_id'', true)
     )', t);
   END LOOP;
+END $$;
+
+-- Health declarations hold medical answers, so their policy is STRICT:
+-- with no gym context (unset, empty or another gym) a query sees and
+-- writes nothing -- unlike the tables above, a missing context is never
+-- "everything". Every reader sets it: the portal through scoped()/write(),
+-- the member app, export and account deletion through db.tx(fn, { orgId }).
+-- Deleting a gym or a member still removes them (ON DELETE CASCADE runs
+-- beneath row-level security).
+-- One DO block, one statement: there is no moment without a policy.
+DO $$
+BEGIN
+  DROP POLICY IF EXISTS tenant_isolation ON health_declarations;
+  CREATE POLICY tenant_isolation ON health_declarations
+    USING (org_id = NULLIF(current_setting('app.org_id', true), ''))
+    WITH CHECK (org_id = NULLIF(current_setting('app.org_id', true), ''));
 END $$;
