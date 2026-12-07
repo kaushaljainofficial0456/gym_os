@@ -45,6 +45,7 @@ import { submitFeedback } from '../services/intelligence/foodFeedback.js';
 import { listActiveAnnouncements } from '../services/platform/announcements.js';
 import { mifflinStJeorBmr } from '../services/intelligence/restingEnergy.js';
 import { isIndependentOrg } from '../services/orgKind.js';
+import { formFor, checkSubmission, recordDeclaration, latestDeclaration, declarationView } from '../services/manager/healthDeclaration.js';
 import {
   BALANCE_CONFIG, calculateFlexibleCaloriePlan, getBaseTargets, getActivePlan,
   baseTargetChanged, checkSurplusPrompt, reconcileActivePlan, applyFlexibleCaloriePlan,
@@ -110,7 +111,7 @@ export default function meRoutes(db) {
   const EXPORT_CLIENT_TABLES = ['client_profiles', 'goals', 'weight_logs', 'measurements', 'progress_photos',
     'meal_logs', 'water_logs', 'sleep_logs', 'supplements', 'workouts', 'workout_logs', 'exercise_set_logs',
     'cardio_sessions', 'personal_records', 'attendance', 'custom_metrics', 'metric_entries', 'payments',
-    'subscriptions', 'messages'];
+    'subscriptions', 'messages', 'health_declarations'];
   const EXPORT_USER_TABLES = ['health_provider_connections', 'health_daily_summaries', 'health_canonical_workouts',
     'notification_preferences'];
   const SECRET_KEY = /(password|token|secret|hash|api_?key|credential|refresh|cookie|otp|oauth)/i;
@@ -143,6 +144,42 @@ export default function meRoutes(db) {
     });
   });
 
+  // ---------------- health declaration and waiver ----------------
+  // Members of a real gym sign it here, in their own app; the desk can also
+  // take it on the gym's device (routes/manager.js). Rules, questions and the
+  // waiver text: services/manager/healthDeclaration.js. Independent members
+  // have no gym to sign a waiver with, so it is never asked of them.
+  const healthLimit = rateLimit({ windowMs: 60_000, max: 10, keyFn: (req) => req.user?.sub || 'anon' });
+  r.get('/health-declaration', async (req, res) => {
+    const c = await getClient(req, res); if (!c) return;
+    if (await isIndependentOrg(db, c.org_id)) return res.json({ required: false });
+    // Only gyms that turned it on ask in the app (Settings in the portal).
+    const setting = await db.q1('SELECT health_form_in_app FROM gym_settings WHERE org_id = ?', [c.org_id]).catch(() => null);
+    if (!Number(setting?.health_form_in_app)) return res.json({ required: false });
+    const out = await db.tx(async (tx) => {
+      const [latest, org] = await Promise.all([
+        latestDeclaration(tx, c.org_id, c.id),
+        tx.q1('SELECT name FROM organizations WHERE id = ?', [c.org_id]),
+      ]);
+      return { gym: org?.name || null, form: formFor(org?.name), current: declarationView(latest, { full: true }) };
+    }, { orgId: c.org_id });
+    res.json({ required: true, ...out });
+  });
+  r.post('/health-declaration', healthLimit, async (req, res) => {
+    const c = await getClient(req, res); if (!c) return;
+    if (await isIndependentOrg(db, c.org_id)) return res.status(400).json({ error: 'There is no gym to sign a waiver with.' });
+    const checked = checkSubmission(req.body);
+    if (checked.error) return res.status(400).json({ error: checked.error });
+    const row = await db.tx(async (tx) => {
+      const org = await tx.q1('SELECT name FROM organizations WHERE id = ?', [c.org_id]);
+      return recordDeclaration(tx, {
+        id: id('hdec'), now: now(), orgId: c.org_id, clientId: c.id, gymName: org?.name,
+        value: checked.value, source: 'MEMBER', recordedBy: null, ip: req.ip,
+      });
+    }, { orgId: c.org_id });
+    res.status(201).json({ ok: true, health: declarationView(row) });
+  });
+
   // ---------------- delete my account ----------------
   // In the app, not by email: app stores require it for any app that lets
   // people sign up, and the privacy laws we sell under give the right.
@@ -169,7 +206,7 @@ export default function meRoutes(db) {
     'nutrition_balance_prompts', 'community_comments', 'community_reactions', 'community_event_comments',
     'community_event_reactions', 'community_workout_shares', 'community_members', 'community_memberships',
     'community_invites', 'shared_meals', 'shared_workouts', 'messages', 'access_member_mappings', 'alerts',
-    'client_workout_schedule', 'client_workouts'];
+    'client_workout_schedule', 'client_workouts', 'health_declarations'];
   const USER_DATA_TABLES = ['health_records', 'health_energy_intervals', 'health_reconciliation_log',
     'health_canonical_workouts', 'health_daily_summaries', 'health_provider_connections', 'notifications',
     'notification_preferences', 'account_tokens'];

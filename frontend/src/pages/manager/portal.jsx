@@ -168,7 +168,7 @@ export function Forbidden({ what = 'this section' }) {
 /* ── audit actions, in words ── */
 const ACTION_LABEL = {
   'member.registered': 'registered', 'member.updated': 'updated the details of', 'member.deactivated': 'deactivated',
-  'member.reactivated': 'reactivated', 'member.checked_in': 'checked in', 'lead.created': 'added an enquiry', 'lead.updated': 'updated an enquiry', 'lead.contacted': 'contacted an enquiry', 'lead.trial': 'booked a trial for an enquiry', 'lead.lost': 'closed an enquiry as lost', 'lead.new': 'reopened an enquiry', 'member.photo_updated': 'updated the photo of', 'member.photo_removed': 'removed the photo of', 'member.invite_sent': 'sent an account invite to', 'account.claimed': 'set up the account of',
+  'member.reactivated': 'reactivated', 'member.checked_in': 'checked in', 'lead.created': 'added an enquiry', 'lead.updated': 'updated an enquiry', 'lead.contacted': 'contacted an enquiry', 'lead.trial': 'booked a trial for an enquiry', 'lead.lost': 'closed an enquiry as lost', 'lead.new': 'reopened an enquiry', 'member.photo_updated': 'updated the photo of', 'member.photo_removed': 'removed the photo of', 'member.invite_sent': 'sent an account invite to', 'member.health_declared': 'took the health declaration of', 'account.claimed': 'set up the account of',
   'membership.new': 'sold a new membership to', 'membership.renewal': 'renewed the membership of',
   'membership.upgrade': 'upgraded the plan of', 'membership.downgrade': 'downgraded the plan of',
   'membership.extended': 'extended the membership of', 'membership.frozen': 'froze the membership of',

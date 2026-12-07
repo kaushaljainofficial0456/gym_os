@@ -10,6 +10,7 @@ import CoachBriefDrawer from '../../components/CoachBriefDrawer.jsx';
 import OnboardingWizard from '../../components/OnboardingWizard.jsx';
 import FeaturePopup from '../../components/FeaturePopup.jsx';
 import SharedInboxGate from '../../components/share/SharedInboxGate.jsx';
+import HealthDeclarationGate from '../../components/HealthDeclarationGate.jsx';
 import { prefetchBody } from '../../components/anatomy/prefetchBody.js';
 import AppTour, { isTourDone } from '../../components/AppTour.jsx';
 import Icon from '../../components/Icon.jsx';
@@ -187,7 +188,8 @@ export default function ClientLayout() {
   // owns the screen: a brand-new member otherwise got the "Home" popup
   // stacked on top of the welcome wizard, burying it on the first screen.
   const [shareShowing, setShareShowing] = useState(false);
-  const showFeaturePopup = featurePopup && clientData && !showOnboarding && !tourActive && !shareShowing;
+  const [healthShowing, setHealthShowing] = useState(false);
+  const showFeaturePopup = featurePopup && clientData && !showOnboarding && !tourActive && !shareShowing && !healthShowing;
 
   // ClientLayout persists across client-page navigation (Outlet swaps only
   // the page below it), so /tracking/me/home is fetched once here and handed
@@ -437,7 +439,12 @@ export default function ClientLayout() {
 
       {/* ── SHARED WITH YOU: a workout or meal someone sent in the app.
           Waits until nothing else owns the screen. ── */}
-      <SharedInboxGate ready={!!clientData && !showOnboarding && !tourActive && !showLock && !showFeaturePopup} onShowing={setShareShowing} />
+      <SharedInboxGate ready={!!clientData && !showOnboarding && !tourActive && !showLock && !showFeaturePopup && !healthShowing} onShowing={setShareShowing} />
+
+      {/* ── HEALTH DECLARATION AND WAIVER: only when the member's gym asks
+          for it in the app, and only when nothing else owns the screen. ── */}
+      <HealthDeclarationGate ready={!!clientData && !showOnboarding && !tourActive && !showLock && !showFeaturePopup && !shareShowing}
+        defaultName={user?.name || ''} onShowing={setHealthShowing} />
 
       {/* ── NOTIFICATION PERMISSION PROMPT ── */}
       <NotificationPermissionPrompt />

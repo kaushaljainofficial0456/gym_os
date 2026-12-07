@@ -48,6 +48,9 @@ import {
 import { audit } from '../services/manager/audit.js';
 import { issueInvite, sendInviteEmail, unusablePasswordHash, previewInvite, acceptInvite } from '../services/manager/invites.js';
 import { renderMembershipReceiptPdf } from '../services/manager/receiptPdf.js';
+import {
+  WAIVER_VERSION, formFor, checkSubmission, recordDeclaration, latestDeclaration, declarationStatus, declarationView,
+} from '../services/manager/healthDeclaration.js';
 
 const isUniqueViolation = (e) => e?.code === '23505' || /UNIQUE constraint|duplicate key/i.test(String(e?.message || ''));
 const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -142,7 +145,10 @@ export default function managerRoutes(db) {
   async function gymSettings(q, orgId) {
     const row = await q.q1('SELECT membership_activation FROM gym_settings WHERE org_id = ?', [orgId]).catch(() => null);
     const policy = ACTIVATION_POLICIES.includes(row?.membership_activation) ? row.membership_activation : 'ON_CREATE';
-    return { activationPolicy: policy };
+    // Read on its own: on a database not yet migrated the column is missing,
+    // and that must not reset the activation policy above to its default.
+    const health = await q.q1('SELECT health_form_in_app FROM gym_settings WHERE org_id = ?', [orgId]).catch(() => null);
+    return { activationPolicy: policy, healthFormInApp: !!Number(health?.health_form_in_app) };
   }
 
   /** The member row for this gym, or null. The ONE way any member route
@@ -167,7 +173,7 @@ export default function managerRoutes(db) {
    *  can never disagree about who is active or what is owed. */
   async function loadGym(q, req) {
     const orgId = req.orgId;
-    const [members, subs, pays, adjs] = await Promise.all([
+    const [members, subs, pays, adjs, signed] = await Promise.all([
       q.q(`SELECT c.id, c.user_id, c.created_at, c.sex, c.registered_by, u.name, u.email, u.phone, u.active AS user_active
              FROM clients c JOIN users u ON u.id = c.user_id WHERE c.org_id = ?`, [orgId]),
       q.q('SELECT * FROM subscriptions WHERE org_id = ?', [orgId]),
@@ -175,7 +181,10 @@ export default function managerRoutes(db) {
             WHERE org_id = ? AND status = 'paid' AND subscription_id IS NOT NULL GROUP BY subscription_id`, [orgId]),
       q.q(`SELECT subscription_id, SUM(amount) AS s FROM payment_adjustments
             WHERE org_id = ? AND subscription_id IS NOT NULL GROUP BY subscription_id`, [orgId]),
+      q.q(`SELECT client_id, MAX(created_at) AS at FROM health_declarations
+            WHERE org_id = ? AND waiver_version = ? GROUP BY client_id`, [orgId, WAIVER_VERSION]),
     ]);
+    const signedAt = new Map(signed.map((s) => [s.client_id, s.at]));
     const paid = new Map();
     for (const p of pays) paid.set(p.subscription_id, (paid.get(p.subscription_id) || 0) + toPaise(n(p.s)));
     for (const a of adjs) paid.set(a.subscription_id, (paid.get(a.subscription_id) || 0) + toPaise(n(a.s)));
@@ -198,6 +207,7 @@ export default function managerRoutes(db) {
         registeredAt: m.created_at, active, current, outstanding: toRupees(outstanding),
         status: memberStatus({ active, current }),
         memberships: views,
+        waiver: declarationStatus(signedAt.has(m.id) ? { waiver_version: WAIVER_VERSION, created_at: signedAt.get(m.id) } : null),
       };
     });
     return { rows, allViews, today: t };
@@ -210,7 +220,10 @@ export default function managerRoutes(db) {
     startDate: m.current?.startDate || null, endDate: m.current?.endDate || null,
     paymentState: m.current?.paymentState || null,
     membershipStatus: m.current?.status || null,
+    waiver: m.waiver,
   });
+  /** Training now, so they should have a current health declaration. */
+  const needsWaiver = (m) => m.active && (m.status === 'ACTIVE' || m.status === 'EXPIRING') && m.waiver !== 'CURRENT';
 
   /* ───────────────────────── session ───────────────────────── */
   r.get('/session', async (req, res) => {
@@ -327,6 +340,7 @@ export default function managerRoutes(db) {
     if (qs.plan) out = out.filter((m) => m.current?.planId === qs.plan);
     if (qs.payment) out = out.filter((m) => m.current?.paymentState === qs.payment);
     if (qs.owes === '1') out = out.filter((m) => m.active && m.outstanding > 0);
+    if (qs.waiver === 'missing') out = out.filter(needsWaiver);
     if (isDayKey(qs.from)) out = out.filter((m) => String(m.registeredAt || '').slice(0, 10) >= qs.from);
     if (isDayKey(qs.to)) out = out.filter((m) => String(m.registeredAt || '').slice(0, 10) <= qs.to);
     const dir = qs.dir === 'asc' ? 1 : -1;
@@ -357,6 +371,7 @@ export default function managerRoutes(db) {
       PENDING_PAYMENT: rows.filter((m) => m.status === 'PENDING_PAYMENT').length,
       PAUSED: rows.filter((m) => m.status === 'PAUSED').length,
       OWES: rows.filter((m) => m.active && m.outstanding > 0).length,
+      NO_WAIVER: rows.filter(needsWaiver).length,
     };
     res.json({
       members: out.slice((page - 1) * pageSize, page * pageSize).map(memberRowOut),
@@ -552,7 +567,7 @@ export default function managerRoutes(db) {
       const m = await getMember(q, req.orgId, req.params.id);
       if (!m) return null;
       const t = today(req);
-      const [subs, payments, adjustments, notes, activity, invite, attendance, workouts, meals, regBy] = await Promise.all([
+      const [subs, payments, adjustments, notes, activity, invite, attendance, workouts, meals, regBy, health] = await Promise.all([
         q.q('SELECT * FROM subscriptions WHERE org_id = ? AND client_id = ? ORDER BY start_date DESC, id DESC', [req.orgId, m.id]),
         q.q(`SELECT p.*, i.invoice_number, o.provider, ru.name AS recorded_by_name
                FROM payments p
@@ -571,6 +586,7 @@ export default function managerRoutes(db) {
         q.q1(`SELECT COUNT(DISTINCT date) AS days, MAX(date) AS last FROM workout_logs WHERE client_id = ? AND date >= ?`, [m.id, shiftDayKey(t, -30)]),
         q.q1(`SELECT COUNT(DISTINCT date) AS days, MAX(date) AS last FROM meal_logs WHERE client_id = ? AND eaten = 1 AND date >= ?`, [m.id, shiftDayKey(t, -7)]),
         m.registered_by ? q.q1('SELECT name FROM users WHERE id = ?', [m.registered_by]) : null,
+        latestDeclaration(q, req.orgId, m.id),
       ]);
       const paidBy = new Map();
       for (const p of payments) if (p.status === 'paid' && p.subscription_id) paidBy.set(p.subscription_id, (paidBy.get(p.subscription_id) || 0) + toPaise(p.amount));
@@ -614,6 +630,7 @@ export default function managerRoutes(db) {
         attendance: req.portal.permissions.includes('attendance.view') ? attendance.filter((a) => Number(a.present) === 1).map((a) => a.date) : null,
         // Activity, not content: how much the member is using Barbell, never
         // what they ate or lifted. That stays between them and their coach.
+        health: declarationView(health),
         engagement: { workoutDays30: Number(workouts?.days || 0), lastWorkout: workouts?.last || null, mealDays7: Number(meals?.days || 0) },
       };
     });
@@ -704,6 +721,50 @@ export default function managerRoutes(db) {
     });
     if (!ok) return res.status(404).json({ error: 'Member not found' });
     res.status(201).json({ ok: true });
+  });
+
+  /* Health declaration and waiver (services/manager/healthDeclaration.js).
+     Reading the answers needs members.view: the desk has to know who to
+     watch on the floor. Recording one at the desk needs members.edit, and is
+     for the member signing on the gym's device in person -- staff must not
+     sign on a member's behalf. The answers never go into the audit log. */
+  const gymName = async (q, orgId) => (await q.q1('SELECT name FROM organizations WHERE id = ?', [orgId]))?.name || '';
+  r.get('/members/:id/health', can('members.view'), async (req, res) => {
+    const out = await scoped(req, async (q) => {
+      const m = await getMember(q, req.orgId, req.params.id);
+      if (!m) return null;
+      const [latest, history, gym] = await Promise.all([
+        latestDeclaration(q, req.orgId, m.id),
+        q.q(`SELECT h.created_at, h.source, h.flagged, u.name AS recorded_by_name FROM health_declarations h
+               LEFT JOIN users u ON u.id = h.recorded_by WHERE h.org_id = ? AND h.client_id = ? ORDER BY h.created_at DESC LIMIT 20`, [req.orgId, m.id]),
+        gymName(q, req.orgId),
+      ]);
+      return {
+        member: { id: m.id, name: m.name },
+        form: formFor(gym),
+        current: declarationView(latest, { full: true }),
+        history: history.map((h) => ({ signedAt: h.created_at, source: h.source, flagged: !!Number(h.flagged), recordedBy: h.recorded_by_name || null })),
+      };
+    });
+    if (!out) return res.status(404).json({ error: 'Member not found' });
+    res.json(out);
+  });
+  r.post('/members/:id/health', writeLimit, can('members.edit'), async (req, res) => {
+    const checked = checkSubmission(req.body);
+    if (checked.error) return res.status(400).json({ error: checked.error });
+    const out = await write(req, async (tx) => {
+      const m = await getMember(tx, req.orgId, req.params.id);
+      if (!m) return null;
+      const row = await recordDeclaration(tx, {
+        id: id('hdec'), now: now(), orgId: req.orgId, clientId: m.id, gymName: await gymName(tx, req.orgId),
+        value: checked.value, source: 'DESK', recordedBy: req.user.sub, ip: req.ip,
+      });
+      await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'member.health_declared', entityType: 'member', entityId: m.id,
+        after: { source: 'DESK', flagged: checked.value.flagged, waiverVersion: row.waiver_version }, ip: req.ip });
+      return row;
+    });
+    if (!out) return res.status(404).json({ error: 'Member not found' });
+    res.status(201).json({ ok: true, health: declarationView(out) });
   });
 
   /* Member photo. Stored where the member's own profile photo lives
@@ -1210,6 +1271,7 @@ export default function managerRoutes(db) {
         newInRange: rows.filter((m) => inRange(m.registeredAt, rg)).length,
         renewalsInRange: allViews.filter((v) => v.kind === 'RENEWAL' && inRange(v.createdAt, rg)).length,
         owing: live.filter((m) => m.outstanding > 0).length,
+        noWaiver: rows.filter(needsWaiver).length,
       };
       // The same-length window just before this one, so each headline number
       // can say whether it went up or down.
@@ -1371,12 +1433,18 @@ export default function managerRoutes(db) {
   r.get('/settings', async (req, res) => {
     res.json(await gymSettings(db, req.orgId));
   });
-  r.put('/settings', writeLimit, ownerOnly, validate(z.object({ activationPolicy: z.enum(ACTIVATION_POLICIES) })), async (req, res) => {
+  r.put('/settings', writeLimit, ownerOnly, validate(z.object({
+    activationPolicy: z.enum(ACTIVATION_POLICIES).optional(),
+    healthFormInApp: z.boolean().optional(),
+  }).refine((b) => b.activationPolicy !== undefined || b.healthFormInApp !== undefined, 'Nothing to change')), async (req, res) => {
     await write(req, async (tx) => {
       const before = await gymSettings(tx, req.orgId);
       const row = await tx.q1('SELECT org_id FROM gym_settings WHERE org_id = ?', [req.orgId]);
-      if (row) await tx.run('UPDATE gym_settings SET membership_activation = ? WHERE org_id = ?', [req.body.activationPolicy, req.orgId]);
-      else await tx.run('INSERT INTO gym_settings (org_id, membership_activation) VALUES (?, ?)', [req.orgId, req.body.activationPolicy]);
+      if (!row) await tx.run('INSERT INTO gym_settings (org_id, membership_activation) VALUES (?, ?)', [req.orgId, req.body.activationPolicy || before.activationPolicy]);
+      else if (req.body.activationPolicy) await tx.run('UPDATE gym_settings SET membership_activation = ? WHERE org_id = ?', [req.body.activationPolicy, req.orgId]);
+      if (req.body.healthFormInApp !== undefined) {
+        await tx.run('UPDATE gym_settings SET health_form_in_app = ? WHERE org_id = ?', [req.body.healthFormInApp ? 1 : 0, req.orgId]);
+      }
       await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'settings.updated', entityType: 'gym', entityId: req.orgId, before, after: req.body, ip: req.ip });
     });
     res.json({ ok: true });
