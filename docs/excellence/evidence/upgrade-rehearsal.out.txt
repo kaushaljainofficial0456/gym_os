@@ -1,0 +1,44 @@
+== 1. production schema: init-db of 929d32e (the code production runs)
+RLS policies applied to PostgreSQL
+Schema applied to PostgreSQL
+seeded demo data with prod code: exit 0
+[{"fail_open":123}]
+[]
+[{"tables":159}]
+== 2. this branch: db:init WITHOUT RLS_FAIL_CLOSED (step 1 of the runbook)
+RLS policies NOT changed: this database still has 123 fail-open policies (the pre-2026-11-16 model).
+  Applying the fail-closed policies before the matching backend is live would hide every row from the running app.
+  Deploy the code first, then: RLS_FAIL_CLOSED=apply npm run db:init  (or psql -f database/migrations/2026-11-16_rls_fail_closed/up.sql).
+Schema applied to PostgreSQL
+[db:check] OK — 164 tables verified against the live database.
+[db:check] target: user=postgres db=postgres neon.timeline_id=n/a tables=164
+[{"fail_open":123}]
+[{"relname":"account_invites","rls":false,"forced":false,"pols":0},{"relname":"gym_audit_logs","rls":false,"forced":false,"pols":0},{"relname":"gym_leads","rls":false,"forced":false,"pols":0},{"relname":"member_notes","rls":false,"forced":false,"pols":0},{"relname":"payment_adjustments","rls":false,"forced":false,"pols":0}]
+== 3. old production code on the migrated schema (old policies still fail-open)
+  ]
+}
+
+Node.js v22.23.4
+== 4. RLS_FAIL_CLOSED=apply db:init (after the new code is live), twice
+RLS policies applied to PostgreSQL
+Schema applied to PostgreSQL
+RLS policies applied to PostgreSQL
+Schema applied to PostgreSQL
+[{"fail_open":0}]
+[{"relname":"account_invites","rls":true,"forced":true,"pols":1},{"relname":"gym_audit_logs","rls":true,"forced":true,"pols":1},{"relname":"gym_leads","rls":true,"forced":true,"pols":1},{"relname":"member_notes","rls":true,"forced":true,"pols":1},{"relname":"payment_adjustments","rls":true,"forced":true,"pols":1}]
+[{"policies":216}]
+== 5. new code on the fail-closed schema: smoke
+{"login":[true,true,true],"me":200,"dashboardOverview":200,"pulse":200,"adminOverview":200,"newSubscription":201,"deskPayment":201,"trainerClients":200,"memberPrefs":200,"changePassword":200}
+== 6. rollback: down.sql, then old code smoke
+APPLIED OK
+policies now 128
+[{"fail_open":128}]
+[{"relname":"account_invites","rls":true,"forced":true,"pols":1},{"relname":"gym_audit_logs","rls":true,"forced":true,"pols":1},{"relname":"gym_leads","rls":true,"forced":true,"pols":1},{"relname":"member_notes","rls":true,"forced":true,"pols":1},{"relname":"payment_adjustments","rls":true,"forced":true,"pols":1}]
+  ]
+}
+
+Node.js v22.23.4
+== 7. re-apply up.sql after rollback
+APPLIED OK
+policies now 216
+[{"fail_open":0}]

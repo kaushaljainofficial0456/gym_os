@@ -1,0 +1,24 @@
+PASS  runtime role is NOSUPERUSER NOBYPASSRLS  -- probe_app
+PASS  catalog: no fail-open policy, every org/client table protected  -- 144 RLS tables
+PASS  MISSING context (no ALS store): zero rows on every RLS table  -- 144 tables, 0 rows
+PASS  MISSING context: writes rejected
+PASS  EMPTY context (app.org_id = ''): zero rows, raw SQL
+PASS  INVALID context (unknown org id): zero rows, raw SQL
+PASS  INVALID context through db.js: malformed org id refused before SQL
+PASS  platform flag must be exactly on: app.platform='true' sees nothing
+PASS  RESTRICTED (signed in, no gym): zero rows on money + Manager Portal
+PASS  cross-gym READ: A sees only A (core + Manager Portal)
+PASS  cross-gym UPDATE/DELETE: 0 rows on every B row
+PASS  cross-gym INSERT: rejected (stamped B, or A org with B member)
+PASS  tx({orgId}) of another gym from a tenant request is refused
+PASS  B rows intact after the attacks
+PASS  invite issue (tenant B) invisible to A, A cannot revoke it
+PASS  invite preview/accept with NO session (restricted route scope), only with the secret
+PASS  invite accept really set the password on the invited user
+PASS  revocation: restricted context throws (never a silent success)
+PASS  revocation: switched-gym token (tenant A, user in B) throws without ownIdentity
+PASS  revocation: ownIdentity scope revokes gym-less and switched-gym users
+PASS  password change + revocation in one UPDATE under ownIdentity
+PASS  Phase 0 FOR UPDATE lock works under tenant RLS
+PASS  Phase 0 email-uniqueness helper pattern: tenant read misses other gyms, platform read finds them  -- why manager.js findUserByEmail must be platform
+23/23 passed

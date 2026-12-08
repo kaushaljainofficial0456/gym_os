@@ -1,3 +1,86 @@
+# Phase 0: Production Blocker Resolution (2026-12-08)
+
+**Verdict: PARTIALLY VERIFIED – EXTERNAL ACCESS REQUIRED.**
+- Every blocker that can be fixed and tested locally is fixed and tested, including on the PostgreSQL engine as a non-superuser role.
+- Real Neon/PostgreSQL verification (pooling, concurrency, the production role) and the Vercel/Upstash configuration could not be run: no access.
+- **Not "safe for production".**
+
+## Where the work is
+
+**Branch:** `eng/phase0-security-integration`, worktree `.claude/worktrees/phase0-security`.
+- Local commits only: not pushed, not merged into `main`, nothing deployed.
+- No production migration, data, permission or environment change.
+- Built from `main` `fbbe8a7`. The request said "commit ff8a7c8"; that is the security branch's merge base, not the verified commit.
+
+**Commits:**
+
+| Commit | What |
+|---|---|
+| `47cb6eb` | Phase 0: snapshot of the `eng/phase0-stability` working tree. That worktree itself is untouched and still uncommitted. |
+| `dba2614` | Merge of `security/rls-tenant-isolation-hardening` (`f9eb6a8`) with the conflicts resolved. |
+| `1512e12` | Fail-closed RLS regression tests (Manager Portal, invites, identity) and the pool-safe email check. |
+| `c67694d` | Account-level and IP-level login limits. |
+| `ec77529` | Payment matrix M14/M15 (D-17). |
+| next | These documents and the evidence files. |
+
+## Results
+
+| Check | Baseline (2026-12-07) | Now |
+|---|---|---|
+| Backend suite | 2,191 pass / 0 fail / 14 skipped | **2,206 pass / 0 fail / 16 skipped** (PostgreSQL-only) |
+| Frontend vitest | 289/289 | **289/289**. Build OK. The frontend is unchanged, so the bundle is identical: 4.21 MB JS; the 734 kB `three.module` warning was already there. |
+| Tenant fuzzer | 312 routes, 33,980 requests | **312 routes, 33,980 requests, 0 findings**, plus 380 body/query routes |
+| Payment matrix + consistency | 13 + 6 | **15 + 6**, all pass |
+| Login and session tests | burst + 16 revocation | + **7 distributed-guessing tests**; 27/27 in the login and Phase 0 files |
+| Fail-closed RLS, DB level, restricted role (PostgreSQL engine) | — | **23/23** (`evidence/sec-probe.out.txt`) |
+| Fail-closed RLS, real app over HTTP, restricted role | — | **15/15** (`evidence/sec-http-probe.out.txt`) |
+| Upgrade from production schema → stage 1 → stage 2 → rollback → re-apply | stage 1 only | **PASS**, idempotent (`evidence/upgrade-rehearsal.out.txt`) |
+| Old/new code × old/new policies, restricted role | — | Only "old code + fail-closed" breaks, as designed (`evidence/compat-matrix.out.txt`) |
+| Branch PostgreSQL suites on real PostgreSQL | BLOCKED | **BLOCKED**: no Neon branch. PGlite has one session and ignores login roles. |
+
+**Commands:**
+- Backend: `cd backend; npm test`
+- Frontend: `cd frontend; npx vitest run; npm run build`
+- Probes (PGlite): `node docs/excellence/evidence/sec-probe.mjs <backendDir> <port>` and `sec-http-probe.mjs`, against a database initialised by `node backend/scripts/init-db.js`.
+
+## Issues fixed today
+
+1. `rls.sql` conflict: the 5 Manager Portal tables are now fail-closed. `up.sql` is regenerated and its self-check passes on the Phase 0 schema; `down.sql` restores `fbbe8a7`'s policies.
+2. `routes/auth.js` conflict: Phase 0 revocation is kept, and `/logout-all` runs under `ownIdentity`. It works for gym-less and switched-gym users and never reports a false success.
+3. The invite preview/accept flows run restricted, with two named platform exceptions that need the invite secret.
+4. Manager Portal email-uniqueness checks see every gym. They were a 500, or a silently skipped consent rule, under fail-closed RLS. The check no longer waits on a second pooled connection inside a transaction.
+5. Login:
+   - per-account 15-minute cooldown, never permanent; cleared by a successful sign-in or a password reset;
+   - per-IP failure budget;
+   - one generic message;
+   - no timing difference for unknown emails.
+6. D-17 investigated:
+   - the pulse keeps a **cancelled** membership's full price as owed forever;
+   - this is pinned by M15, **not changed**.
+
+## Unresolved
+
+- Real PostgreSQL/Neon verification (checklist section B).
+- Production `skos_app` posture.
+- Upstash in production (D-06).
+- M6c: concurrent duplicate payments.
+- Residual DoS on one account's sign-in. It is bounded: 15-minute cooldowns, and a password reset always works.
+- The stage 1 → stage 2 window, when the 5 new tables have no RLS.
+
+## Founder decisions required
+
+- **D-02:** adopt fail-closed RLS (this branch).
+- **D-03:** run the migration and deploy, in the order of PRODUCTION_READINESS_CHECKLIST.
+- **D-06:** Upstash.
+- **D-12:** whether the login thresholds and residual DoS are acceptable.
+- **D-13–D-19:** payments; D-17 is now expanded.
+
+None was decided by the engineer.
+
+---
+
+*The 2026-12-07 verification of the Phase 0 branch follows, unchanged, as history.*
+
 # Phase 0: Final Verification and Production Readiness Gate
 
 **Date:** 2026-12-07

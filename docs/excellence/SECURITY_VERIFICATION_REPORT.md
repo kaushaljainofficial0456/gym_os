@@ -1,95 +1,118 @@
-# Security Verification Report (Phase 0 final)
+# Security Verification Report: Phase 0 + fail-closed RLS (2026-12-08)
+
+**Branch:** `eng/phase0-security-integration` (local, unpushed).
+- Base: `fbbe8a7`. The request named `ff8a7c8`, but that is the security branch's merge base, not the verified commit.
+- Commits:
+  - `47cb6eb`: Phase 0 snapshot.
+  - `dba2614`: merge of `security/rls-tenant-isolation-hardening`.
+  - `1512e12`: RLS regression tests.
+  - `c67694d`: login limits.
+  - `ec77529`: payment matrix.
+  - a docs commit.
 
 **Scope:**
-- tenant isolation, at the application level and at the database level (RLS),
+- tenant isolation in the application and in the database,
+- identity-only operations,
 - session revocation,
-- login rate limiting,
-- the `security/rls-tenant-isolation-hardening` branch.
+- login rate limiting.
 
-**Real PostgreSQL:** none was available. No local install, no Docker, no WSL, and no authorized test database was configured. Downloading PostgreSQL needs founder permission, so I didn't.
+**Real PostgreSQL: BLOCKED.** No Neon branch was provided, and this machine has no PostgreSQL, Docker or WSL.
 
-**What was used instead:** PGlite 0.6.2, the real PostgreSQL 19 engine compiled to WebAssembly, so its policy and RLS semantics are PostgreSQL's own. Its limits:
-- It serves every connection from **one session**, so concurrency tests are not meaningful on it.
-- Its default user is a superuser, so RLS checks were run after `SET LOCAL ROLE skos_app`, with `skos_app` created `NOSUPERUSER NOBYPASSRLS`.
+**What was used instead:** PGlite 0.6.2, the real PostgreSQL engine compiled to WebAssembly, so policy semantics are PostgreSQL's own. Every RLS check ran with the **whole session switched to a `NOSUPERUSER NOBYPASSRLS` role** (`SET ROLE`). Superuser results were not used as RLS evidence.
 
-**Nothing below claims complete database-level isolation.**
+**PGlite limits:**
+- One shared session, so connection pooling and concurrency are **not** verified.
+- It ignores login roles, so the branch's own PostgreSQL suites cannot run on it. They hang or log in as superuser.
 
-## 1. Application-level tenant isolation
+## 1. What changed and why
 
-**Result: PASS (SQLite).**
-- **Fuzzer:** `backend/test/crossTenantIsolation.test.js` is part of the normal suite. In the final run it covered 312 id-taking routes with 33,980 requests as gym B's owner, manager, trainer and member, using gym A's identifiers, plus 380 routes with ids in bodies and query strings. Result: **0 reads and 0 writes of gym A's data, and 0 server errors.**
-- **Oracle check:** a planted hole produced 47 findings, and the real exercise leak (XT-01) was caught before its fix.
-- **Coverage limits:**
-  - 7 tables can't be seeded generically: 4 `community_*` tables, `ai_food_feedback`, `coupon_redemptions`, `tournament_entrants`.
-  - 4 routes get only generic request bodies.
-  - The fuzzer runs on SQLite, so it checks the application's own `WHERE org_id` logic, not the database.
+| # | Change | Why |
+|---|---|---|
+| 1 | Merged the security branch: every statement runs in a transaction-local context (`tenant` / `platform` / `restricted`), and `rls.sql` is fail-closed. | On `main`, a query with no `app.org_id` sees **every gym's rows** (SEC-01). |
+| 2 | `rls.sql`: the 5 Manager Portal tables (`payment_adjustments`, `gym_audit_logs`, `account_invites`, `member_notes`, `gym_leads`) moved into the fail-closed `org` category. `main`'s fail-open blocks were removed. `demo_sessions`/`demo_events` were already fail-closed on the branch. | They were added to `main` after the branch point, with fail-open policies. That made the branch's `up.sql` refuse to run. |
+| 3 | `up.sql`/`down.sql` regenerated. `down.sql` now restores `fbbe8a7`'s policies, including the Manager Portal tables. | The drift test requires `up.sql` to embed `rls.sql` exactly. The old `down.sql` would have left the 5 tables without policies. |
+| 4 | `routes/auth.js` conflict resolved: Phase 0 revocation is kept, and `/logout-all` runs under `ownIdentity`. | Under fail-closed RLS, a gym-less or switched-gym user's `UPDATE users` matched 0 rows. |
+| 5 | Invite preview/accept run **restricted**. Only the secret-verified lookup (`invite-token-lookup`) and the claim (`invite-claim`) run as platform. The claim throws if the user row is not updated. | Previously they relied on the app-wide pre-auth platform scope. Now the exception is narrow and explicit. |
+| 6 | Manager Portal email-uniqueness checks (new member, edit member, new staff) go through one named platform helper, `email-uniqueness`, which returns only id/org/role. On edit, the check moved **before** the transaction. | Under tenant RLS these checks could not see other gyms or gym-less accounts: a duplicate became a 500, and the "existing account" consent rule was skipped. Inside the transaction, it would have waited for a second pooled connection while holding one. |
+| 7 | Login: a per-account 15-minute cooldown (all IPs), a per-IP failure budget, one generic message, and a dummy bcrypt for unknown emails. | Distributed guessing (D-12) and account enumeration by timing. |
 
-## 2. Database-level isolation (RLS) on `main` + Phase 0, as a non-superuser role
+## 2. Database-level isolation (fail-closed), as a restricted role
 
-Probe: `scratchpad/scripts/rls-probe.mjs` (not committed). 23 of 24 checks pass.
+**DB-level probe** (`evidence/sec-probe.mjs` → `sec-probe.out.txt`): **23/23 PASS.** Results by requirement:
 
-| Check | Result |
+| Requirement | Result |
 |---|---|
-| Runtime role is not superuser and has no BYPASSRLS | Verified on the probe role only. **Production `skos_app`: BLOCKED** (needs the read-only queries in DATABASE_MIGRATION_REVIEW §5). |
-| RLS enabled + forced + a policy on every money, member and Manager Portal table (`users`, `clients`, `subscriptions`, `payments`, `payment_adjustments`, `payment_orders`, `refunds`, `invoices`, `workouts`, `workout_templates`, `exercise_library`, `gym_memberships`, `gym_audit_logs`, `account_invites`, `member_notes`, `gym_leads`) | PASS |
-| Tables with a `client_id` column but **no RLS** | `ai_food_feedback` and 4 `community_*` tables (cross-gym by design). **Open.** |
-| Inside a gym's transaction (`db.tx({orgId})`), the other gym's rows are invisible in all 12 tenant tables probed, plus the private exercise; global exercises stay visible | PASS |
-| Inside a gym's transaction, a cross-gym INSERT is refused, and UPDATEs on the other gym's payment or user touch 0 rows | PASS |
-| Phase 0's SQL (revenue and online refunds, `FOR UPDATE` lock, exercise visibility, revocation, refund lookup) works correctly **under** RLS | PASS |
-| **A plain query with no tenant context** (`db.q`/`db.run`, used by most of the app) | **FAIL:** gym B's rows are visible. The policies on `main` are deliberately *fail-open* when `app.org_id` is unset (`database/rls.sql`). **Do application queries run inside the transactions the policies need? Mostly NO:** only `db.tx({orgId})` call sites (multi-row writes, the Manager Portal) are covered. This is the known, pre-existing SEC-01. Phase 0 doesn't make it worse, and the app-level fuzzer is clean. |
+| No fail-open policy remains; every table with `org_id`/`client_id` is RLS-enabled, forced and has a policy, except the reviewed exemption `ai_food_feedback` | PASS. 144 RLS tables. |
+| **Missing** context (no context at all): every one of the 144 tables returns 0 tenant rows; an INSERT is rejected | PASS |
+| **Empty** context (`app.org_id = ''`): 0 rows | PASS |
+| **Invalid** context (unknown org id): 0 rows. Malformed org id (`x' OR 1=1 --`): refused before SQL | PASS |
+| `app.platform` must be exactly `on` (`'true'` sees nothing) | PASS |
+| **Restricted** (signed in, no gym): 0 rows on money, users, clients and all Manager Portal tables; cannot promote anyone | PASS |
+| **Cross-gym read**: gym A sees only A on core and Manager Portal tables | PASS |
+| **Cross-gym update/delete**: 0 rows changed on every gym B row; B's data intact | PASS |
+| **Cross-gym insert**: rejected when stamped with B, **and** when A's own org references B's member | PASS |
+| A `tx({orgId: B})` from a gym A request is refused (`tenant_context_mismatch`) | PASS |
+| **Invites**: issued as B; invisible to A, and A cannot revoke it. With no session: preview works only with the secret; a wrong secret or a guessed id gets nothing; accept is single-use and sets the right user's password | PASS |
+| **Identity-only**: revocation under a restricted or switched-gym context **throws** (never a silent success); under `ownIdentity` it revokes gym-less and switched-gym users; password + revocation is one UPDATE | PASS |
+| Phase 0's `FOR UPDATE` member lock works under tenant RLS | PASS |
 
-## 3. The `security/rls-tenant-isolation-hardening` branch (`f9eb6a8`)
+**Real app over HTTP** (`evidence/sec-http-probe.mjs` → `.out.txt`): **15/15 PASS.** The real app ran as the restricted role, pool size 1. Results by requirement:
 
-**What it changes** (33 files, about 4,200 lines):
-- **Per-statement context:** every statement, not only `db.tx`, runs in a transaction-local context (`db.js` `scoped()`): `tenant` (`app.org_id`), `platform` (`app.platform='on'`), or `restricted` (no rows).
-- **Context assignment:** every request starts as platform. `requireAuth` narrows it to the token's gym. A gym-less user gets restricted. Only a SUPER_ADMIN who is still a super-admin in the database gets platform. Identity routes opt into a narrow `ownIdentity` scope.
-- **Fail-closed policies:** `rls.sql` rewritten, plus `migrations/2026-11-16_rls_fail_closed/up.sql` and `down.sql`.
-- **Deploy-order guard:** `init-db` won't switch the policies unless `RLS_FAIL_CLOSED=apply`.
-- **`rls-verify.js`:** read-only checks of the runtime role (not superuser, no BYPASSRLS, owns no tables, …).
-- Adversarial PostgreSQL tests, a CI workflow with a PostgreSQL service, and a runbook.
-
-**Status: well designed, but NOT mergeable or applicable as-is:**
-
-| Finding | Evidence |
+| Requirement | Result |
 |---|---|
-| `database/rls.sql` conflicts with **`main`** (even without Phase 0): `main` added the Manager Portal policies after the branch point. | `git merge-tree` |
-| `backend/src/routes/auth.js` conflicts with **Phase 0**. | `git merge-tree` against a `git stash create` probe of the working tree (no stash entry, working tree untouched) |
-| **`up.sql` refuses to apply** to the current schema: "fail-open policy still present: account_invites, payment_adjustments, gym_audit_logs, member_notes, gym_leads". It rolled back atomically (still 128 policies). The safety check works as designed. | Run against the Phase 0 schema on the PostgreSQL engine |
-| **Silent-failure risk when merged:** under fail-closed RLS, Phase 0's `POST /api/auth/logout-all` runs in the token's gym context. For a gym-less user, or after `/switch-gym`, the `UPDATE users` matches 0 rows. | Code review of the branch's `db.js` and `auth.js` |
+| Owner A's Manager Portal member list shows only gym A | PASS |
+| New staff with another gym's email → 409 | PASS (was a 500 before fix 6) |
+| New staff with a gym-less person's email → 409 | PASS |
+| Gym-less sign-up, `/auth/me` | PASS |
+| `/auth/logout-all` for a gym-less user → 200, and the old token → 401 | PASS |
+| Invite email → preview with no session (right gym) → wrong secret 422 → accept → reuse 422 → the manager signs in; the claim is audited in gym A only | PASS |
+| Owner A opening gym B's member → 404 | PASS |
+| `change-password` (ownIdentity) → 200 | PASS |
 
-**Required when merging (none done yet; needs your D-02 decision):**
-1. Resolve `rls.sql`: add the 5 Manager Portal tables in fail-closed form, then regenerate `up.sql` and `down.sql`.
-2. Resolve `routes/auth.js` and add `ownIdentity` to `/logout-all`.
-3. Re-run the branch's PostgreSQL suites on **real** PostgreSQL. Its CI workflow does this on a pull request, which needs your approval to push.
+**Committed regression tests:** these suites need real PostgreSQL. CI or the Neon branch runs them; they were **not** run here.
+- `rlsTenantIsolation.test.js` tests 16–18 cover the same scenarios against the real adapter.
+- `crossGymFlowsPg.test.js` test 10 covers the Manager Portal HTTP flows.
 
-Phase 0 has already removed the silent-failure part: `revokeUserSessions` now **throws** when it updates no row, so the worst case is a visible error, never a false "signed out".
+## 3. Route context audit
+
+| Area | Context | Status |
+|---|---|---|
+| Every request | Starts as platform (`index.js platformScope('http-request')`). `requireAuth` narrows it to tenant, restricted, or (for a database-verified SUPER_ADMIN) platform. | From the branch; unchanged. Unauthenticated routes (login, register, reset, webhooks) therefore run as platform. That is application-authorised by design. |
+| Identity routes (`/me`, `/change-password`, `/logout-all`, `/switch-gym`, `/my-gyms`, `/independent`, terms, resend-verification) | `ownIdentity`; every statement is keyed by `req.user.sub` | PASS (probe) |
+| Manager Portal (new on `main` since the branch) | Tenant via `requireAuth`; writes in `db.tx({orgId})` | Audited. Fixed the 3 email checks (fix 6) and the invite routes (fix 5). |
+| Staff invitations: issue, resend, revoke on email change | Tenant | Only the issuing gym can see or revoke its invites. **Behaviour change:** `issueInvite` revoking older AVAILABLE invites for the same user now reaches only the same gym's invites. |
+| Phase 0 code (revenue, `FOR UPDATE`, refunds, exercises) | Tenant / webhook platform | PASS (probe + suite) |
 
 ## 4. Authentication: session revocation
 
-| Check | Result | Evidence |
-|---|---|---|
-| Password change signs out every other device; this device is re-issued a token | PASS | `phase0Regressions` SEC-03 tests |
-| The new password and the revocation are **one** UPDATE (no state where the password changed but sessions survive) | PASS (fixed during verification) | "writes the new password and the revocation together" |
-| Password reset signs out every device | PASS | SEC-03 reset test |
-| Sign out everywhere (`POST /api/auth/logout-all`): this and every other session; needs a session | PASS | SEC-03 logout-all test |
-| A revocation that updates no row is an error | PASS (added during verification) | "a revocation that matches no user row is an error" |
-| The re-issued token keeps the session's claims (switched gym, demo session) | PASS (fixed during verification; it used to drop demo claims) | "keeps every claim" |
-| Tokens issued before the migration keep working (`sessions_revoked_at` NULL) | PASS | SEC-03 first test |
-| **Multi-instance:** the user-state cache is per instance, 30 s | **Limitation:** another serverless instance may accept a revoked token for up to 30 s. A token issued in the same second as the revocation survives (`iat` is in seconds). | `auth.js` `USER_ACTIVE_TTL_MS = 30_000` |
-| Demo-session tokens are exempt from the user-state check | By design (pre-existing); revocation doesn't apply to them. | `auth.js` |
+Unchanged from Phase 0, and now verified under fail-closed RLS (sections 2 and 3):
+- A password change or reset signs out other devices, in one UPDATE.
+- `/logout-all` works for gym-less and switched-gym users.
+- A revocation matching no row is a 500, never a false success.
 
-## 5. Rate limiting
+**Limitations (unchanged):**
+- The user-state cache is per instance, 30 s.
+- `iat` is in seconds, so a token issued in the same second as a revocation survives it.
+- Demo tokens are exempt.
+
+## 5. Login rate limiting
 
 | Check | Result |
 |---|---|
-| Failed-login lock is atomic under a parallel burst (memory store) | PASS: 20 parallel guesses → at most 5 password checks. Without the fix, 20 of 20. |
-| Atomic path with Upstash | Code review: Redis `INCR` and `PEXPIRE NX` in one pipeline. **Live Upstash: NOT VERIFIED** (no account access). |
-| **Distributed guessing across IPs** | **FAIL (open, D-12):** the lock is per email+IP, plus 30/min per IP. An attacker with many IPs gets 5 guesses/min/IP against one account. |
-| Does Vercel use a shared store? | **BLOCKED.** Unknown without Vercel access. |
-| Can production config be verified without exposing secrets? | **Yes:** after deploy the startup log prints either `Rate limiting: using Upstash Redis` or `WARNING: rate limiting is IN-MEMORY`, neither containing secrets. Alternatively, Vercel → Settings → Environment Variables shows whether the **names** `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` exist; no need to reveal values. |
-| Client IP spoofing via `X-Forwarded-For` | PASS (by platform): Vercel overwrites the header at its edge (Vercel request-headers documentation). |
-| A live burst test against production | Not done on purpose: it writes production state and could lock real accounts. |
+| Per email+IP: 5/min, reserved atomically (parallel burst ≤ 5 password checks) | PASS (existing) |
+| **Per account, every IP:** more than 10 attempts in a fixed 15-minute window → cooldown until the window ends | PASS: 12 IPs, 1 guess each; the 11th is refused, and so is the right password from a new IP |
+| **No permanent lockout:** the cooldown ends with its window; a successful sign-in clears it; **a password reset lifts it at once** | PASS |
+| **Per IP across accounts** (credential stuffing): 50 failures / 15 min | PASS: the 51st is refused; another IP is unaffected |
+| Gym shared Wi-Fi: 60 successful sign-ins from one IP are never blocked | PASS |
+| Same status and message for existing and non-existing accounts; unknown emails cost one bcrypt comparison | PASS (status/message test); timing by code review |
+| Shared store across instances | The same store as every limiter: Upstash when `UPSTASH_REDIS_REST_URL`/`_TOKEN` are set (atomic `INCR` + `PEXPIRE NX`). **Production configuration NOT VERIFIED** (no Vercel or Upstash access); see the checklist, section E. |
+| Store outage | Fails **open**, like every limiter; logged. Trade-off: availability over a narrow brute-force window. |
 
-## 6. Error handling (ERR-01)
+**Residual risk:** an attacker can keep one account in cooldown by spending 11 attempts every 15 minutes. The owner's way back in is a password reset, which is never rate-limited by this cooldown. Raising the threshold or adding CAPTCHA is a product decision (D-12).
 
-**PASS.** Thrown 4xx statuses are kept. Every thrown 4xx in the code carries a user-facing sentence; I reviewed all 8 throw sites. Zod errors return 400 with field paths. Body-parser errors return a generic sentence that never echoes the body. 5xx responses are unchanged: logged server-side, generic to the client.
+## 6. Unresolved
+
+- **Real PostgreSQL/Neon: BLOCKED.** Connection pooling across real sessions, concurrent duplicate payments (M6c) and real role logins are unverified.
+- **Production `skos_app` posture: BLOCKED.** Needs the read-only queries in DATABASE_MIGRATION_REVIEW §5.
+- `ai_food_feedback` has a `client_id` but no RLS, by design: it is the shared food-estimation cache. The reviewed exemption list is in `rls.sql`.
+- During the deploy window (stage 1 → stage 2), the 5 new Manager Portal tables have no RLS. Application filters still apply.

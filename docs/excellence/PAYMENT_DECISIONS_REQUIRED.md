@@ -6,7 +6,7 @@
 - online enrolment and renewal (`activateClientMembership`),
 - online refunds (`initiateRefund`).
 
-**Tests:** `backend/test/paymentMatrix.test.js` (13 rows) and `backend/test/paymentConsistency.test.js` (6). All 19 pass.
+**Tests:** `backend/test/paymentMatrix.test.js` (15 rows; M14 and M15 added on 2026-12-08) and `backend/test/paymentConsistency.test.js` (6). All 21 pass.
 
 **Revenue screens.** Every row also checks that the screens showing "collected this month" moved by exactly the expected amount:
 - Home dashboard,
@@ -39,6 +39,8 @@
 | M11 | Refund tied to an older membership | Full refund of an order that paid for an older membership | The older one REFUNDED; the newer one untouched (was a bug, PAY-03) | PASS |
 | M12 | Renewal / extension | Online renewal order | **Same** membership row extended; money booked; all screens +price. **CURRENT (D-14):** fully refunding the *renewal* order marks the **whole** membership REFUNDED, including the period paid by the original order | PASS (pins D-14) |
 | M13 | Outstanding across screens | Membership part-paid 100 | **CURRENT (D-17):** the Business pulse counts the **full price** as owed; the Manager Portal counts the **balance** | PASS (pins D-17) |
+| M14 | Outstanding **on screen** | Manager Portal membership, part-paid 100 | **CURRENT (D-17):** the Business pulse total rises by the **full price**; the Manager Portal "pending dues" total rises by **price − 100** | PASS (pins D-17) |
+| M15 | Outstanding after **cancelling** an unpaid balance | Cancel the M14-style membership in the Manager Portal | Manager Portal: the balance leaves "pending dues". **CURRENT (D-17):** `payment_status` stays `pending`, so the Business pulse **keeps the full price as owed, indefinitely** | PASS (pins D-17) |
 | — | Revenue across every screen | All of the above | All screens agree after every row. The analytics chart rounds to the rupee. | PASS |
 
 ## Decisions that require founder approval
@@ -54,3 +56,35 @@ I have **not** decided any of these. Each "current behaviour" is what the code d
 | **D-17** | What does "outstanding" mean on the Business tab? | Pulse: **full price** of any membership not fully paid. Manager Portal: **price minus paid** (M13). | Adopt the Manager Portal rule everywhere (recommended), or label them differently. | This is not a revenue number, so it was outside PAY-01; it is still the same kind of inconsistency. |
 | **D-18** | When does a refund count against revenue? | In the month the refund is **made**: adjustments by `created_at`, online refunds when the provider confirms (`updated_at`). | (a) Month refunded (cash basis; current). (b) Month of the original payment. | Phase 0 applied the rule the Manager Portal already used. It needs your (or your accountant's) confirmation. |
 | **D-19** | Are failed payment rows ever revenue? | No, excluded everywhere (M5). Before Phase 0, the Business page and Home dashboard counted them. | Confirm | Listed because it changes visible numbers. |
+
+## Triage (2026-12-08)
+
+**Nothing below changed a revenue, refund, renewal or outstanding calculation.** Every row is either already fixed by Phase 0 with a matrix test, or waits for a decision.
+
+### Existing implementation bugs: fixed in Phase 0 (tested)
+
+| ID | Bug | Test |
+|---|---|---|
+| PAY-01 | Six screens computed "collected" six ways (refunds and failed rows counted differently) | every matrix row's all-screens check |
+| PAY-02 | Business desk payments flipped a membership to "paid" on any payment | M4 |
+| PAY-03 | An online refund marked the member's **newest** membership refunded, not the one it paid for | M11 |
+
+### Existing behaviour that looks like a bug but is a definition: founder decision, NOT changed
+
+| ID | Finding | Evidence |
+|---|---|---|
+| **D-17 (expanded)** | The Business pulse "outstanding" is `SUM(subscriptions.amount)` where `payment_status` is pending/overdue/failed (`gymPulse.js`). It has **three** differences from the Manager Portal (`membershipView`: price − payments − adjustments, excluding CANCELLED/REFUNDED): (1) it counts the full price, not the balance; (2) it ignores the membership status, so **a cancelled membership stays owed forever** (M15); (3) it counts `failed`. | M13, M14, M15 |
+| D-13, D-14, D-16, D-18, D-19 | Unchanged from the table above | M8, M9, M12, M5 |
+
+**Recommendation for D-17**, not applied, awaiting approval: adopt the Manager Portal definition on the Business pulse.
+
+**Impact if approved:**
+- The Business "outstanding" figure falls for every gym with part-paid or cancelled-unpaid memberships.
+- No revenue figure changes.
+- M13–M15 would change from CURRENT to the new rule.
+- It needs a release note, together with D-15.
+
+### Technical improvements (not decisions, not done)
+
+- **M6c**: verify the concurrent duplicate-payment protection on real PostgreSQL (the Neon branch, checklist step 7). It is still **NOT VERIFIED**.
+- Cancelling a membership in the Manager Portal could also set `payment_status` to a non-owing value. That is the D-17 fix itself, so it waits for D-17.

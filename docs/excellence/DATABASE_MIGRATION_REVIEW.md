@@ -114,6 +114,57 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON payment_adjustments, gym_audit_logs, acc
 | The schema itself must be removed | Not recommended. Dropping the 5 tables deletes any Manager Portal data entered since (notes, leads, refunds, audit log). If ever required: drop the 5 tables, then restore the old `users_role_check`, which works only if there are no `MANAGER` users. The 30 columns can stay; they're harmless. |
 | Catastrophic | Restore from the **Neon backup branch** taken just before (checklist step 1). Every production write after the branch point is lost, so this is a last resort. |
 
-## 7. Verdict
+## 7. Verdict (stage 1)
 
 The migration is additive, idempotent, compatible with the running code, and rehearsed on the PostgreSQL engine. **It is ready for founder approval to rehearse on a Neon branch, then to run on production.** It has **not** been run on Neon or production.
+
+---
+
+## 8. Update 2026-12-08: the fail-closed RLS migration (`eng/phase0-security-integration`)
+
+The branch now carries **two** database changes, applied in **two stages**.
+
+| Stage | Command (as the admin role) | What it does |
+|---|---|---|
+| 1 | `npm run db:init` | Everything in sections 1–6 above. **Policies are left unchanged** while any fail-open policy exists: `init-db` prints `RLS policies NOT changed`. |
+| 2, after the new code is live | `RLS_FAIL_CLOSED=apply npm run db:init`, or `psql -f database/migrations/2026-11-16_rls_fail_closed/up.sql` | Drops every policy in the schema and writes the fail-closed set. The self-check aborts the whole transaction if any fail-open policy, un-forced table or unprotected tenant table remains. |
+| Rollback of stage 2 | `psql -f database/migrations/2026-11-16_rls_fail_closed/down.sql` | Restores exactly `fbbe8a7`'s fail-open policies, including the 5 Manager Portal tables. |
+
+### Measured on the PostgreSQL engine, from production's schema (`evidence/upgrade-rehearsal.out.txt`)
+
+**Starting point:** production's `929d32e` schema, built by that commit's own `init-db` and seeded. It had 159 tables, 123 fail-open policies and no Manager Portal tables.
+- The previous rehearsal used `f62f973`. The exact commit production serves should be confirmed in Vercel.
+
+**Results:**
+
+| Step | Result |
+|---|---|
+| Stage 1 (`db:init`) | Refused the policy swap (123 fail-open). `db:check`: `OK — 164 tables`. The 5 new tables exist **with RLS off** until stage 2. |
+| Stage 2, run twice | 0 fail-open, 216 policies. The 5 Manager Portal tables are enabled, forced, 1 policy each. The second run is identical. |
+| `down.sql` | 128 policies, all fail-open (the `fbbe8a7` set). Manager Portal tables keep their policies. |
+| `up.sql` again | 216, 0 fail-open. |
+
+### Code × policy compatibility, as a NOSUPERUSER NOBYPASSRLS role (`evidence/compat-matrix.out.txt`)
+
+The smoke test covers:
+- login (owner, trainer, member),
+- `/me`,
+- Home, pulse, Business overview,
+- new subscription, desk payment,
+- trainer clients, member preferences,
+- change password.
+
+| | Fail-open policies (production today) | Fail-closed policies |
+|---|---|---|
+| Old code (`929d32e`) | **Works** (the rollback state) | **Breaks**: sees no rows. This is why code goes first. |
+| New code (this branch) | **Works** (the deploy window) | **Works** |
+
+**About the 409 on "desk payment":** it is the duplicate-payment guard. The smoke runs paid the same member the same amount within a minute, back to back.
+
+**Not verified: Neon.** Real sessions and pooling, and the production role's grants and ownership, need the Neon branch (checklist section B).
+
+### Permissions for stage 2
+
+- Run it as the **owner/admin** role.
+- `skos_app` needs no new rights beyond section 5.
+- `skos_app` must **not** own tables and must **not** have BYPASSRLS. Check with `node backend/scripts/rls-verify.js`.

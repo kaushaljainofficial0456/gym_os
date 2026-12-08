@@ -1,0 +1,9 @@
+Restricted role (NOSUPERUSER NOBYPASSRLS) for every run; production-like data seeded by 929d32e.
+A. OLD code (929d32e) + FAIL-CLOSED:
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+B. NEW code + FAIL-CLOSED:
+{"login":[true,true,true],"me":200,"dashboardOverview":200,"pulse":200,"adminOverview":200,"newSubscription":201,"deskPayment":409,"trainerClients":200,"memberPrefs":200,"changePassword":200}
+C. OLD code + FAIL-OPEN (production today / rollback state):
+{"login":[true,true,true],"me":200,"dashboardOverview":200,"pulse":200,"adminOverview":200,"newSubscription":201,"deskPayment":409,"trainerClients":200,"memberPrefs":200,"changePassword":200}
+D. NEW code + FAIL-OPEN (deploy window):
+{"login":[true,true,true],"me":200,"dashboardOverview":200,"pulse":200,"adminOverview":200,"newSubscription":201,"deskPayment":201,"trainerClients":200,"memberPrefs":200,"changePassword":200}
