@@ -145,9 +145,7 @@ export default function managerRoutes(db) {
   // see every gym's users. It is the one platform read in the signed-in
   // portal; it returns only id/org/role and the routes say nothing about
   // where an address is used.
-  const findUserByEmail = (email, exceptId = null) => runAsPlatform('email-uniqueness', () => (exceptId
-    ? db.q1('SELECT id, org_id, role FROM users WHERE email = ? AND id <> ?', [email, exceptId])
-    : db.q1('SELECT id, org_id, role FROM users WHERE email = ?', [email])));
+  const findUserByEmail = (email) => runAsPlatform('email-uniqueness', () => db.q1('SELECT id, org_id, role FROM users WHERE email = ?', [email]));
   const scoped = (req, fn) => (db.driver === 'postgres' ? db.tx(fn, { orgId: req.orgId }) : fn(db));
   /** Writes are always one transaction (atomic), org-scoped on PostgreSQL. */
   const write = (req, fn) => db.tx(fn, { orgId: req.orgId });
@@ -650,6 +648,10 @@ export default function managerRoutes(db) {
     const b = req.body;
     const t = today(req);
     if (b.dateOfBirth && b.dateOfBirth >= t) return res.status(422).json({ error: 'Date of birth must be in the past.' });
+    // Looked up BEFORE the transaction: the check reads across gyms on its
+    // own connection, and must not wait for a second pooled connection while
+    // this request holds one. A race after it is caught by the unique index.
+    const emailHolder = b.email ? await findUserByEmail(b.email) : null;
     let result;
     try {
       result = await write(req, async (tx) => {
@@ -659,8 +661,7 @@ export default function managerRoutes(db) {
           // The email is the member's sign-in. Once they have set their own
           // password it is theirs to change, not the front desk's.
           if (Number(m.email_verified)) return { status: 409, error: 'This member has already set up their account, so only they can change its email.' };
-          const taken = await findUserByEmail(b.email, m.user_id);
-          if (taken) return { status: 409, error: 'This email is already used by another Barbell account.' };
+          if (emailHolder && emailHolder.id !== m.user_id) return { status: 409, error: 'This email is already used by another Barbell account.' };
         }
         const before = { name: m.name, email: m.email, phone: m.phone, gender: m.sex, dateOfBirth: m.date_of_birth, address: m.address,
           emergencyContactName: m.emergency_contact_name, emergencyContactPhone: m.emergency_contact_phone, referralSource: m.referral_source, registrationNotes: m.registration_notes };

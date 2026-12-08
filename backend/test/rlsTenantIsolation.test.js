@@ -28,7 +28,8 @@ import { config } from '../src/config.js';
 import {
   runWithOrg, runAsPlatform, platformScope, currentOrg, currentScope, resolveContext, assertOrgId, createPgDb,
 } from '../src/db.js';
-import { requireAuth } from '../src/auth.js';
+import { requireAuth, revokeUserSessions } from '../src/auth.js';
+import { issueInvite, previewInvite, acceptInvite } from '../src/services/manager/invites.js';
 import { RLS_EXEMPT_TABLES, RLS_GLOBAL_TABLES, verifyRls } from '../scripts/rls-verify.js';
 
 const execFileAsync = promisify(execFile);
@@ -297,6 +298,12 @@ test('PostgreSQL: cross-gym attacks against the real adapter on a NOBYPASSRLS ro
       // AI Communication configuration: the gym's calling numbers and settings.
       await ins('followup_settings', { org_id: org, updated_at: now });
       await ins('followup_numbers', { id: id(org, 'num'), org_id: org, number: `+9100000${org.length}`, created_at: now, updated_at: now });
+      // Manager Portal (added to main after this suite was written).
+      await ins('payment_adjustments', { id: id(org, 'padj'), org_id: org, client_id: id(org, 'c'), subscription_id: id(org, 'sub'), kind: 'REFUND', amount: -100, reason: 'r', created_by: id(org, 'owner'), created_at: now });
+      await ins('gym_audit_logs', { id: id(org, 'gal'), org_id: org, actor_id: id(org, 'owner'), action: 'member.updated', created_at: now });
+      await ins('account_invites', { id: id(org, 'ainv'), user_id: id(org, 'u'), org_id: org, kind: 'MEMBER', token_hash: id(org, 'hash'), status: 'REVOKED', expires_at: now, created_at: now });
+      await ins('member_notes', { id: id(org, 'note'), org_id: org, client_id: id(org, 'c'), body: 'private', created_at: now });
+      await ins('gym_leads', { id: id(org, 'lead'), org_id: org, name: 'L', phone: '9000000000', created_at: now, updated_at: now });
     }
     // Cross-gym-by-design rows: a friend community and a tournament with
     // members from A and B, and in-app shares A->B and B->independent.
@@ -326,6 +333,7 @@ test('PostgreSQL: cross-gym attacks against the real adapter on a NOBYPASSRLS ro
     ['support_messages', 'tmsg'], ['attendance', 'att'], ['attendance_events', 'ae'], ['followup_jobs', 'job'],
     ['followup_consent_log', 'cl'], ['workouts', 'w'], ['workout_exercises', 'wx'], ['weight_logs', 'wt'],
     ['health_records', 'hr'], ['foods', 'food'], ['followup_numbers', 'num'],
+    ['payment_adjustments', 'padj'], ['gym_audit_logs', 'gal'], ['account_invites', 'ainv'], ['member_notes', 'note'], ['gym_leads', 'lead'],
   ];
 
   await t.test('1/4/5. Gym A cannot SELECT any of Gym B\'s rows (financial, attendance, AI Communication, training)', async () => {
@@ -561,6 +569,70 @@ test('PostgreSQL: cross-gym attacks against the real adapter on a NOBYPASSRLS ro
       assert.deepEqual([...new Set((await db1.q('SELECT org_id FROM payments')).map((r) => r.org_id))], [A],
         'a set_config in one statement dies with that statement\'s own transaction');
     });
+  });
+
+  await t.test('16. Manager Portal tables: no cross-gym read, insert, update or delete', async () => {
+    const RLS = /row-level security/;
+    await runWithOrg(A, async () => {
+      for (const [table, x] of [['payment_adjustments', 'padj'], ['gym_audit_logs', 'gal'], ['account_invites', 'ainv'], ['member_notes', 'note'], ['gym_leads', 'lead']]) {
+        assert.equal((await db1.q(`SELECT id FROM ${table}`)).filter((r) => !r.id.startsWith(A)).length, 0, `${table}: an unfiltered read returns only A's rows`);
+        assert.equal((await db1.run(`DELETE FROM ${table} WHERE id = ?`, [id(B, x)])).changes, 0, `${table}: cannot delete B's row`);
+      }
+      assert.equal((await db1.run('UPDATE member_notes SET body = ? WHERE id = ?', ['pwned', id(B, 'note')])).changes, 0);
+      assert.equal((await db1.run("UPDATE account_invites SET status = 'AVAILABLE' WHERE id = ?", [id(B, 'ainv')])).changes, 0);
+      assert.equal((await db1.run("UPDATE gym_leads SET status = 'LOST' WHERE id = ?", [id(B, 'lead')])).changes, 0);
+      await assert.rejects(db1.run("INSERT INTO payment_adjustments (id, org_id, client_id, kind, amount, reason, created_by, created_at) VALUES (?,?,?,'REFUND',-1,'r',?,?)",
+        ['xa1', A, id(B, 'c'), id(A, 'owner'), now]), RLS, "A's org but B's member");
+      await assert.rejects(db1.run("INSERT INTO member_notes (id, org_id, client_id, body, created_at) VALUES (?,?,?,'n',?)", ['xa2', B, id(B, 'c'), now]), RLS, 'stamped with B');
+      await assert.rejects(db1.run("INSERT INTO gym_audit_logs (id, org_id, action, created_at) VALUES (?,?,'forged',?)", ['xa3', B, now]), RLS, "forged audit row in B");
+      await assert.rejects(db1.run("INSERT INTO account_invites (id, user_id, org_id, kind, token_hash, expires_at, created_at) VALUES (?,?,?,'MANAGER','h-xa4',?,?)",
+        ['xa4', id(B, 'owner'), B, now, now]), RLS, 'invite into B');
+      await assert.rejects(db1.run('UPDATE gym_leads SET org_id = ? WHERE id = ?', [B, id(A, 'lead')]), RLS, 'cannot move its lead into B');
+    });
+    for (const [table, x] of [['payment_adjustments', 'padj'], ['member_notes', 'note'], ['gym_leads', 'lead'], ['account_invites', 'ainv'], ['gym_audit_logs', 'gal']]) {
+      assert.equal((await admin.query(`SELECT count(*)::int n FROM ${table} WHERE id = $1`, [id(B, x)])).rows[0].n, 1, `B's ${table} row survives`);
+    }
+    assert.equal((await admin.query("SELECT body FROM member_notes WHERE id = $1", [id(B, 'note')])).rows[0].body, 'private');
+  });
+
+  await t.test('17. invites: issue is tenant-scoped; preview/accept work with no session, only with the secret', async () => {
+    // Issue as gym B's desk.
+    const token = await runWithOrg(B, () => issueInvite(db1, { userId: id(B, 'u'), orgId: B, kind: 'MEMBER', createdBy: id(B, 'owner') }));
+    // Gym A cannot see or revoke it.
+    await runWithOrg(A, async () => {
+      assert.equal((await db1.q('SELECT id FROM account_invites WHERE id = ?', [token.id])).length, 0);
+      assert.equal((await db1.run("UPDATE account_invites SET status = 'REVOKED' WHERE user_id = ?", [id(B, 'u')])).changes, 0);
+    });
+    // The invite routes run RESTRICTED: a plain read there sees nothing...
+    await runWithOrg(null, async () => {
+      assert.equal((await db1.q('SELECT id FROM account_invites')).length, 0, 'restricted: no invite rows');
+      // ...the secret-verified lookup works...
+      assert.equal((await previewInvite(db1, token.payload)).ok, true);
+      // ...a wrong secret or a guessed id gets nothing.
+      assert.equal((await previewInvite(db1, `${token.id}.wrong`)).reason, 'invalid');
+      assert.equal((await previewInvite(db1, `${id(A, 'ainv')}.x`)).reason, 'invalid');
+      const out = await acceptInvite(db1, token.payload, 'a-new-password-123');
+      assert.deepEqual([out.ok, out.userId, out.orgId], [true, id(B, 'u'), B]);
+      assert.equal((await acceptInvite(db1, token.payload, 'again-password-123')).reason, 'used', 'single use');
+    });
+    const u = (await admin.query('SELECT email_verified FROM users WHERE id = $1', [id(B, 'u')])).rows[0];
+    assert.equal(Number(u.email_verified), 1, "the invited user's own row was updated");
+  });
+
+  await t.test('18. identity-only operations: revocation applies under own-identity, and never silently succeeds without it', async () => {
+    // A gym-less (restricted) request cannot see its own users row...
+    await runWithOrg(null, async () => {
+      await assert.rejects(revokeUserSessions(db1, id(I, 'u')), /did not apply/, 'zero rows is an error, never a false "signed out"');
+    });
+    // ...so /logout-all, /change-password etc. run under ownIdentity (platform, keyed by the token's user id).
+    await runAsPlatform('own-identity', () => revokeUserSessions(db1, id(I, 'u')));
+    // A user who switched gyms: their token says A, their users row says B.
+    await runWithOrg(A, async () => {
+      await assert.rejects(revokeUserSessions(db1, id(B, 'owner')), /did not apply/, 'tenant scope of another gym cannot revoke');
+    });
+    await runAsPlatform('own-identity', () => revokeUserSessions(db1, id(B, 'owner')));
+    const r = (await admin.query('SELECT id, sessions_revoked_at FROM users WHERE id = ANY($1) ORDER BY id', [[id(I, 'u'), id(B, 'owner')]])).rows;
+    assert.ok(r.length === 2 && r.every((x) => Number(x.sessions_revoked_at) > 0));
   });
 
   await t.test('15. global exercise library: every gym reads it, no gym edits it', async () => {

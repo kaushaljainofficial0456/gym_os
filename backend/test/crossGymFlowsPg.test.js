@@ -222,6 +222,39 @@ test('PostgreSQL: cross-gym product flows still work under fail-closed RLS', { s
     assert.ok(ent.length > 0 && ent.every((r) => r.name === 'Deleted member'), 'tournament entry anonymised');
   });
 
+  await t.test('10. Manager Portal: email checks see every gym, invites work with no session, logout-all works with no gym', async () => {
+    const { _mockOutbox } = await import('../src/services/notifications/emailProvider.js');
+    // Duplicate email in ANOTHER gym: a clean 409, not a 500 from the unique index.
+    const dupB = await call('POST', '/manager/staff', { name: 'Dup Person', email: `${B}o@test.invalid`.toLowerCase() }, ownerA);
+    assert.equal(dupB.status, 409, JSON.stringify(dupB.json));
+    // A gym-less person's email: also 409 (their account is theirs).
+    const lonelyEmail = `${tag}lonely@test.invalid`;
+    const reg = await call('POST', '/auth/register', { name: 'Lonely Person', email: lonelyEmail, password: 'correct-horse-9' });
+    ok(reg, 'gym-less sign-up');
+    assert.equal((await call('POST', '/manager/staff', { name: 'Lonely Person', email: lonelyEmail }, ownerA)).status, 409);
+    // A fresh manager: invite preview/accept run with no session at all.
+    const mgrEmail = `${tag}mgr@test.invalid`;
+    ok(await call('POST', '/manager/staff', { name: 'New Manager', email: mgrEmail }, ownerA), 'owner A adds a manager');
+    const mail = _mockOutbox().filter((m) => m.to === mgrEmail).pop();
+    assert.ok(mail, 'invite email produced');
+    const payload = decodeURIComponent(/token=([^s"<&]+)/.exec(mail.text || mail.html)[1]);
+    const prev = await call('GET', `/manager/invites/preview?token=${encodeURIComponent(payload)}`);
+    ok(prev, 'preview with no session');
+    assert.equal(prev.json.gymName, 'Gym A');
+    assert.equal((await call('GET', `/manager/invites/preview?token=${encodeURIComponent(payload.split('.')[0] + '.nope')}`)).status, 422, 'wrong secret');
+    ok(await call('POST', '/manager/invites/accept', { token: payload, password: 'manager-pass-123' }), 'accept with no session');
+    assert.equal((await call('POST', '/manager/invites/accept', { token: payload, password: 'manager-pass-456' })).status, 422, 'single use');
+    ok(await call('POST', '/auth/login', { email: mgrEmail, password: 'manager-pass-123' }), 'the manager signs in');
+    const claimed = (await admin.query("SELECT org_id FROM gym_audit_logs WHERE action = 'account.claimed'")).rows;
+    assert.deepEqual(claimed.map((r) => r.org_id), [A], 'claim audited in gym A only');
+    // Sign out everywhere for a user with NO gym (restricted context): must really revoke.
+    await new Promise((r) => setTimeout(r, 1100)); // iat is in seconds
+    ok(await call('POST', '/auth/logout-all', {}, reg.json.token), 'logout-all with no gym');
+    assert.equal((await call('GET', '/auth/me', undefined, reg.json.token)).status, 401, 'the old session is dead');
+    const row = (await admin.query('SELECT sessions_revoked_at FROM users WHERE email = $1', [lonelyEmail])).rows[0];
+    assert.ok(Number(row.sessions_revoked_at) > 0, 'the revocation reached the database');
+  });
+
   await t.test('9. gym branding: the public logo route still answers without a login', async () => {
     const r = await call('GET', `/branding/logo/${A.toLowerCase()}-slug`);
     assert.ok([200, 204, 404].includes(r.status), `public logo route answered ${r.status}`);

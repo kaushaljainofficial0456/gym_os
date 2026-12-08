@@ -1,0 +1,16 @@
+PASS  pool connection is the restricted role  -- probe_app
+PASS  owner A lists Manager Portal members: own gym only  -- total=1
+PASS  staff create with ANOTHER gym's email -> 409 (not 500, not a silent create)  -- This email already has a Barbell account. Use a different email for the manager.
+PASS  gym-less sign-up works (pre-auth platform scope)  -- orgId=null
+PASS  staff create with a GYM-LESS person's email -> 409  -- This email already has a Barbell account. Use a different email for the manager.
+PASS  gym-less user: /auth/me works (ownIdentity)  -- ok
+PASS  gym-less user: /auth/logout-all -> 200, old token then 401  -- old token 401
+PASS  staff create with a fresh email -> 201 and an invite email  -- invite issued
+PASS  invite preview with NO session -> 200, names the right gym  -- Gym A / MANAGER
+PASS  invite preview with a wrong secret -> 422  -- invalid
+PASS  invite accept with NO session -> 200; second use -> 422 used  -- used
+PASS  the new manager signs in with the chosen password  -- MANAGER
+PASS  the claim wrote an audit row in gym A only  -- gym A
+PASS  owner A cannot open gym B's member through the portal  -- HTTP 404
+PASS  owner A change-password (ownIdentity) -> 200  -- 200
+15/15 passed
