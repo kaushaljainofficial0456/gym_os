@@ -1,18 +1,137 @@
 # Pre-production audit: Health Declaration & Waiver (2026-12-07)
 
-**Verdict after fixes: SAFE FOR PRODUCTION**, on the code in the fix commit that follows `492ad44` on `feat/manager-portal`.
+**FINAL PRE-MERGE VERDICT (independent audit of `b1c555a`): NOT SAFE TO MERGE.**
 
-- **F1 (High, privacy):** fixed and proven. No high-priority privacy issue remains.
-- **F2 and F4 (Medium):** fixed and proven.
-- **F5 (Low):** fixed and proven.
+The final audit found a new **High** privacy defect, N1, and reproduced it. A member who has **changed gyms** and then deletes their account gets `200 {"ok":true}`, but the health declaration they signed at their previous gym stays stored, with their signed name and medical details. The strict RLS policy added for F2 hides those rows from the deletion's own gym context. The §0 "SAFE FOR PRODUCTION" verdict below is **withdrawn**: it was correct for the scenarios it tested, and this one was not tested.
 
-Three conditions apply before production. None of them is a code defect:
+## FIX STATUS for N1–N3 (2026-12-08). Fixed, verified on SQLite only. Still do not merge.
 
-1. **Follow the migration order in §5.** Run `db:init` first, then deploy.
-2. **Check the production runtime database role (F3).** This still needs production access, which was out of scope.
-3. **Get the waiver text reviewed by a lawyer.** This is a product item from the handover, not an audit finding.
+The fix commit comes after `b1c555a` on `feat/manager-portal`.
 
-Not done, as instructed: no merge into `main`, no deploy, no production database access, no force-push.
+| Finding | Change | Verified |
+|---|---|---|
+| N1 gym change | `db.tx(fn, { selfClientId })` sets `app.self_client_id` (`backend/src/db.js`). The `health_declarations` policy's USING clause adds `OR client_id = app.self_client_id`; WITH CHECK stays gym-only, so nothing is written through it. `me.js` export and deletion run in the member's own context (`ownHealth`), so declarations from a gym they left are found. | PostgreSQL test written (`managerPortal.test.js` RLS test: sign at gym A, `endGymMembership`, export includes it, delete leaves 0 rows as superuser; self-context isolation, no writes, no moving gyms). **Not yet run on PostgreSQL.** |
+| N2 export | Same own context. A read failure now returns 500 instead of silently leaving the section out. | SQLite: `accountData.test.js` export-failure test passes. |
+| N3 race | The final health sweep and the account-closing `UPDATE users` run in **one** transaction, behind `SELECT … FOR UPDATE` on the `clients` row (PostgreSQL). The desk and member saves take the same lock. The desk refuses a **deleted** account with 409; a member the gym only switched off can still sign. The member save refuses an inactive account. Closing requires exactly 1 updated user row. | SQLite: the mid-deletion save test, the close-failure test and the desk 409 test pass. The PostgreSQL lock path is **not yet run**. |
+
+Local results on this change:
+- backend SQLite: 2175 tests, 2160 pass, 14 skipped, 1 fail. The failure was `foodBenchmarkGate` (latency, unrelated), which passed 7/7 on two re-runs.
+- frontend: 289/289.
+- `db:check`, build and bundle budgets: OK.
+
+**Still required before merge:**
+1. Run the PostgreSQL suites (above all `managerPortal.test.js`) as a restricted role. CI will do this on a pull request.
+2. F3: verify the production role.
+3. N4: check the runtime grants.
+
+The verdict stays **NOT SAFE TO MERGE** until (1) passes.
+
+## FINAL. Independent pre-merge audit of `b1c555a` (2026-12-07)
+
+**Scope:**
+- Diff `492ad44..b1c555a`.
+- Production role configuration.
+- GitHub CI.
+- Migration and deployment order.
+- Fresh local runs of every available suite.
+
+Not done, as instructed: no production database or permissions touched, no merge, no deploy, no push, no force-push. The changes to this document are **not committed**.
+
+### F.1 Final table
+
+| Area | Status | Evidence |
+|---|---|---|
+| F1 Account deletion | **FAIL** | The single-gym path passes: harness D1, D4 and D5 run as `audit_app` (run5, 36/36), and `accountData.test.js` passes 7/7. But **N1** reproduced on PostgreSQL 16 as NOBYPASSRLS `audit_app`, through the real routes and the real `endGymMembership`: the desk signs at gym A, the member leaves the gym, then `delete-account` returns **200 `{"ok":true}`** and 1 row is left (`signed_name "Meera Mover"`, details "…arrhythmia"), user "Deleted member". **N3** (race) also reproduced on SQLite: a declaration saved mid-deletion survives a 200. |
+| F2 Strict RLS | **PASS** (policy), with a caveat | No context, `''` and an unknown gym all see 0 rows. No-context INSERT is rejected; no-context and cross-gym DELETE change 0 rows (harness R8, R1–R6; P1 suite 31/31). Caveat: the strict policy is what causes N1 and N2. The policy itself is right; the deletion and export code don't handle declarations held by a member's former gym. |
+| F3 Production DB role | **UNVERIFIED** | There are no production credentials on this machine (no `.env`, no Vercel or GitHub CLI). By design (README, `.env.example`), the runtime role is `skos_app` (NOBYPASSRLS, DML only) and migrations run as `neondb_owner` (BYPASSRLS). The startup guard (`backend/src/config.js:192-199`) only refuses the literal username `neondb_owner`: any other superuser or BYPASSRLS role would start. Whether production really uses `skos_app`, and its `rolsuper`, `rolbypassrls` and table ownership, is **not known**. |
+| F4 PostgreSQL tests | **PASS** (local) / **not run in CI** | `managerPortal.test.js` on PostgreSQL 31/31, 0 skipped; the RLS test asserts `current_user` is a NOSUPERUSER NOBYPASSRLS role. `communityPg` 11/0, `financialRls` 11/0, `groupByParamsPg` 4/0, followups ×3 58/0. The CI step exists but has never executed (see GitHub CI). |
+| F5 Recorder identity | **PASS** | Harness R9: `POST` → 201 `recordedBy="Owner A"`, and `GET` returns the same. Also asserted in `managerPortal.test.js` (SQLite and PostgreSQL). |
+| GitHub CI | **PENDING (never ran)** | GitHub API: `actions/runs?head_sha=b1c555a…` → **total_count 0**. `.github/workflows/test.yml` triggers only on `push` to `main` and on `pull_request`, and there is no PR for `feat/manager-portal`. `main` has **no branch protection** (`protected:false`, no required checks), so a merge would not be blocked by failing CI, and a merge to `main` both runs CI and deploys at the same time. The only checks on the commit are Vercel previews: `gym-os` success at 13:22:26Z and `admin_os` success. |
+| Migration safety | **PASS** | On a fresh database, `init-db.js` ran twice as the admin role, exit 0 both times; `db:check` OK (165 tables). Re-running it on a populated database left the row counts the same (health_declarations 3, clients 6, users 20, subscriptions 5, payments 5, gym_settings 3) and all 129 policies **byte-identical** (md5 `1b2e3802…` before and after). The earlier run's upgrade path still holds: old → new policy, other tables' policies unchanged. The rollback text never drops the table without approval. |
+| Cross-gym isolation | **PASS** | Harness X1–X3 (API) and R1–R7 (database) as `audit_app`, all PASS in run5. `managerPortal.test.js` RLS test on PostgreSQL passes. |
+
+### F.2 New findings
+
+**N1. High (privacy): after a gym change, account deletion reports success but leaves health declarations behind. Reproduced.**
+- **Why:** `clients.org_id` changes when a member leaves a gym (`services/enterprise/gymExit.js:67`, to their independent org) or joins one (`routes/enrollment.js:151`). A declaration keeps the `org_id` of the gym where it was signed. `delete-account` deletes and re-counts inside `client.org_id`, the **current** org. The strict policy makes the old gym's rows invisible there, so the DELETE removes 0 rows, the count is 0, and the route continues to `ok`.
+- **A regression:** before `b1c555a`, the fail-open policy let the no-context DELETE remove them.
+- **Reproduction:** scratchpad `audit2/gymchange.mjs`; log above.
+- **Proposed fix (not applied):** delete and verify inside **every** org the member's declarations can belong to. These are the current org plus each `org_id` in `client_gym_periods` for this client (the table `endGymMembership` keeps). Alternatives:
+  - a narrowly scoped `SECURITY DEFINER` function that deletes by `client_id` and returns the count left;
+  - a member-self clause in the policy, `OR client_id = NULLIF(current_setting('app.self_client_id', true), '')`, set only by `me.js` for the caller's own client.
+- **Also needed:**
+  - Decide what a gym change should do with the old gym's declarations. It is a product and legal decision whether the old gym may keep them.
+  - Add a PostgreSQL test: sign at gym A, `endGymMembership`, then delete → 0 rows; export → includes them.
+
+**N2. Medium (right of access): the data export misses the same rows, and hides read errors.**
+- `GET /me/export` reads declarations only in the current org, so the reproduction exported **0** of the member's 1 declaration.
+- Its `.catch(() => null)` also turns any read error into silently omitting the section.
+- Fix together with N1. On error, fail the export (or mark the section incomplete) rather than leaving it out.
+
+**N3. Medium: a declaration written while a deletion is running survives it. Reproduced (SQLite).**
+- **Why:** the health step commits first; the other steps and the anonymising `UPDATE users` run afterwards, outside that transaction. A desk save, or the member's own second tab, in that window inserts a row that nothing deletes, and the route returns `ok`.
+- **Reproduction:** scratchpad `audit2/race.test.mjs` → `status=200 {"ok":true} left=[{"signed_name":"Real Name","details":"Heart murmur"}]`.
+- **Related:** `getMember` (`routes/manager.js:156`) does not check `user_active`, so the desk can also record a new declaration for an already-deleted member.
+- **Proposed fix:**
+  - Repeat the health delete and verify (N1-aware) in the **same transaction** as the anonymising `UPDATE users`, taking `SELECT … FOR UPDATE` on the `clients` row first.
+  - Make the health `POST` routes take the same lock and refuse inactive or deleted members.
+  - Add a regression test that injects a write mid-deletion.
+
+**N4. Medium (deploy): the runtime role's privileges on the new table.**
+- `init-db.js` runs as the admin role and issues no `GRANT`.
+- If production has no `ALTER DEFAULT PRIVILEGES` for `skos_app`, the runtime role cannot read `health_declarations`. The portal member list, dashboard and reports would then return 500.
+- With `b1c555a`, **every** account deletion would also return 500. That is honest, but it blocks deletion.
+- `db:check` in the Vercel build should stop this if the build runs as the runtime role. Not verified, because the build's role is part of F3.
+- Add an explicit `has_table_privilege('skos_app','public.health_declarations','SELECT,INSERT,UPDATE,DELETE')` check to the deploy sequence.
+
+**N5. Low: a later-step deletion failure leaves the account partly wiped but still active.**
+- This is by design (`b1c555a`): retrying completes it, and the message says "nothing was closed", which is accurate.
+- Deletion is not a single transaction. That is acceptable, but should be documented.
+
+**N6. Info: diff review, no defect found.**
+- `isMissingTable` correctly limits tolerated errors to 42P01, 42703 and SQLite's "no such table/column".
+- The `DO` block makes the policy swap one statement.
+- The `restrictedPgDb` helper runs every statement (not only `tx`) under `SET LOCAL ROLE`, and the test asserts the role.
+- The F5 lookup runs in the same transaction.
+- The frontend (`pages/client/Settings.jsx:284-289`) shows the server's error and keeps the member signed in on a 500.
+
+### F.3 Tests actually executed in this audit (fresh, on `b1c555a`, clean tree)
+
+| Suite | Result |
+|---|---|
+| `npm test` (backend, SQLite) | 2172: **2158 pass, 0 fail**, 14 skipped |
+| `npm test --prefix frontend` | **289/289** |
+| `npm run db:check`, `npm run build`, `check:bundle` | exit 0; built; budgets met |
+| PostgreSQL 16.16 (disposable, downloaded again with approval, deleted after): `managerPortal` | **31/31**, RLS test as a restricted role |
+| `communityPg`, `financialRls`, `groupByParamsPg`, followups ×3 | 11/0, 11/0, 4/0, 58/0 |
+| Attack harness `audit.mjs` as `audit_app` (run5) | **36/36 PASS** (it does not cover gym changes) |
+| `init-db.js` ×2 fresh + ×1 populated, `db-check.js` | exit 0; data and policies unchanged |
+| N1 reproduction `gymchange.mjs` (PostgreSQL, `audit_app`) | **REPRODUCED** |
+| N3 reproduction `race.test.mjs` (SQLite) | **REPRODUCED** |
+
+Note: on PostgreSQL, a stray copy of the N1 script ran once as the superuser before the recorded run. Its output was discarded, and it only created a separate test gym.
+
+### F.4 Safe deployment sequence (prepared, NOT executed)
+
+1. Fix N1–N3 on `feat/manager-portal`, with PostgreSQL regression tests (gym change; mid-deletion write).
+2. Open a **pull request** to `main`. That is the only way CI runs before a merge. Require green on all jobs: SQLite, PostgreSQL (including the new Manager Portal step) and build. Consider turning on branch protection with these as required checks.
+3. **F3:** with production access and approval, run read-only as the runtime connection:
+   ```sql
+   SELECT current_user, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user;
+   SELECT tablename, tableowner FROM pg_tables WHERE tablename IN ('health_declarations','clients','users');
+   ```
+   The expected result is `skos_app`, false, false, and not the owner. Or run `npm --prefix backend run pg:validate`. Never print the URL.
+4. Take a Neon restore point or branch.
+5. As the admin role, run `npm run db:check` (read only), then `npm run db:init` (additive, idempotent), then `npm run db:check` until it reports OK.
+6. Check the runtime grants (N4), read only:
+   ```sql
+   SELECT has_table_privilege('skos_app','public.health_declarations','SELECT,INSERT,UPDATE,DELETE');
+   ```
+   If this returns false, grant the privileges only with owner approval.
+7. Merge the PR, then let Vercel deploy. Smoke-test the desk sign, the Settings toggle, the member app, and a member export.
+8. **Rollback:** promote the previous Vercel deployment (a migrated database is compatible with old code). **Never** drop `health_declarations`, since that erases signed waivers. Fix forward.
+
+---
 
 ## 0. Re-audit after fixes (2026-12-07)
 

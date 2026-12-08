@@ -81,6 +81,10 @@ export function checkSubmission(body) {
 }
 
 /** Store one signature. `tx` must already be scoped to the gym. */
+/** True for an account closed by POST /api/me/delete-account, which renames
+ *  its email to deleted-<id>@deleted.invalid (routes/me.js). */
+export const isDeletedAccount = (email) => /^deleted-.+@deleted\.invalid$/i.test(String(email || ''));
+
 export async function recordDeclaration(tx, { id, now, orgId, clientId, gymName, value, source, recordedBy, ip }) {
   const row = {
     id, org_id: orgId, client_id: clientId, answers_json: JSON.stringify(value.answers), details: value.details,

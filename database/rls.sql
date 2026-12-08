@@ -817,11 +817,23 @@ END $$;
 -- the member app, export and account deletion through db.tx(fn, { orgId }).
 -- Deleting a gym or a member still removes them (ON DELETE CASCADE runs
 -- beneath row-level security).
+--
+-- One narrow exception, for READING and DELETING only: the member's own
+-- rows, when the server sets app.self_client_id to the signed-in member's
+-- own clients.id (routes/me.js does, for export and account deletion). A
+-- declaration keeps the gym it was signed at, and a member can move gyms
+-- (gymExit.js, enrollment.js) -- without this, their own declarations from
+-- a gym they left would be invisible to their export and survive their
+-- account deletion. WITH CHECK stays gym-only: nothing is ever written
+-- through the exception.
 -- One DO block, one statement: there is no moment without a policy.
-DO $$
+DO $
 BEGIN
   DROP POLICY IF EXISTS tenant_isolation ON health_declarations;
   CREATE POLICY tenant_isolation ON health_declarations
-    USING (org_id = NULLIF(current_setting('app.org_id', true), ''))
+    USING (
+      org_id = NULLIF(current_setting('app.org_id', true), '')
+      OR client_id = NULLIF(current_setting('app.self_client_id', true), '')
+    )
     WITH CHECK (org_id = NULLIF(current_setting('app.org_id', true), ''));
-END $$;
+END $;

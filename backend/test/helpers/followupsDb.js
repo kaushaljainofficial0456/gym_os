@@ -134,6 +134,7 @@ export async function pgPoolDb({ max = 12, t = null } = {}) {
       try {
         await c.query('BEGIN');
         if (opts.orgId) await c.query(`SELECT set_config('app.org_id', $1, true)`, [String(opts.orgId)]);
+        if (opts.selfClientId) await c.query(`SELECT set_config('app.self_client_id', $1, true)`, [String(opts.selfClientId)]);
         const t = {
           driver: 'postgres',
           async q(sql, p = []) { return (await c.query(translateSql(sql), p)).rows; },
@@ -173,12 +174,13 @@ export async function restrictedPgDb({ t = null, role = `rls_app_${process.pid}`
   await grant();
   // Dropping the schema when the test ends takes these grants with it; the
   // role itself is shared by the run and left in place (it owns nothing).
-  const inTx = async (fn, orgId) => {
+  const inTx = async (fn, orgId, selfClientId) => {
     const c = await pool.connect();
     try {
       await c.query('BEGIN');
       await c.query(`SET LOCAL ROLE ${role}`);
       if (orgId !== undefined && orgId !== null) await c.query(`SELECT set_config('app.org_id', $1, true)`, [String(orgId)]);
+      if (selfClientId) await c.query(`SELECT set_config('app.self_client_id', $1, true)`, [String(selfClientId)]);
       const h = {
         driver: 'postgres',
         async q(sql, p = []) { return (await c.query(translateSql(sql), p)).rows; },
@@ -196,7 +198,7 @@ export async function restrictedPgDb({ t = null, role = `rls_app_${process.pid}`
     q: (sql, p) => inTx((h) => h.q(sql, p)),
     q1: (sql, p) => inTx((h) => h.q1(sql, p)),
     run: (sql, p) => inTx((h) => h.run(sql, p)),
-    tx: (fn, opts = {}) => inTx(fn, opts.orgId),
+    tx: (fn, opts = {}) => inTx(fn, opts.orgId, opts.selfClientId),
   };
   /** The identity statements really run as -- assert on it. */
   const whoami = () => inTx((h) => h.q1(`SELECT current_user AS name, r.rolsuper AS super, r.rolbypassrls AS bypass

@@ -114,6 +114,14 @@ export default function meRoutes(db) {
     'subscriptions', 'messages'];
   const EXPORT_USER_TABLES = ['health_provider_connections', 'health_daily_summaries', 'health_canonical_workouts',
     'notification_preferences'];
+  // "This deployment does not have that table/column" -- PostgreSQL 42P01 /
+  // 42703, SQLite's message. Nothing else counts as harmless.
+  const isMissingTable = (e) => e?.code === '42P01' || e?.code === '42703'
+    || /no such (table|column)/i.test(String(e?.message || ''));
+  // A member's OWN health declarations, wherever they were signed: their
+  // current gym's context plus the member-self exception in rls.sql (a
+  // declaration keeps the gym it was signed at; members move gyms).
+  const ownHealth = (client) => ({ orgId: client.org_id, selfClientId: client.id });
   const SECRET_KEY = /(password|token|secret|hash|api_?key|credential|refresh|cookie|otp|oauth)/i;
   const scrubRow = (row) => Object.fromEntries(Object.entries(row || {}).filter(([k]) => !SECRET_KEY.test(k)));
   const exportLimit = rateLimit({ windowMs: 60 * 60_000, max: 6, keyFn: (req) => req.user?.sub || 'anon' });
@@ -128,11 +136,19 @@ export default function meRoutes(db) {
     const data = {};
     if (client) {
       for (const t of EXPORT_CLIENT_TABLES) { const rows = await rowsOf(t, 'client_id', client.id); if (rows) data[t] = rows; }
-      // Health declarations are visible only inside their gym's context
-      // (strict row-level security), so they are read there.
-      const health = await db.tx((tx) => tx.q('SELECT * FROM health_declarations WHERE client_id = ?', [client.id]),
-        { orgId: client.org_id }).catch(() => null);
-      if (health) data.health_declarations = health.map(scrubRow);
+      // Health declarations sit behind strict row-level security: read in
+      // the member's own context, which covers gyms they have left. A
+      // failure here fails the export -- a copy that silently leaves out
+      // someone's medical answers is not their data.
+      try {
+        const health = await db.tx((tx) => tx.q('SELECT * FROM health_declarations WHERE client_id = ?', [client.id]), ownHealth(client));
+        data.health_declarations = health.map(scrubRow);
+      } catch (e) {
+        if (!isMissingTable(e)) {
+          console.error('[export] health declarations', e?.message);
+          return res.status(500).json({ error: 'Your data could not be exported completely. Please try again.' });
+        }
+      }
     }
     for (const t of EXPORT_USER_TABLES) { const rows = await rowsOf(t, 'user_id', req.user.sub); if (rows) data[t] = rows; }
     data.tournaments = await db.q(
@@ -176,12 +192,18 @@ export default function meRoutes(db) {
     const checked = checkSubmission(req.body);
     if (checked.error) return res.status(400).json({ error: checked.error });
     const row = await db.tx(async (tx) => {
+      // Same lock account deletion takes: a declaration is never written
+      // into an account that is being, or has been, closed.
+      if (db.driver === 'postgres') await tx.q1('SELECT id FROM clients WHERE id = ? FOR UPDATE', [c.id]);
+      const u = await tx.q1('SELECT active FROM users WHERE id = ?', [req.user.sub]);
+      if (!u || !Number(u.active)) return null;
       const org = await tx.q1('SELECT name FROM organizations WHERE id = ?', [c.org_id]);
       return recordDeclaration(tx, {
         id: id('hdec'), now: now(), orgId: c.org_id, clientId: c.id, gymName: org?.name,
         value: checked.value, source: 'MEMBER', recordedBy: null, ip: req.ip,
       });
     }, { orgId: c.org_id });
+    if (!row) return res.status(403).json({ error: 'This account is no longer active.' });
     res.status(201).json({ ok: true, health: declarationView(row) });
   });
 
@@ -215,10 +237,6 @@ export default function meRoutes(db) {
   const USER_DATA_TABLES = ['health_records', 'health_energy_intervals', 'health_reconciliation_log',
     'health_canonical_workouts', 'health_daily_summaries', 'health_provider_connections', 'notifications',
     'notification_preferences', 'account_tokens'];
-  // "This deployment does not have that table/column" -- PostgreSQL 42P01 /
-  // 42703, SQLite's message. Nothing else counts as harmless.
-  const isMissingTable = (e) => e?.code === '42P01' || e?.code === '42703'
-    || /no such (table|column)/i.test(String(e?.message || ''));
   const deleteLimit = rateLimit({ windowMs: 60 * 60_000, max: 5, keyFn: (req) => req.user?.sub || 'anon' });
   r.post('/delete-account', deleteLimit, async (req, res) => {
     if (req.demoSession || req.user.demo) return res.status(403).json({ error: 'Demo accounts cannot be deleted.' });
@@ -245,15 +263,20 @@ export default function meRoutes(db) {
     // context (row-level security hides them without it), and counted again
     // before commit. If this fails, nothing else has been touched yet: the
     // account is exactly as it was, and the member is told so.
+    // In the member's own context (ownHealth), so a declaration signed at a
+    // gym they have since left is found and removed too.
+    const removeHealth = async (tx) => {
+      await tx.run('DELETE FROM health_declarations WHERE client_id = ?', [client.id]);
+      const left = await tx.q1('SELECT COUNT(*) AS n FROM health_declarations WHERE client_id = ?', [client.id]);
+      if (Number(left?.n) > 0) throw new Error('health declarations were not removed');
+    };
+    let healthTable = !!client;
     if (client) {
       try {
-        await db.tx(async (tx) => {
-          await tx.run('DELETE FROM health_declarations WHERE client_id = ?', [client.id]);
-          const left = await tx.q1('SELECT COUNT(*) AS n FROM health_declarations WHERE client_id = ?', [client.id]);
-          if (Number(left?.n) > 0) throw new Error('health declarations were not removed');
-        }, { orgId: client.org_id });
+        await db.tx(removeHealth, ownHealth(client));
       } catch (e) {
-        if (!isMissingTable(e)) { console.error('[delete-account] health declarations', e?.message); return failed(); }
+        if (isMissingTable(e)) healthTable = false;
+        else { console.error('[delete-account] health declarations', e?.message); return failed(); }
       }
     }
     const photos = client
@@ -292,10 +315,26 @@ export default function meRoutes(db) {
       return failed();
     }
     const unusable = await hashPassword(crypto.randomUUID() + crypto.randomUUID());
-    await db.run(
-      `UPDATE users SET name = 'Deleted member', email = ?, phone = NULL, avatar = NULL, password_hash = ?,
-              active = 0, email_verified = 0 WHERE id = ?`,
-      [`deleted-${user.id}@deleted.invalid`, unusable, user.id]);
+    // Closing the account and a last sweep of health declarations are ONE
+    // transaction, behind a lock on the member's row that the desk and the
+    // member app take too before they save a declaration. A declaration
+    // saved while the steps above ran is removed here; one saved after this
+    // commits is refused (the account is closed). If the sweep fails,
+    // nothing is closed and the member is told.
+    try {
+      await db.tx(async (tx) => {
+        if (client && db.driver === 'postgres') await tx.q1('SELECT id FROM clients WHERE id = ? FOR UPDATE', [client.id]);
+        if (healthTable) await removeHealth(tx);
+        const closed = await tx.run(
+          `UPDATE users SET name = 'Deleted member', email = ?, phone = NULL, avatar = NULL, password_hash = ?,
+                  active = 0, email_verified = 0 WHERE id = ?`,
+          [`deleted-${user.id}@deleted.invalid`, unusable, user.id]);
+        if (closed.changes !== 1) throw new Error('account row not updated');
+      }, client ? ownHealth(client) : {});
+    } catch (e) {
+      console.error('[delete-account] close', e?.message);
+      return failed();
+    }
     try {
       await wipe('UPDATE users SET google_id = NULL WHERE id = ?', [user.id]);
       await wipe('UPDATE users SET username = NULL, findable = 0 WHERE id = ?', [user.id]);

@@ -195,6 +195,11 @@ async function createPg() {
       // the transaction and auto-reset at COMMIT/ROLLBACK, identical to
       // SET LOCAL's own semantics.
       if (orgId) await c.query(`SELECT set_config('app.org_id', $1, true)`, [String(orgId)]);
+      // The signed-in member's OWN clients.id, for the few routes that act on
+      // their own data wherever it sits (routes/me.js: health declarations
+      // signed at a gym they have since left). Only ever the caller's own id,
+      // set by the server; see the health_declarations policy in rls.sql.
+      if (opts.selfClientId) await c.query(`SELECT set_config('app.self_client_id', $1, true)`, [String(opts.selfClientId)]);
       const txDb = {
         driver: 'postgres',
         async q(sql, params = []) { const r = await c.query(translateSql(sql), params); return r.rows; },

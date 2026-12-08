@@ -49,7 +49,7 @@ import { audit } from '../services/manager/audit.js';
 import { issueInvite, sendInviteEmail, unusablePasswordHash, previewInvite, acceptInvite } from '../services/manager/invites.js';
 import { renderMembershipReceiptPdf } from '../services/manager/receiptPdf.js';
 import {
-  WAIVER_VERSION, formFor, checkSubmission, recordDeclaration, latestDeclaration, declarationStatus, declarationView,
+  WAIVER_VERSION, formFor, checkSubmission, recordDeclaration, isDeletedAccount, latestDeclaration, declarationStatus, declarationView,
 } from '../services/manager/healthDeclaration.js';
 
 const isUniqueViolation = (e) => e?.code === '23505' || /UNIQUE constraint|duplicate key/i.test(String(e?.message || ''));
@@ -753,8 +753,15 @@ export default function managerRoutes(db) {
     const checked = checkSubmission(req.body);
     if (checked.error) return res.status(400).json({ error: checked.error });
     const out = await write(req, async (tx) => {
+      // The lock account deletion takes on the member's row (routes/me.js):
+      // a declaration is never saved into an account being closed, and the
+      // check below then reads the account as it is after any deletion.
+      if (db.driver === 'postgres') await tx.q1('SELECT id FROM clients WHERE id = ? AND org_id = ? FOR UPDATE', [req.params.id, req.orgId]);
       const m = await getMember(tx, req.orgId, req.params.id);
       if (!m) return null;
+      // A member who deleted their account is not asked to sign again. (A
+      // member the gym only switched off is: that account still exists.)
+      if (isDeletedAccount(m.email)) return { deleted: true };
       const row = await recordDeclaration(tx, {
         id: id('hdec'), now: now(), orgId: req.orgId, clientId: m.id, gymName: await gymName(tx, req.orgId),
         value: checked.value, source: 'DESK', recordedBy: req.user.sub, ip: req.ip,
@@ -766,6 +773,7 @@ export default function managerRoutes(db) {
       return { ...row, recorded_by_name: by?.name || null };
     });
     if (!out) return res.status(404).json({ error: 'Member not found' });
+    if (out.deleted) return res.status(409).json({ error: 'This member deleted their Barbell account.' });
     res.status(201).json({ ok: true, health: declarationView(out) });
   });
 

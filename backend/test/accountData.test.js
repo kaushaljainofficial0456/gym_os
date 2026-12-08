@@ -17,7 +17,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
 const ts = '2026-01-01T00:00:00Z';
 
-async function startApi() {
+async function startApi({ beforeRun } = {}) {
   const { DatabaseSync } = await import('node:sqlite');
   const raw = new DatabaseSync(':memory:');
   raw.exec('PRAGMA foreign_keys = ON;');
@@ -26,7 +26,10 @@ async function startApi() {
     driver: 'sqlite',
     async q(sql, p = []) { const st = raw.prepare(sql); return p.length ? st.all(...p) : st.all(); },
     async q1(sql, p = []) { const rows = await mk().q(sql, p); return rows[0] || null; },
-    async run(sql, p = []) { const st = raw.prepare(sql); const r = p.length ? st.run(...p) : st.run(); return { changes: Number(r.changes) }; },
+    async run(sql, p = []) {
+      if (beforeRun) beforeRun(sql, raw); // lets a test act "while" the route runs
+      const st = raw.prepare(sql); const r = p.length ? st.run(...p) : st.run(); return { changes: Number(r.changes) };
+    },
     // A real transaction, so a failure inside one rolls back as on PostgreSQL.
     async tx(fn) {
       raw.exec('BEGIN');
@@ -202,4 +205,49 @@ test('delete: any later failure stops before the account is closed, and a retry 
   assert.equal(retry.status, 200, JSON.stringify(retry.json));
   assert.equal((await db.q('SELECT id FROM weight_logs WHERE client_id = ?', ['c1'])).length, 0);
   assert.equal((await userOf(db)).name, 'Deleted member');
+});
+
+/* N3 (final audit): a declaration saved WHILE the deletion runs -- at the
+   desk, or in the member's other tab -- must not survive a deletion that
+   reports success. The last health sweep runs in the same transaction that
+   closes the account. */
+const saveDeclaration = (raw, idv) => raw.prepare(`INSERT INTO health_declarations (id, org_id, client_id, answers_json, details, flagged, waiver_version,
+  waiver_text, signed_name, source, recorded_by, ip, created_at) VALUES (?, 'o1', 'c1', '{"heart":true}', 'Saved mid-deletion', 1, 'v1', 'w', 'Real Name', 'DESK', NULL, NULL, ?)`).run(idv, ts);
+
+test('delete: a declaration saved while the deletion runs is removed too, before success is reported', async (t) => {
+  let saved = false;
+  const { db, call, close } = await startApi({
+    // Right after the first health step committed, the desk saves one.
+    beforeRun: (sql, raw) => { if (!saved && /DELETE FROM progress_photos/.test(sql)) { saved = true; saveDeclaration(raw, 'hd_mid'); } },
+  });
+  t.after(close);
+  const res = await call('POST', '/api/me/delete-account', { body: { confirm: 'member@x.in' } });
+  assert.equal(saved, true, 'the mid-deletion save happened');
+  assert.equal(res.status, 200, JSON.stringify(res.json));
+  assert.equal((await db.q('SELECT id FROM health_declarations WHERE client_id = ?', ['c1'])).length, 0, 'nothing left behind');
+  assert.equal((await db.q("SELECT id FROM health_declarations WHERE signed_name = 'Real Name'")).length, 0);
+  assert.equal((await userOf(db)).name, 'Deleted member');
+});
+
+test('delete: if closing the account fails, it is not closed and the member is told', async (t) => {
+  const { db, call, close } = await startApi(); t.after(close);
+  await db.run(`CREATE TRIGGER no_close BEFORE UPDATE OF active ON users WHEN NEW.active = 0 BEGIN SELECT RAISE(ABORT, 'simulated failure'); END`);
+  const res = await call('POST', '/api/me/delete-account', { body: { confirm: 'member@x.in' } });
+  assert.equal(res.status, 500, JSON.stringify(res.json));
+  assert.match(res.json.error, /could not be deleted/);
+  assert.deepEqual(await userOf(db), UNTOUCHED, 'still their account: they can sign in and try again');
+  assert.equal((await db.q('SELECT id FROM health_declarations WHERE client_id = ?', ['c1'])).length, 0, 'health data stays removed');
+  await db.run('DROP TRIGGER no_close');
+  assert.equal((await call('POST', '/api/me/delete-account', { body: { confirm: 'member@x.in' } })).status, 200, 'a retry completes it');
+  assert.equal((await userOf(db)).name, 'Deleted member');
+});
+
+test('export: if the health declarations cannot be read, the export fails instead of leaving them out', async (t) => {
+  const { db, call, close } = await startApi(); t.after(close);
+  // A view in the table's place that errors on read (not a missing table).
+  await db.run('ALTER TABLE health_declarations RENAME TO hd_real');
+  await db.run("CREATE VIEW health_declarations AS SELECT *, json_extract('not json', '$') AS boom FROM hd_real");
+  const res = await call('GET', '/api/me/export');
+  assert.equal(res.status, 500, JSON.stringify(res.json));
+  assert.match(res.json.error, /could not be exported completely/);
 });

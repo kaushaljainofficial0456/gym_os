@@ -17,6 +17,7 @@ import { applyManagerPortalSqlite, applyManagerPortalPg } from '../scripts/lib/m
 import managerRoutes from '../src/routes/manager.js';
 import authRoutes from '../src/routes/auth.js';
 import meRoutes from '../src/routes/me.js';
+import { endGymMembership } from '../src/services/enterprise/gymExit.js';
 import { checkSubmission, declarationStatus, QUESTIONS, WAIVER_VERSION, VALID_DAYS } from '../src/services/manager/healthDeclaration.js';
 import { hashPassword, JWT_ALGORITHM } from '../src/auth.js';
 import { dayKey, shiftDayKey } from '../src/utils/time.js';
@@ -718,6 +719,21 @@ test('RLS: inside a gym-scoped transaction the database itself hides other gyms\
   assert.equal(await count('B'), 1);
   assert.equal((await db.tx((tx) => tx.q1(`SELECT details FROM health_declarations WHERE id = 'h_B'`), { orgId: 'B' })).details, 'secret B', 'gym B\'s row unchanged');
 
+  // The member-self exception (audit N1): only that member's own rows, only
+  // for reading and deleting -- never another member's, never a write.
+  const selfSees = await db.tx((tx) => tx.q('SELECT client_id FROM health_declarations'), { selfClientId: 'c_A' });
+  assert.deepEqual(selfSees.map((r) => r.client_id), ['c_A'], 'self context: exactly their own row, from no gym context');
+  assert.equal((await db.tx((tx) => tx.run(`DELETE FROM health_declarations WHERE client_id = 'c_B'`), { selfClientId: 'c_A' })).changes, 0,
+    'self context cannot delete another member\'s');
+  await assert.rejects(
+    db.tx((tx) => tx.run(`INSERT INTO health_declarations (id, org_id, client_id, answers_json, details, flagged, waiver_version, waiver_text, signed_name, source, created_at)
+      VALUES ('h_self', 'A', 'c_A', '{}', '', 0, 'v1', 'w', 'x', 'MEMBER', ?)`, [ts]), { selfClientId: 'c_A' }),
+    /row-level security/i, 'nothing is written through the self exception');
+  await assert.rejects(
+    db.tx((tx) => tx.run(`UPDATE health_declarations SET org_id = 'B' WHERE id = 'h_A'`), { selfClientId: 'c_A', orgId: 'B' }),
+    /row-level security/i, 'nor moved into another gym through it');
+  assert.equal(await count('A'), 1);
+
   // And the real routes run on this database too, with legitimate access intact.
   const w = await world(t, { dbOverride: db });
   const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
@@ -762,6 +778,26 @@ test('RLS: inside a gym-scoped transaction the database itself hides other gyms\
   const left = await admin.query(`SELECT COUNT(*)::int AS n FROM health_declarations WHERE client_id = $1`, [mid]);
   assert.equal(left.rows[0].n, 0, 'checked as the superuser too: nothing left behind');
   assert.equal((await db.q1('SELECT name FROM users WHERE id = ?', [uid])).name, 'Deleted member');
+
+  // AUDIT N1/N2: a member who signed at gym A, then LEFT the gym (their row
+  // moves to the independent org; the declaration stays gym A's), still
+  // gets it in their export, and deleting their account removes it.
+  const mover = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
+  assert.equal(mover.status, 201);
+  const moverEmail = (await db.q1('SELECT u.email, u.id FROM clients c JOIN users u ON u.id = c.user_id WHERE c.id = ?', [mover.body.memberId]));
+  assert.equal((await w.call('POST', `/manager/members/${mover.body.memberId}/health`, { token: owner('A'), body: declaration({ details: '' }) })).status, 201);
+  const moved = await endGymMembership(db, { clientId: mover.body.memberId, reason: 'left', endedBy: moverEmail.id });
+  assert.equal(moved.ok, true, JSON.stringify(moved));
+  const nowOrg = (await db.q1('SELECT org_id FROM clients WHERE id = ?', [mover.body.memberId])).org_id;
+  assert.notEqual(nowOrg, 'A', 'the member left gym A');
+  const moverToken = tokenFor({ sub: moverEmail.id, role: 'CLIENT', org: nowOrg });
+  const moverExport = await w.call('GET', '/me/export', { token: moverToken });
+  assert.equal(moverExport.status, 200, JSON.stringify(moverExport.body));
+  assert.equal(moverExport.body.data.health_declarations.length, 1, 'their declaration from the gym they left is in their export');
+  const moverDel = await w.call('POST', '/me/delete-account', { token: moverToken, body: { confirm: moverEmail.email } });
+  assert.equal(moverDel.status, 200, JSON.stringify(moverDel.body));
+  const moverLeft = await admin.query('SELECT COUNT(*)::int AS n FROM health_declarations WHERE client_id = $1', [mover.body.memberId]);
+  assert.equal(moverLeft.rows[0].n, 0, 'checked as the superuser: nothing left at the gym they left');
 
   // Removing a gym's member (cascade) still removes their declarations.
   await db.tx(async (tx) => {
@@ -983,5 +1019,19 @@ test('health declaration: taken at the desk, signed in the app, private to the g
   assert.equal(latest.flagged, false, 'the newest declaration is the one that counts');
   const rows = await w.db.q('SELECT org_id FROM health_declarations WHERE client_id = ?', [id]);
   assert.equal(rows.length, 2, 'signing again adds a row; history is kept');
+
+  // A member the gym switched off can still sign at the desk; a member who
+  // DELETED their account cannot be signed back in (audit N3).
+  const other = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
+  const otherUser = (await w.db.q1('SELECT user_id FROM clients WHERE id = ?', [other.body.memberId])).user_id;
+  await w.db.run('UPDATE users SET active = 0 WHERE id = ?', [otherUser]);
+  assert.equal((await w.call('POST', `/manager/members/${other.body.memberId}/health`, { token: owner('A'), body: declaration() })).status, 201,
+    'switched off by the gym: still their account');
+  const email = (await w.db.q1('SELECT email FROM users WHERE id = ?', [userId])).email;
+  assert.equal((await w.call('POST', '/me/delete-account', { token: member, body: { confirm: email } })).status, 200);
+  assert.equal((await w.db.q('SELECT id FROM health_declarations WHERE client_id = ?', [id])).length, 0);
+  const afterDelete = await w.call('POST', `/manager/members/${id}/health`, { token: owner('A'), body: declaration() });
+  assert.equal(afterDelete.status, 409, JSON.stringify(afterDelete.body));
+  assert.equal((await w.db.q('SELECT id FROM health_declarations WHERE client_id = ?', [id])).length, 0, 'nothing saved for a deleted account');
   assert.ok(rows.every((r) => r.org_id === 'A'));
 });
