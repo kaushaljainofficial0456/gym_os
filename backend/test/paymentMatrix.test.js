@@ -281,3 +281,39 @@ test('M13 outstanding -- CURRENT D-17: Business pulse counts the FULL price of a
   const pulseRows = await db.q(`SELECT COALESCE(SUM(amount), 0) AS s FROM subscriptions WHERE id = ? AND payment_status IN ('pending','overdue','failed')`, [m.body.membershipId]);
   assert.equal(Number(pulseRows[0].s), pkg.amount, 'Business pulse query: full price');
 });
+
+/* ── D-17 investigation: the two "outstanding" totals, end to end ──
+   M13 pins the per-membership rule. M14/M15 compare what the two SCREENS
+   actually show, so a future D-17 decision changes them on purpose. */
+async function owedTotals() {
+  const [pulse, reports] = await Promise.all([call('GET', '/api/dashboard/pulse'), call('GET', '/api/manager/reports')]);
+  assert.equal(pulse.status, 200); assert.equal(reports.status, 200);
+  return { business: r2(pulse.body.money.outstandingAmount), manager: r2(reports.body.finance.pendingDues) };
+}
+
+test('M14 outstanding on screen -- CURRENT D-17: a part-paid membership adds the full price to the Business pulse, the balance to the Manager Portal', async () => {
+  const c = await freshClient();
+  const before = await owedTotals();
+  const m = await call('POST', `/api/manager/members/${c}/memberships`, { planId: pkg.id, kind: 'NEW', payment: { status: 'PARTIAL', amount: 100, method: 'cash' }, idempotencyKey: key('m14') });
+  assert.equal(m.status, 201, JSON.stringify(m.body));
+  const after = await owedTotals();
+  assert.equal(r2(after.business - before.business), r2(pkg.amount), 'Business pulse: +full price');
+  assert.equal(r2(after.manager - before.manager), r2(pkg.amount - 100), 'Manager Portal: +balance');
+});
+
+test('M15 outstanding after CANCELLING an unpaid balance -- CURRENT D-17: the Manager Portal drops it; record what the Business pulse does', async () => {
+  const c = await freshClient();
+  const m = await call('POST', `/api/manager/members/${c}/memberships`, { planId: pkg.id, kind: 'NEW', payment: { status: 'PARTIAL', amount: 100, method: 'cash' }, idempotencyKey: key('m15') });
+  assert.equal(m.status, 201, JSON.stringify(m.body));
+  const before = await owedTotals();
+  const x = await call('POST', `/api/manager/memberships/${m.body.membershipId}/cancel`, { reason: 'matrix cancel with balance' });
+  assert.equal(x.status, 200, JSON.stringify(x.body));
+  const after = await owedTotals();
+  const row = await subRow(m.body.membershipId);
+  assert.equal(r2(after.manager - before.manager), r2(-(pkg.amount - 100)), 'Manager Portal: the cancelled balance is no longer owed');
+  // CURRENT (D-17, observed 2026-12-08): cancelling does not touch payment_status, and the
+  // pulse ignores the membership status -- so the Business tab keeps the FULL price of a
+  // cancelled membership as owed, indefinitely.
+  assert.equal(row.payment_status, 'pending', 'CURRENT: payment_status is left pending');
+  assert.equal(r2(after.business - before.business), 0, 'CURRENT: the Business pulse still counts the full price as owed');
+});
