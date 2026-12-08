@@ -18,6 +18,7 @@
 import crypto from 'node:crypto';
 import { id, now } from '../../ids.js';
 import { hashPassword } from '../../auth.js';
+import { runAsPlatform } from '../../db.js';
 import { config } from '../../config.js';
 import { sendEmail } from '../notifications/emailProvider.js';
 
@@ -60,7 +61,10 @@ function parse(payload) {
 export async function previewInvite(db, payload) {
   const p = parse(payload);
   if (!p) return { ok: false, reason: 'malformed' };
-  const row = await db.q1('SELECT * FROM account_invites WHERE id = ?', [p.id]);
+  // The person following the link is not signed in, so there is no gym
+  // context. This one lookup by the invite's own id is the only platform
+  // read; nothing is returned unless the 256-bit secret then matches.
+  const row = await runAsPlatform('invite-token-lookup', () => db.q1('SELECT * FROM account_invites WHERE id = ?', [p.id]));
   if (!row || !safeEqualHex(sha256Hex(p.secret), row.token_hash)) return { ok: false, reason: 'invalid' };
   if (row.status !== 'AVAILABLE') return { ok: false, reason: row.status === 'CONSUMED' ? 'used' : 'revoked' };
   if (row.expires_at < now()) return { ok: false, reason: 'expired' };
@@ -74,12 +78,19 @@ export async function acceptInvite(db, payload, newPassword) {
   if (!pre.ok) return pre;
   const row = pre.invite;
   const nowIso = now();
-  const won = await db.run(
-    `UPDATE account_invites SET status = 'CONSUMED', consumed_at = ? WHERE id = ? AND status = 'AVAILABLE' AND expires_at >= ?`,
-    [nowIso, row.id, nowIso]);
-  if (won.changes !== 1) return { ok: false, reason: 'used' };
-  // Following the link proves they control the address it was sent to.
-  await db.run('UPDATE users SET password_hash = ?, email_verified = 1 WHERE id = ?', [await hashPassword(newPassword), row.user_id]);
+  const passwordHash = await hashPassword(newPassword);
+  // Secret verified above: claim exactly this invite and set exactly its
+  // user's password, keyed by the ids stored on the verified row.
+  await runAsPlatform('invite-claim', async () => {
+    const won = await db.run(
+      `UPDATE account_invites SET status = 'CONSUMED', consumed_at = ? WHERE id = ? AND status = 'AVAILABLE' AND expires_at >= ?`,
+      [nowIso, row.id, nowIso]);
+    if (won.changes !== 1) { pre.raced = true; return; }
+    // Following the link proves they control the address it was sent to.
+    const set = await db.run('UPDATE users SET password_hash = ?, email_verified = 1 WHERE id = ?', [passwordHash, row.user_id]);
+    if (set.changes !== 1) throw new Error('invite accept: the invited user row was not updated');
+  });
+  if (pre.raced) return { ok: false, reason: 'used' };
   return { ok: true, userId: row.user_id, kind: row.kind, orgId: row.org_id };
 }
 

@@ -28,6 +28,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, invalidateUserActive } from '../auth.js';
+import { runWithOrg, runAsPlatform } from '../db.js';
 import { validate } from '../validate.js';
 import { rateLimit } from '../rateLimit.js';
 import { id, now } from '../ids.js';
@@ -91,22 +92,26 @@ export default function managerRoutes(db) {
     revoked: 'A newer link has been sent. Use the most recent email.',
     expired: 'This link has expired. Ask the gym to send a new one.',
   };
-  r.get('/invites/preview', inviteLimit, async (req, res) => {
+  // These two routes run RESTRICTED (no gym, no platform), not under the
+  // app-wide pre-auth platform scope. invites.js widens only the
+  // secret-verified lookup and claim; the reads below run as the invite's gym.
+  const inviteScope = (_req, _res, next) => runWithOrg(null, () => next());
+  r.get('/invites/preview', inviteLimit, inviteScope, async (req, res) => {
     const out = await previewInvite(db, String(req.query.token || ''));
     if (!out.ok) return res.status(422).json({ error: INVITE_ERRORS[out.reason] || INVITE_ERRORS.invalid, reason: out.reason });
-    const [user, org] = await Promise.all([
+    const [user, org] = await runWithOrg(out.invite.org_id, () => Promise.all([
       db.q1('SELECT name, email FROM users WHERE id = ?', [out.invite.user_id]),
       db.q1('SELECT name FROM organizations WHERE id = ?', [out.invite.org_id]),
-    ]);
+    ]));
     res.json({ name: user?.name || '', email: user?.email || '', gymName: org?.name || '', kind: out.invite.kind });
   });
-  r.post('/invites/accept', inviteLimit, validate(z.object({
+  r.post('/invites/accept', inviteLimit, inviteScope, validate(z.object({
     token: z.string().min(1).max(200),
     password: z.string().min(8, 'Use at least 8 characters').max(200),
   })), async (req, res) => {
     const out = await acceptInvite(db, req.body.token, req.body.password);
     if (!out.ok) return res.status(422).json({ error: INVITE_ERRORS[out.reason] || INVITE_ERRORS.invalid, reason: out.reason });
-    await audit(db, { orgId: out.orgId, actor: { id: out.userId, role: out.kind === 'MANAGER' ? 'MANAGER' : 'CLIENT' }, action: 'account.claimed', entityType: 'user', entityId: out.userId }).catch(() => {});
+    await runWithOrg(out.orgId, () => audit(db, { orgId: out.orgId, actor: { id: out.userId, role: out.kind === 'MANAGER' ? 'MANAGER' : 'CLIENT' }, action: 'account.claimed', entityType: 'user', entityId: out.userId })).catch(() => {});
     res.json({ ok: true, kind: out.kind });
   });
 
@@ -136,6 +141,13 @@ export default function managerRoutes(db) {
   /** Read inside a transaction that sets app.org_id on PostgreSQL, so RLS
    *  backs up every query's own org filter. SQLite (dev/tests) has no RLS
    *  and a single connection, so it reads directly. */
+  // A sign-in email is unique across Barbell, not per gym, so this check must
+  // see every gym's users. It is the one platform read in the signed-in
+  // portal; it returns only id/org/role and the routes say nothing about
+  // where an address is used.
+  const findUserByEmail = (email, exceptId = null) => runAsPlatform('email-uniqueness', () => (exceptId
+    ? db.q1('SELECT id, org_id, role FROM users WHERE email = ? AND id <> ?', [email, exceptId])
+    : db.q1('SELECT id, org_id, role FROM users WHERE email = ?', [email])));
   const scoped = (req, fn) => (db.driver === 'postgres' ? db.tx(fn, { orgId: req.orgId }) : fn(db));
   /** Writes are always one transaction (atomic), org-scoped on PostgreSQL. */
   const write = (req, fn) => db.tx(fn, { orgId: req.orgId });
@@ -414,7 +426,7 @@ export default function managerRoutes(db) {
     const replay = await scoped(req, (q) => q.q1('SELECT id, client_id FROM subscriptions WHERE org_id = ? AND idempotency_key = ?', [orgId, b.idempotencyKey]));
     if (replay) return res.status(200).json({ replayed: true, memberId: replay.client_id, membershipId: replay.id });
 
-    const existing = await db.q1('SELECT id, org_id, role FROM users WHERE email = ?', [b.email]);
+    const existing = await findUserByEmail(b.email);
     if (existing) {
       const sameGymClient = existing.role === 'CLIENT' && existing.org_id === orgId
         ? await db.q1('SELECT id FROM clients WHERE user_id = ? AND org_id = ?', [existing.id, orgId]) : null;
@@ -647,7 +659,7 @@ export default function managerRoutes(db) {
           // The email is the member's sign-in. Once they have set their own
           // password it is theirs to change, not the front desk's.
           if (Number(m.email_verified)) return { status: 409, error: 'This member has already set up their account, so only they can change its email.' };
-          const taken = await tx.q1('SELECT id FROM users WHERE email = ? AND id <> ?', [b.email, m.user_id]);
+          const taken = await findUserByEmail(b.email, m.user_id);
           if (taken) return { status: 409, error: 'This email is already used by another Barbell account.' };
         }
         const before = { name: m.name, email: m.email, phone: m.phone, gender: m.sex, dateOfBirth: m.date_of_birth, address: m.address,
@@ -1413,7 +1425,7 @@ export default function managerRoutes(db) {
     permissions: z.array(z.string()).max(30).optional(),
   })), async (req, res) => {
     const b = req.body;
-    const existing = await db.q1('SELECT id FROM users WHERE email = ?', [b.email]);
+    const existing = await findUserByEmail(b.email);
     if (existing) return res.status(409).json({ error: 'This email already has a Barbell account. Use a different email for the manager.' });
     const userId = id('usr');
     const memId = id('gmem');
