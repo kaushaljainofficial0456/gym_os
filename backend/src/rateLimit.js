@@ -53,9 +53,11 @@ class MemoryStore {
   // callers on the same key can never both read the same count. Used by
   // the failed-login lockout (routes/auth.js), which must count a burst of
   // PARALLEL guesses correctly. Keys are expected to embed their window.
-  async increment(key, _ttlMs) {
+  async increment(key, ttlMs) {
     const now = Date.now();
-    const bucket = this.data.get(key) || { count: 0, resetAt: now };
+    // expiresAt: cleanup() must never drop a longer-window key (the 15-min
+    // account counter) early because a 1-min limiter triggered the sweep.
+    const bucket = this.data.get(key) || { count: 0, resetAt: now, expiresAt: now + (Number(ttlMs) || 0) };
     bucket.count += 1;
     this.data.set(key, bucket);
     return { count: bucket.count, resetAt: bucket.resetAt };
@@ -64,7 +66,7 @@ class MemoryStore {
   cleanup(windowMs) {
     const now = Date.now();
     for (const [k, v] of this.data) {
-      if (now - v.resetAt > windowMs) this.data.delete(k);
+      if (v.expiresAt ? now > v.expiresAt : now - v.resetAt > windowMs) this.data.delete(k);
     }
   }
 }

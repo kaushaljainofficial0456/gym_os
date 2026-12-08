@@ -66,9 +66,71 @@ async function overLoginLimit(email, ip) {
   }
 }
 async function clearLoginAttempts(email, ip) {
-  try { await getRateLimitStore().delete(loginAttemptKey(email, ip)); }
+  try {
+    const store = getRateLimitStore();
+    await store.delete(loginAttemptKey(email, ip));
+    await store.delete(accountAttemptKey(email));
+  } catch (e) { console.error('[auth] login rate-limit store error (clearing), non-fatal:', e?.message || e); }
+}
+
+// ---- Phase 0 (D-12): distributed guessing ----
+// The per email+IP lock above does nothing against an attacker who spreads
+// guesses over many addresses. Two more limits, both in the SHARED store
+// (Upstash in production when configured, so every serverless instance
+// counts together):
+//   * per ACCOUNT, every attempt from every IP, reserved atomically like the
+//     per-IP lock: more than ACCOUNT_MAX in a fixed 15-minute window and the
+//     account cools down until that window ends. Never permanent: the key
+//     embeds its window and expires with it. A successful sign-in or a
+//     password reset clears it, so the owner always has a way back in.
+//   * per IP, FAILED attempts across all accounts (credential stuffing).
+//     Successes are not counted, so a gym's shared Wi-Fi is never blocked
+//     by its members signing in.
+// Every refusal uses the same message whether or not the account exists,
+// and the counters are keyed by the typed email, not by a user row.
+const ACCOUNT_WINDOW_MS = 15 * 60_000;
+const ACCOUNT_MAX = 10;
+const IP_FAIL_WINDOW_MS = 15 * 60_000;
+const IP_FAIL_MAX = 50;
+const LOGIN_LIMITED = 'Too many sign-in attempts. Wait a few minutes and try again, or reset your password.';
+const accountAttemptKey = (email, now = Date.now()) =>
+  `login-account:${email || ''}:${Math.floor(now / ACCOUNT_WINDOW_MS)}`;
+const ipFailKey = (ip, now = Date.now()) =>
+  `login-ip-fail:${ip || ''}:${Math.floor(now / IP_FAIL_WINDOW_MS)}`;
+const storedCount = (v) => (typeof v === 'number' ? v : Number(v?.count ?? v ?? 0)) || 0;
+
+/** Reserves this attempt against the account's 15-minute budget and checks
+ *  the IP's failure budget. True when either is exhausted. Fails OPEN on a
+ *  store error, like the per-IP lock. */
+async function overDistributedLimit(email, ip) {
+  try {
+    const store = getRateLimitStore();
+    const ipFails = storedCount(await store.get(ipFailKey(ip)));
+    if (ipFails >= IP_FAIL_MAX) return true;
+    if (typeof store.increment !== 'function') return false; // test doubles without atomic increment
+    const { count } = await store.increment(accountAttemptKey(email), ACCOUNT_WINDOW_MS);
+    return count > ACCOUNT_MAX;
+  } catch (e) {
+    console.error('[auth] login rate-limit store error, failing open:', e?.message || e);
+    return false;
+  }
+}
+async function recordLoginFailure(ip) {
+  try {
+    const store = getRateLimitStore();
+    if (typeof store.increment === 'function') await store.increment(ipFailKey(ip), IP_FAIL_WINDOW_MS);
+  } catch (e) { console.error('[auth] login rate-limit store error (recording), non-fatal:', e?.message || e); }
+}
+/** A password reset proves control of the mailbox: lift the cooldown. */
+async function clearAccountCooldown(email) {
+  try { if (email) await getRateLimitStore().delete(accountAttemptKey(String(email).toLowerCase().trim())); }
   catch (e) { console.error('[auth] login rate-limit store error (clearing), non-fatal:', e?.message || e); }
 }
+
+// Compared against when the email matches no account, so a wrong email and a
+// wrong password take the same time (no account enumeration by timing).
+let dummyHashPromise = null;
+const dummyHash = () => (dummyHashPromise ||= hashPassword('not-a-real-password-' + Math.random()));
 
 // ---- F-10: email verification + password reset ----
 
@@ -127,11 +189,13 @@ export default function authRoutes(db) {
     })), async (req, res) => {
     const email = req.body.email.toLowerCase().trim();
     const ip = req.ip || req.socket?.remoteAddress;
-    if (await overLoginLimit(email, ip)) {
-      return res.status(429).json({ error: 'Too many login attempts. Try again in a minute.' });
+    if (await overLoginLimit(email, ip) || await overDistributedLimit(email, ip)) {
+      return res.status(429).json({ error: LOGIN_LIMITED });
     }
     const user = await db.q1('SELECT * FROM users WHERE email = ?', [email]);
-    if (!user || !(await verifyPassword(req.body.password, user.password_hash))) {
+    const passwordOk = await verifyPassword(req.body.password, user?.password_hash || await dummyHash());
+    if (!user || !passwordOk) {
+      await recordLoginFailure(ip);
       return res.status(401).json({ error: 'Invalid email or password' });
     }
     await clearLoginAttempts(email, ip);
@@ -978,6 +1042,9 @@ export default function authRoutes(db) {
     // (every device, this one included) land in one statement. requireAuth
     // rejects any token issued before users.sessions_revoked_at.
     await revokeUserSessions(db, result.userId, { passwordHash: await hashPassword(req.body.newPassword) });
+    // The reset proves control of the mailbox: lift any sign-in cooldown.
+    const owner = await db.q1('SELECT email FROM users WHERE id = ?', [result.userId]);
+    await clearAccountCooldown(owner?.email);
     // This browser's own cookie too: sign in again with the new password.
     clearAuthCookie(res);
     res.json({ ok: true });
