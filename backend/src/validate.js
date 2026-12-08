@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 // Validate req.body against a Zod schema. On failure returns 422 with readable errors.
 export function validate(schema) {
-  return (req, res, next) => {
+  const mw = (req, res, next) => {
     const parsed = schema.safeParse(req.body ?? {});
     if (!parsed.success) {
       const issues = parsed.error.issues.map(i => `${i.path.join('.')}: ${i.message}`);
@@ -11,6 +11,11 @@ export function validate(schema) {
     req.body = parsed.data;
     next();
   };
+  // Read-only introspection for tests: test/crossTenantIsolation.test.js
+  // builds a body that passes this schema so a route's handler (not just its
+  // validator) is exercised with another gym's ids. No runtime effect.
+  mw.schema = schema;
+  return mw;
 }
 
 /* A BODY WEIGHT, wherever one is stored. Only the plain weight log had a

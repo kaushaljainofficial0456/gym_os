@@ -25,6 +25,7 @@
 // and not a preference.
 // ============================================================
 import { dayKey, shiftDayKey } from '../utils/time.js';
+import { collectedBetween, collectedByMonth } from './payments/revenue.js';
 
 /** YYYY-MM-DD, n days before `from`, on the GYM's calendar.
  *  `today` here is already a local day key, so the window edges have to
@@ -80,8 +81,8 @@ export async function gymPulse(db, orgId, { tz = 'Asia/Kolkata', days = 30, now 
             WHERE org_id = ? AND date = ? AND check_in IS NOT NULL`, [orgId, today]).catch(() => ({ n: 0 })),
 
     // --- money ---
-    db.q1(`SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS n
-             FROM payments WHERE org_id = ? AND status = 'paid' AND paid_at >= ?`, [orgId, monthStart]),
+    // Net of refunds -- the same number the Manager Portal shows (PAY-01).
+    collectedBetween(db, orgId, monthStart, today),
 
     // Outstanding is a SUBSCRIPTION state, not a payment state: an unpaid
     // membership has no payments row to count, so counting payments would
@@ -91,11 +92,7 @@ export async function gymPulse(db, orgId, { tz = 'Asia/Kolkata', days = 30, now 
            WHERE org_id = ? AND payment_status IN ('pending', 'overdue', 'failed')
            GROUP BY payment_status`, [orgId]),
 
-    db.q(`SELECT substr(paid_at, 1, 7) AS month, COALESCE(SUM(amount), 0) AS total
-            FROM payments
-           WHERE org_id = ? AND status = 'paid' AND paid_at IS NOT NULL
-           GROUP BY substr(paid_at, 1, 7)
-           ORDER BY substr(paid_at, 1, 7) DESC`, [orgId]),
+    collectedByMonth(db, orgId),
 
     // --- membership ---
     /* THE END DATE OUTRANKS THE STATUS COLUMN.
@@ -164,8 +161,10 @@ export async function gymPulse(db, orgId, { tz = 'Asia/Kolkata', days = 30, now 
       trainersIn: num(trainerPresent?.n),
     },
     money: {
-      collectedThisMonth: num(paidRows?.total),
-      paymentsThisMonth: num(paidRows?.n),
+      collectedThisMonth: num(paidRows.net),
+      grossThisMonth: num(paidRows.gross),
+      refundedThisMonth: num(-paidRows.adjustments + paidRows.onlineRefunds),
+      paymentsThisMonth: num(paidRows.count),
       outstandingAmount: pendingTotal,
       outstandingCount: pendingCount,
       overdueCount,

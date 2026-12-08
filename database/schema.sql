@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS users (
   email_verified INTEGER NOT NULL DEFAULT 0,
   terms_accepted_at TEXT,
   terms_version     TEXT,
+  -- Phase 0: tokens issued before this epoch second are refused (see auth.js).
+  sessions_revoked_at INTEGER,
   created_at    TEXT NOT NULL
 );
 

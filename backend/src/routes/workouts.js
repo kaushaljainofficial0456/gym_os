@@ -11,6 +11,24 @@ import { track, trackOnce } from '../services/events.js';
 import { estimateWorkoutCalories, buildWorkoutCalorieInput, resolveBodyWeight, persistCalorieResult, mlCanonicalExerciseId } from '../services/intelligence/calorieModel.js';
 import { searchExercises, searchExercisesByName } from '../services/intelligence/exerciseSearch.js';
 
+/* An exercise a gym may program: the global library, or its OWN custom
+   exercises. Every member-side path already checked this (me.js, community.js,
+   intelligence.js); the trainer builder did not, so a trainer could put
+   another gym's private custom exercise into a template or workout and then
+   read its instructions, cues and muscles back through the joins below.
+   Found by test/crossTenantIsolation.test.js (Phase 0). Returns false after
+   answering 400 when any exercise_id is not visible to this gym. */
+export async function exercisesVisibleToOrg(db, orgId, exercises, res) {
+  const ids = [...new Set((exercises || []).map((e) => e?.exercise_id).filter(Boolean))];
+  if (!ids.length) return true;
+  const rows = await db.q(
+    `SELECT id FROM exercise_library WHERE id IN (${ids.map(() => '?').join(',')}) AND (is_global = 1 OR org_id = ?)`,
+    [...ids, orgId]);
+  if (rows.length === ids.length) return true;
+  res.status(400).json({ error: 'unknown_exercise', message: 'One or more exercises are not in this gym\'s exercise library.' });
+  return false;
+}
+
 export default function workoutRoutes(db) {
   const r = Router();
   // Router-level: any authenticated user (clients need to complete their own
@@ -121,18 +139,23 @@ export default function workoutRoutes(db) {
   });
 
   r.post('/templates', trainerOnly, validate(schemas.workoutTemplate), async (req, res) => {
+    if (!(await exercisesVisibleToOrg(db, req.orgId, req.body.exercises, res))) return;
     const tId = id('wkt');
-    await db.run(
+    // One transaction: a failed exercise row used to leave a template with
+    // half its exercises behind (and answer 500).
+    await db.tx(async (tx) => {
+    await tx.run(
       `INSERT INTO workout_templates (id, org_id, trainer_id, name, type, notes, is_global, created_at)
        VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
       [tId, req.orgId, req.user.sub, req.body.name, req.body.type || 'custom', req.body.notes || null, now()]);
     for (let i = 0; i < req.body.exercises.length; i++) {
       const ex = req.body.exercises[i];
-      await db.run(
+      await tx.run(
         `INSERT INTO workout_exercises (id, workout_id, template_id, exercise_id, position, name, sets, reps, weight, rest_sec, tempo, notes)
          VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [id('wxe'), tId, ex.exercise_id || null, i, ex.name, ex.sets, ex.reps, ex.weight, ex.rest_sec, ex.tempo || null, ex.notes || null]);
     }
+    });
     await track(db, { orgId: req.orgId, userId: req.user.sub, type: 'workout_template_created', data: { templateId: tId } });
     res.status(201).json({ id: tId });
   });
@@ -180,6 +203,7 @@ export default function workoutRoutes(db) {
     const t = await db.q1('SELECT * FROM workout_templates WHERE id = ? AND org_id = ?',
       [req.params.id, req.orgId]);
     if (!t) return res.status(404).json({ error: 'Template not found' });
+    if (!(await exercisesVisibleToOrg(db, req.orgId, req.body.exercises, res))) return;
 
     await db.tx(async (tx) => {
       await tx.run(
@@ -270,24 +294,27 @@ export default function workoutRoutes(db) {
   r.post('/clients/:id/assign', trainerOnly, validate(schemas.workoutTemplate), async (req, res) => {
     const client = await resolveClient(db, req, res, req.params.id);
     if (!client) return;
+    if (!(await exercisesVisibleToOrg(db, client.org_id, req.body.exercises, res))) return;
     const wId = id('wko');
     // The gym's day, not UTC's: assigned between midnight and 05:30 in
     // India, a bare dayKey() dated it yesterday -- and a workout dated
     // yesterday is never today's session (ensureTodayWorkout no longer
     // falls back to other days).
     const scheduled = req.body.scheduled_date || dayKey(new Date(), req.tz || await getOrgTz(db, client.org_id));
-    await db.run(
+    await db.tx(async (tx) => {
+    await tx.run(
       `INSERT INTO workouts (id, org_id, client_id, trainer_id, name, day_label, scheduled_date, status, created_at, notes)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'assigned', ?, ?)`,
       [wId, client.org_id, client.id, req.user.sub, req.body.name, req.body.day_label || null,
        scheduled, now(), req.body.notes || null]);
     for (let i = 0; i < req.body.exercises.length; i++) {
       const ex = req.body.exercises[i];
-      await db.run(
+      await tx.run(
         `INSERT INTO workout_exercises (id, workout_id, template_id, exercise_id, position, name, sets, reps, weight, rest_sec, tempo, notes)
          VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [id('wxe'), wId, ex.exercise_id || null, i, ex.name, ex.sets, ex.reps, ex.weight, ex.rest_sec, ex.tempo || null, ex.notes || null]);
     }
+    }, { orgId: client.org_id });
     await track(db, { orgId: client.org_id, userId: req.user.sub, type: 'workout_assigned', data: { clientId: client.id, workoutId: wId } });
     res.status(201).json({ id: wId });
   });
@@ -306,21 +333,26 @@ export default function workoutRoutes(db) {
     if (w.status === 'missed') {
       return res.status(400).json({ error: 'Cannot modify a missed workout' });
     }
+    if (!(await exercisesVisibleToOrg(db, client.org_id, req.body.exercises, res))) return;
     // Update workout metadata
     const scheduled = req.body.scheduled_date || w.scheduled_date;
     const name = req.body.name || w.name;
-    await db.run(
+    // One transaction: the exercises are deleted and re-inserted, and a
+    // failure between the two used to leave the member's workout empty.
+    await db.tx(async (tx) => {
+    await tx.run(
       `UPDATE workouts SET name = ?, day_label = ?, scheduled_date = ?, notes = ? WHERE id = ?`,
       [name, req.body.day_label || w.day_label, scheduled, req.body.notes ?? w.notes, w.id]);
     // Replace exercises: delete existing, insert new
-    await db.run('DELETE FROM workout_exercises WHERE workout_id = ?', [w.id]);
+    await tx.run('DELETE FROM workout_exercises WHERE workout_id = ?', [w.id]);
     for (let i = 0; i < req.body.exercises.length; i++) {
       const ex = req.body.exercises[i];
-      await db.run(
+      await tx.run(
         `INSERT INTO workout_exercises (id, workout_id, template_id, exercise_id, position, name, sets, reps, weight, rest_sec, tempo, notes)
          VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [id('wxe'), w.id, ex.exercise_id || null, i, ex.name, ex.sets, ex.reps, ex.weight, ex.rest_sec, ex.tempo || null, ex.notes || null]);
     }
+    }, { orgId: client.org_id });
     await track(db, { orgId: client.org_id, userId: req.user.sub, type: 'workout_updated', data: { clientId: client.id, workoutId: w.id } });
     res.json({ ok: true, id: w.id });
   });
@@ -375,7 +407,7 @@ export default function workoutRoutes(db) {
     if (w.status === 'completed') return res.status(409).json({ error: 'Workout already completed' });
 
     // Validate the exercise exists in the library
-    const libEx = await db.q1('SELECT * FROM exercise_library WHERE id = ?', [req.body.exercise_id]);
+    const libEx = await db.q1('SELECT * FROM exercise_library WHERE id = ? AND (is_global = 1 OR org_id = ?)', [req.body.exercise_id, client.org_id]);
     if (!libEx) return res.status(404).json({ error: 'Exercise not found in library' });
 
     // Get next position

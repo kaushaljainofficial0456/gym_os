@@ -121,8 +121,15 @@ export async function initiateRefund(db, { orderId, orgId, amount, reason, initi
   // transition graph end to end rather than a bespoke status write.
   let membershipResult = null;
   if (order.subject_type === 'CLIENT_MEMBERSHIP' && newOrderStatus === 'REFUNDED' && clientId) {
-    const subscription = await db.q1(
-      `SELECT * FROM subscriptions WHERE org_id = ? AND client_id = ? ORDER BY end_date DESC LIMIT 1`, [orgId, clientId]);
+    // PAY-03: the membership THIS order paid for (its payments row carries
+    // the order id), not "the member's latest membership" -- after a later
+    // renewal that picked, and refunded, the wrong one. The old lookup is
+    // kept only as the fallback for an order with no payments row.
+    const subscription = (await db.q1(
+      `SELECT s.* FROM payments p JOIN subscriptions s ON s.id = p.subscription_id
+        WHERE p.org_id = ? AND p.external_ref = ? ORDER BY p.paid_at DESC LIMIT 1`, [orgId, order.id]))
+      || await db.q1(
+        `SELECT * FROM subscriptions WHERE org_id = ? AND client_id = ? ORDER BY end_date DESC LIMIT 1`, [orgId, clientId]);
     if (subscription) {
       const toPending = await transitionMembership(db, { subscriptionId: subscription.id, orgId, toStatus: 'REFUND_PENDING', reason: 'refund_issued', changedBy: initiatedBy });
       if (toPending.ok) {

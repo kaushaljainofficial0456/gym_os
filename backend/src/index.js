@@ -102,6 +102,11 @@ export async function buildApp() {
   if (upstash) {
     setRateLimitStore(upstash);
     console.log('[sk-os] Rate limiting: using Upstash Redis (shared across instances)');
+  } else if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+    // Phase 0 RL-02: say so loudly. Without a shared store every serverless
+    // instance keeps its own counters, so login/reset limits multiply by the
+    // number of warm instances. Visible in the Vercel function logs.
+    console.warn('[sk-os] WARNING: rate limiting is IN-MEMORY (per instance). Set UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN for shared limits.');
   }
 
   dbInstance = await getDb();
@@ -408,6 +413,22 @@ app.use('/uploads', requireAuth, async (req, res) => {
         error: 'demo_payment_blocked',
         message: 'Payments are disabled in the demo — everything else is live.',
       });
+    }
+    // A request the caller got wrong is not a server fault. Before this,
+    // `code` was computed above and then ignored: every deliberate 4xx a
+    // service threw (barbellPlan.js "Order not found" 404 / "could not be
+    // verified" 422, access providers' 400/404, a ZodError from an inline
+    // .parse(), express.json()'s 400 for a malformed body) reached the user
+    // as "Internal server error" and was logged as a server_error. Found by
+    // test/crossTenantIsolation.test.js (Phase 0).
+    if (err?.name === 'ZodError') {
+      return res.status(400).json({ error: 'Validation failed', details: (err.issues || []).map((i) => ({ path: i.path?.join('.'), message: i.message })) });
+    }
+    if (code >= 400 && code < 500) {
+      // Body-parser errors carry a `type` and may quote the raw body back;
+      // our own errors carry a sentence written for the user.
+      const message = err.type ? 'The request body could not be read.' : (err.publicMessage || err.message || (typeof err.error === 'string' ? err.error : null) || 'Bad request');
+      return res.status(code).json({ error: err.code || message, message });
     }
     // log diagnostics server-side only — never expose SQL/stack/secrets to clients
     console.error(`[error] req=${req.id || '-'}`, err?.message || err);

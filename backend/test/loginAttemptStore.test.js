@@ -125,3 +125,23 @@ test('different emails at the same IP have independent counters', async (t) => {
   const bStillFine = await api.call('POST', '/api/auth/login', { email: 'b@x.in', password: 'wrong-once' });
   assert.equal(bStillFine.status, 401, 'b@x.in (same IP, different email) is a plain 401, not 429 -- counters are keyed per email+IP, not per IP alone');
 });
+
+// Phase 0 RL-01: the lock must hold against a PARALLEL burst, not just a
+// sequential one. The old check-then-bcrypt-then-record flow let every
+// request in a burst read "under the limit" before any failure was
+// recorded, so 20 parallel guesses all reached the password check.
+test('RL-01: a parallel burst of 20 guesses gets at most 5 password checks; the rest are 429', async (t) => {
+  const db = await memDb();
+  await db.run('INSERT INTO organizations (id, name, slug, created_at) VALUES (?, ?, ?, ?)', ['o1', 'Gym', 'gym-o1', '2026-01-01T00:00:00Z']);
+  await db.run(`INSERT INTO users (id, org_id, email, password_hash, role, name, active, created_at) VALUES ('u1', 'o1', 'burst@x.in', ?, 'CLIENT', 'X', 1, '2026-01-01T00:00:00Z')`,
+    [await bcrypt.hash('right-password', 10)]);
+  const api = await startApp(db);
+  t.after(() => api.close());
+  const results = await Promise.all(Array.from({ length: 20 }, (_, i) => api.call('POST', '/api/auth/login', { email: 'burst@x.in', password: `guess-${i}` })));
+  const checked = results.filter((r) => r.status === 401).length;
+  const blocked = results.filter((r) => r.status === 429).length;
+  assert.ok(checked <= 5, `at most 5 guesses reached the password check (got ${checked})`);
+  assert.equal(checked + blocked, 20);
+  const right = await api.call('POST', '/api/auth/login', { email: 'burst@x.in', password: 'right-password' });
+  assert.equal(right.status, 429, 'still locked for the rest of the window, even with the right password');
+});

@@ -48,6 +48,7 @@ import {
 import { audit } from '../services/manager/audit.js';
 import { issueInvite, sendInviteEmail, unusablePasswordHash, previewInvite, acceptInvite } from '../services/manager/invites.js';
 import { renderMembershipReceiptPdf } from '../services/manager/receiptPdf.js';
+import { onlineRefundRows } from '../services/payments/revenue.js';
 
 const isUniqueViolation = (e) => e?.code === '23505' || /UNIQUE constraint|duplicate key/i.test(String(e?.message || ''));
 const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -1166,15 +1167,19 @@ export default function managerRoutes(db) {
 
   /** Net money in a window: payments by paid date, adjustments by date made. */
   async function moneyIn(q, req, rg) {
-    const [pays, adjs] = await Promise.all([
+    const [pays, adjs, onl] = await Promise.all([
       q.q(`SELECT p.amount, p.method, p.paid_at, s.package_id, s.plan_name FROM payments p LEFT JOIN subscriptions s ON s.id = p.subscription_id
             WHERE p.org_id = ? AND p.status = 'paid' AND p.paid_at >= ? AND p.paid_at < ?`, [req.orgId, rg.from, shiftDayKey(rg.to, 1)]),
       q.q(`SELECT a.amount, a.method, a.created_at, s.package_id, s.plan_name FROM payment_adjustments a LEFT JOIN subscriptions s ON s.id = a.subscription_id
             WHERE a.org_id = ? AND a.created_at >= ? AND a.created_at < ?`, [req.orgId, rg.from, shiftDayKey(rg.to, 1)]),
+      // PAY-01: a Razorpay refund never touches payments/payment_adjustments,
+      // so without this an online refund was still counted as collected.
+      onlineRefundRows(q, req.orgId, rg.from, rg.to),
     ]);
     const rows = [
       ...pays.map((p) => ({ paise: toPaise(p.amount), method: p.method || 'other', day: String(p.paid_at).slice(0, 10), plan: p.plan_name || 'No plan', refund: false })),
       ...adjs.map((a) => ({ paise: toPaise(a.amount), method: a.method || 'other', day: String(a.created_at).slice(0, 10), plan: a.plan_name || 'No plan', refund: true })),
+      ...onl.map((r) => ({ paise: -toPaise(r.amount), method: 'online', day: String(r.updated_at).slice(0, 10), plan: r.plan_name || 'No plan', refund: true })),
     ];
     const group = (keyFn) => {
       const m = new Map();

@@ -3,7 +3,7 @@ import { brandingForOrg } from '../services/branding.js';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { OAuth2Client } from 'google-auth-library';
-import { hashPassword, verifyPassword, needsRehash, signToken, setAuthCookie, clearAuthCookie, requireAuth } from '../auth.js';
+import { hashPassword, verifyPassword, needsRehash, signToken, reissueToken, setAuthCookie, clearAuthCookie, requireAuth, revokeUserSessions } from '../auth.js';
 import { rateLimit, getRateLimitStore } from '../rateLimit.js';
 import { validate } from '../validate.js';
 import { id, now } from '../ids.js';
@@ -33,42 +33,35 @@ import { config } from '../config.js';
 // window during that outage.
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX = 5;
-const loginAttemptKey = (email, ip) => `login-attempts:${email || ''}|${ip || ''}`;
-// Pure read-only check -- NEVER writes anything. It must not, because
-// recordFailure() below is the one and only place that increments; if
-// this function also wrote a fresh {count:1} (an earlier version of
-// this fix did) or speculatively added 1 before comparing, a single
-// failed login would touch the counter through BOTH functions and
-// double-count, tripping the limiter after ~2-3 real failures instead
-// of the documented 5 (caught by loginAttemptStore.test.js's own
-// "first 5 wrong-password attempts are ordinary 401s" case, which
-// failed with a 429 on attempt 5 before this was a plain read).
-async function rateLimited(email, ip) {
+// Phase 0 (RL-01): the key embeds its fixed window, and every attempt is
+// RESERVED atomically before the password is checked. The earlier version
+// read the count, awaited bcrypt, then recorded the failure -- so a burst of
+// parallel guesses all read "under the limit" before any failure landed,
+// and the 5-attempt lock let ~30/min/IP through (the per-IP ceiling).
+const loginAttemptKey = (email, ip, now = Date.now()) =>
+  `login-attempts:${email || ''}|${ip || ''}:${Math.floor(now / RATE_WINDOW_MS)}`;
+/** Counts this attempt and returns true when it is over the limit. A
+ *  successful login clears the counter, so typos followed by the right
+ *  password are never penalised. Fails OPEN on a store error, like the
+ *  general rateLimit() middleware: a store outage must not lock everyone
+ *  out of login. */
+async function overLoginLimit(email, ip) {
   try {
     const store = getRateLimitStore();
     const key = loginAttemptKey(email, ip);
-    const nowMs = Date.now();
-    const rec = await store.get(key);
-    if (!rec || nowMs - rec.start > RATE_WINDOW_MS) return false;
-    return rec.count >= RATE_MAX;
+    let count;
+    if (typeof store.increment === 'function') {
+      ({ count } = await store.increment(key, RATE_WINDOW_MS));
+    } else {
+      // A store with only get/set/delete (test doubles) -- not atomic.
+      const rec = (await store.get(key)) || { count: 0 };
+      count = rec.count + 1;
+      await store.set(key, { count }, RATE_WINDOW_MS);
+    }
+    return count > RATE_MAX;
   } catch (e) {
     console.error('[auth] login rate-limit store error, failing open:', e?.message || e);
     return false;
-  }
-}
-async function recordFailure(email, ip) {
-  try {
-    const store = getRateLimitStore();
-    const key = loginAttemptKey(email, ip);
-    const nowMs = Date.now();
-    const rec = await store.get(key);
-    if (!rec || nowMs - rec.start > RATE_WINDOW_MS) {
-      await store.set(key, { start: nowMs, count: 1 }, RATE_WINDOW_MS);
-    } else {
-      await store.set(key, { start: rec.start, count: rec.count + 1 }, RATE_WINDOW_MS - (nowMs - rec.start));
-    }
-  } catch (e) {
-    console.error('[auth] login rate-limit store error (recording failure), failing open:', e?.message || e);
   }
 }
 async function clearLoginAttempts(email, ip) {
@@ -125,12 +118,11 @@ export default function authRoutes(db) {
     })), async (req, res) => {
     const email = req.body.email.toLowerCase().trim();
     const ip = req.ip || req.socket?.remoteAddress;
-    if (await rateLimited(email, ip)) {
+    if (await overLoginLimit(email, ip)) {
       return res.status(429).json({ error: 'Too many login attempts. Try again in a minute.' });
     }
     const user = await db.q1('SELECT * FROM users WHERE email = ?', [email]);
     if (!user || !(await verifyPassword(req.body.password, user.password_hash))) {
-      await recordFailure(email, ip);
       return res.status(401).json({ error: 'Invalid email or password' });
     }
     await clearLoginAttempts(email, ip);
@@ -788,18 +780,16 @@ export default function authRoutes(db) {
       // out, so one mistyped password threw the member back to the login page.
       return res.status(403).json({ error: 'Current password is incorrect' });
     }
-    await db.run('UPDATE users SET password_hash = ? WHERE id = ?',
-      [await hashPassword(req.body.new_password), user.id]);
-    // F-10: does NOT clear this session's own cookie (unlike
-    // /reset-password, which does) -- the caller just proved BOTH the
-    // old and new password from an already-authenticated session, so
-    // forcing an immediate re-login here would be a pure UX regression
-    // with no real security benefit for THIS device. Cross-device
-    // session revocation has the same residual-risk limitation noted on
-    // /reset-password above (stateless JWTs, no token-epoch mechanism
-    // yet) -- an attacker who already has a valid token for this
-    // account from another device keeps it until natural expiry.
-    res.json({ ok: true });
+    // Phase 0 (SEC-03): every OTHER device is signed out -- the point of
+    // changing a password is usually that someone else may have it. This
+    // device stays signed in: it is re-issued a token signed after the
+    // revocation, with the SAME gym/role context it had (a switched gym
+    // stays switched), so the person who just proved both passwords is not
+    // thrown back to the login screen.
+    await revokeUserSessions(db, user.id, { passwordHash: await hashPassword(req.body.new_password) });
+    const token = reissueToken(req.user);
+    setAuthCookie(res, token);
+    res.json({ ok: true, token, otherSessionsSignedOut: true });
   });
 
   // ---- Phase 2: multi-gym identity ----
@@ -885,6 +875,15 @@ export default function authRoutes(db) {
     res.json({ ok: true });
   });
 
+  // Phase 0 (SEC-03): "sign out everywhere" -- for a lost phone, a shared
+  // front-desk computer, or a member who suspects someone else is in their
+  // account. Ends every session of this user, this one included.
+  r.post('/logout-all', logoutLimit, requireAuth, async (req, res) => {
+    await revokeUserSessions(db, req.user.sub);
+    clearAuthCookie(res);
+    res.json({ ok: true });
+  });
+
   // ---- email verification ----
   r.post('/verify-email', rateLimit({ windowMs: 60_000, max: 20 }),
     validate(z.object({ token: z.string().min(1) })), async (req, res) => {
@@ -964,19 +963,12 @@ export default function authRoutes(db) {
       };
       return res.status(422).json({ error: messages[result.reason] || 'This reset link is invalid.', reason: result.reason });
     }
-    await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [await hashPassword(req.body.newPassword), result.userId]);
-    // Clears THIS browser's own session cookie, if the reset happened to
-    // be performed from an already-logged-in tab -- forces a fresh
-    // login with the new password on this device. Does NOT invalidate
-    // any OTHER device's still-live session/cookie: this app's JWTs are
-    // stateless with no server-side session store to revoke against, so
-    // true cross-device revocation on password change would need a
-    // per-user token-epoch check added to requireAuth's own hot path
-    // (which runs on nearly every request across the whole app) -- a
-    // real, load-tested performance-sensitive change in its own right,
-    // deliberately scoped OUT of this pass rather than bolted on
-    // untested. See the security verification report's F-10 section for
-    // this called out explicitly as a residual risk, not an oversight.
+    // Phase 0 (SEC-03): a reset means the old password may be known to
+    // someone else, so the new password and the end of every session
+    // (every device, this one included) land in one statement. requireAuth
+    // rejects any token issued before users.sessions_revoked_at.
+    await revokeUserSessions(db, result.userId, { passwordHash: await hashPassword(req.body.newPassword) });
+    // This browser's own cookie too: sign in again with the new password.
     clearAuthCookie(res);
     res.json({ ok: true });
   });

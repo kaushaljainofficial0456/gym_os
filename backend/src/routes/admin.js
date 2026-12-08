@@ -12,6 +12,7 @@ import { liveCrowd } from '../services/access/liveCrowd.js';
 import { transitionMembership, effectiveMembershipStatus } from '../services/enterprise/membershipLifecycle.js';
 import { runReconciliationSweep, listReconciliationIssues, resolveReconciliationIssue } from '../services/payments/reconciliation.js';
 import { initiateRefund, listRefunds } from '../services/payments/refunds.js';
+import { collectedByMonth } from '../services/payments/revenue.js';
 import { requirePermission } from '../permissions.js';
 import { createTicket, listTicketsForOrg, getTicket, listMessages, addMessage } from '../services/support/tickets.js';
 
@@ -166,15 +167,17 @@ export default function adminRoutes(db) {
     // `payments` now spans the full 6-month trend window (see trendStart
     // above) -- monthlyRevenue must filter back down to just the CURRENT
     // month itself, or it would silently start summing the whole window.
-    const monthlyRevenue = payments.filter(p => (p.paid_at || '').slice(0, 7) === monthStart.slice(0, 7))
-      .reduce((s, p) => s + Number(p.amount), 0);
+    // PAY-01: "collected" is paid rows net of manual and online refunds --
+    // the same number the Home dashboard, the pulse and the Manager Portal
+    // show. Was every payments row in the month, failed ones included.
+    const netByMonth = new Map((await collectedByMonth(db, orgId)).map((m) => [m.month, m.total]));
+    const monthlyRevenue = netByMonth.get(monthStart.slice(0, 7)) || 0;
     // revenue trend: last 6 months by payment month
     const trend = [];
     for (let i = 5; i >= 0; i--) {
       const d = new Date(); d.setUTCMonth(d.getUTCMonth() - i);
       const key = d.toISOString().slice(0, 7);
-      const total = payments.filter(p => (p.paid_at || '').slice(0, 7) === key).reduce((s, p) => s + Number(p.amount), 0);
-      trend.push({ month: key, total });
+      trend.push({ month: key, total: netByMonth.get(key) || 0 });
     }
 
     res.json({
@@ -307,39 +310,56 @@ export default function adminRoutes(db) {
      * saved when it deliberately did not; they need to know the first
      * one landed. */
     const since = new Date(Date.now() - 60_000).toISOString();
-    // When it was RECORDED, not the date typed in: an owner entering last
-    // week's payment twice in a row is the same double tap. (Older rows
-    // have no receipt order yet, so the paid_at window still covers them.)
-    const dupe = await db.q1(
-      `SELECT p.id, p.paid_at FROM payments p
-         LEFT JOIN payment_orders o ON o.id = p.external_ref AND o.provider = 'manual'
-        WHERE p.org_id = ? AND p.client_id = ? AND p.amount = ? AND p.status = 'paid'
-          AND (o.created_at >= ? OR p.paid_at >= ?)
-        ORDER BY p.paid_at DESC`,
-      [req.orgId, b.client_id, b.amount, since, since]);
-    if (dupe) {
+    // PAY-02: the duplicate check, the insert and the membership update are
+    // ONE transaction, with the member's row locked on Postgres -- before,
+    // two concurrent identical POSTs could both pass the check and both
+    // book the money. And a membership is marked paid when EVERYTHING paid
+    // on it (payments + refunds/corrections) covers the price, not when one
+    // payment alone does: two halves of a fee used to leave it "pending".
+    const payId = id('pay');
+    const out = await db.tx(async (tx) => {
+      if (tx.driver === 'postgres') await tx.q1('SELECT id FROM clients WHERE id = ? AND org_id = ? FOR UPDATE', [b.client_id, req.orgId]);
+      // When it was RECORDED, not the date typed in: an owner entering last
+      // week's payment twice in a row is the same double tap. (Older rows
+      // have no receipt order yet, so the paid_at window still covers them.)
+      const dupe = await tx.q1(
+        `SELECT p.id, p.paid_at FROM payments p
+           LEFT JOIN payment_orders o ON o.id = p.external_ref AND o.provider = 'manual'
+          WHERE p.org_id = ? AND p.client_id = ? AND p.amount = ? AND p.status = 'paid'
+            AND (o.created_at >= ? OR p.paid_at >= ?)
+          ORDER BY p.paid_at DESC`,
+        [req.orgId, b.client_id, b.amount, since, since]);
+      if (dupe) return { dupe };
+      // A member who joined to pay at the desk has a membership marked due;
+      // this is that payment, so it is booked against it, and paying it in
+      // full clears it from what the gym is owed.
+      const due = b.subscription_id
+        ? await tx.q1('SELECT * FROM subscriptions WHERE id = ? AND org_id = ? AND client_id = ?', [b.subscription_id, req.orgId, b.client_id])
+        : await tx.q1(
+          `SELECT * FROM subscriptions WHERE org_id = ? AND client_id = ? AND payment_status IN ('pending', 'overdue')
+            ORDER BY end_date DESC LIMIT 1`, [req.orgId, b.client_id]);
+      await tx.run(
+        `INSERT INTO payments (id, org_id, client_id, subscription_id, amount, currency, method, status, paid_at)
+         VALUES (?, ?, ?, ?, ?, 'INR', ?, 'paid', ?)`,
+        [payId, req.orgId, b.client_id, due?.id || null, b.amount, b.method, paidAt]);
+      if (due && ['pending', 'overdue'].includes(due.payment_status)) {
+        const [p, a] = await Promise.all([
+          tx.q1(`SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE org_id = ? AND subscription_id = ? AND status = 'paid'`, [req.orgId, due.id]),
+          tx.q1('SELECT COALESCE(SUM(amount), 0) AS s FROM payment_adjustments WHERE org_id = ? AND subscription_id = ?', [req.orgId, due.id]),
+        ]);
+        const paidPaise = Math.round(Number(p?.s || 0) * 100) + Math.round(Number(a?.s || 0) * 100);
+        if (paidPaise >= Math.round(Number(due.amount || 0) * 100)) {
+          await tx.run(`UPDATE subscriptions SET payment_status = 'paid' WHERE id = ? AND org_id = ?`, [due.id, req.orgId]);
+        }
+      }
+      return {};
+    }, { orgId: req.orgId });
+    if (out.dupe) {
       return res.status(409).json({
         error: 'An identical payment for this member was recorded moments ago. '
              + 'If this is a second, separate payment, try again in a minute.',
-        existingPaymentId: dupe.id,
+        existingPaymentId: out.dupe.id,
       });
-    }
-
-    // A member who joined to pay at the desk has a membership marked due;
-    // this is that payment, so it is booked against it, and paying it in
-    // full clears it from what the gym is owed.
-    const due = b.subscription_id
-      ? await db.q1('SELECT * FROM subscriptions WHERE id = ? AND org_id = ? AND client_id = ?', [b.subscription_id, req.orgId, b.client_id])
-      : await db.q1(
-        `SELECT * FROM subscriptions WHERE org_id = ? AND client_id = ? AND payment_status IN ('pending', 'overdue')
-          ORDER BY end_date DESC LIMIT 1`, [req.orgId, b.client_id]);
-    const payId = id('pay');
-    await db.run(
-      `INSERT INTO payments (id, org_id, client_id, subscription_id, amount, currency, method, status, paid_at)
-       VALUES (?, ?, ?, ?, ?, 'INR', ?, 'paid', ?)`,
-      [payId, req.orgId, b.client_id, due?.id || null, b.amount, b.method, paidAt]);
-    if (due && ['pending', 'overdue'].includes(due.payment_status) && b.amount >= Number(due.amount || 0)) {
-      await db.run(`UPDATE subscriptions SET payment_status = 'paid' WHERE id = ?`, [due.id]);
     }
     const payment = await db.q1('SELECT * FROM payments WHERE id = ?', [payId]);
     const receipt = await receiptManualPayment(db, payment, { reference: b.reference || null }).catch(() => null);
@@ -416,9 +436,8 @@ export default function adminRoutes(db) {
       return d.toISOString().slice(0, 10);
     })();
 
-    const [clients, payments, subs, attendance] = await Promise.all([
+    const [clients, subs, attendance] = await Promise.all([
       db.q('SELECT id, created_at, status FROM clients WHERE org_id = ?', [orgId]),
-      db.q('SELECT amount, paid_at FROM payments WHERE org_id = ? AND paid_at >= ?', [orgId, startDate]),
       db.q('SELECT client_id, status, start_date, end_date FROM subscriptions WHERE org_id = ?', [orgId]),
       db.q('SELECT date, present FROM attendance WHERE org_id = ? AND date >= ?', [orgId, startDate]),
     ]);
@@ -470,11 +489,11 @@ export default function adminRoutes(db) {
     }
     const inMonth = (value, key) => String(value || '').slice(0, 7) === key;
 
+    const netByMonth = new Map((await collectedByMonth(db, orgId)).map((m) => [m.month, m.total])); // PAY-01
     const series = buckets.map((key) => {
       const joined = clients.filter((c) => inMonth(c.created_at, key)).length;
       const left = subs.filter((sb) => inMonth(sb.end_date, key) && departed(sb)).length;
-      const revenue = payments.filter((p) => inMonth(p.paid_at, key))
-        .reduce((n, p) => n + Number(p.amount || 0), 0);
+      const revenue = netByMonth.get(key) || 0;
       const visits = attendance.filter((a) => inMonth(a.date, key) && int(a.present) === 1).length;
       return { month: key, joined, left, net: joined - left, revenue: Math.round(revenue), visits };
     });

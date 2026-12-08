@@ -278,6 +278,12 @@ const MIGRATIONS = [
   // this codebase's INSERT INTO users statements relies on that default.
   ['users', 'auth_provider', `auth_provider TEXT NOT NULL DEFAULT 'local'`],
   ['users', 'google_id', `google_id TEXT`],
+  // ---- Phase 0 (SEC-03): server-side session revocation ----
+  // Epoch SECONDS (a JWT's iat unit). A token issued before it is refused by
+  // requireAuth. NULL (every existing user) = nothing revoked, so adding the
+  // column changes no one's session. Set by password change/reset and
+  // POST /api/auth/logout-all via auth.js's revokeUserSessions().
+  ['users', 'sessions_revoked_at', `sessions_revoked_at INTEGER`],
 
   // ---- F-10: email verification ----
   // Deliberately TRACKED, not ENFORCED -- login/every other route is
