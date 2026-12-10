@@ -1,0 +1,319 @@
+// ============================================================
+// JARVIS -- the owner's voice and text assistant. /api/jarvis/*
+//
+// Owner only. Every action Jarvis takes is a call to an existing route with
+// the owner's own credential (services/jarvis/inject.js), so the route's
+// permission checks, validation, gym isolation and audit all apply again.
+// This file only adds: the owner gate, rate limits, the kill switch, the
+// conversation store and the confirmation flow.
+//
+// Refusals are 403/409/422/429/501/503 -- never 401, which the web app
+// treats as "signed out".
+// ============================================================
+import { Router } from 'express';
+import { z } from 'zod';
+import { requireAuth } from '../auth.js';
+import { rateLimit } from '../rateLimit.js';
+import { validate } from '../validate.js';
+import { resolvePortalAccess } from '../services/manager/permissions.js';
+import { dayKey } from '../utils/time.js';
+import { jarvisConfig } from '../services/jarvis/config.js';
+import { makeCaller, JARVIS_CALL_HEADER } from '../services/jarvis/inject.js';
+import * as store from '../services/jarvis/store.js';
+import { plan } from '../services/jarvis/planner.js';
+import { runSteps, decide, undo, compose } from '../services/jarvis/executor.js';
+import { isYes, isNo, parseSlotValue, looksLikeCommand } from '../services/jarvis/parser.js';
+import { catalogue, getAction } from '../services/jarvis/registry.js';
+import { llmAvailable } from '../services/jarvis/llm.js';
+import { ActionError } from '../services/jarvis/errors.js';
+import { isLocalUrl } from '../services/jarvis/llm.js';
+
+const AWAIT_TTL_MS = 15 * 60_000;
+const log = (...a) => console.warn('[jarvis]', ...a);
+
+export const SUGGESTIONS = [
+  "What's today's revenue?",
+  'Who expires tomorrow?',
+  'How many active members do I have?',
+  'Show pending payments',
+  "Who hasn't visited in 15 days?",
+  'Compare this month with last month',
+];
+
+const CHIT = {
+  greeting: 'Hi! Ask me about members, money or attendance, or tell me what to do -- like "renew Rahul for 3 months, paid by UPI".',
+  thanks: 'Anytime.',
+};
+const UNKNOWN = 'I didn\'t catch an action in that. Try "who expires tomorrow?", "today\'s revenue", "show pending payments" or "renew Rahul for 3 months".';
+
+function refuse(res, e) {
+  const status = [403, 404, 409, 422, 429].includes(e?.status) ? e.status : 422;
+  return res.status(status).json({ error: e?.message || 'That could not be done.', code: e?.code || 'refused' });
+}
+
+export default function jarvisRoutes(db) {
+  const r = Router();
+
+  // Jarvis never calls Jarvis: an inner step that tried would loop.
+  r.use((req, res, next) => (req.get(JARVIS_CALL_HEADER)
+    ? res.status(403).json({ error: 'Jarvis cannot call itself.', code: 'jarvis_recursion' })
+    : next()));
+  r.use(requireAuth);
+  r.use(async (req, res, next) => {
+    try {
+      if (req.user.role !== 'GYM_OWNER') return res.status(403).json({ error: 'Jarvis is available to the gym owner.', code: 'jarvis_owner_only' });
+      const access = await resolvePortalAccess(db, { userId: req.user.sub, role: req.user.role, orgId: req.user.org });
+      if (!access || !req.user.org) return res.status(403).json({ error: 'Jarvis is not available for this account.', code: 'jarvis_forbidden' });
+      req.orgId = req.user.org;
+      req.portal = access;
+      req.jarvisCfg = jarvisConfig();
+      next();
+    } catch (e) { next(e); }
+  });
+  const live = (req, res, next) => (req.jarvisCfg.enabled
+    ? next()
+    : res.status(503).json({ error: 'Jarvis is turned off for now. Everything else works as usual.', code: 'jarvis_disabled' }));
+
+  const byUser = (req) => req.user?.sub || 'anon';
+  const chatLimit = rateLimit({ windowMs: 60_000, max: 30, keyFn: byUser });
+  const gymDayLimit = rateLimit({ windowMs: 24 * 60 * 60_000, max: 600, keyFn: (req) => `jarvis-gym:${req.orgId || 'none'}` });
+  const confirmLimit = rateLimit({ windowMs: 60_000, max: 30, keyFn: byUser });
+  const voiceLimit = rateLimit({ windowMs: 60_000, max: 20, keyFn: byUser });
+
+  function context(req, conv) {
+    const cfg = req.jarvisCfg;
+    const ctx = {
+      call: makeCaller(req, { timeoutMs: cfg.stepTimeoutMs }),
+      db, orgId: req.orgId, userId: req.user.sub, tz: req.tz, today: dayKey(new Date(), req.tz), portal: req.portal, conv,
+      idem: () => { throw new Error('idem() is set per step'); },
+    };
+    return { db, cfg, ctx, brain: 'rules', log };
+  }
+
+  async function finish(req, res, conv, out, opts = {}) {
+    const reply = compose(out, opts);
+    await store.saveContext(db, conv);
+    await store.addMessage(db, conv, { role: 'assistant', text: reply.text, data: { items: reply.items, ask: reply.ask, pending: reply.pending, navigate: reply.navigate } });
+    res.json({ conversationId: conv.id, reply, brain: opts.brain || 'rules' });
+  }
+
+  /* ─────────────── status ─────────────── */
+  r.get('/status', (req, res) => {
+    const cfg = req.jarvisCfg;
+    const model = llmAvailable(cfg);
+    const groups = {};
+    for (const a of catalogue(req.portal)) (groups[a.module] ||= []).push({ id: a.id, title: a.title, risk: a.risk, example: a.examples[0] || null });
+    res.json({
+      enabled: cfg.enabled,
+      brain: { mode: model ? 'model' : 'rules', provider: model ? cfg.llmProvider : 'rules', model: model ? (cfg.llmModel || null) : null, fallback: 'rules', configured: cfg.llmProvider, llmMode: cfg.llmMode },
+      voice: { stt: cfg.sttUrl ? 'server' : 'browser', tts: cfg.ttsUrl ? 'server' : 'browser' },
+      limits: { maxTextChars: cfg.maxTextChars, maxSteps: cfg.maxSteps, confirmTtlMin: cfg.confirmTtlMin, undoWindowMin: cfg.undoWindowMin },
+      capabilities: groups,
+      suggestions: SUGGESTIONS,
+    });
+  });
+
+  /* ─────────────── chat ─────────────── */
+  r.post('/chat', live, chatLimit, gymDayLimit, validate(z.object({
+    text: z.string().trim().min(1, 'Say something').max(600, 'Keep it under 600 characters'),
+    conversationId: z.string().max(60).optional().nullable(),
+    source: z.enum(['text', 'voice', 'suggestion', 'option']).optional().default('text'),
+  })), async (req, res, next) => {
+    try {
+      const { text, conversationId } = req.body;
+      let conv = null;
+      if (conversationId) {
+        conv = await store.getConversation(db, { orgId: req.orgId, userId: req.user.sub, conversationId });
+        if (!conv) return res.status(404).json({ error: 'That conversation was not found.', code: 'conversation_not_found' });
+      }
+      if (!conv) conv = await store.createConversation(db, { orgId: req.orgId, userId: req.user.sub, title: text.slice(0, 60) });
+      await store.expireStaleRuns(db, { orgId: req.orgId, userId: req.user.sub });
+      await store.addMessage(db, conv, { role: 'user', text, data: { source: req.body.source } });
+      const env = context(req, conv);
+      const penv = { today: env.ctx.today, tz: req.tz };
+      const turnKey = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      const c = conv.context;
+      let out = null;
+      const extra = [];
+      let brainNote;
+
+      // 1. A pending confirmation: "yes" confirms (not L3 -- that needs the
+      //    button), "no" cancels, anything else sets it aside.
+      if (c.pendingRunId) {
+        const run = await store.getRun(db, { orgId: req.orgId, userId: req.user.sub, runId: c.pendingRunId });
+        if (run && run.status === 'pending' && Date.parse(run.expires_at) > Date.now()) {
+          if (isYes(text)) {
+            if (run.preview?.risk === 'L3') {
+              out = { items: [{ status: 'ask', actionId: null, title: 'Confirm on screen', text: 'This one moves money, changes access or messages several members, so please tap Confirm on the card.' }], pending: { runId: run.id, expiresAt: run.expires_at, preview: run.preview, voiceConfirm: false } };
+            } else {
+              try { out = await decide(env, run.id, 'confirm'); } catch (e) { if (!(e instanceof ActionError)) throw e; out = { items: [{ status: 'error', text: e.message }] }; }
+            }
+          } else if (isNo(text)) {
+            try { out = await decide(env, run.id, 'cancel'); } catch (e) { if (!(e instanceof ActionError)) throw e; out = { items: [{ status: 'error', text: e.message }] }; }
+          } else {
+            await store.cancelOpenRuns(db, conv);
+            delete c.pendingRunId;
+            extra.push('I set the earlier request aside -- nothing was changed.');
+          }
+        } else {
+          delete c.pendingRunId;
+        }
+      }
+
+      // 2. An answer to a question Jarvis asked ("Which plan?").
+      if (!out && c.awaiting) {
+        const aw = c.awaiting;
+        if (isNo(text)) {
+          delete c.awaiting;
+          out = { items: [{ status: 'cancelled', actionId: aw.step?.action || null, title: 'Dropped', text: 'Okay, I dropped that.' }] };
+        } else if (Date.now() - (aw.at || 0) > AWAIT_TTL_MS || looksLikeCommand(text, penv)) {
+          delete c.awaiting;
+        } else {
+          const action = getAction(aw.step?.action);
+          const slotDef = action?.slots?.[aw.slot] || { type: 'text' };
+          const value = parseSlotValue(slotDef.type, text, penv, { options: aw.options || [], values: slotDef.values || [] });
+          if (value === undefined) {
+            out = { items: [{ status: 'ask', actionId: aw.step.action, title: 'Question', text: `Sorry, I didn't get that. ${aw.question || ''}`.trim() }], ask: { question: aw.question, options: aw.options || [] } };
+          } else {
+            delete c.awaiting;
+            const params = { ...aw.step.params, [aw.slot]: value };
+            out = await runSteps(env, [{ action: aw.step.action, params }, ...(aw.rest || [])], { turnKey });
+          }
+        }
+      }
+
+      // 3. A fresh request.
+      let brain = 'rules';
+      if (!out) {
+        const p = await plan(text, { cfg: env.cfg, env: penv, portal: req.portal, context: c, log });
+        brain = p.brain;
+        env.brain = brain;
+        brainNote = p.brainNote;
+        if (p.chit) {
+          out = { items: [{ status: 'ok', actionId: null, title: 'Jarvis', text: CHIT[p.chit] }] };
+        } else if (p.steps?.length) {
+          out = await runSteps(env, p.steps, { turnKey });
+          if (p.unsupported?.length) out.items.push(...p.unsupported.map((u) => ({ status: 'unsupported', actionId: null, title: 'Not supported', text: u })));
+          if (p.partial) out.items.push({ status: 'unsupported', actionId: null, title: 'Partly understood', text: "I didn't understand all of that -- tell me the rest again if I missed something." });
+        } else {
+          const msg = p.unsupported ? (Array.isArray(p.unsupported) ? p.unsupported[0] : p.unsupported) : UNKNOWN;
+          await store.writeAudit(db, { orgId: req.orgId, userId: req.user.sub, conversationId: conv.id, actionId: 'unknown', risk: 'L1', params: {}, status: 'unsupported', brain });
+          out = { items: [{ status: 'unsupported', actionId: null, title: 'Not understood', text: msg }] };
+        }
+      }
+      await finish(req, res, conv, out, { extra, brainNote, brain });
+    } catch (e) { next(e); }
+  });
+
+  /* ─────────────── confirm / cancel ─────────────── */
+  r.post('/runs/:id/confirm', live, confirmLimit, validate(z.object({ decision: z.enum(['confirm', 'cancel']) })), async (req, res, next) => {
+    try {
+      const run = await store.getRun(db, { orgId: req.orgId, userId: req.user.sub, runId: req.params.id });
+      if (!run) return res.status(404).json({ error: 'That request was not found.', code: 'run_not_found' });
+      const conv = await store.getConversation(db, { orgId: req.orgId, userId: req.user.sub, conversationId: run.conversation_id });
+      if (!conv) return res.status(404).json({ error: 'That conversation was deleted.', code: 'conversation_not_found' });
+      const env = context(req, conv);
+      let out;
+      try { out = await decide(env, run.id, req.body.decision); } catch (e) { if (e instanceof ActionError) return refuse(res, e); throw e; }
+      await finish(req, res, conv, out, { brain: 'confirmation' });
+    } catch (e) { next(e); }
+  });
+
+  /* ─────────────── undo ─────────────── */
+  r.post('/undo/:auditId', live, confirmLimit, async (req, res, next) => {
+    try {
+      const row = await store.getAudit(db, { orgId: req.orgId, auditId: req.params.auditId });
+      if (!row || row.user_id !== req.user.sub) return res.status(404).json({ error: 'That action was not found.', code: 'audit_not_found' });
+      let conv = row.conversation_id ? await store.getConversation(db, { orgId: req.orgId, userId: req.user.sub, conversationId: row.conversation_id }) : null;
+      if (!conv) conv = await store.createConversation(db, { orgId: req.orgId, userId: req.user.sub, title: 'Undo' });
+      const env = context(req, conv);
+      let out;
+      try { out = await undo(env, req.params.auditId); } catch (e) { if (e instanceof ActionError) return refuse(res, e); throw e; }
+      await finish(req, res, conv, out, { brain: 'undo' });
+    } catch (e) { next(e); }
+  });
+
+  /* ─────────────── history ─────────────── */
+  r.get('/conversations', async (req, res) => {
+    res.json({ conversations: await store.listConversations(db, { orgId: req.orgId, userId: req.user.sub }) });
+  });
+  r.get('/conversations/:id', async (req, res) => {
+    const conv = await store.getConversation(db, { orgId: req.orgId, userId: req.user.sub, conversationId: req.params.id });
+    if (!conv) return res.status(404).json({ error: 'That conversation was not found.', code: 'conversation_not_found' });
+    const messages = await store.listMessages(db, conv, { limit: 100 });
+    let pending = null;
+    if (conv.context?.pendingRunId) {
+      const run = await store.getRun(db, { orgId: req.orgId, userId: req.user.sub, runId: conv.context.pendingRunId });
+      if (run && run.status === 'pending' && Date.parse(run.expires_at) > Date.now()) pending = { runId: run.id, expiresAt: run.expires_at, preview: run.preview, voiceConfirm: run.preview?.risk !== 'L3' };
+    }
+    res.json({ conversation: { id: conv.id, title: conv.title, createdAt: conv.created_at, updatedAt: conv.updated_at }, messages, pending });
+  });
+  r.delete('/conversations/:id', async (req, res) => {
+    const ok = await store.deleteConversation(db, { orgId: req.orgId, userId: req.user.sub, conversationId: req.params.id });
+    if (!ok) return res.status(404).json({ error: 'That conversation was not found.', code: 'conversation_not_found' });
+    res.json({ ok: true });
+  });
+
+  /* ─────────────── audit ─────────────── */
+  r.get('/audit', async (req, res) => {
+    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
+    res.json({ audit: await store.listAudit(db, { orgId: req.orgId, limit }) });
+  });
+
+  /* ─────────────── optional server voice ───────────────
+     Off unless the operator points JARVIS_STT_URL / JARVIS_TTS_URL at an
+     OpenAI-compatible speech server (whisper.cpp, Speaches, Kokoro-FastAPI).
+     The browser's own speech is the default. A hosted, billed endpoint
+     (api.openai.com) is refused unless ALLOW_PAID_AI=true. */
+  const paidBlocked = (url) => !isLocalUrl(url) && /(^|\.)openai\.com$/i.test((() => { try { return new URL(url).hostname; } catch { return ''; } })()) && process.env.ALLOW_PAID_AI !== 'true';
+
+  r.post('/stt', live, voiceLimit, validate(z.object({ audio: z.string().min(16).max(1_400_000), mime: z.string().max(60).optional().default('audio/webm') })), async (req, res, next) => {
+    try {
+      const cfg = req.jarvisCfg;
+      if (!cfg.sttUrl) return res.status(501).json({ error: 'Server speech recognition is not set up. Your browser\'s own is used.', code: 'stt_not_configured' });
+      if (paidBlocked(cfg.sttUrl)) return res.status(501).json({ error: 'That speech service is billed and paid AI is off.', code: 'stt_paid_blocked' });
+      const bytes = Buffer.from(req.body.audio.replace(/^data:[^,]+,/, ''), 'base64');
+      if (bytes.length > 1_000_000) return res.status(422).json({ error: 'That recording is too long.', code: 'audio_too_long' });
+      const form = new FormData();
+      const mime = /^audio\/[\w.+-]+(;.*)?$/.test(req.body.mime) ? req.body.mime : 'audio/webm';
+      form.append('file', new Blob([bytes], { type: mime }), `speech.${mime.includes('mp4') ? 'mp4' : mime.includes('ogg') ? 'ogg' : 'webm'}`);
+      form.append('model', cfg.sttModel);
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 20_000);
+      try {
+        const out = await fetch(cfg.sttUrl, { method: 'POST', body: form, signal: ctl.signal, headers: cfg.sttKey ? { Authorization: `Bearer ${cfg.sttKey}` } : {} });
+        if (!out.ok) return res.status(503).json({ error: 'The speech service did not answer. Type instead, or try again.', code: 'stt_unavailable' });
+        const body = await out.json().catch(() => ({}));
+        res.json({ text: String(body.text || '').trim().slice(0, 600) });
+      } catch {
+        res.status(503).json({ error: 'The speech service did not answer. Type instead, or try again.', code: 'stt_unavailable' });
+      } finally { clearTimeout(timer); }
+    } catch (e) { next(e); }
+  });
+
+  r.post('/tts', live, voiceLimit, validate(z.object({ text: z.string().trim().min(1).max(900) })), async (req, res, next) => {
+    try {
+      const cfg = req.jarvisCfg;
+      if (!cfg.ttsUrl) return res.status(501).json({ error: 'Server voice is not set up. Your browser\'s own voice is used.', code: 'tts_not_configured' });
+      if (paidBlocked(cfg.ttsUrl)) return res.status(501).json({ error: 'That voice service is billed and paid AI is off.', code: 'tts_paid_blocked' });
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 20_000);
+      try {
+        const out = await fetch(cfg.ttsUrl, {
+          method: 'POST', signal: ctl.signal,
+          headers: { 'Content-Type': 'application/json', ...(cfg.ttsKey ? { Authorization: `Bearer ${cfg.ttsKey}` } : {}) },
+          body: JSON.stringify({ model: cfg.ttsModel, voice: cfg.ttsVoice, input: req.body.text, response_format: 'mp3' }),
+        });
+        if (!out.ok) return res.status(503).json({ error: 'The voice service did not answer.', code: 'tts_unavailable' });
+        const buf = Buffer.from(await out.arrayBuffer());
+        res.set('Content-Type', 'audio/mpeg');
+        res.set('Cache-Control', 'no-store');
+        res.send(buf);
+      } catch {
+        res.status(503).json({ error: 'The voice service did not answer.', code: 'tts_unavailable' });
+      } finally { clearTimeout(timer); }
+    } catch (e) { next(e); }
+  });
+
+  return r;
+}
