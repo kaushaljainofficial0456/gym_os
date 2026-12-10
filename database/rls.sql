@@ -807,3 +807,27 @@ BEGIN
     )', t);
   END LOOP;
 END $$;
+
+-- ---- Gym OS Jarvis (owner assistant): conversations, pending runs, audit ----
+ALTER TABLE jarvis_conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE jarvis_conversations FORCE ROW LEVEL SECURITY;
+ALTER TABLE jarvis_messages      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE jarvis_messages      FORCE ROW LEVEL SECURITY;
+ALTER TABLE jarvis_runs          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE jarvis_runs          FORCE ROW LEVEL SECURITY;
+ALTER TABLE jarvis_audit         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE jarvis_audit         FORCE ROW LEVEL SECURITY;
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['jarvis_conversations','jarvis_messages','jarvis_runs','jarvis_audit'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (
+      NULLIF(current_setting(''app.org_id'', true), '''') IS NULL
+      OR org_id = current_setting(''app.org_id'', true)
+    ) WITH CHECK (
+      NULLIF(current_setting(''app.org_id'', true), '''') IS NULL
+      OR org_id = current_setting(''app.org_id'', true)
+    )', t);
+  END LOOP;
+END $$;
