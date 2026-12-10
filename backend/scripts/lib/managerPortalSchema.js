@@ -114,12 +114,19 @@ export function widenUsersRoleSqlite(raw) {
     `role          TEXT NOT NULL CHECK (role IN (${ROLES}))`);
   if (next === row.sql) throw new Error('users.role CHECK not found -- refusing to guess at the schema');
   const version = raw.prepare('PRAGMA schema_version').get().schema_version;
+  // node:sqlite opens databases in DEFENSIVE mode, which ignores
+  // writable_schema: on any database created before the Manager Portal the
+  // UPDATE below failed with "table sqlite_master may not be modified" and
+  // db:init stopped half-way. Defensive mode is lifted for this one edit only.
+  const defensive = typeof raw.enableDefensive === 'function';
+  if (defensive) raw.enableDefensive(false);
   raw.exec('PRAGMA writable_schema = ON');
   try {
     raw.prepare(`UPDATE sqlite_schema SET sql = ? WHERE type = 'table' AND name = 'users'`).run(next);
     raw.exec(`PRAGMA schema_version = ${Number(version) + 1}`);
   } finally {
     raw.exec('PRAGMA writable_schema = OFF');
+    if (defensive) raw.enableDefensive(true);
   }
   const ok = raw.prepare('PRAGMA integrity_check').get();
   if (Object.values(ok)[0] !== 'ok') throw new Error('integrity_check failed after widening users.role');

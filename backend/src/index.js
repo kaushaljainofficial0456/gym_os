@@ -7,6 +7,7 @@ import { getDb } from './db.js';
 import { config } from './config.js';
 import { requireAuth } from './auth.js';
 import { setRateLimitStore } from './rateLimit.js';
+import { jsonShapeGuard } from './jsonShapeGuard.js';
 import { upstashStoreFromEnv } from './upstashRateLimitStore.js';
 
 let server = null;
@@ -236,6 +237,13 @@ export async function buildApp() {
   // text/plain or not labelled at all -- read every body there as text.
   app.use('/iclock', express.text({ type: () => true, limit: '1mb' }));
   app.use(express.json({ limit: '1mb' }));
+  // JSON SHAPE GUARD. A few routes accept up to 8 MB of JSON, and zod 3
+  // walks every element of an array before it checks the array's .max():
+  // a few million tiny elements can exhaust a function's memory (npm
+  // advisory for zod < 4.6.6; zod 4 is a breaking upgrade). No endpoint
+  // takes more than 5,000 items, so any list over 10,000 -- or a body of
+  // more than 300,000 values -- is refused here, before any schema runs.
+  app.use(jsonShapeGuard({ maxArray: 10_000, maxNodes: 300_000 }));
 
 app.get(['/health', '/api/health'], (_req, res) => res.json({ ok: true, db: db.driver, ts: new Date().toISOString() }));
 

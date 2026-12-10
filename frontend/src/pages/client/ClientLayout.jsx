@@ -423,13 +423,15 @@ export default function ClientLayout() {
             </span>
           </button>
         )}
-        <div key={loc.pathname} className="anim-route">
+        {/* The page itself, as the document's main landmark: VoiceOver's
+            rotor and "skip to content" land here, past the header. */}
+        <main key={loc.pathname} id="main" className="anim-route">
           {showLock ? (
             <Suspense fallback={null}><Plan locked /></Suspense>
           ) : (
             <Outlet context={homeCtx} />
           )}
-        </div>
+        </main>
       </div>
 
       {/* ── FEATURE POPUP ── */}

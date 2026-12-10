@@ -114,7 +114,7 @@ export default function TemplateList({
             <Chip on={!type} onClick={() => setType('')}>All</Chip>
             {types.map(([value, n]) => (
               <Chip key={value} on={type === value} onClick={() => setType(type === value ? '' : value)}>
-                {prettyName(value)} <span style={{ opacity: 0.6 }}>{n}</span>
+                {prettyName(value)} <span className="tabular-nums" style={{ opacity: 0.8 }}>{n}</span>
               </Chip>
             ))}
           </div>

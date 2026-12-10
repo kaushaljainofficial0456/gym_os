@@ -120,10 +120,11 @@ export function inviteNotice(invite, who = 'the member') {
 }
 
 /** Simple table shell, horizontally scrollable on a phone. */
-export function Table({ head, children, empty }) {
+export function Table({ head, children, empty, list = false }) {
   return (
     <div className="mp-table-wrap">
-      <table className="mp-table">
+      {/* list: on a phone the rows become two-line list rows (ls-table). */}
+      <table className={`mp-table${list ? ' ls-table' : ''}`}>
         <thead><tr>{head.map((h, i) => <th key={i} style={h.right ? { textAlign: 'right' } : undefined}>{h.label ?? h}</th>)}</tr></thead>
         <tbody>{children}</tbody>
       </table>

@@ -29,7 +29,7 @@ const FEATURES = {
   },
   workout: {
     title: 'Workout',
-    description: 'Follow your programme, log the weight and reps you actually hit, and time your rests.',
+    description: 'Follow your plan, log the weight and reps you actually lift, and watch your volume add up as you go.',
     icon: 'strength',
   },
   nutrition: {

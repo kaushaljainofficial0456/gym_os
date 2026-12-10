@@ -11,6 +11,18 @@ import App from './App.jsx';
 import IntroSplash from './components/IntroSplash.jsx';
 import { reloadForNewVersion } from './lazyWithReload.js';
 import { registerNotificationWorker } from './reminders.js';
+// MONITORING (Grafana Faro) starts once the app has drawn and the browser
+// is idle. Imported first, it was 72 kB (gzipped) of the first download --
+// the app's own initial JavaScript is 94 kB -- parsed before anything could
+// paint, and its tracing wrapped every request from the very first one.
+// Production builds only; never under test automation (navigator.webdriver),
+// so test runs don't report into the real dashboard.
+if (import.meta.env.PROD && !navigator.webdriver) {
+  const startMonitoring = () => { import('./monitoring/faro.js').catch(() => { /* monitoring is optional */ }); };
+  const whenIdle = () => (window.requestIdleCallback ? window.requestIdleCallback(startMonitoring, { timeout: 5000 }) : setTimeout(startMonitoring, 3000));
+  if (document.readyState === 'complete') whenIdle();
+  else window.addEventListener('load', whenIdle, { once: true });
+}
 
 // Vite reports a failed preload of a screen's code here. After a deploy that
 // means this tab is running the previous version: reload into the new one.

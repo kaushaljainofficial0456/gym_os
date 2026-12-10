@@ -9,7 +9,9 @@
 import * as THREE from 'three';
 import { useGLTF } from '@react-three/drei';
 
-export const BODY_URL = '/assets/anatomy/skos-body-v2.glb';
+// In a three-free module, so prefetchBody can warm the file without three.
+export { BODY_URL } from './bodyUrl.js';
+import { BODY_URL } from './bodyUrl.js';
 
 // Draco-compressed; the decoder is served from our own origin
 // (frontend/public/draco/) because the CSP does not allow Google's CDN.

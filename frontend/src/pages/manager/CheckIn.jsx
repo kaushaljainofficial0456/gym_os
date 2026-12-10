@@ -37,8 +37,10 @@ export default function CheckIn() {
 
   if (!portal.can('checkin.record', 'attendance.view')) return <Forbidden what="check-in" />;
 
+  // Who is already in today: they get a tick, not a second Check in button.
+  const inToday = new Set((list.data?.checkins || []).map((c) => c.memberId));
   const checkIn = async (m) => {
-    if (!m || busy) return;
+    if (!m || busy || inToday.has(m.id)) return;
     setBusy(m.id); setProblem('');
     try {
       const out = await api(`/manager/members/${m.id}/checkin`, { method: 'POST' });
@@ -77,7 +79,9 @@ export default function CheckIn() {
                       <span className="mp-row-sub block truncate">{m.phone} · {m.planName || 'No plan'}{m.endDate ? ` · ends ${fmtDate(m.endDate)}` : ''}</span>
                     </span>
                     <MemberStatus status={m.status} />
-                    {canCheck && <button className="btn-primary btn-sm" disabled={!!busy} onClick={() => checkIn(m)}>{busy === m.id ? 'Checking in…' : 'Check in'}</button>}
+                    {canCheck && (inToday.has(m.id)
+                      ? <span className="mp-in-today" aria-label={`${m.name} is already checked in today`}>✓ In today</span>
+                      : <button className="btn-primary btn-sm" disabled={!!busy} onClick={() => checkIn(m)}>{busy === m.id ? 'Checking in…' : 'Check in'}</button>)}
                   </li>
                 ))}
               </ul>
