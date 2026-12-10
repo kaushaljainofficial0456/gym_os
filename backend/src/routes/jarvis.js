@@ -215,6 +215,7 @@ export default function jarvisRoutes(db) {
       const env = context(req, conv);
       let out;
       try { out = await decide(env, run.id, req.body.decision); } catch (e) { if (e instanceof ActionError) return refuse(res, e); throw e; }
+      await store.addMessage(db, conv, { role: 'user', text: req.body.decision === 'confirm' ? 'Confirm' : 'Cancel', data: { source: 'button' } });
       await finish(req, res, conv, out, { brain: 'confirmation' });
     } catch (e) { next(e); }
   });
@@ -229,6 +230,7 @@ export default function jarvisRoutes(db) {
       const env = context(req, conv);
       let out;
       try { out = await undo(env, req.params.auditId); } catch (e) { if (e instanceof ActionError) return refuse(res, e); throw e; }
+      await store.addMessage(db, conv, { role: 'user', text: 'Undo', data: { source: 'button' } });
       await finish(req, res, conv, out, { brain: 'undo' });
     } catch (e) { next(e); }
   });
