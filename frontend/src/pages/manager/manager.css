@@ -277,3 +277,7 @@ html.mp-portal .mp-days { border-radius: 5px; }
 /* One orange thing per screen: the primary action. Secondary buttons stay neutral. */
 html.mp-portal .btn-secondary { color: var(--ink); border-color: var(--line); background: rgb(var(--tint-rgb) / .05); box-shadow: none; }
 html.mp-portal .btn-secondary:hover:not(:disabled) { border-color: rgb(var(--tint-rgb) / .22); background: rgb(var(--tint-rgb) / .09); }
+
+/* Check-in: someone already in today shows a tick, not a second button. */
+.mp-in-today { flex: none; display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; border-radius: 999px;
+  font-size: 13px; font-weight: 650; color: rgb(var(--good-rgb)); background: rgb(var(--good-rgb) / .12); white-space: nowrap; }

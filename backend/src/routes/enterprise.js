@@ -485,7 +485,7 @@ export default function enterpriseRoutes(db) {
     accountNumber: z.string().trim().regex(/^\d{9,18}$/, 'Bank account numbers have 9 to 18 digits'),
     ifsc: z.string().trim().toUpperCase().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'An IFSC looks like HDFC0001234'),
     beneficiaryName: z.string().trim().min(2).max(120),
-    acceptTerms: z.literal(true, { errorMap: () => ({ message: "Accept Razorpay's terms to continue" }) }),
+    acceptTerms: z.literal(true, { error: "Accept Razorpay's terms to continue" }),
   })), async (req, res) => {
     const account = await submitPayoutDetails(db, req.orgId, req.body);
     await track(db, { type: 'payout_account_submitted', orgId: req.orgId, userId: req.user.sub, data: { status: account.status } }).catch(() => {});

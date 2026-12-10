@@ -128,19 +128,9 @@ const DemoExpired = lazy(() => import('./pages/public/DemoExpired.jsx'));
 // nobody outside a gym's staff ever downloads it.
 const AccountSetup = lazy(() => import('./pages/AccountSetup.jsx'));
 const ManagerLogin = lazy(() => import('./pages/manager/ManagerLogin.jsx'));
-const ManagerLayout = lazy(() => import('./pages/manager/ManagerLayout.jsx'));
-const ManagerDashboard = lazy(() => import('./pages/manager/Dashboard.jsx'));
-const ManagerMembers = lazy(() => import('./pages/manager/Members.jsx'));
-const ManagerMemberNew = lazy(() => import('./pages/manager/MemberNew.jsx'));
-const ManagerMemberDetail = lazy(() => import('./pages/manager/MemberDetail.jsx'));
-const ManagerPlans = lazy(() => import('./pages/manager/Plans.jsx'));
-const ManagerPayments = lazy(() => import('./pages/manager/Payments.jsx'));
-const ManagerReports = lazy(() => import('./pages/manager/Reports.jsx'));
-const ManagerStaff = lazy(() => import('./pages/manager/Staff.jsx'));
-const ManagerSettings = lazy(() => import('./pages/manager/Settings.jsx'));
-const ManagerToday = lazy(() => import('./pages/manager/Today.jsx'));
-const ManagerCheckIn = lazy(() => import('./pages/manager/CheckIn.jsx'));
-const ManagerLeads = lazy(() => import('./pages/manager/Leads.jsx'));
+// Every portal page sits behind this one lazy module (ManagerRoutes.jsx),
+// so the first download carries one stub for the portal, not sixteen.
+const ManagerRoutes = lazy(() => import('./pages/manager/ManagerRoutes.jsx'));
 
 const PageFallback = <div className="min-h-screen grid place-items-center"><Spinner /></div>;
 // Small helper so each route below stays a one-liner instead of repeating
@@ -340,23 +330,9 @@ export default function App() {
       <Route path="/manager/login" element={
         <GuestOnly ready={ready} authed={authed && (isManager || isOwner)} target={needsTerms ? '/legal' : '/manager'}>{page(ManagerLogin)}</GuestOnly>
       } />
-      <Route path="/manager" element={
-        <Require ready={ready} ok={() => authed && !needsTerms} fallback={authed ? '/legal' : '/manager/login'}>{page(ManagerLayout)}</Require>
-      }>
-        <Route index element={page(ManagerDashboard)} />
-        <Route path="today" element={page(ManagerToday)} />
-        <Route path="checkin" element={page(ManagerCheckIn)} />
-        <Route path="leads" element={page(ManagerLeads)} />
-        <Route path="members" element={page(ManagerMembers)} />
-        <Route path="members/new" element={page(ManagerMemberNew)} />
-        <Route path="members/:id" element={page(ManagerMemberDetail)} />
-        <Route path="plans" element={page(ManagerPlans)} />
-        <Route path="payments" element={page(ManagerPayments)} />
-        <Route path="reports" element={page(ManagerReports)} />
-        <Route path="staff" element={page(ManagerStaff)} />
-        <Route path="settings" element={page(ManagerSettings)} />
-        <Route path="*" element={<Navigate to="/manager" replace />} />
-      </Route>
+      <Route path="/manager/*" element={
+        <Require ready={ready} ok={() => authed && !needsTerms} fallback={authed ? '/legal' : '/manager/login'}>{page(ManagerRoutes)}</Require>
+      } />
       <Route path="/app" element={
         <Require ready={ready} ok={() => authed}>
           <Navigate to={home} replace />
@@ -375,7 +351,7 @@ export default function App() {
         <Route path="nutrition" element={page(NutritionBuilder)} />
         <Route path="alerts" element={page(Alerts)} />
         <Route path="reports" element={page(Reports)} />
-        <Route path="communication" element={page(Communication)} />
+        <Route path="communication" element={<OwnerOnly ok={isOwner} ready={ready}>{page(Communication)}</OwnerOnly>} />
         <Route path="messages" element={page(Messages)} />
         {/* ONE ROUTE, TWO JOBS -- because "attendance" means different
             things to the two people who open it. An owner wants the

@@ -28,6 +28,7 @@ import { burnSourceLabel, isWearableSource } from '../../healthProviderLabels.js
 import LogPastWorkout from './LogPastWorkout.jsx';
 import LogPastCardio from './LogPastCardio.jsx';
 import { useUnits } from '../../unitsContext.jsx';
+import { sessionVolume, toUnit } from '../../components/workout/volume.js';
 import {
   ACTIVITIES, activityName, activityFields, metFor,
 } from '../../cardioActivities.js';
@@ -244,6 +245,8 @@ export default function Workout() {
   const [addExSaving, setAddExSaving] = useState(false);
   // Several exercises picked in one go, in the order they will be added.
   const [addExPicks, setAddExPicks] = useState([]);
+  const [volumeOpen, setVolumeOpen] = useState(false);
+  const finishingRef = useRef(false);
   // Saved workouts -- reusable workouts and the days they repeat on (/me/planner).
   const [savedOpen, setSavedOpen] = useState(false);
   const [logPastOpen, setLogPastOpen] = useState(false);
@@ -365,6 +368,9 @@ export default function Workout() {
   useEffect(() => {
     if (mode !== 'execute' || !workout?.id) return undefined;
     const h = setTimeout(() => {
+      // Finishing closes the workout on the server; a save still queued from
+      // the last tick would only be refused (409). Finish sends everything.
+      if (finishingRef.current) return;
       // paused_ms is stored inside the progress blob so it survives
       // a page-refresh (the progress endpoint stores this as opaque JSON).
       api(`/workouts/${workout.id}/progress`, {
@@ -634,9 +640,15 @@ export default function Workout() {
   const totalSets = Object.values(exSets).reduce((n, rows) => n + rows.length, 0)
     || state.reduce((n, e) => n + (Number(e.sets) || 0), 0);
   const doneSets = Object.values(exSets).reduce((n, rows) => n + rows.filter((r) => r.done).length, 0);
+  // Live training volume (reps × weight of every set ticked), for the box
+  // beside the clock and its breakdown sheet.
+  // (A plain call, not useMemo: this sits below early returns, and summing
+  // a few dozen sets costs nothing.)
+  const volume = sessionVolume(state, exSets);
 
   const startWorkout = async () => {
     if (starting) return; // prevent duplicate clicks
+    finishingRef.current = false;
     setStarting(true);
     try {
       // Notify backend: workout has started (server records started_at)
@@ -835,6 +847,7 @@ export default function Workout() {
 
   // Build per-set logs from actual captured inputs (what was entered when each set was completed).
   const finishWorkout = async () => {
+    finishingRef.current = true;
     setSubmitting(true);
     try {
       /* Only TICKED sets are logged, with the numbers actually typed for
@@ -982,6 +995,7 @@ export default function Workout() {
       setRemovedIds([]);
 
     } catch (e) {
+      finishingRef.current = false;
       clearActiveSession();
       setToast(e.message || 'Could not log workout');
       setMode('browse');
@@ -1596,7 +1610,43 @@ export default function Workout() {
           totalSets={totalSets}
           onPause={pauseWorkout}
           onResume={resumeWorkout}
+          volume={volume}
+          imperial={!!u.isImperial}
+          onVolume={() => setVolumeOpen(true)}
         />
+
+        {/* THE VOLUME, exercise by exercise: what each lift added to the
+            session's total, as a bar of its share. */}
+        <Sheet open={volumeOpen} onClose={() => setVolumeOpen(false)} title="Volume so far"
+          sub={volume.doneSets ? `${volume.doneSets} ${volume.doneSets === 1 ? 'set' : 'sets'} done · reps × weight` : 'Tick a set and it counts here'}>
+          <div className="wk-volsheet">
+            <div className="wk-volsheet__total">
+              <b>{toUnit(volume.kg, u.isImperial).toLocaleString('en-IN')}</b><span>{u.isImperial ? 'lb' : 'kg'}</span>
+            </div>
+            {volume.bodyweightReps > 0 && (
+              <p className="wk-volsheet__note">Plus {volume.bodyweightReps.toLocaleString('en-IN')} bodyweight {volume.bodyweightReps === 1 ? 'rep' : 'reps'}, which add no load.</p>
+            )}
+            {volume.byExercise.length > 0 ? (
+              <ul className="wk-volsheet__list">
+                {volume.byExercise.map((x) => {
+                  const share = volume.kg > 0 ? x.kg / volume.kg : 0;
+                  return (
+                    <li key={x.id}>
+                      <div className="wk-volsheet__row">
+                        <span className="wk-volsheet__name">{exerciseLabel(x.name)}</span>
+                        <span className="wk-volsheet__kg">{x.kg > 0 ? `${toUnit(x.kg, u.isImperial).toLocaleString('en-IN')} ${u.isImperial ? 'lb' : 'kg'}` : `${x.reps} reps`}</span>
+                      </div>
+                      <div className="wk-volsheet__meta">{x.sets} {x.sets === 1 ? 'set' : 'sets'} · {x.reps} reps</div>
+                      <div className="wk-volsheet__bar" aria-hidden="true"><i style={{ width: `${Math.max(x.kg > 0 ? 3 : 0, Math.round(share * 100))}%` }} /></div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="wk-volsheet__note">Nothing yet. Each set you tick adds its reps × weight.</p>
+            )}
+          </div>
+        </Sheet>
 
         <SortableExercises
           items={state}

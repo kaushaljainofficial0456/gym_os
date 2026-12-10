@@ -26,17 +26,22 @@
 }
 
 /* ── arrivals: pages, cards, rows ── */
-.anim-route { animation: fadeUp .6s var(--app-spring) backwards; }
-.anim-fadeUp { animation: fadeUp .55s var(--app-spring) both; }
-.anim-slideUp { animation: slideUp .6s var(--app-spring) both; }
-.anim-scaleIn { animation: scaleIn .45s var(--app-spring) both; }
-.anim-pop, .anim-checkBounce, .anim-confirmPop { animation-timing-function: var(--app-spring); animation-duration: .45s; }
+/* Switching tabs is instant on iOS: the new screen is simply there. A
+   0.6 s fade-and-rise on every tab made the whole app feel slow even when
+   nothing was. Now the page is already mostly visible on its first frame
+   and settles in under a quarter of a second. */
+@keyframes appRouteIn { from { opacity: .45; transform: translateY(4px); } }
+.anim-route { animation: appRouteIn .22s cubic-bezier(.2, .9, .25, 1) backwards; }
+.anim-fadeUp { animation: fadeUp .34s var(--app-glide) both; }
+.anim-slideUp { animation: slideUp .38s var(--app-glide) both; }
+.anim-scaleIn { animation: scaleIn .3s var(--app-glide) both; }
+.anim-pop, .anim-checkBounce, .anim-confirmPop { animation-timing-function: var(--app-spring); animation-duration: .36s; }
 
 /* ── sheets: up on a glide, away quickly ── */
-.sheet-panel { animation: sheetUp .52s var(--app-glide) both; }
-.sheet-panel.is-closing { animation: sheetDown .26s cubic-bezier(.4, 0, 1, 1) both; }
+.sheet-panel { animation: sheetUp .4s var(--app-glide) both; }
+.sheet-panel.is-closing { animation: sheetDown .22s cubic-bezier(.4, 0, 1, 1) both; }
 @media (min-width: 640px) {
-  .sheet-panel { animation: scaleIn .42s var(--app-spring) both; }
+  .sheet-panel { animation: scaleIn .3s var(--app-glide) both; }
 }
 .sheet-panel[data-dragged] { animation: none; }
 
@@ -58,7 +63,7 @@
 }
 
 /* ── a set ticked: the button pops, the row settles ── */
-.wk-check[aria-pressed="true"] svg { animation: checkPop .45s var(--app-spring) both; }
+.wk-check[aria-pressed="true"] svg { animation: checkPop .32s var(--app-spring) both; }
 
 @media (prefers-reduced-motion: reduce) {
   .anim-route, .anim-fadeUp, .anim-slideUp, .anim-scaleIn { animation: fadeIn .2s ease both; }
@@ -94,3 +99,42 @@
    not cut. A window-level overflow rule is not enough on iPhone: Safari
    still widens the page for an overflowing child. */
 .client-shell { overflow-x: clip; }
+
+/* ═══ APPLE TYPE in the member app ═══════════════════════════════════
+   On iPhone, iPad and Mac the app speaks in the system's own typeface,
+   SF Pro (-apple-system: nothing to download, Text and Display optical
+   sizes picked by the system); everywhere else it stays DM Sans. */
+:root:not(.ws) { --font-ui: -apple-system, BlinkMacSystemFont, 'DM Sans'; }
+
+/* Sentence case, as Apple writes every label: tiny letter-spaced CAPITALS
+   ("DONE TODAY", "EXERCISES") read as decoration and are slower to read.
+   Tournaments keep their deliberate sports-poster capitals (.tr-*). */
+.client-shell :is(.uppercase, .t-micro, .section-title, .stat-label, .kicker, .wk-kicker, .wk-h, .wk-stat dt,
+  .wk-setrow--head, .wk-cardio__burn span, .wk-label, .wk-bex__f > span, .cpn-label, .cpn-summary-kicker):not(:where(.tr-root *, .tr-sheet *, [class*="tr-theme-"] *)),
+.sheet-panel :is(.uppercase, .t-micro, .section-title, .stat-label, .kicker, .wk-kicker, .wk-h, .wk-label, .wk-bex__f > span, .cpn-label, .cpn-summary-kicker):not(:where(.tr-sheet *)) {
+  text-transform: none;
+  letter-spacing: -.006em;
+}
+.client-shell :is(.kicker, .section-title, .wk-kicker, .wk-h):not(:where(.tr-root *)) { font-size: 13px; font-weight: 650; }
+.client-shell :is(.stat-label, .t-micro, .wk-stat dt, .wk-label):not(:where(.tr-root *)) { font-size: 12.5px; font-weight: 550; }
+.client-shell .kicker::before { display: none; }
+
+/* A readable floor: Apple's smallest caption is 11 pt. */
+.client-shell :is(.text-\[8px\], .text-\[9px\], .text-\[9\.5px\]):not(:where(.tr-root *)) { font-size: 11px; }
+.client-shell :is(.text-\[10px\], .text-\[10\.5px\]):not(:where(.tr-root *)) { font-size: 11.5px; }
+
+/* Large title, Apple-sized (34 pt on iPhone): the Workout page's heading
+   was a 26px label next to everything else's titles. */
+.client-shell .wk-title { font-size: clamp(28px, 8.4vw, 34px); font-weight: 750; letter-spacing: -.028em; line-height: 1.08; }
+.client-shell .wk-subtitle { margin-top: 4px; font-size: 14px; }
+
+/* ═══ ICONS, ONE WEIGHT (SF Symbols' logic) ═══
+   Line icons were drawn at anything from 1 to 3.5 -- a heavy icon beside a
+   hairline one in the same row. Like SF Symbols: every line icon at one
+   regular weight, and the small control glyphs (check, close, plus, minus,
+   chevrons) a step heavier so they read at button size. CSS outranks the
+   stroke-width attribute lucide writes, so this applies everywhere at once.
+   Tournaments keep their own heavier sports style. */
+:where(.client-shell, .sheet-panel, html.ws) svg.lucide:not(:where(.tr-root *, .tr-sheet *)) { stroke-width: 1.8; }
+:where(.client-shell, .sheet-panel, html.ws) svg:is(.lucide-check, .lucide-check-check, .lucide-x, .lucide-plus, .lucide-minus,
+  .lucide-chevron-right, .lucide-chevron-left, .lucide-chevron-down, .lucide-chevron-up, .lucide-arrow-left, .lucide-arrow-right):not(:where(.tr-root *, .tr-sheet *)) { stroke-width: 2.3; }
