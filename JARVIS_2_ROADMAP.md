@@ -25,9 +25,13 @@ What the master prompt asked for, phase by phase, what was built, and what is le
    - **Never `primary`.** On its own the model gets 75/95 of the labelled requests. It answers workflow requests with a single read, and it still swaps in a nearby action for things Jarvis can't do (profit, WhatsApp) even when told not to. The rules refuse those before the model is asked.
 
    The decision left is production. A Vercel deployment cannot reach a model on a laptop, so production stays on the rules unless the gym runs a small always-on box with Ollama (any machine with ~6 GB of free memory) and points `OLLAMA_BASE_URL` at it.
-2. **Server speech.** For browsers without speech recognition (Firefox), or to keep audio off Google, Microsoft and Apple: run Speaches (faster-whisper + Kokoro) on the same box and set `JARVIS_STT_URL` / `JARVIS_TTS_URL`.
-3. **Expenses.** Profit, margin and cost questions need Gym OS to record expenses first. Jarvis says so instead of guessing.
-4. **Visual baselines.** 14 screenshots on `main` were already out of date before this work. They need one deliberate `npm run test:visual -- --update-snapshots` run after review.
+2. **The premium voice.** It is built and off until the owner adds an ElevenLabs key to the backend (JARVIS_SETUP.md §2a). Without it, Jarvis uses the most natural voice the browser has. Edge's "Natural" voices are the best free option.
+3. **Server speech.** For browsers without speech recognition (Firefox), or to keep audio off Google, Microsoft and Apple: run Speaches (faster-whisper + Kokoro) on the same box and set `JARVIS_STT_URL` / `JARVIS_TTS_URL`.
+4. **Expenses.** Profit, margin and cost questions need Gym OS to record expenses first. Jarvis says so instead of guessing.
+5. **Visual baselines.**
+   - 14 screenshots on `main` were already out of date before this work.
+   - The owner workspace screens also change on purpose: a "Jarvis mode" row now sits under Ask Jarvis, and the phone top bar has a mic button.
+   - Both need one deliberate `npm run test:visual -- --update-snapshots` run after review.
 
 ## Next, in order of value
 
@@ -36,4 +40,11 @@ What the master prompt asked for, phase by phase, what was built, and what is le
 3. **Scheduled briefings.** Deliver the morning briefing at the gym's opening time, as an in-app notification. This uses the existing notification route and needs no new channel.
 4. **Manager accounts.** Open Jarvis to Manager Portal staff. The registry already checks per-permission, so this is mainly the route gate plus tests per role.
 5. **Bulk writes beyond reminders.** For example "extend everyone by 3 days because we were closed". This needs a confirmed L3 batch with per-member results and the same stop control as reminders.
-6. **Wake word.** Only as a separate opt-in, processed on the device (for example openWakeWord in WASM). It must never be on by default.
+6. **On-device listening for Jarvis mode.** Jarvis mode is built: one switch, wake word, spoken summaries, on every page. The wake word is matched on the device, but Chrome and Edge still stream the room to their speech service while the mode is on.
+
+   Two pieces of work are left:
+   - An on-device wake word, such as openWakeWord in WASM (Apache-2.0), so that only what follows "Jarvis" leaves the device.
+   - Whisper (whisper.cpp WASM or Speaches) for the request itself.
+
+   The cost is about 10–40 MB of model per device, plus a CSP review for WASM workers.
+7. **Kokoro in the browser** (kokoro-js, Apache-2.0). A free, natural voice with no key. It is about 90 MB on first use and needs WebGPU or WASM, so it suits desktops, not phones.

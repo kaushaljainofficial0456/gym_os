@@ -137,8 +137,14 @@ The documented weakness was real, and it was wider than described.
 - Model errors are logged server-side; the person sees only "the language model was not reachable".
 
 ### 16. Voice and audio privacy — OK
-- Nothing listens before a tap.
-- Conversation mode is opt-in. It listens once after a spoken answer and stops on tap, Esc, a hidden tab or two quiet turns. There is no wake word.
+- **Tap to talk** hears nothing before the tap.
+- **Jarvis mode** is the only always-listening path.
+  - **Opt-in.** It is off by default and turned on with one visible switch. The switch, the Jarvis page and Voice settings all say what it does.
+  - **When it stops.** It pauses while the tab is hidden. It is off again after a reload until the owner taps Resume. It turns off on sign-out or on leaving the owner workspace, and on "Jarvis, go to sleep".
+  - **Wake word.** The wake word is matched in the browser. Text without "Jarvis" is dropped on the device and never reaches the Gym OS server or its logs.
+  - **Disclosed limit.** The browser's speech service (Google for Chrome, Microsoft for Edge) hears the room for as long as the mode is on. An on-device recogniser would remove that, and is on the roadmap.
+  - **Echo.** While Jarvis works, only "Jarvis, stop" is acted on. While it speaks, a new "Jarvis, …" request cuts in only if fewer than 60% of its words are in what Jarvis is saying, so its own voice coming back through the speakers can't run a request. This is tested.
+  - **Voice is not a way around a tap.** A spoken "yes" confirms only L2 changes; L3 changes still need the Confirm button, enforced on the server. The 12-second follow-up window after a question uses the same chat route, permissions and confirmations as typing.
 - The Voice sheet states where audio goes for the browser in use:
   - Chrome → Google
   - Edge → Microsoft
@@ -152,6 +158,18 @@ The documented weakness was real, and it was wider than described.
 - A paid provider needs `ALLOW_PAID_AI=true` and its key. A non-local OpenAI-style URL counts as paid.
 - Jarvis never silently switches to a paid provider.
 - Keys stay server-side and never reach the model or the browser.
+
+### 18a. The premium voice (ElevenLabs) — OK
+- **Opt-in.** It needs both `JARVIS_TTS_PROVIDER=elevenlabs` and `ELEVENLABS_API_KEY`; a key alone does nothing.
+- **The key.**
+  - It stays on the server and is sent only in the `xi-api-key` header to `api.elevenlabs.io`.
+  - `/status` lists voice names, never the key. This is tested.
+  - The browser never contacts ElevenLabs, so the CSP is unchanged.
+- **Voice choice.** The browser can only pick from the two stock voices the server lists (Daniel, George). Any other voice id it sends is ignored and the default is used; this is tested. No cloning, no imitation of a real person.
+- **Spend.** A per-gym daily character cap (`JARVIS_TTS_DAILY_CHARS`, 20,000) applies. At most 900 characters a request and 90 requests a minute per owner. Failures (bad key, quota, timeout) answer 503, never 401, and the browser voice takes over.
+- **Data.**
+  - ElevenLabs receives the text of Jarvis's replies, which can include member names and amounts. Voice settings says so.
+  - Microphone audio is never sent to it.
 
 ### 18. Followups overview writes on read — Open
 - `GET /followups/overview` has side effects. Jarvis does not call it; it reads `/followups/rules` instead.

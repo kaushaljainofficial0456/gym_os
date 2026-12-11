@@ -8,13 +8,14 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 |---|---|
 | Backend, full (`cd backend && node --test`) | 2,208 passed, 2 failed, 14 skipped (2,224). The two failures were timing checks (`demoSystem` concurrent start, `foodBenchmarkGate` p95) while the model eval ran on the same machine; both files re-run alone: 40/40 |
 | `backend/test/jarvis.test.js` (Jarvis 1) | 33/33 |
-| `backend/test/jarvis2.test.js` (Jarvis 2.0) | 20/20 |
+| `backend/test/jarvis2.test.js` (Jarvis 2.0) | 20/20, then 25/25 with Jarvis mode and the voice (Jarvis 1 + 2 together: 58/58) |
 | Planner eval (`npm run eval:jarvis`) | rules 95/95 (100%), p95 3 ms |
 | Planner eval with a real local model (Ollama `qwen3:4b`, see below) | rules first, model as fallback: 95/95 labelled, 46/51 unseen |
-| Frontend unit (`cd frontend && npx vitest run`) | 293/293 |
-| Build + bundle budgets (`npm run build && npm run check:bundle`) | all met; initial JS 92.6/95 kB, initial CSS 20.8/21 kB |
-| `frontend/e2e/jarvis.spec.js` (desktop, Chrome) | 12/12 |
-| Full desktop e2e (`npx playwright test --project=desktop`, Chrome, ports 4310/4311) | 143/143 passed (5.6 min) |
+| Frontend unit (`cd frontend && npx vitest run`) | 293/293, then 303/303 (31 files) with Jarvis mode |
+| Build + bundle budgets (`npm run build && npm run check:bundle`) | all met; initial JS 92.7/95 kB, initial CSS 20.8/21 kB, largest route chunk 47.9/50 kB |
+| `frontend/e2e/jarvis.spec.js` (desktop, Chrome) | 12/12, before and after Jarvis mode (the conversation-mode test became the Jarvis-mode test) |
+| After Jarvis mode: jarvis + a11y (WCAG 2.2 AA, owner and client screens) + layout width + responsive (320–1440 px, tap targets) + dialogs + error states | 115/115 (6.6 min) |
+| Full desktop e2e (`npx playwright test --project=desktop`, Chrome, ports 4310/4311) | 143/143 passed (5.6 min), before Jarvis mode; not re-run in full after it (the suites that touch the owner workspace's layout, dialogs and accessibility were, above) |
 
 ## What the master prompt asked to be covered, and where
 
@@ -39,7 +40,11 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 | Estimates vs actual | at-risk labelled estimate; collection labelled actual with the real owed amount |
 | Route hardening | trainer_id (gym, role, active, owner-only, audit, null), money on the gym's day (01:00 IST counts today) |
 | Voice failure | UI: mic-permission, site-policy and no-speech messages (J1 e2e covers the switched-off and text-fallback paths) |
-| Voice settings | e2e: conversation mode off by default, kept after reload, put back |
+| Voice settings | e2e: the Voice sheet says where audio goes and shows the Jarvis mode switch |
+| Spoken answers to questions | J2 `dialogue: the add-member conversation from the owner's screenshots, spoken` replays the owner's real conversation: "His name is." is asked again; spoken digits and email; a 15-digit number queried; "I don't know his email" explained; "Yeah, sure" re-asked with the choices. The preview is checked, and nothing is written before Confirm. `dialogue: "keep it"…`: one answer fills name, phone and email |
+| Premium voice | J2 `voice: ElevenLabs…` with a stubbed ElevenLabs: key only in the header and never in `/status`; voice and model as configured; an unknown voice id ignored; 401 → 503 `tts_bad_key`; per-gym daily cap → 429 |
+| Jarvis mode | vitest `jarvisMode.test.jsx`, with a fake recogniser: wake word and mishearings; chatter ignored; "Jarvis" alone waits; follow-up answer without the name; its own voice ignored while it talks; "Jarvis, stop"; barge-in with a new request; "go to sleep" sends nothing; a blocked mic turns it off with a fix. e2e: switch on, chatter ignored, an answer in the panel, "open payments" moves to the Manager Portal and keeps listening, the history tags the turns, "go to sleep" turns it off and frees the mic |
+| Voice choice | vitest `jarvisSpeech.test.js`: natural voices first, Windows' robotic voices and novelty voices last, non-English dropped; a reply is spoken as its first sentence, then the rest |
 | Browser compatibility | e2e on Chrome (and Edge in J1); no sideways scroll 320–1440 px; Firefox has no speech recognition, so the page offers typing (documented) |
 
 ## Local model
@@ -97,6 +102,11 @@ Run it yourself: `cd backend`, set `JARVIS_LLM_PROVIDER=ollama JARVIS_LLM_MODEL=
 ## Not covered by automated tests (and why)
 
 - **A real local model in CI.** CI has no model. The model path is tested with a stubbed Ollama response; the real-model numbers above are from a manual run on the laptop.
-- **Real microphone audio.** Headless browsers have no microphone; the voice hook's silence detection and conversation mode were checked by reading and in a desktop browser, not by an automated test.
+- **Real microphone audio.** Headless browsers have no microphone, and the Claude browser pane blocks it. Jarvis mode was driven by a scripted recogniser in vitest, in Playwright and in the dev browser, which exercises everything after speech becomes text. Untested:
+  - how well Chrome's or Edge's own recogniser hears "Jarvis" in a noisy gym;
+  - the push-to-talk silence detection.
+
+  Both need a person in a real browser.
+- **ElevenLabs for real.** No key was available, so the provider was tested against a stubbed API with the documented request shape (`xi-api-key` header, `/v1/text-to-speech/{voice}`, `model_id`, `voice_settings`). The first real call happens when the owner adds a key.
 - **Postgres.** The Jarvis tests ran on SQLite. Their database helper supports Postgres through `TEST_DATABASE_URL`, but CI runs only a few named files on Postgres and these were not run on Postgres in this session. Jarvis SQL uses portable statements with explicit `org_id` filters.
 - **Visual baselines.** 14 screens were already stale on `main`; not regenerated here (see JARVIS_2_ROADMAP.md).

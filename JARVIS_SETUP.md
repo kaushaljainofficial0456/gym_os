@@ -8,6 +8,12 @@ Jarvis is the gym owner's voice and text assistant at **/app/trainer/jarvis**. Y
 
 The ⌘/Ctrl+J shortcut also opens it.
 
+**Jarvis mode** is the hands-free way. It has one switch: "Jarvis mode" under Ask Jarvis in the sidebar, or the mic button in the phone top bar. Once on:
+- Jarvis greets the owner and listens on every page of the app, including the Manager Portal pages.
+- It acts only when the owner says "Jarvis", then the request, and then it speaks a summary of what it did.
+- A small panel shows what it heard and its answer.
+- Everything said goes into the same conversation history as the Jarvis page.
+
 Out of the box it works with **no AI key and no cost**:
 
 - **Planning:** a built-in rule parser turns requests into actions.
@@ -45,12 +51,39 @@ Everything else is optional.
 | `JARVIS_DAILY_MESSAGE_CAP` | 300 | Most reminders Jarvis sends for one gym in one gym-day, across all requests (10–5000). |
 | `JARVIS_STT_URL`, `JARVIS_STT_KEY`, `JARVIS_STT_MODEL` | off / — / `whisper-1` | Optional server speech-to-text: an OpenAI-compatible `/audio/transcriptions` endpoint, such as whisper.cpp server or Speaches. Off means the browser does it. |
 | `JARVIS_TTS_URL`, `JARVIS_TTS_KEY`, `JARVIS_TTS_MODEL`, `JARVIS_TTS_VOICE` | off / — / `kokoro` / `af_heart` | Optional server voice: an OpenAI-compatible `/audio/speech` endpoint, such as Kokoro-FastAPI. Use stock voices only, never cloned ones. |
+| `JARVIS_TTS_PROVIDER`, `ELEVENLABS_API_KEY` | off / — | The premium voice (§2a). Both are needed: `JARVIS_TTS_PROVIDER=elevenlabs` is the explicit opt-in, and the key alone does nothing. When set, this takes priority over `JARVIS_TTS_URL`. |
+| `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL` | Daniel (`onwK4e9ZLuTAKqWW03F9`) / `eleven_flash_v2_5` | The default stock voice and the model. Flash is ElevenLabs' fastest model. The owner can switch between Daniel and George in Voice settings. |
+| `JARVIS_TTS_DAILY_CHARS` | 20000 | Most characters one gym may have spoken by the premium voice in a day (500–2,000,000). Past the cap, the browser's voice takes over until tomorrow. |
 | `JARVIS_MAX_STEPS` | 6 | Most steps one request may run. |
 | `JARVIS_STEP_TIMEOUT_MS`, `JARVIS_TURN_BUDGET_MS` | 15000, 45000 | Time limit for one step, and for one whole request. |
 | `JARVIS_CONFIRM_TTL_MIN` | 10 | How long a confirmation card stays valid. |
 | `JARVIS_UNDO_WINDOW_MIN` | 15 | How long Undo stays available. |
 
 The server's speech services are called only from the backend, and their keys never reach the browser or the model. A hosted OpenAI speech URL is refused unless `ALLOW_PAID_AI=true`.
+
+## 2a. The premium voice (ElevenLabs)
+
+The browser's own voice is free. Its quality depends on the device:
+- Microsoft Edge's "Natural" voices are close to human.
+- Chrome's Google voices are good.
+- Windows' older built-in voices (Microsoft David, Zira, Ravi…) sound robotic.
+
+Jarvis now picks the most natural voice it can find, and marks natural voices with ★ in Voice settings. For one consistent, human-sounding voice on every device, turn on ElevenLabs.
+
+To turn it on:
+1. Get an API key from elevenlabs.io (Profile → API keys). Give it the **Text to Speech** permission; nothing else is needed.
+2. On the **backend** deployment (Vercel → Project → Settings → Environment Variables), add:
+   - `JARVIS_TTS_PROVIDER` = `elevenlabs`
+   - `ELEVENLABS_API_KEY` = the key
+3. Redeploy. The badge on the Jarvis page changes from "Natural voice" or "Browser voice" to "Premium voice".
+
+How it behaves:
+- **Key.** The key stays on the server. The browser asks `/api/jarvis/tts`, which calls ElevenLabs and returns only the audio. No CSP change is needed, because the browser never contacts ElevenLabs.
+- **Voices.** Stock ("premade") voices only: Daniel (calm, British; the default) and George (warm, British). Nothing is cloned, and no real person's voice is imitated.
+- **Speed.** Replies are spoken in two parts: the first sentence on its own, then the rest. Jarvis starts talking while the rest is still being made.
+- **Failures.** If ElevenLabs fails (bad key, credits used up, timeout), the server answers 503 and the browser's voice says the reply. The server is left alone for 3 minutes before it is tried again.
+- **Cost.** It uses ElevenLabs credits, which are characters of speech; see your plan for the allowance. A reply is at most 900 characters. `JARVIS_TTS_DAILY_CHARS` caps each gym per day.
+- **Privacy.** ElevenLabs receives the text of Jarvis's replies, which can include member names and amounts. It never receives microphone audio. Voice settings says this to the owner.
 
 ## 3. Free-tier limits
 
@@ -60,7 +93,13 @@ The server's speech services are called only from the backend, and their keys ne
 - Chrome and Edge send the audio to the browser maker's speech service. It is free and needs a connection.
 - Safari uses on-device recognition where it can.
 - Firefox has no recognition, so the page offers typing instead.
-- Each tap is one utterance. Nothing listens in the background.
+- **Tap to talk** captures one utterance per tap. Nothing listens in the background.
+- **Jarvis mode** listens continuously while it's on, and only while it's on:
+  - Chrome and Edge stream the microphone to their speech service for that whole time.
+  - The wake word is checked on the device. Text without "Jarvis" is dropped and never reaches the server.
+  - It pauses when the tab is hidden.
+  - After a reload, it waits for one tap ("Resume") before listening again.
+  - The switch and Voice settings say all of this.
 
 **Browser voice:** built in, free, and works offline. Voices differ by device. The owner can mute replies, and the choice is remembered on that device.
 
@@ -68,7 +107,7 @@ The server's speech services are called only from the backend, and their keys ne
 - chat: 30 requests a minute per owner
 - confirm/stop/undo: 30 a minute
 - reminders: 50 per request and 300 per gym per day (`JARVIS_DAILY_MESSAGE_CAP`)
-- server speech: 20 a minute
+- server speech: 20 a minute to listen (`/stt`), 90 a minute to speak (`/tts`, a reply is up to two requests)
 - per gym: 600 a day
 
 A refused request is a 429 with a plain message. It never signs the owner out.
@@ -90,10 +129,28 @@ After each change the result is read back from the database and marked "Verified
 **Stop.** While a confirmed request runs, the orb and Esc stop it after the current step (`POST /api/jarvis/runs/:id/stop`). A bulk send checks every 5 messages. Finished steps stay done and are listed; the rest are marked "stopped".
 
 **Voice settings** (the sliders button) are saved on the device:
-- Conversation mode: off by default. When on, Jarvis listens again after answering something you said.
+- Jarvis mode on or off.
 - Spoken replies on or off.
-- The voice and its speed.
-- A plain statement of where this browser sends audio.
+- The voice and its speed: the premium voice when the gym set one up, and a backup browser voice (★ = natural).
+- A plain statement of where this browser sends audio, and what ElevenLabs receives.
+
+**Jarvis mode, in use:**
+- **"Jarvis, who owes money?"** The request is caught as it's said; about 0.75 s of quiet ends it. The panel shows what was heard, then the answer, and Jarvis speaks a summary.
+- **Just "Jarvis".** Jarvis says "Yes?" and waits a few seconds for the request.
+- **Questions and confirmations.** After Jarvis asks something ("How did Kabir pay?") or asks to confirm, it listens for the answer for 12 s without needing its name. "Yes" or "no" works for L2 changes; L3 still needs the Confirm button.
+- **While Jarvis talks:**
+  - "Jarvis, stop" (or cancel / quiet / wait) cuts it off.
+  - A new "Jarvis, …" request cuts in and runs, unless what was heard matches what Jarvis is saying. That means its own voice coming back through the speakers can't trigger anything.
+- **While a request runs,** only "Jarvis, stop" counts.
+- **Voice commands handled on the device:**
+  - "Jarvis, go to sleep" (or turn off / stop listening / goodbye)
+  - "repeat that"
+  - "mute" / "unmute"
+  - "slower" / "faster"
+  - "open the chat"
+- **Navigation.** "Jarvis, open payments" goes there, and Jarvis keeps listening on the new page.
+- **Leaving.** Signing out, or leaving the owner's workspace, turns the mode off.
+- **Browsers.** Chrome, Edge and Safari. Firefox has no speech recognition, so the switch is disabled there and says why. On Android, Chrome may play its own short tone each time listening restarts, which happens every minute or so; that tone is the phone's, not Jarvis's. Headphones work best: no echo at all.
 
 ## 4a. Scoring the planner
 

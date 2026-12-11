@@ -2,6 +2,45 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for Jarvis 1's four tables (see JARVIS_SETUP.md §1). Jarvis 2.0 adds no tables.
 
+## Jarvis mode and the voice (2026-12-11)
+
+The owner's feedback: it felt like a plain chatbot, the voice was bad, and the screen was weak. Their add-member conversation went wrong:
+- "His name is." became a member called "His".
+- A 15-digit phone number was accepted.
+- "I don't know his email" got "Sorry, I didn't get that".
+- "Yeah, sure" to "How did he pay?" got the same.
+
+Built:
+- **Jarvis mode.**
+  - One switch: in the sidebar, the phone top bar, the Jarvis page and Voice settings.
+  - A spoken welcome. It listens on every page, including the Manager Portal, and acts only on "Jarvis …". It speaks a summary of each result.
+  - A floating panel: what it heard, the answer, choices as buttons, and the app's confirm sheet.
+  - Follow-up answers without the name for 12 s. "Jarvis, stop" interrupts.
+  - Commands handled on the device: sleep, repeat, mute and unmute, slower and faster, open the chat.
+  - It pauses on a hidden tab and needs one tap after a reload.
+  - One shared conversation: everything said lands in the Jarvis page's history, tagged "Jarvis mode".
+  - Code: `wake.js`, `JarvisHost.jsx` (mounted once in `App.jsx` for owners, lazy), and `useJarvis.js`, now a shared store.
+- **Answers that sound like speech.**
+  - A `name` slot type: "his name is kabir singh" → "Kabir Singh"; "His name is." is asked again.
+  - Spoken digits ("nine eight… double four") and spoken emails ("kabir at gmail dot com").
+  - One answer can fill name, phone and email together.
+  - A wrong-length mobile is queried once, and "keep it" keeps it.
+  - Helpful re-asks instead of "Sorry, I didn't get that".
+  - Plan choices no longer repeat the plan name.
+- **The voice.**
+  - The ElevenLabs provider: opt-in, server-side key, Daniel or George stock voices, Flash model, a daily cap, browser fallback.
+  - One shared speaker (`speech.js`) that starts on the first sentence while the rest is made.
+  - Browser voices ranked natural-first; Windows' robotic voices last.
+  - Chimes made with WebAudio.
+- **The Jarvis page, redesigned.**
+  - A reactor orb with a voice-reactive ring. It shrinks to a bar once a conversation starts.
+  - Grouped starter commands; each one is tested to plan with the rules alone.
+  - The Jarvis-mode switch and a call-to-action.
+  - A live Jarvis-mode panel next to Activity, and a conversations rail on wide screens.
+  - Composited animations only while active.
+
+Owner action: add an ElevenLabs key to the backend for the premium voice (JARVIS_SETUP.md §2a). Without it, the browser's best voice is used.
+
 ## Jarvis 2.0 (this pass)
 
 All thirteen phases of the 2.0 brief are built (JARVIS_2_ROADMAP.md has the table, JARVIS_2_ARCHITECTURE.md the design):
