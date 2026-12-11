@@ -861,6 +861,9 @@ test('memory: phrases with names and numbers become templates, and fit only what
   assert.equal(fit(plain, 'Jarvis, collecton?'), 'show pending payments', 'one typo in a longer word is fine');
   assert.equal(fit(plain, 'collection report'), null);
   // what the owner says about memory
+  assert.equal(memoryCommand('remember to renew rahul'), null, 'a request, not a note');
+  assert.equal(memoryCommand('note down 2000 cash from priya'), null, 'a payment, not a note');
+  assert.equal(memoryCommand('remember that we open at 6')?.kind, 'note');
   assert.deepEqual(memoryCommand('when I say collection, I mean pending payments'), { kind: 'teach', phrase: 'collection', meaning: 'pending payments' });
   assert.deepEqual(memoryCommand('"hisaab" means this month\'s revenue'), { kind: 'teach', phrase: 'hisaab', meaning: "this month's revenue" });
   assert.deepEqual(memoryCommand('jab main hisaab bolun to this month revenue'), { kind: 'teach', phrase: 'hisaab', meaning: 'this month revenue' });

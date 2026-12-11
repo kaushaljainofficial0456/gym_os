@@ -32,7 +32,9 @@ const show = Number(opt('show', 25));
 const per = Number(opt('per', 24));
 const cases = expandBench({ perPattern: per, split: split === 'all' ? undefined : split });
 const env = { today: dayKey(new Date(), 'Asia/Kolkata'), tz: 'Asia/Kolkata' };
-const cfg = { ...jarvisConfig(), llmProvider: 'none' };
+// --hybrid: the local model reads what the rules and the trained tier could not (JARVIS_LLM_PROVIDER=ollama)
+const hybrid = argv.includes('--hybrid');
+const cfg = hybrid ? { ...jarvisConfig(), llmMode: 'fallback' } : { ...jarvisConfig(), llmProvider: 'none' };
 const portal = { permissions: ALL_PERMISSIONS };
 
 const low = (v) => (typeof v === 'string' ? v.toLowerCase().trim() : v);
@@ -84,7 +86,7 @@ const summary = {
 };
 
 if (opt('json')) writeFileSync(opt('json'), JSON.stringify({ summary, intents, byNoise, failures: rows.filter((r) => r.verdict !== 'right') }, null, 1));
-console.log(`\nJarvis benchmark · ${split} · ${all.n} requests · rules + trained tier, no model`);
+console.log(`\nJarvis benchmark · ${split} · ${all.n} requests · ${hybrid ? `rules + trained tier + local model (${cfg.llmModel})` : 'rules + trained tier, no model'}`);
 console.log(`  right ${all.right} (${summary.accuracy}%) · wrong action ${all.wrong} (${summary.wrongRate}%) · missed ${all.missed} · right action, wrong detail ${all.params}`);
 console.log(`  Hinglish ${summary.hinglish} · changes ${summary.writes} · ${summary.msPerRequest} ms a request`);
 console.log('  by noise:', byNoise.map((b) => `${b.label} ${pct(b.right, b.n)}%`).join(' · '));

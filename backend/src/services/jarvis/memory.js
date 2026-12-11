@@ -235,6 +235,7 @@ export function memoryCommand(text) {
   if ((m = t.match(/^(?:no|nope|nahi|nahin|not that|wrong)[,.!]?\s+(?:i meant|i mean|mera matlab|matlab|i said|i wanted)\s+(.{2,200})$/i))
     || (m = t.match(/^(?:i meant|i mean|mera matlab(?: tha| hai)?)\s+(.{2,200})$/i))) return { kind: 'correct', meaning: m[1].replace(/[.!]+$/, '').trim() };
   // note
-  if ((m = t.match(/^(?:please )?(?:remember|note|keep in mind|yaad rakhna|yaad rakho|note kar lo)(?: that|:|,)?\s+(.{3,200})$/i)) && !/^(?:me|this|that|it)$/i.test(m[1])) return { kind: 'note', text: m[1].replace(/[.!]+$/, '').trim() };
+  // "remember to renew rahul" is a request, not a note: it is planned like any other
+  if ((m = t.match(/^(?:please )?(?:remember|note|keep in mind|yaad rakhna|yaad rakho|note kar lo)(?: that|:|,)?\s+(?!to\s)(.{3,200})$/i)) && !/^(?:me|this|that|it|down\b.*)$/i.test(m[1])) return { kind: 'note', text: m[1].replace(/[.!]+$/, '').trim() };
   return null;
 }
