@@ -79,6 +79,29 @@ it is exhausted: the planner falls back to rules on any error.
 Requires a secure context and, in production, `Permissions-Policy:
 microphone=(self)`.
 
+## Second pass for Jarvis 2.0 (2026-12-11)
+
+This pass asked a narrower question: which pieces make Jarvis measurably smarter or more natural without a paid service, without an always-on session and without replacing Gym OS's own registry and executor. Hardware for local trials: 16 threads, 15.7 GB RAM, RTX 4050 Laptop (6 GB VRAM). **Ollama is not installed on this machine.** Installing it and downloading a model is a multi-gigabyte download, so it is left for the owner to approve (see JARVIS_2_ROADMAP.md).
+
+| Project | Licence | Status | What it would add | Decision |
+|---|---|---|---|---|
+| **Qwen3 8B / 4B** (via Ollama) | Apache-2.0 | current | The most consistently recommended local tool-calling model. The 8B fits in about 8 GB at Q4_K_M; the 4B fits the 6 GB GPU here. Published rankings disagree, so measure on our own tools. | **Default suggestion** for `JARVIS_LLM_MODEL`. Measure it with `node backend/scripts/jarvis-eval.js` before turning it on. |
+| **Ollama structured outputs** (`format`: a JSON schema) | MIT | current | Constrained decoding: the model can only emit JSON that matches our plan schema. This works on `/api/chat`, and through the OpenAI-compatible endpoint as `response_format`. | **Adopted.** `llm.js` now sends the plan schema (action ids as an enum) instead of asking for "JSON please". |
+| **Llama-3-Groq-8B-Tool-Use, Granite 4.x, Phi-4-mini** | Llama 3 licence / Apache-2.0 / MIT | mixed | Alternative tool callers. The BFCL figures found are third-party and partly dated. | Listed as alternatives; the eval harness compares them. |
+| **Speaches** (formerly faster-whisper-server) | MIT | active | One self-hosted, OpenAI-compatible server for faster-whisper speech-to-text and Kokoro/Piper speech output. | **Recommended** server voice. `JARVIS_STT_URL` and `JARVIS_TTS_URL` already speak its API, so no code change is needed. |
+| **Kokoro-FastAPI** | Apache-2.0 | active | A Kokoro-only speech server. | Alternative to Speaches for speech output only. |
+| **@ricky0123/vad-web** (Silero VAD on ONNX Runtime Web) | ISC per npm (GitHub metadata says "other"; check the LICENSE before use) | maintained | Accurate end-of-speech detection in the browser. | **Not adopted:** a 4.3 MB package plus the ONNX runtime would break the lazy-chunk budget. Jarvis uses a small energy-based detector on the Web Audio API (no dependency) to stop server-STT recording after a pause. |
+| **Moonshine** (tiny/base, ONNX for Transformers.js) | MIT (English models); non-English under a community licence | active | Private speech recognition in the browser (WebGPU/WASM): audio never leaves the device. | **Future option** for a "private voice" setting. The model download (tens of MB) must be fetched on demand, never bundled. |
+| **Mem0** | Apache-2.0 (open-source SDK) | active | Vector-store "memories" for agents. | **Not adopted.** It would add Python and a vector store. Jarvis's memory is structured, tenant-scoped conversation context in the existing database, which is safer and easier to check. |
+| **Mastra** (TypeScript agents and workflows) | Apache-2.0 core; `ee/` under an enterprise licence | very active | Workflow primitives (`.then`, `.branch`, `.parallel`), memory and tools. | **Not adopted.** It would bring its own agent runtime alongside our registry. Its workflow shape informed the executor's dependency-aware parallel reads. |
+| **Pipecat / LiveKit Agents** | BSD-2 / Apache-2.0 | very active | Full-duplex real-time voice. | Unchanged: not now. Both need a long-running media service and always-on sessions. Revisit for a kiosk or phone line. |
+| **Open Interpreter, Leon, OpenVoiceOS** | AGPL-3.0 / MIT / Apache-2.0 | see the table above | Whole assistants. | Unchanged: rejected. None fits a multi-tenant SaaS with server-enforced permissions. |
+
+**What changed in the code because of this pass**
+- **Schema-constrained planning** for Ollama and OpenAI-compatible servers (`llm.js`).
+- **An evaluation harness** (`backend/scripts/jarvis-eval.js`) that scores the built-in rules, or any configured model, on a fixed set of owner requests. It checks action ids and key slots, not chat quality.
+- **Voice:** an energy-based end-of-speech detector, a voice picker and an opt-in conversation mode, using browser APIs only (`useVoice.js`).
+
 ## Sources
 
 - Groq: [rate limits docs](https://console.groq.com/docs/rate-limits), [Groq community: free tier limits](https://community.groq.com/t/is-there-a-free-tier-and-what-are-its-limits/790), [OpenRouter: free LLM APIs compared (2026)](https://openrouter.ai/blog/tutorials/free-llm-apis-compared/)
@@ -88,3 +111,12 @@ microphone=(self)`.
 - Open WebUI: [licence](https://docs.openwebui.com/license/)
 - Open Interpreter: [ecosyste.ms listing](https://awesome.ecosyste.ms/projects/github.com%2Fopeninterpreter%2Fopeninterpreter)
 - Other licences (Leon, OVOS, Rhasspy, Pipecat, LiveKit, Whisper, faster-whisper, Vosk, Kokoro, llama.cpp, Ollama, LangGraph, Pydantic AI) are from the projects' repositories as known on 2026-12-11 and were not re-fetched individually; re-check before adopting any of them.
+- Docker, "Which local model should I use for tool calling?": https://www.docker.com/blog/local-llm-tool-calling-a-practical-evaluation/
+- Berkeley Function-Calling Leaderboard: https://gorilla.cs.berkeley.edu/leaderboard
+- Ollama structured outputs: https://docs.ollama.com/capabilities/structured-outputs
+- Speaches: https://speaches-ai.github.io/speaches
+- Kokoro-FastAPI: https://github.com/remsky/Kokoro-FastAPI
+- @ricky0123/vad-web: https://www.npmjs.com/package/@ricky0123/vad-web and https://github.com/ricky0123/vad
+- Moonshine: https://github.com/usefulsensors/moonshine and https://huggingface.co/onnx-community/moonshine-base-ONNX
+- Mem0: https://github.com/mem0ai/mem0
+- Mastra licence: https://mastra.ai/docs/license
