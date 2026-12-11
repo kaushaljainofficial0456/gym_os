@@ -390,6 +390,8 @@ export const TRAINING = {
     '(what|which) (plans|packages|memberships|membership plans) (do we have|do we offer|do we sell|are there|are available)',
     '(show|list|give me) [the] (plans|packages|membership plans|prices|price list|rates|fees structure|fee structure)',
     'how much (is|does) (the|a) {plan} (plan|membership|package) (cost|for)',
+    "(what is|what's|whats|tell me) the (price|cost|fee|rate) (of|for) the {plan} (plan|membership|package)",
+    'how much do we charge for the {plan} (plan|membership)',
     '(membership|plan) (prices|pricing|rates|fees)',
     'what do we charge (for membership|per month|for a year)',
     'plans kya kya (hai|hain)',

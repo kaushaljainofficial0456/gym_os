@@ -275,7 +275,7 @@ function recipientSteps(t, o, today) {
     const within = day ? null : parseWithin(t, today) ?? 7;
     return [{ action: 'members.expiring', params: day ? { day } : { within } }, { action: 'messages.remind', params: { members: { ref: true }, kind: kind || 'renewal' } }];
   }
-  if (/\b(not (?:visited|come|been)|haven'?t (?:visited|come|been)|inactive|stopped coming|absent)\b/.test(t)) {
+  if (/\b(not (?:visited|come|came|been)|haven'?t (?:visited|come|been)|hasn'?t (?:visited|come|been)|inactive|stopped coming|absent)\b/.test(t)) {
     const days = inactiveDays(t);
     return [{ action: 'insights.inactive_members', params: { days } }, { action: 'messages.remind', params: { members: { ref: true }, kind: kind || 'general' } }];
   }
@@ -438,6 +438,11 @@ const RULES = [
       if (/\b(member|client|customer|joinee|renew|enquiry|lead|price of|change|meal|diet|workout|training plan|nutrition)\b/.test(t)) return null;
       const days = (t.match(new RegExp(`\\b${NUM}[\\s-]+days?\\b`)) || [])[1];
       const plan = parsePlan(t, o) || {};
+      // "make the quarterly plan 3200": a plan that exists, a new price
+      if (/^(?:please\s+)?(?:make|set)\s+the\b/.test(t) && !/\b(new|called|named|another)\b/.test(t) && plan.months) {
+        const amount = parseAmount(t, { bare: true }) ?? (Number((t.match(/\b(\d{3,6})\b/) || [])[1]) || null);
+        if (amount) return { action: 'plans.set_price', params: { plan, amount } };
+      }
       return { action: 'plans.create', params: { name: planNameOf(o) || undefined, amount: parseAmount(t, { bare: true }) ?? undefined, months: days ? undefined : plan.months, days: days ? toInt(days) : undefined } };
     },
   },
@@ -505,7 +510,7 @@ const RULES = [
     },
   },
   {
-    test: /\b(renewal reminders?|remind|reminder|send (?:a |an )?(?:message|note|notification)|message (?:to )?|notify|ping|nudge|(?:come-?back|win-?back|welcome|re-?engagement) (?:message|note))\b/,
+    test: /\b(renewal reminders?|remind|reminder|send (?:a |an )?(?:message|note|notification)|send\b.{1,80}\b(?:a|an)\s+(?:quick\s+)?(?:message|note|notification)\b|message (?:to )?|notify|ping|nudge|(?:come-?back|win-?back|welcome|re-?engagement) (?:message|note))\b/,
     build: (t0, o0, env) => {
       const custom = customText(o0);
       const text = custom?.text || null;
@@ -592,9 +597,11 @@ const RULES = [
     },
   },
   {
-    test: /\b(reactivate|re-activate|enable)\b/,
+    test: /\b(reactivate|re-activate|enable)\b|\b(?:bring|take)\s+back\s+(?!them\b|members\b|people\b|everyone\b|inactive\b|lost\b|old\b)[a-z]+(?:\s+[a-z]+)?\s+as\s+(?:a\s+)?(?:member|client)\b|\b(?:wants? to |is going to )?re-?join(?:ed|ing|s)?\b/,
     build: (t, o) => {
-      const m = o.match(/\b(?:reactivate|re-activate|enable)\s+/i);
+      if (/\brejoin/.test(t) && !/\b(?:wants? to|is going to|will|has|has just)\s+re-?join/.test(t) && !/^re-?join\b/.test(t)) return null;
+      let m = o.match(/\b(?:reactivate|re-activate|enable|bring back|take back)\s+/i);
+      if (!m) { const who = o.match(/^\s*([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s+(?:wants? to |is going to |will |has )?re-?join/i); if (who) return { action: 'members.reactivate', params: { member: { name: who[1] } } }; }
       return { action: 'members.reactivate', params: { member: (m && memberAfter(o, m.index + m[0].length)) || undefined } };
     },
   },
@@ -827,7 +834,7 @@ const RULES = [
   { test: /\b(enquir\w*|inquir\w*|leads?|prospects?|walk-?ins?)\b/, build: () => ({ action: 'leads.due', params: {} }) },
   { test: /\b(staff|managers|front desk team|receptionists?)\b/, build: () => ({ action: 'staff.list', params: {} }) },
   { test: /\b(activation (?:policy|setting|rule)|when do memberships (?:activate|start))\b/, build: () => ({ action: 'settings.read', params: {} }) },
-  { test: /\b(plans|prices|pricing|packages|price list|rate card)\b/, build: () => ({ action: 'plans.list', params: {} }) },
+  { test: /\b(plans|prices|pricing|packages|price list|rate card)\b|\b(?:what(?:'s| is| are)|how much(?: is| does)?|tell me)\b.*\b(?:price|cost|fee)\b/, build: () => ({ action: 'plans.list', params: {} }) },
   {
     test: /\b(what(?:'s| is)? (?:on )?(?:for )?today|today'?s (?:tasks|list|worklist|plan|agenda|work)|to ?do (?:list )?today|what should i (?:do|focus on)|what needs (?:my )?attention|anything (?:urgent|i should know))\b/,
     build: () => ({ action: 'insights.today', params: {} }),
@@ -881,7 +888,7 @@ const RULES = [
 
 /* ─────────────── splitting and planning ─────────────── */
 
-const VERB = '(?:send|remind|message|notify|ping|renew|show|list|give|tell|assign|add|register|record|check|freeze|pause|unfreeze|resume|extend|cancel|refund|open|go|take|compare|what|whats|what\'s|how|who|which|mark|put|deactivate|reactivate|find|look|get|pull|change|set|make|also)';
+const VERB = '(?:send|remind|message|notify|ping|nudge|renew|show|list|give|tell|assign|add|register|record|log|note|collect|enter|check|freeze|pause|unfreeze|resume|extend|cancel|refund|return|open|go|take|compare|what|whats|what\'s|how|who|whos|which|mark|put|deactivate|reactivate|find|look|get|pull|bring|change|update|edit|set|make|create|invite|enrol|enroll|sign|move|switch|approve|reject|also)';
 const CLAUSE_SPLIT = /\s*(?:;|\n|\.\s+(?=[A-Za-z])|\band then\b|\bthen\b|\band also\b|\balso\b|,\s*and\b)\s*/i;
 
 export function splitClauses(o) {
@@ -946,20 +953,30 @@ export function parse(text, env) {
   const unsupported = [];
   let unknown = 0;
   let said = null; // "Ritika is back, take her off hold": who "her" is
+  const clauses = []; // what each part became, for the planner to fill gaps
   for (const clause of splitClauses(o)) {
     let r = parseClause(clause, env);
-    if (r?.steps && r.steps.length === 1 && /\band\b|,/.test(clause) && !/^(members\.add|memberships\.|workflows\.|insights\.|lists\.)/.test(r.steps[0].action)) {
+    if (r?.steps && r.steps.length === 1 && /\band\b|,/.test(clause) && !/^(members\.add|memberships\.|workflows\.|insights\.|lists\.|messages\.)/.test(r.steps[0].action)) {
       const topics = splitTopics(clause, env);
       if (topics && topics.length > 1) r = { steps: topics };
     }
     if (r?.steps) {
       if (said) for (const st of r.steps) if (st.params?.member?.ref) st.params = { ...st.params, member: { name: said } };
       steps.push(...r.steps);
-    } else if (r?.unsupported) unsupported.push(r.unsupported);
-    else {
+      clauses.push({ text: clause, steps: r.steps });
+    } else if (r?.unsupported) { unsupported.push(r.unsupported); clauses.push({ text: clause, unsupported: true }); } else {
       const who = clause.match(/^\s*([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s+(?:is|has|had|got|was|wants|wanted|left|says|said|called|came|just|will|needs|can't|cannot|won't)\b/i);
-      if (who && !PRONOUN_ONE.test(who[1]) && !/^(?:it|this|that|there|everyone|everybody|someone|somebody|nobody|no one|the\b.*|a\b.*|my\b.*|our\b.*|gym|today|he|she|they|we|i|you)$/i.test(who[1].trim())) { said = who[1].trim(); continue; }
+      const notName = /^(?:it|this|that|there|everyone|everybody|someone|somebody|nobody|no one|the\b.*|a\b.*|an\b.*|my\b.*|our\b.*|gym|today|he|she|they|we|i|you)$/i;
+      const notNameStart = /^(?:which|what|who|whose|how|when|where|why|any|all|every|each|some|no|none|these|those|this|that|members?|clients?|people|guys|trainers?|coach(?:es)?|staff|plans?|payments?|revenue|attendance|leads?|enquir\w*)\b/i;
+      if (who && !PRONOUN_ONE.test(who[1]) && !notName.test(who[1].trim()) && !notNameStart.test(who[1].trim())) {
+        said = who[1].trim();
+        // "Kabir got charged twice": background. "...so return 500 to him":
+        // background and a request, which the trained tier may read.
+        const asks = new RegExp(`\\b(?:so|please|pls|just|now)?\\s*${VERB}\\b`, 'i').test(clause.slice(who[0].length));
+        if (!asks) { clauses.push({ text: clause, context: true }); continue; }
+      }
       unknown += 1;
+      clauses.push({ text: clause, unknown: true, said });
     }
   }
   if (!steps.length && unsupported.length) return { unsupported: unsupported[0] };
@@ -971,7 +988,11 @@ export function parse(text, env) {
   // with nobody worked out, in a sentence that said who. A model, if one is
   // on, gets a try; without one, Jarvis just asks who.
   const vague = uniq.some((s) => s.action === 'messages.remind' && !Object.keys(s.params?.members || {}).length) && o.trim().split(/\s+/).length > 5;
-  return { steps: uniq, unsupported: unsupported.length ? unsupported : undefined, partial: unknown > 0, vague: vague || undefined };
+  const out = { steps: uniq, unsupported: unsupported.length ? unsupported : undefined, partial: unknown > 0, vague: vague || undefined };
+  // The parts the rules couldn't read, in order, for the trained tier
+  // (not enumerable: callers comparing plans never see it).
+  if (unknown > 0) Object.defineProperty(out, 'clauses', { value: clauses, enumerable: false });
+  return out;
 }
 
 /* ─────────────── slot answers ─────────────── */

@@ -139,7 +139,7 @@ export function words(text) {
 
 // Everyday English the training may not use. Such a word is not a name
 // (only words outside both lists are), and it carries no weight.
-const COMMON = new Set(`about above across act add after again against ago agree ahead all almost alone along already also although always am among amount and
+export const COMMON = new Set(`about above across act add after again against ago agree ahead all almost alone along already also although always am among amount and
 another answer any anyone anything anyway anywhere appear are area around ask asked at away back bad be became because become been before began begin behind being
 believe below best better between big bit both bring brought build but buy by call came can cannot care carry case cause certain change check child city clear close
 come common complete could country course cut day did different do does doing done door down during each early easy either else end enough even ever every
@@ -441,7 +441,8 @@ export function trainedPlan(text, env, { read = ACCEPT_READ, write = ACCEPT_WRIT
       const steps = stepsFor(top.label, text, env).map((s) => (getAction(s.action)?.risk === 'L1' ? s : { ...s, guessed: true }));
       // A change needs something to go on: a weak match that took nothing
       // from the sentence (no name, amount, date) is offered, not planned.
-      const said = steps.some((s) => Object.values(s.params || {}).some((v) => v != null && !(typeof v === 'object' && v.ref)));
+      // ("him", "her" count: the owner meant someone)
+      const said = steps.some((s) => Object.values(s.params || {}).some((v) => v != null));
       const thin = isWrite && !top.label.includes('>') && top.score < WRITE_BARE && !said;
       if (steps.length && !thin) return { steps, label: top.label, score: top.score };
     }

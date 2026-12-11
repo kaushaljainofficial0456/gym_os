@@ -14,6 +14,7 @@ import { parse, parseRange, parseDay, parseWithin, cutName, toInt } from './pars
 import { llmAvailable, llmPlan } from './llm.js';
 import { getAction } from './registry.js';
 import { normalizeHinglish, looksHinglish } from './hinglish.js';
+import { correctTypos, keepNames, fixHeard } from './spell.js';
 import { trainedPlan, classify, ARBITRATE, ARBITRATE_GAP } from './intent.js';
 
 // "what about last month?", "and Asha?", "same for Neha", "now for 30 days"
@@ -62,6 +63,26 @@ export function hintsFrom(context) {
 const clean = (r) => !!(r?.steps?.length && !r.unknown && !r.partial);
 
 /**
+ * A longer request whose parts the rules read only some of: each unread
+ * part goes to the trained tier on its own, in order. Returns the whole
+ * plan when every part was read, else null (the request goes on as before).
+ */
+function gapsFilled(rules, env, log) {
+  const steps = [];
+  for (const c of rules.clauses) {
+    if (c.steps) { steps.push(...c.steps); continue; }
+    if (c.context || c.unsupported) continue;
+    let t = null;
+    try { t = trainedPlan(c.text, env); } catch (e) { log('jarvis_trained_failed', e.message); }
+    if (!t?.steps) return null;
+    // "Kabir is back, log a visit for him": the name said earlier
+    for (const st of t.steps) if (c.said && st.params?.member?.ref) st.params = { ...st.params, member: { name: c.said } };
+    steps.push(...t.steps);
+  }
+  return steps.length ? { steps, brain: 'trained', unsupported: rules.unsupported } : null;
+}
+
+/**
  * A rule can fire on the wrong words ("how many people showed up" is not
  * a member count). When the rules planned one read and the trained tier is
  * sure of something else, by a clear gap, the trained tier wins. Never the
@@ -87,30 +108,62 @@ function arbitrate(text, ruled, env) {
 export async function plan(text, { cfg, env, portal, context, log = () => {}, alts = [] }) {
   // Hinglish is read in English first: the raw words can trip an English
   // rule on the one English word in them ("aaj kitne trainers aaye").
+  // A phrase a recogniser mishears ("chicken priya", "spending payments")
+  // is read as meant first, and said back.
   let rules;
-  if (looksHinglish(text)) {
+  let heardFirst;
+  const heard = fixHeard(text);
+  if (heard.changes.length) {
+    const p = parse(heard.text, env);
+    if (clean(p)) { rules = keepNames(p.steps, heard.changes) && p; heardFirst = heard.text; }
+  }
+  if (!rules && looksHinglish(text)) {
     const en = parse(normalizeHinglish(text), env);
     if (clean(en)) rules = en;
   }
   rules = rules || parse(text, env);
   if (rules.unknown) rules = followUp(text, context, env) || rules;
-  let base = { ...rules, brain: 'rules' };
+  let base = { ...rules, brain: 'rules', heardAs: heardFirst };
   if (rules.chit) return base;
   const primary = cfg.llmMode === 'primary' && llmAvailable(cfg);
   if (!primary && !rules.unknown && !rules.partial && !rules.vague) return arbitrate(text, rules, env) || base;
 
-  // 2. Second readings, through the same rules.
+  // 2. A longer request the rules read only part of: the trained tier
+  //    reads the rest, part by part ("renew rahul and log a visit for him").
+  if (!primary && rules.partial && rules.clauses) {
+    const merged = gapsFilled(rules, env, log);
+    if (merged) return merged;
+  }
+
+  // 3. Second readings, through the same rules. The English reading of a
+  //    sentence only when it looks Hinglish: on plain English it can drop
+  //    the words that keep two requests apart.
+  //    Then the sentence with its typos and mishearings corrected
+  //    ("pendng paymnts", "chicken priya"), said back to the owner.
   const others = alts.map((a) => String(a || '').trim()).filter((a) => a && a !== text).slice(0, 4);
+  const typo = (x) => { try { const f = correctTypos(x); return f.changes.length ? f : null; } catch { return null; } };
+  const fixed = typo(text);
   if (!primary && (rules.unknown || rules.partial)) {
-    const readings = [...new Set([normalizeHinglish(text), ...others, ...others.map(normalizeHinglish)])].filter((r) => r && r !== text.toLowerCase().trim());
+    const hing = (x) => (looksHinglish(x) ? normalizeHinglish(x) : null);
+    const seen = new Set([text.toLowerCase().trim()]);
+    const readings = [];
+    const add = (r, extra = {}) => { if (r && !seen.has(r)) { seen.add(r); readings.push({ text: r, ...extra }); } };
+    add(hing(text));
+    if (fixed) add(fixed.text, { changes: fixed.changes, shown: true });
+    for (const o of others) add(o, { shown: true });
+    for (const o of others) add(hing(o), { shown: true });
+    for (const o of others) { const f = typo(o); if (f) add(f.text, { changes: f.changes, shown: true }); }
     for (const r of readings) {
-      const p = parse(r, env);
-      if (clean(p)) return arbitrate(text, p, env) || { ...p, brain: 'rules', heardAs: others.includes(r) ? r : undefined };
+      const p = parse(r.text, env);
+      if (clean(p)) {
+        keepNames(p.steps, r.changes);
+        return arbitrate(r.text, p, env) || { ...p, brain: 'rules', heardAs: r.shown ? r.text : undefined };
+      }
       if (rules.unknown && p.unsupported && !p.steps) { rules = p; base = { ...p, brain: 'rules' }; break; }
     }
   }
 
-  // 3. The trained tier: for what the rules could not place at all, or a
+  // 4. The trained tier: for what the rules could not place at all, or a
   //    reminder whose recipients the rules could not work out.
   let trained = null;
   if (rules.vague && !primary) {
@@ -119,10 +172,11 @@ export async function plan(text, { cfg, env, portal, context, log = () => {}, al
     if (t?.steps?.length > 1) return { steps: t.steps, brain: 'trained' };
   }
   if (rules.unknown) {
-    for (const r of [text, ...others]) {
+    for (const r of [text, ...(fixed ? [fixed.text] : []), ...others]) {
       let t = null;
       try { t = trainedPlan(r, env); } catch (e) { log('jarvis_trained_failed', e.message); }
       if (!t) continue;
+      if (t.steps && fixed && r === fixed.text) keepNames(t.steps, fixed.changes);
       if (t.steps && (!trained?.steps || t.score > trained.score)) trained = { ...t, heard: r };
       else if (!trained) trained = { ...t, heard: r };
     }
@@ -132,7 +186,7 @@ export async function plan(text, { cfg, env, portal, context, log = () => {}, al
   }
   const fallback = { ...base, suggest: trained?.suggest, none: trained?.none };
 
-  // 4. A model, if one is configured.
+  // 5. A model, if one is configured.
   if (!llmAvailable(cfg)) return fallback;
   const ask = primary || rules.unknown || rules.partial || rules.vague;
   if (!ask) return base;
