@@ -51,7 +51,8 @@ Status: **built and tested. The PR is open for review, not merged.** Before prod
   - the switched-off state
   - no sideways scroll from 320 to 1440 px
   - a trainer is refused
-- Full desktop e2e and visual baselines: see the PR description for the final numbers.
+- Full desktop e2e: 141/141 passed (Chrome channel `msedge`, ports 4310/4311).
+- Visual baselines (`test:visual`, not part of CI): 15 pass and 14 differ. The 9 owner screens now show the "Ask Jarvis" entry. All 14, including 5 client screens this change does not touch, were already out of date on main: they predate gym branding, the floating tab bar and the owner More redesign. They were not regenerated here (see Problems found).
 - Bundle (`check:bundle`): passes as CI builds it. With the local `frontend/.env`, initial JS is 95.3/95.0 kB, the same with and without this change, so that overage already exists on main.
 
 ## Decisions taken (owner asleep; authorised)
@@ -64,6 +65,7 @@ See JARVIS_ARCHITECTURE.md §6. In short:
 - **Manager Portal reports** compare a UTC `paid_at` with gym-day keys (`moneyIn` in routes/manager.js). A payment made between 00:00 and 05:30 IST counts as the previous day, on the Reports page and in Jarvis's "today's revenue".
 - **`PATCH /clients/:id`** has no same-gym check and no audit on `trainer_id`, and trainers can set it. Jarvis only passes roster ids.
 - **The followups overview endpoint** has side effects when read. Jarvis uses `/followups/rules`.
+- **Visual baselines** in `frontend/e2e/__screenshots__` (last updated 10 Nov) are out of date on main for 14 owner and client screens. They need one deliberate `npm run test:visual -- --update-snapshots` run with installed Chrome after this merges.
 - **Initial JS** is over budget when built with the local `.env` (95.3/95.0 kB). This was already the case before Jarvis.
 
 ## Not in scope
