@@ -31,12 +31,12 @@ test.describe('Jarvis (owner)', () => {
     await expect(page.getByText('Built-in rules')).toBeVisible();
 
     await page.getByRole('button', { name: 'New conversation' }).click();
-    await page.getByRole('listitem').filter({ hasText: 'How many active members do I have?' }).click();
-    const card = page.getByRole('article', { name: 'Count members' });
-    await expect(card).toContainText(/active member/);
+    await page.getByRole('listitem').filter({ hasText: 'Show pending payments' }).click();
+    const card = page.getByRole('article', { name: 'Pending payments' });
+    await expect(card).toContainText(/₹|nobody owes|no one owes/i);
     await expect(card.getByRole('button', { name: 'Actual' })).toBeVisible();
     // The activity panel logs it.
-    await expect(page.getByRole('region', { name: 'Jarvis activity' }).getByText('Count members').first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Jarvis activity' }).getByText('Pending payments').first()).toBeVisible();
   });
 
   test('a change waits for confirmation, and Cancel changes nothing', async ({ page }) => {
@@ -98,6 +98,36 @@ test.describe('Jarvis (owner)', () => {
     await expect(page.getByRole('textbox', { name: 'Message Jarvis' })).toBeDisabled();
     await page.getByRole('link', { name: 'Members' }).first().click();
     await expect(page).toHaveURL(/\/app\/trainer\/clients/);
+  });
+
+  test('a whole-gym briefing comes back as one report with labelled sections', async ({ page }) => {
+    await page.goto('/app/trainer/jarvis');
+    await page.getByRole('button', { name: 'New conversation' }).click();
+    const box = page.getByRole('textbox', { name: 'Message Jarvis' });
+    await box.fill('Give me a complete overview of my gym today');
+    await box.press('Enter');
+    const card = page.getByRole('article', { name: 'Morning briefing' });
+    await expect(card).toBeVisible();
+    await expect(card.locator('.jv-report-sec').first()).toBeVisible();
+    expect(await card.locator('.jv-report-sec').count()).toBeGreaterThanOrEqual(3);
+  });
+
+  test('voice settings: conversation mode is off until chosen, and the choice is kept on this device', async ({ page }) => {
+    await page.goto('/app/trainer/jarvis');
+    await page.getByRole('button', { name: 'Voice settings' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Voice' });
+    await expect(sheet.getByText('Where your voice goes.')).toBeVisible();
+    const convo = sheet.getByRole('checkbox', { name: /Conversation mode/ });
+    await expect(convo).not.toBeChecked();
+    await convo.check();
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByText('conversation on')).toBeVisible();
+    await page.reload();
+    await expect(page.getByText('conversation on')).toBeVisible();
+    // Put it back for the specs that follow.
+    await page.getByRole('button', { name: 'Voice settings' }).click();
+    await page.getByRole('dialog', { name: 'Voice' }).getByRole('checkbox', { name: /Conversation mode/ }).uncheck();
+    expect(await page.evaluate(() => localStorage.getItem('jarvis-conversation'))).toBe('0');
   });
 
   test('no sideways scroll from 320 to 1440 pixels wide', async ({ page }) => {
