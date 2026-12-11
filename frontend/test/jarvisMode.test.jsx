@@ -36,9 +36,9 @@ class FakeSR {
   start() { this.started = true; }
   abort() { if (!this.started) return; this.started = false; setTimeout(() => this.onend?.(), 0); }
   stop() { this.abort(); }
-  hear(text, final = true) {
+  hear(text, final = true, alternatives = []) {
     const last = this.results[this.results.length - 1];
-    const r = Object.assign([{ transcript: text }], { isFinal: final });
+    const r = Object.assign([{ transcript: text }, ...alternatives.map((t) => ({ transcript: t }))], { isFinal: final });
     if (last && !last.isFinal) this.results[this.results.length - 1] = r; else this.results.push(r);
     this.onresult?.({ resultIndex: 0, results: this.results });
   }
@@ -73,6 +73,25 @@ afterEach(() => { wake.turnOff(); vi.useRealTimers(); });
 const settle = async (ms = 1000) => { await vi.advanceTimersByTimeAsync(ms); };
 
 describe('Jarvis mode', () => {
+  it('hears near misses of "Jarvis" at the start, and not inside ordinary words', () => {
+    for (const w of ['jarvus', 'garvis', 'jarvees', 'jarvish', 'Harvis']) expect(wake.nearJarvis(w), w).toBe(true);
+    for (const w of ['service', 'travel', 'harvest', 'jar', 'java']) expect(wake.nearJarvis(w), w).toBe(false);
+    expect(wake.splitWake('jarvus show pending payments')).toEqual({ woke: true, command: 'show pending payments' });
+    expect(wake.splitWake('we went to see garvis yesterday').woke).toBe(false);
+  });
+
+  it("uses the recogniser's other guesses: one that heard \"Jarvis\" wakes it, and the rest go to the server", async () => {
+    await wake.turnOn({ welcome: false });
+    await settle(100);
+    // the best guess missed the name; the second heard it
+    live().hear('service show pending payments', true, ['jarvis show pending payments', 'jarvis show spending payments']);
+    await settle(1000);
+    expect(chats).toHaveLength(1);
+    expect(chats[0].text).toBe('show pending payments');
+    expect(chats[0].source).toBe('wake');
+    expect(chats[0].alts).toEqual(['service show pending payments', 'show spending payments']);
+  });
+
   it('splits the wake word from the request, however it is misheard', () => {
     expect(wake.splitWake('hey jarvis, who owes money?')).toEqual({ woke: true, command: 'who owes money?' });
     expect(wake.splitWake('Jervis open payments')).toEqual({ woke: true, command: 'open payments' });

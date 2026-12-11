@@ -43,6 +43,29 @@ const SLOWER = /^(?:slow(?:er| down)|speak slower|talk slower)\b/i;
 const FASTER = /^(?:fast(?:er)|speed up|speak faster|talk faster)\b/i;
 const OPEN_CHAT = /^(?:open|show|go to)\s+(?:the\s+)?(?:jarvis|chat|conversation|history)\b/i;
 
+/* Near misses the list above can't foresee ("jarvus", "garvis", "jarvees"):
+   one letter off "jarvis", or two when it starts like it. Only at the start
+   of what was said, where a name is used to call someone. */
+function editDistance(a, b) {
+  const d = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    let prev = d[0];
+    d[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const cur = d[j];
+      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+  }
+  return d[b.length];
+}
+export function nearJarvis(word) {
+  const w = String(word || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (w.length < 5 || w.length > 8) return false;
+  const d = editDistance(w, 'jarvis');
+  return d <= 1 || (d === 2 && /^(?:jar|jer|jaa|jor)/.test(w));
+}
+
 /** "hey jarvis, who owes money" -> { woke: true, command: 'who owes money' } */
 export function splitWake(text) {
   const t = String(text || '');
@@ -50,6 +73,10 @@ export function splitWake(text) {
   let m;
   let end = -1;
   while ((m = WAKE.exec(t))) end = m.index + m[0].length;
+  if (end < 0) {
+    const lead = t.match(/^\s*(?:(?:hey|hi|ok|okay|yo)\s+)?([A-Za-z.'-]+)[\s,.!?:;-]*/);
+    if (lead && nearJarvis(lead[1])) end = lead[0].length;
+  }
   if (end < 0) return { woke: false, command: '' };
   const command = t.slice(end).replace(/^(?:please|can you|could you|would you)\s+/i, (x) => x).trim();
   return { woke: true, command };
@@ -103,6 +130,39 @@ let restartTimer = 0;
 let navigateFn = null;
 let recycling = false;
 let turn = 0; // a newer turn (barge-in, stop) wins over an older reply still being said
+let heardAlts = []; // the recogniser's other guesses at the request, for the server to choose from
+
+/* Hearing better, where the browser allows it (each is detected, and
+   dropped for the session if the browser refuses it):
+   - a microphone track with echo cancellation and noise suppression, so
+     Jarvis hears the owner over the gym's music and not its own voice
+     (Chrome and Edge on a computer; phones keep the plain microphone);
+   - a nudge toward the words owners say to Jarvis ("contextual biasing").
+     Only fixed gym words: member names are never sent to the browser's
+     speech service this way. */
+let micStream = null;
+let usingTrack = false;
+let noTrack = false;
+let noPhrases = false;
+const BIAS = [['Jarvis', 5], ['renew', 2], ['membership', 2], ['UPI', 2], ['GPay', 2], ['PhonePe', 2], ['Paytm', 2], ['check in', 2], ['freeze', 2], ['unfreeze', 2], ['enquiry', 2], ['quarterly', 2], ['attendance', 2], ['pending payments', 2], ['revenue', 2], ['trainer', 2], ['refund', 2], ['reminder', 2]];
+const desktopChromium = () => typeof navigator !== 'undefined' && /Chrome\/|Edg\//.test(navigator.userAgent || '') && !/Mobile|Android/i.test(navigator.userAgent || '');
+
+async function prepareMic() {
+  if (micStream || noTrack || !desktopChromium() || !navigator.mediaDevices?.getUserMedia) return;
+  try {
+    const stream = await Promise.race([
+      navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000)),
+    ]);
+    if (!snap.on) { stream.getTracks().forEach((t) => t.stop()); return; }
+    micStream = stream;
+  } catch { noTrack = true; }
+}
+function releaseMic() {
+  try { micStream?.getTracks().forEach((t) => t.stop()); } catch { /* */ }
+  micStream = null;
+  usingTrack = false;
+}
 
 /** The panel registers the router's navigate here, for "open payments". */
 export const setNavigator = (fn) => { navigateFn = fn; };
@@ -131,11 +191,17 @@ function startRec() {
   r.lang = 'en-IN';
   r.continuous = true;
   r.interimResults = true;
-  r.maxAlternatives = 1;
+  r.maxAlternatives = 4;
   segStart = 0;
+  if (!noPhrases && typeof window !== 'undefined' && typeof window.SpeechRecognitionPhrase === 'function' && 'phrases' in r) {
+    try { r.phrases = BIAS.map(([p, b]) => new window.SpeechRecognitionPhrase(p, b)); } catch { noPhrases = true; }
+  }
   r.onresult = (e) => onResult(e);
   r.onerror = (e) => {
     if (e.error === 'aborted' || e.error === 'no-speech') return;
+    // A browser that won't take the hints or the track: drop it and carry on.
+    if (e.error === 'phrases-not-supported') { noPhrases = true; recycling = true; return; }
+    if (e.error === 'audio-capture' && usingTrack) { noTrack = true; releaseMic(); recycling = true; return; }
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
       fault('The microphone is blocked for this site. Allow it in the browser\'s site settings, then turn Jarvis mode on again.');
     } else if (e.error === 'audio-capture') {
@@ -156,7 +222,13 @@ function startRec() {
   };
   rec = r;
   startedAt = Date.now();
-  try { r.start(); } catch { rec = null; }
+  const track = !noTrack && micStream?.getAudioTracks?.()[0];
+  usingTrack = false;
+  try {
+    if (track && track.readyState === 'live') { r.start(track); usingTrack = true; } else r.start();
+  } catch {
+    try { r.start(); } catch { rec = null; }
+  }
   if (snap.state === 'starting' || snap.state === 'paused') set({ state: 'standby', error: null });
 }
 
@@ -177,6 +249,7 @@ function stopRec() {
 
 function fault(message) {
   stopRec();
+  releaseMic();
   clearTimers();
   set({ on: false, state: 'error', error: message, heard: '' });
   try { sessionStorage.removeItem(MODE_KEY); } catch { /* */ }
@@ -187,13 +260,25 @@ function fault(message) {
 function onResult(e) {
   let text = '';
   let final = true;
+  const alts = ['', '', ''];
   for (let i = Math.max(segStart, 0); i < e.results.length; i += 1) {
-    text += `${e.results[i][0].transcript} `;
-    if (!e.results[i].isFinal) final = false;
+    const res = e.results[i];
+    text += `${res[0].transcript} `;
+    for (let k = 0; k < 3; k += 1) alts[k] += `${(res[k + 1] || res[0]).transcript} `;
+    if (!res.isFinal) final = false;
   }
   text = text.replace(/\s+/g, ' ').trim();
+  const others = [...new Set(alts.map((a) => a.replace(/\s+/g, ' ').trim()))].filter((a) => a && a !== text);
   if (!text) return;
   const s = snap.state;
+  // The best guess didn't hear "Jarvis" but another guess did: go with that one.
+  // While Jarvis talks, its own voice can come back through the speakers,
+  // so there a second guess may only stop it, never start a new request.
+  if ((s === 'standby' || s === 'speaking' || s === 'working') && !splitWake(text).woke) {
+    const alt = others.find((a) => { const w = splitWake(a); return w.woke && (s === 'standby' || STOP.test(w.command || 'stop')); });
+    if (alt) { others.splice(others.indexOf(alt), 1, text); text = alt; }
+  }
+  heardAlts = others.map((a) => { const w = splitWake(a); return w.woke ? w.command : a; }).filter(Boolean);
 
   // While Jarvis talks or works, its own voice may come back through the
   // speakers: "Jarvis, stop" always counts; a new "Jarvis, …" request cuts
@@ -266,7 +351,9 @@ function take(n, raw) {
   set({ heard: '', lastCommand: command });
   if (local(command)) return;
   set({ state: 'working' });
-  jarvis.send(command, 'wake', { origin: 'mode' }).then((ok) => { if (!ok) say("I'm still on the last one. Give me a moment."); });
+  const alts = heardAlts.filter((a) => a && a !== command).slice(0, 4);
+  heardAlts = [];
+  jarvis.send(command, 'wake', { origin: 'mode', alts }).then((ok) => { if (!ok) say("I'm still on the last one. Give me a moment."); });
 }
 
 /* Things Jarvis mode does itself, without the server. */
@@ -328,6 +415,9 @@ export async function turnOn({ welcome = true } = {}) {
   jarvis.jarvisStore.start();
   quickEnds = 0;
   chime('on');
+  // The cleaner microphone is ready by the time the welcome ends; the
+  // recogniser picks it up when it starts afresh after speaking.
+  prepareMic();
   if (welcome) {
     set({ state: 'speaking' });
     // Listening starts while the welcome plays: "Jarvis, stop" works at once.
@@ -346,6 +436,7 @@ export async function turnOn({ welcome = true } = {}) {
 export function turnOff({ say: line } = {}) {
   try { sessionStorage.removeItem(MODE_KEY); } catch { /* */ }
   stopRec();
+  releaseMic();
   clearTimers();
   clearTimeout(followTimer);
   set({ on: false, state: 'off', heard: '', resumable: false });
@@ -372,6 +463,10 @@ export function summon() {
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (!snap.on) return;
-    if (document.visibilityState === 'visible') { startRec(); if (snap.state === 'paused') toStandby(); } else { stopRec(); stopSpeaking(); set({ state: 'paused', heard: '' }); }
+    if (document.visibilityState === 'visible') {
+      startRec();
+      if (snap.state === 'paused') toStandby();
+      prepareMic(); // used from the next fresh start
+    } else { stopRec(); releaseMic(); stopSpeaking(); set({ state: 'paused', heard: '' }); }
   });
 }

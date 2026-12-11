@@ -105,7 +105,7 @@ export default function JarvisMode() {
   const sp = useSyncExternalStore(speechStore.subscribe, speechStore.get);
   const voice = useVoice({
     serverStt: j.status?.voice?.stt === 'server',
-    onFinal: (text) => { j.send(text, 'voice'); },
+    onFinal: (text, _src, alts) => { j.send(text, 'voice', { alts }); },
   });
   const voiceRef = useRef(voice);
   voiceRef.current = voice;

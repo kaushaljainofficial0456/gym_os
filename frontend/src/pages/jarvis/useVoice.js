@@ -104,13 +104,20 @@ export default function useVoice({ serverStt = false, onFinal, lang = 'en-IN' } 
     rec.lang = lang;
     rec.interimResults = true;
     rec.continuous = false;
-    rec.maxAlternatives = 1;
+    rec.maxAlternatives = 4;
     let finalText = '';
+    let altTexts = [];
     rec.onresult = (e) => {
       let now = '';
       for (let i = e.resultIndex; i < e.results.length; i += 1) {
         const r = e.results[i];
-        if (r.isFinal) finalText += `${r[0].transcript} `; else now += r[0].transcript;
+        if (r.isFinal) {
+          finalText += `${r[0].transcript} `;
+          // the recogniser's other guesses, kept for the server to choose from
+          const others = [];
+          for (let k = 1; k < Math.min(r.length || 1, 4); k += 1) others.push(r[k].transcript);
+          altTexts = others.length ? others.map((o) => `${finalText.slice(0, finalText.length - r[0].transcript.length - 1)}${o}`.trim()) : altTexts;
+        } else now += r[0].transcript;
       }
       setInterim(`${finalText}${now}`.trim());
       setLevel(0.55 + Math.random() * 0.35);
@@ -128,7 +135,7 @@ export default function useVoice({ serverStt = false, onFinal, lang = 'en-IN' } 
       setLevel(0);
       setInterim('');
       const text = finalText.trim();
-      if (text && !cancelledRef.current) onFinalRef.current?.(text, 'voice');
+      if (text && !cancelledRef.current) onFinalRef.current?.(text, 'voice', altTexts);
     };
     recRef.current = rec;
     try { rec.start(); } catch { recRef.current = null; setListening(false); setError('Voice input could not start. Type instead.'); }
