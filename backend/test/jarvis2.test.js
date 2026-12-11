@@ -467,3 +467,131 @@ test('starter commands: every suggestion on the Jarvis screen plans with the rul
     assert.ok(r.steps.length > 0 && !r.unsupported, `${s} -> ${JSON.stringify(r)}`);
   }
 });
+
+/* ───────────────────────── the trained tier ───────────────────────── */
+
+import { classify, trainedPlan, fillSlots, expandTraining } from '../src/services/jarvis/intent.js';
+import { normalizeHinglish } from '../src/services/jarvis/hinglish.js';
+import { soundKey, nameScore } from '../src/services/jarvis/resolve.js';
+import { EVALSET_UNSEEN, EVALSET_BATCH3, EVALSET_BATCH4 } from '../src/services/jarvis/evalset.js';
+
+test('trained tier: thousands of phrasings, the same model on every machine, and the rules still decide first', async () => {
+  const a = expandTraining();
+  const b = expandTraining();
+  assert.ok(a.length > 5000, `${a.length} examples`);
+  assert.deepEqual(a.slice(0, 50), b.slice(0, 50), 'expansion is deterministic');
+  const labels = new Set(a.map((x) => x.label));
+  for (const l of labels) for (const id of l.split('>')) if (id !== 'none') assert.ok(getAction(id), `training label ${id} is a real action`);
+  // the labelled core set: still 95/95 with the trained tier in the loop
+  const cfg = { llmProvider: 'none' };
+  const sub = (want, have) => Object.entries(want || {}).every(([k, v]) => (v && typeof v === 'object' ? sub(v, have?.[k]) : have?.[k] === v));
+  const score = async (set) => {
+    let n = 0;
+    for (const c of set) {
+      const p = await plan(c.text, { cfg, env, portal: ownerPortal, context: {} });
+      const got = (p.steps || []).map((s) => s.action);
+      if (JSON.stringify(got) === JSON.stringify(c.plan) && (!c.params || sub(c.params, p.steps?.[0]?.params))) n += 1;
+    }
+    return n;
+  };
+  assert.equal(await score(EVALSET), EVALSET.length);
+  // phrasing the rules were first written without: a floor, so it can only
+  // get better (all three have been used for tuning since; see the report)
+  assert.ok(await score(EVALSET_UNSEEN) >= 50, 'batches 1-2');
+  assert.ok(await score(EVALSET_BATCH3) >= 56, 'batch 3');
+  assert.ok(await score(EVALSET_BATCH4) >= 32, 'batch 4');
+});
+
+test('trained tier: names, amounts, methods and reasons come from what was said', () => {
+  const p = (id, t) => fillSlots(id, t, env).params;
+  assert.deepEqual(p('payments.record', 'arjun gave me 3000 just now via paytm'), { member: { name: 'Arjun' }, amount: 3000, method: 'upi' });
+  assert.deepEqual(p('trainers.assign', 'let vikram train arjun from now on'), { member: { name: 'Arjun' }, trainer: { name: 'Vikram' } });
+  assert.deepEqual(p('memberships.renew', 'kabir is continuing for one more month, took cash'), { member: { name: 'Kabir' }, plan: { months: 1 }, method: 'cash' });
+  assert.deepEqual(p('payments.refund', 'give back 700 to priya, she was overcharged'), { member: { name: 'Priya' }, amount: 700, reason: 'she was overcharged' });
+  assert.deepEqual(p('members.update', "rahul's got a new number, 9876512345"), { member: { name: 'Rahul' }, field: 'phone', value: '9876512345' });
+  // writes it proposes are marked, so the executor always asks first
+  const w = trainedPlan('collect 1200 from rahul in cash', env);
+  assert.equal(w.steps[0].action, 'payments.record');
+  assert.equal(w.steps[0].guessed, true);
+  // things Jarvis doesn't do are not given the nearest action
+  for (const t of ["what's the weather like in mumbai", 'tell me a story', 'book a taxi to the airport']) {
+    assert.ok(!trainedPlan(t, env)?.steps, t);
+  }
+  assert.equal(classify('order more dumbbells for the gym').best, 'none');
+});
+
+test('Hinglish and texting shorthand get a plain-English second reading', async () => {
+  assert.equal(normalizeHinglish('kiske paise baaki hai'), 'whose pending payments');
+  assert.equal(normalizeHinglish('members jo 2 hafte se nahi aaye'), 'members who have not visited in 2 weeks');
+  assert.equal(normalizeHinglish('hw many ppl r active rn'), 'how many people are active right now');
+  assert.equal(normalizeHinglish('kal kitne log aaye'), 'yesterday how many people came');
+  // an English sentence is never rewritten under the rules: they read it first
+  const cfg = { llmProvider: 'none' };
+  const first = await plan('show me the plans', { cfg, env, portal: ownerPortal, context: {} });
+  assert.equal(first.steps[0].action, 'plans.list');
+  const r = await plan('members jo 2 hafte se nahi aaye', { cfg, env, portal: ownerPortal, context: {} });
+  assert.deepEqual(r.steps.map((s) => [s.action, s.params.days]), [['insights.inactive_members', 14]]);
+});
+
+test("names a recogniser spells its own way are matched by sound, and different names aren't", () => {
+  for (const [a, b] of [['Raul', 'Rahul'], ['Preeya', 'Priya'], ['Kabeer', 'Kabir'], ['Wikram', 'Vikram'], ['Bavna', 'Bhavna'], ['Sreya', 'Shreya']]) {
+    assert.equal(soundKey(a), soundKey(b), `${a} ~ ${b}`);
+    assert.ok(nameScore(a, `${b} Sharma`) >= 0.86, `${a} -> ${b}`);
+  }
+  for (const [a, b] of [['Asha', 'Usha'], ['Neha', 'Nisha'], ['Rahul', 'Rohit']]) assert.ok(nameScore(a, b) < 0.86, `${a} is not ${b}`);
+});
+
+test('chat: the trained tier plans what the rules miss, and a write it proposes waits for Confirm', async (t) => {
+  const w = await world(t);
+  const m = await member(w, 'A', { name: 'Rahul Sharma', plan: 'monthly', paid: false });
+  // a payment, said the way owners say it: shown first, nothing written
+  let r = await w.say('A', 'collect 1200 from rahul in cash', { fresh: true });
+  assert.ok(r.pending, JSON.stringify(r));
+  assert.equal(r.pending.preview.items[0].action, 'payments.record');
+  const before = await count(w.db, 'SELECT COUNT(*) AS n FROM payments WHERE client_id = ?', [m.memberId]);
+  // a check-in normally runs at once; guessed, it waits too
+  r = await w.say('A', 'log a visit for rahul', { fresh: true });
+  assert.ok(r.pending, JSON.stringify(r));
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM attendance WHERE client_id = ? AND present = 1', [m.memberId]), 0);
+  const done = await w.confirm('A', r.pending.runId);
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM attendance WHERE client_id = ? AND present = 1', [m.memberId]), 1);
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM payments WHERE client_id = ?', [m.memberId]), before, 'the unconfirmed payment was never written');
+  // the audit says which tier planned it
+  const row = await w.db.q1("SELECT brain FROM jarvis_audit WHERE action_id = 'attendance.check_in' AND status = 'ok' ORDER BY created_at DESC LIMIT 1");
+  assert.equal(row.brain, 'trained');
+});
+
+test("chat: a misheard name is found by sound, and the recogniser's other guesses are used", async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Rahul Sharma', plan: 'monthly' });
+  let r = await w.say('A', 'tell me about Raul', { fresh: true });
+  assert.match(r.text, /Rahul Sharma/);
+  // the best guess makes no sense; the second is a request Jarvis knows
+  r = await w.say('A', 'who oh is money', { fresh: true, source: 'voice', alts: ['who owes money', 'who owes many'] });
+  assert.ok(r.items.some((i) => i.actionId === 'payments.pending'), JSON.stringify(r.items));
+  assert.match(r.text, /I took that as “who owes money”/);
+  // typed text never uses alternatives
+  r = await w.say('A', 'who oh is money', { fresh: true, alts: ['who owes money'] });
+  assert.ok(!r.items.some((i) => i.actionId === 'payments.pending'));
+});
+
+test('chat: close but unsure becomes "did you mean", and outside Gym OS says so', async (t) => {
+  const w = await world(t);
+  let r = await w.say('A', "what's the weather like today", { fresh: true });
+  assert.match(r.text, /outside what I can do in Gym OS/);
+  assert.ok(!r.pending);
+  // vague: the close readings are offered, and only ones that just look things up
+  r = await w.say('A', 'trainer stuff', { fresh: true });
+  assert.match(r.text, /Did you mean (?:one of these|this)\?/);
+  assert.equal(r.items[0].status, 'unclear');
+  assert.ok(r.ask.options.length >= 1 && r.ask.options.length <= 3, JSON.stringify(r.ask));
+  for (const o of r.ask.options) {
+    const steps = parse(o.value, env).steps || [];
+    assert.ok(steps.length, `"${o.value}" is understood by the rules`);
+    for (const st of steps) assert.equal(getAction(st.action).risk, 'L1', `${o.value} only reads`);
+  }
+  // a weak guess at a change that names nobody is never planned
+  r = await w.say('A', 'members stuff', { fresh: true });
+  assert.ok(!r.pending && !r.ask?.question?.startsWith("What's the new member"), JSON.stringify(r));
+});

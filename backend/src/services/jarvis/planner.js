@@ -1,10 +1,20 @@
-// Planning: rules first (instant, free, deterministic). A configured model
-// is asked only when the rules found nothing or only part of the request
-// (or always, with JARVIS_LLM_MODE=primary), and its plan is used only if
-// it validates. Any model failure falls back to the rules' answer.
+// Planning, cheapest and surest first:
+//   1. the rules (instant, deterministic), on what was said;
+//   2. the rules again on a second reading -- Hinglish and texting
+//      shorthand in plain English, or what else the speech recogniser
+//      thought it heard (its alternatives);
+//   3. the trained tier (intent.js): free, in-process, for wording the
+//      rules were not written for -- used only when it is confident, and
+//      a write it proposes is always confirmed first;
+//   4. a configured model, if any (or always, with JARVIS_LLM_MODE=primary),
+//      whose plan is used only if it validates;
+//   5. otherwise "did you mean …?" with the closest things Jarvis can do.
+// Any model failure falls back to what the rules and the trained tier had.
 import { parse, parseRange, parseDay, parseWithin, cutName, toInt } from './parser.js';
 import { llmAvailable, llmPlan } from './llm.js';
 import { getAction } from './registry.js';
+import { normalizeHinglish, looksHinglish } from './hinglish.js';
+import { trainedPlan, classify, ARBITRATE, ARBITRATE_GAP } from './intent.js';
 
 // "what about last month?", "and Asha?", "same for Neha", "now for 30 days"
 const FOLLOW = /^(?:(?:and|ok|okay|so|now|then)\s+)?(?:what about|how about|and for|same for|same thing for|do the same for|same but for|now for|and)\s+(.+?)[?.!]*$/i;
@@ -49,19 +59,91 @@ export function hintsFrom(context) {
   };
 }
 
-export async function plan(text, { cfg, env, portal, context, log = () => {} }) {
-  let rules = parse(text, env);
+const clean = (r) => !!(r?.steps?.length && !r.unknown && !r.partial);
+
+/**
+ * A rule can fire on the wrong words ("how many people showed up" is not
+ * a member count). When the rules planned one read and the trained tier is
+ * sure of something else, by a clear gap, the trained tier wins. Never the
+ * other way round for writes: a rule's write is never swapped for a read.
+ */
+function arbitrate(text, ruled, env) {
+  if (ruled.steps?.length !== 1 || getAction(ruled.steps[0].action)?.risk !== 'L1') return null;
+  let k;
+  try { k = classify(text); } catch { return null; }
+  const top = k.ranked[0];
+  const mine = k.ranked.find((x) => x.label === ruled.steps[0].action);
+  if (!top || top.label === ruled.steps[0].action || top.score < ARBITRATE || top.score - (mine?.score || 0) < ARBITRATE_GAP) return null;
+  if (top.label === 'none') return { unknown: true, none: true, brain: 'trained' };
+  const t = trainedPlan(text, env, { read: 0, write: 0, margin: 0 });
+  return t?.steps ? { steps: t.steps, brain: 'trained', overruled: ruled.steps[0].action } : null;
+}
+
+/**
+ * -> { steps, brain, heardAs?, unsupported?, partial?, vague? }
+ *  | { chit } | { unknown, suggest?, none? } | { unsupported }
+ * `alts`: the speech recogniser's other guesses at what was said.
+ */
+export async function plan(text, { cfg, env, portal, context, log = () => {}, alts = [] }) {
+  // Hinglish is read in English first: the raw words can trip an English
+  // rule on the one English word in them ("aaj kitne trainers aaye").
+  let rules;
+  if (looksHinglish(text)) {
+    const en = parse(normalizeHinglish(text), env);
+    if (clean(en)) rules = en;
+  }
+  rules = rules || parse(text, env);
   if (rules.unknown) rules = followUp(text, context, env) || rules;
-  const base = { ...rules, brain: 'rules' };
-  if (rules.chit || !llmAvailable(cfg)) return base;
-  const ask = cfg.llmMode === 'primary' || rules.unknown || rules.partial || rules.vague;
+  let base = { ...rules, brain: 'rules' };
+  if (rules.chit) return base;
+  const primary = cfg.llmMode === 'primary' && llmAvailable(cfg);
+  if (!primary && !rules.unknown && !rules.partial && !rules.vague) return arbitrate(text, rules, env) || base;
+
+  // 2. Second readings, through the same rules.
+  const others = alts.map((a) => String(a || '').trim()).filter((a) => a && a !== text).slice(0, 4);
+  if (!primary && (rules.unknown || rules.partial)) {
+    const readings = [...new Set([normalizeHinglish(text), ...others, ...others.map(normalizeHinglish)])].filter((r) => r && r !== text.toLowerCase().trim());
+    for (const r of readings) {
+      const p = parse(r, env);
+      if (clean(p)) return arbitrate(text, p, env) || { ...p, brain: 'rules', heardAs: others.includes(r) ? r : undefined };
+      if (rules.unknown && p.unsupported && !p.steps) { rules = p; base = { ...p, brain: 'rules' }; break; }
+    }
+  }
+
+  // 3. The trained tier: for what the rules could not place at all, or a
+  //    reminder whose recipients the rules could not work out.
+  let trained = null;
+  if (rules.vague && !primary) {
+    let t = null;
+    try { t = trainedPlan(text, env); } catch { /* */ }
+    if (t?.steps?.length > 1) return { steps: t.steps, brain: 'trained' };
+  }
+  if (rules.unknown) {
+    for (const r of [text, ...others]) {
+      let t = null;
+      try { t = trainedPlan(r, env); } catch (e) { log('jarvis_trained_failed', e.message); }
+      if (!t) continue;
+      if (t.steps && (!trained?.steps || t.score > trained.score)) trained = { ...t, heard: r };
+      else if (!trained) trained = { ...t, heard: r };
+    }
+    if (trained?.steps && !primary) {
+      return { steps: trained.steps, brain: 'trained', heardAs: trained.heard !== text ? trained.heard : undefined, confidence: Math.round(trained.score * 100) / 100 };
+    }
+  }
+  const fallback = { ...base, suggest: trained?.suggest, none: trained?.none };
+
+  // 4. A model, if one is configured.
+  if (!llmAvailable(cfg)) return fallback;
+  const ask = primary || rules.unknown || rules.partial || rules.vague;
   if (!ask) return base;
   try {
     const steps = await llmPlan(cfg, text, { portal, hints: hintsFrom(context), env });
     if (steps.length) return { steps, brain: `model:${cfg.llmProvider}`, unsupported: rules.unsupported };
-    return base;
+    if (trained?.steps) return { steps: trained.steps, brain: 'trained' };
+    return fallback;
   } catch (e) {
     log('jarvis_llm_failed', e.message);
-    return { ...base, brainNote: 'The language model was not reachable, so I used the built-in rules.' };
+    if (trained?.steps) return { steps: trained.steps, brain: 'trained' };
+    return { ...fallback, brainNote: 'The language model was not reachable, so I used the built-in rules.' };
   }
 }

@@ -28,6 +28,35 @@ export const similarity = (a, b) => {
   return 1 - levenshtein(x, y) / Math.max(x.length, y.length);
 };
 
+/**
+ * How a name SOUNDS, for names a speech recogniser spells its own way:
+ * Rahul/Raul, Priya/Preeya, Kabir/Kabeer, Vikram/Wikram, Bhavna/Bavna,
+ * Shreya/Sreya, Mohammed/Mohamad. Indian names in Latin letters have many
+ * spellings; these are the common ones folded together.
+ */
+export function soundKey(word) {
+  let w = norm(word).replace(/\s+/g, '');
+  if (!w) return '';
+  w = w.replace(/(?!^)h(?=[aeiou]|$)/g, (h, i) => (/[cskpbdtgj]/.test(w[i - 1]) ? h : '')).replace(/ch/g, 'C').replace(/sh/g, 's').replace(/ph/g, 'f').replace(/bh/g, 'b').replace(/dh/g, 'd').replace(/th/g, 't')
+    .replace(/kh/g, 'k').replace(/gh/g, 'g').replace(/jh/g, 'j').replace(/c/g, 'k').replace(/C/g, 'c').replace(/q/g, 'k')
+    .replace(/x/g, 'ks').replace(/w/g, 'v').replace(/z/g, 'j')
+    .replace(/(ee|ii|ey|ie)/g, 'i').replace(/(oo|uu|ou)/g, 'u').replace(/aa/g, 'a').replace(/(ai|ei|ay)/g, 'e').replace(/au/g, 'o')
+    .replace(/y$/, 'i').replace(/(?!^)h/g, '').replace(/(.)\1+/g, '$1');
+  if (w.length > 3) w = w.replace(/a$/, '');
+  return w;
+}
+
+/** How alike two names sound, 0..1 (token by token, as nameScore does). */
+export function soundScore(query, name) {
+  const qt = norm(query).split(' ').filter(Boolean).map(soundKey);
+  const nt = norm(name).split(' ').filter(Boolean).map(soundKey);
+  if (!qt.length || !nt.length) return 0;
+  const sim = (a, b) => (a === b ? 1 : 1 - levenshtein(a, b) / Math.max(a.length, b.length));
+  const per = qt.map((t) => Math.max(...nt.map((w) => sim(t, w))));
+  if (per.some((v) => v < 0.6)) return 0;
+  return per.reduce((s, v) => s + v, 0) / per.length;
+}
+
 /** How well a spoken name matches a stored name, 0..1. */
 export function nameScore(query, name) {
   const q = norm(query);
@@ -46,8 +75,12 @@ export function nameScore(query, name) {
   // A spoken word with no plausible counterpart ("Vikram B" against
   // "Vikram A") rules the name out: whole-string similarity would otherwise
   // let a short wrong surname through on the strength of the first name.
-  if (per.some((v) => v < 0.5)) return avg * 0.9;
-  return Math.max(avg * 0.9, similarity(q, n) * 0.9);
+  // Sounds the same, spelt differently: a strong match, just short of an
+  // exact one, so a real exact match elsewhere still wins.
+  const sound = soundScore(q, n);
+  const heard = sound >= 0.999 ? 0.9 : sound * 0.84;
+  if (per.some((v) => v < 0.5)) return Math.max(avg * 0.9, heard);
+  return Math.max(avg * 0.9, similarity(q, n) * 0.9, heard);
 }
 
 /** Rank candidates; decide if one clearly wins. */
@@ -63,6 +96,20 @@ export function pick(query, candidates, nameOf = (c) => c.name) {
   const close = ranked.filter((x) => x.score >= best.score - 0.08).slice(0, 5).map((x) => x.c);
   if (close.length === 1 && best.score >= 0.78) return { one: best.c, score: best.score };
   return { many: close };
+}
+
+/** The gym's members, for sound-alike matching (at most 1,000, read once per request). */
+async function roster_(ctx) {
+  if (ctx._roster) return ctx._roster;
+  const out = [];
+  for (let page = 1; page <= 10; page += 1) {
+    const res = await ctx.call('GET', '/manager/members', { query: { pageSize: 100, page } });
+    if (res.status >= 400) break;
+    out.push(...(res.body?.members || []));
+    if (page >= (res.body?.pages || 1)) break;
+  }
+  ctx._roster = out;
+  return out;
 }
 
 async function search(ctx, q) {
@@ -101,12 +148,20 @@ export async function resolveMember(ctx, raw, { purpose = 'that' } = {}) {
     if (!seen.size && tokens[0]) for (const m of await search(ctx, tokens[0].slice(0, 3))) seen.set(m.id, m);
     found = [...seen.values()];
   }
-  const out = pick(name, found);
+  // Still nobody, or nobody close: the recogniser may have spelt the name
+  // its own way ("Raul" for Rahul). Compare how the names sound, across
+  // the gym's own roster (read once per request, through the same route).
+  let out = pick(name, found);
+  if (out.none) {
+    const roster = await roster_(ctx);
+    const close = roster.filter((m) => soundScore(name, m.name) >= 0.75);
+    if (close.length) out = pick(name, close);
+  }
   if (out.one) return { member: { id: out.one.id, name: out.one.name, status: out.one.status, planName: out.one.planName, endDate: out.one.endDate, outstanding: out.one.outstanding } };
   if (out.many) {
     return {
       ask: {
-        question: `I found more than one ${name}. Which one?`,
+        question: out.many.length === 1 ? `Did you mean ${out.many[0].name}?` : `I found more than one ${name}. Which one?`,
         // Two members can share a name: each option carries its id (kept in
         // the server's own conversation state, never taken from the client)
         // and a label that tells them apart, which is what a tap sends back.

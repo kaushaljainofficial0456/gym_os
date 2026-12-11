@@ -83,8 +83,8 @@ export async function world(t) {
     return { status: res.status, body: type.includes('json') ? await res.json() : await res.text() };
   };
   let conv = { A: null, B: null };
-  const say = async (org, text, { fresh = false } = {}) => {
-    const res = await call('POST', '/jarvis/chat', { token: owner(org), body: { text, conversationId: fresh ? null : conv[org] } });
+  const say = async (org, text, { fresh = false, source, alts } = {}) => {
+    const res = await call('POST', '/jarvis/chat', { token: owner(org), body: { text, conversationId: fresh ? null : conv[org], ...(source ? { source } : {}), ...(alts ? { alts } : {}) } });
     assert.equal(res.status, 200, JSON.stringify(res.body));
     conv[org] = res.body.conversationId;
     return res.body.reply;

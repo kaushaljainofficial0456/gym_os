@@ -40,13 +40,16 @@ export function parseAmount(t, { bare = false } = {}) {
   if (bare) {
     m = t.match(/\b(?:paid|pay|pays|paying|of|refund|refunded|received|got|price(?: to)?|cost(?: to)?|to|for|is|at|make it|amount)\s+([\d,]{2,9}(?:\.\d+)?)\b(?!\s*(?:days?|weeks?|months?|years?|%|members?))/i);
     if (m) return amt(m[1]);
+    // "note down 2000 cash", "1500 upi from priya": a sum next to how it was paid
+    m = t.match(/\b(\d[\d,]{1,8}(?:\.\d+)?)\s+(?:in\s+|by\s+|via\s+|through\s+)?(?:cash|upi|gpay|card|online|paytm|phonepe|bank transfer|cheque)\b/i);
+    if (m) return amt(m[1]);
   }
   return null;
 }
 
 const METHOD_RULES = [
   [/\b(not paid|unpaid|hasn'?t paid|has not paid|haven'?t paid|not yet|pay later|paying later|will pay later|on credit|due later|no payment)\b/, 'unpaid'],
-  [/\b(upi|gpay|google pay|phonepe|phone pe|paytm|bhim|qr)\b/, 'upi'],
+  [/\b(upi|gpay|google pay|phonepe|phone pe|paytm|bhim|qr|online)\b/, 'upi'],
   [/\b(cash)\b/, 'cash'],
   [/\b(card|debit|credit card|swipe|pos)\b/, 'card'],
   [/\b(bank transfer|bank|neft|imps|rtgs|transfer|net banking)\b/, 'bank_transfer'],
@@ -234,7 +237,7 @@ export const parsePhone = (o) => {
 };
 export const parseEmail = (o) => (String(o).match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/) || [null])[0];
 
-function reasonOf(o) {
+export function reasonOf(o) {
   const m = o.match(/(?:\bbecause\b|\breason(?:\s+is)?[:\s]|\bsince\b|\bdue to\b|\bas (?:he|she|they)\b|[,–—-]\s+(?=(?:he|she|they|moving|moved|travel|injur|medical|sick|ill|exam|double|duplicate|charged|overcharged|wrong|mistake|left|relocat|personal|wedding|surgery|unhappy|not happy|gym (?:was )?closed)))\s*(.+)$/i);
   if (!m) return null;
   return m[1].replace(/^(?:is|that)\s+/i, '').trim().slice(0, 300) || null;
@@ -251,9 +254,9 @@ const MEMBER_STATUS = [
   [/\b(total|all|everyone|overall|on the books|registered)\b/, 'ALL'],
   [/\b(active|current|paying|live)\b/, 'ACTIVE'],
 ];
-const statusOf = (t, dflt) => { for (const [re, s] of MEMBER_STATUS) if (re.test(t)) return s; return dflt; };
+export const statusOf = (t, dflt) => { for (const [re, s] of MEMBER_STATUS) if (re.test(t)) return s; return dflt; };
 
-function remindKind(t) {
+export function remindKind(t) {
   if (/\brenewal reminders?\b/.test(t)) return 'renewal';
   if (/\bpayment reminders?\b/.test(t)) return 'payment';
   if (/\b(pay|payment|payments|due|dues|owe|owes|owing|outstanding|balance|fee|fees|pending)\b/.test(t)) return 'payment';
@@ -264,10 +267,10 @@ function remindKind(t) {
 /** "send renewal reminders to everyone expiring this week" -> a read, then the reminder. */
 function recipientSteps(t, o, today) {
   const kind = remindKind(t);
-  if (/\b(who|that|which)\s+(owe|owes|have dues|has dues|are due|haven'?t paid|have not paid)\b|\bwith (dues|pending payments?|money due|outstanding)\b|\bdefaulters\b|\bpending payments?\b|\beveryone who owes\b/.test(t)) {
+  if (/\b(who|that|which)\s+(owe|owes|have dues|has dues|are due|haven'?t paid|have not paid)\b|\bwith (?:(?:pending|outstanding|unpaid|overdue) )?(dues|payments?|balances?|money due|fees)\b|\bwith outstanding\b|\bdefaulters\b|\bpending payments?\b|\beveryone who owes\b/.test(t)) {
     return [{ action: 'payments.pending', params: {} }, { action: 'messages.remind', params: { members: { ref: true }, kind: kind || 'payment' } }];
   }
-  if (/\b(expir|expiring|ending|end|renewals? due|due for renewal|need to renew)\w*\b/.test(t) && /\b(everyone|everybody|all|members|clients|people|guys|folks|those|whoever|anyone|who|whose)\b/.test(t)) {
+  if (/\b(expir|expiring|ending|end|finish|run out|runs out|running out|lapse|lapsing|renewals? due|due for renewal|up for renewal|need to renew)\w*\b/.test(t) && /\b(everyone|everybody|all|members|clients|people|guys|folks|those|whoever|anyone|who|whose)\b/.test(t)) {
     const day = /\b(tomorrow|today|day after tomorrow|on \w+)\b/.test(t) ? parseDay(t, today) : null;
     const within = day ? null : parseWithin(t, today) ?? 7;
     return [{ action: 'members.expiring', params: day ? { day } : { within } }, { action: 'messages.remind', params: { members: { ref: true }, kind: kind || 'renewal' } }];
@@ -279,7 +282,7 @@ function recipientSteps(t, o, today) {
   return null;
 }
 
-function inactiveDays(t) {
+export function inactiveDays(t) {
   const m = t.match(new RegExp(`\\b${NUM}\\s+(days?|weeks?|months?)\\b`));
   if (m) return Math.min(365, (toInt(m[1]) || 1) * (m[2].startsWith('week') ? 7 : m[2].startsWith('month') ? 30 : 1));
   if (/\bfortnight\b/.test(t)) return 14;
@@ -288,12 +291,12 @@ function inactiveDays(t) {
   return 15;
 }
 
-function customText(o) {
+export function customText(o) {
   const m = o.match(/\b(?:saying|that says|which says|with the message|message:|text:|telling (?:them|him|her))\s*[:"“']?\s*(.+?)["”']?\s*$/i);
   return m ? { text: m[1].trim().slice(0, 1500), at: m.index } : null;
 }
 
-function navTarget(t) {
+export function navTarget(t) {
   let best = null;
   for (const p of NAV_PAGES) {
     for (const w of [p.label.toLowerCase(), ...p.words]) {
@@ -313,7 +316,7 @@ const EXCLUDE_WORDS = /\b(exclude|excluding|except|remove|drop|leave out|without
 export const WELCOME_TEXT = "Welcome to the gym! We're glad you joined -- message us here any time you need help.";
 export const COMEBACK_TEXT = "We've missed you at the gym! Your next session is waiting -- reply here if you'd like help getting back into a routine.";
 
-function daysIn(t, dflt) {
+export function daysIn(t, dflt) {
   const m = t.match(new RegExp(`\\b${NUM}\\s+(days?|weeks?|months?)\\b`));
   if (m) return Math.min(365, (toInt(m[1]) || 1) * (m[2].startsWith('week') ? 7 : m[2].startsWith('month') ? 30 : 1));
   if (/\bthis week\b|\ba week\b/.test(t)) return 7;
@@ -341,7 +344,7 @@ export function refinement(t, o, today) {
 }
 
 /** A plan name said around "plan": "called Half Year", "a Gold plan", "15 day trial plan". */
-function planNameOf(o) {
+export function planNameOf(o) {
   const called = o.match(/\b(?:called|named|name it|titled)\s+["“']?([A-Za-z0-9][\w +'-]{0,40}?)["”']?(?=\s+(?:for|at|with|priced|costing|of|plan)\b|[,.]|$)/i);
   if (called) return called[1].trim();
   const m = o.match(/\b([A-Za-z][\w+'-]*(?:\s+[A-Za-z][\w+'-]*)?)\s+(?:plan|package)\b/i);
@@ -353,10 +356,10 @@ function planNameOf(o) {
 const UNSUPPORTED = [
   [/\b(delete|erase|wipe)\b.*\b(member|client|payment|receipt|plan|account|data)s?\b|\b(delete|erase|wipe|remove)\b.*\bfrom (?:the )?(?:system|records?|app|database|books)\b|\bremove\b.*\b(member|client|payment|receipt|account|data)s?\b(?!.*\b(list|ones|those)\b)/, 'Deleting members, payments or plans is not something I do -- records are kept for the books. I can deactivate a member, cancel a membership, record a refund or archive a plan instead.'],
   [/\b(salary|salaries|payroll|wages)\b/, 'Payroll is not part of Gym OS yet, so I cannot pay or calculate salaries.'],
-  [/\b(expense|expenses|rent|electricity bill|profit and loss|p ?& ?l|profits?|margins?|net (?:income|earnings|revenue)|after (?:costs?|expenses|salaries)|costs? of running)\b/, 'Gym OS records money coming in, not expenses, so I cannot work out profit. I can show revenue, refunds and dues.'],
+  [/\b(expense|expenses|rent|electricity(?: bill)?|(?:spend|spent|spending) (?:on|for)|how much (?:did|do|have) (?:we|i) (?:spend|spent)|profit and loss|p ?& ?l|profits?|margins?|net (?:income|earnings|revenue)|after (?:costs?|expenses|salaries)|costs? of running)\b/, 'Gym OS records money coming in, not expenses, so I cannot work out profit. I can show revenue, refunds and dues.'],
   [/\b(gst|tax return|file tax|itr)\b/, 'Tax filing is outside Gym OS. Your reports and receipts can be exported from Reports for your accountant.'],
   [/\b(password|reset login|change my (?:email|login))\b/, "I don't change passwords or sign-in details. Use Settings or the member's own app for that."],
-  [/\b(call|ring|dial)\s+(them|him|her|everyone|all|members?|\w+)\b(?!.*\bcampaign)|\bphone\s+(them|him|her|everyone|all|members)\b/, "I don't place calls myself. Calls run through AI Communication campaigns, with consent and calling hours. Say \"open AI Communication\" to set one up, or I can send an in-app reminder instead."],
+  [/^(?!.*\b(?:who|which (?:leads?|enquir\w*|people|members?))\b[^.?]*\bshould i\b)(?:.*?)\b(call|ring|dial)\s+(them|him|her|everyone|all|members?|\w+)\b(?!.*\bcampaign)|\bphone\s+(them|him|her|everyone|all|members)\b/, "I don't place calls myself. Calls run through AI Communication campaigns, with consent and calling hours. Say \"open AI Communication\" to set one up, or I can send an in-app reminder instead."],
   [/\b(whatsapp|sms|text message)\b/, 'I send reminders as in-app messages. WhatsApp and SMS go out through AI Communication campaigns, which handle consent and TRAI rules. Say "open AI Communication" to manage them.'],
   [/\b(discount|coupon|offer code)\b/, 'I cannot apply discounts yet. Sell a discounted membership from the member\'s page in the Manager Portal.'],
   [/^(?!.*\b(member|client|customer|assign|note)\b).*\b(add|create|invite|hire)\b.*\b(trainer|manager|staff)\b/,'Adding staff needs their consent through an invite. Open Manager Portal → Staff or Front desk → Join QR codes for that.'],
@@ -369,7 +372,7 @@ const UNSUPPORTED = [
  */
 const RULES = [
   // ── help / navigation ──
-  { test: /\b(what can you do|what do you do|help me|^help$|how do i use you|what can i ask|capabilities|commands)\b/, build: () => ({ action: 'help.capabilities', params: {} }) },
+  { test: /\b(what can you do|what do you do|^help me[.!?]*$|^help[.!?]*$|how do i use you|what can i ask|capabilities|commands)\b|^help me\b(?=.*\b(?:with jarvis|use (?:you|jarvis)|what to (?:ask|say))\b)/, build: () => ({ action: 'help.capabilities', params: {} }) },
   {
     test: /^(?:please\s+)?(?:open|go to|goto|take me to|navigate to|switch to|bring up|jump to|show me the|show the)\s+/,
     build: (t) => {
@@ -397,6 +400,7 @@ const RULES = [
     test: /\b(show|see|give|read)\b.*\b(that|the|this|my) list\b.*\bagain\b|\b(show|see)\b.*\b(them|that|those|the list) again\b|\bshow (?:me )?the [\w-]+(?: [\w-]+)? list\b/,
     build: (t) => {
       const m = t.match(/\bthe ([\w-]+(?: [\w-]+)?) list\b/);
+      if (m && /\b(defaulters?|dues|pending|unpaid|owing|expir\w*|inactive|trainers?|staff|leads?|enquir\w*|plans?|price)\b/.test(m[1])) return null;
       const hint = m && !/^(that|this|same|whole|full|last|members?)$/.test(m[1]) ? m[1].replace(/-/g, ' ') : undefined;
       return { action: 'lists.show', params: { list: hint } };
     },
@@ -473,7 +477,7 @@ const RULES = [
     },
   },
   {
-    test: /\b(add|register|enrol|enroll|sign up|signup|create|onboard|admit)\b.*\b(new\s+)?(member|client|customer|joinee)\b|\bnew (member|joinee|admission)\b(?!s)/,
+    test: /\b(add|register|enrol|enroll|sign up|signup|create|onboard|admit)\b.*\b(new\s+)?(member|client|customer|joinee)\b|\b(add|register|enrol|enroll|onboard|admit)\b\s+(?:a\s+)?new\s+(?:person|guy|girl|lady|man|woman|student)\b|\bnew (member|joinee|admission)\b(?!s)/,
     build: (t, o, env) => {
       if (/\b(how many|count|number of|list|show|who)\b/.test(t)) return null;
       const m = o.match(/\b(?:member|client|customer|joinee|admission|named|called|name is)\b[:\s]+/i);
@@ -501,7 +505,7 @@ const RULES = [
     },
   },
   {
-    test: /\b(renewal reminders?|remind|reminder|send (?:a |an )?(?:message|note|notification)|message (?:to )?|notify|ping|(?:come-?back|win-?back|welcome|re-?engagement) (?:message|note))\b/,
+    test: /\b(renewal reminders?|remind|reminder|send (?:a |an )?(?:message|note|notification)|message (?:to )?|notify|ping|nudge|(?:come-?back|win-?back|welcome|re-?engagement) (?:message|note))\b/,
     build: (t0, o0, env) => {
       const custom = customText(o0);
       const text = custom?.text || null;
@@ -522,7 +526,7 @@ const RULES = [
       const steps = recipientSteps(t, o, env.today);
       if (steps) { if (preset) steps[1].params.text = preset; return steps; }
       if (PRONOUN_MANY.test(t) || /\b(him|her)\b/.test(t)) return { action: 'messages.remind', params: { members: { ref: true }, kind, text: preset } };
-      const m = o.match(/\b(?:remind|message|notify|ping|to)\s+(?!them\b|him\b|her\b)/i);
+      const m = o.match(/\b(?:remind|message|notify|ping|nudge|to)\s+(?!them\b|him\b|her\b)/i);
       if (m) {
         const after = o.slice(m.index + m[0].length).replace(/^(?:a |an )?(?:renewal |payment )?(?:reminder|message)s?\s+(?:to\s+)?/i, '');
         const names = after.split(/\s*(?:,|\band\b|&)\s*/).map(cutName).filter((n) => n && !PRONOUN_ONE.test(n)).slice(0, 10);
@@ -546,10 +550,14 @@ const RULES = [
     },
   },
   {
-    test: /\b(unfreeze|un-freeze|unpause|un-pause|resume|reactivate|restart)\b.*\b(membership|plan|subscription)\b|\bunfreeze\b|\bunpause\b|\bis back\b.*\b(resume|unfreeze)\b/,
+    test: /\b(unfreeze|un-freeze|unpause|un-pause|resume|reactivate|restart)\b.*\b(membership|plan|subscription)\b|\bunfreeze\b|\bunpause\b|\bis back\b.*\b(resume|unfreeze)\b|\b(?:off|from) (?:the )?hold\b|\bremove (?:the )?hold\b|\bunhold\b/,
     build: (t, o) => {
-      const m = o.match(/\b(?:unfreeze|un-freeze|unpause|un-pause|resume|reactivate|restart)\s+/i);
-      const member = m ? memberAfter(o, m.index + m[0].length) : null;
+      const m = o.match(/\b(?:unfreeze|un-freeze|unpause|un-pause|resume|reactivate|restart|take|unhold)\s+/i);
+      let member = m ? memberAfter(o, m.index + m[0].length) : null;
+      if (member?.name && /^(off|the|hold)\b/i.test(member.name)) member = null;
+      // "Ritika is back, take her off hold": the name is the one who is back
+      const back = o.match(/^\s*([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s+is back\b/i);
+      if ((!member || member.ref) && back && !PRONOUN_ONE.test(back[1])) member = { name: back[1] };
       return { action: 'memberships.unfreeze', params: { member: member || undefined } };
     },
   },
@@ -563,13 +571,14 @@ const RULES = [
     },
   },
   {
-    test: /\bextend\b|\b(give|add)\b.*\b(extra|more|free|bonus)\s+days?\b|\badd\s+\d+\s+days?\b/,
+    test: /\bextend\b|\b(give|add)\b.*\b(extra|more|free|bonus)\s+days?\b|\badd\s+\d+\s+days?\b|\badd (?:a|one|an extra|\d+|two|three) (?:days?|weeks?) (?:to|for|on)\b/,
     build: (t, o) => {
       const m = o.match(/\b(?:extend|give|add)\s+/i);
       let member = m ? memberAfter(o, m.index + m[0].length) : null;
-      if (member?.name && /^\d/.test(member.name)) member = null;
-      if (!member) { const n = o.match(/\b(?:to|for)\s+(?=[A-Z])/); if (n) member = memberAfter(o, n.index + n[0].length); }
-      const d = t.match(new RegExp(`\\b${NUM}\\s+(?:extra\\s+|more\\s+|free\\s+|bonus\\s+)?(days?|weeks?|months?)\\b`));
+      if (member?.name && /^(?:\d|a\b|an\b|one\b|two\b|three\b)/i.test(member.name)) member = null;
+      if (!member) { const n = o.match(/\b(?:to|for)\s+(?=[A-Z])/) || o.match(/\b(?:days?|weeks?)\s+(?:to|for|on)\s+/i); if (n) member = memberAfter(o, n.index + n[0].length); }
+      if (member?.name) member.name = member.name.replace(/['’]s\b.*$/i, '').trim() || member.name;
+      const d = t.match(new RegExp(`\\b${NUM}\\s+(?:extra\\s+|more\\s+|free\\s+|bonus\\s+)?(days?|weeks?|months?)\\b`)) || t.match(/\b(a|an|one)\s+(?:extra\s+|more\s+|free\s+)?(days?|weeks?|months?)\b/);
       const days = d ? (toInt(d[1]) || 1) * (d[2].startsWith('week') ? 7 : d[2].startsWith('month') ? 30 : 1) : null;
       return { action: 'memberships.extend', params: { member: member || undefined, days, reason: reasonOf(o) } };
     },
@@ -609,13 +618,14 @@ const RULES = [
     // "give kabir another 3 months, he paid cash", "add 2 more months for
     // asha": another paid period, so a renewal (an extension is free days,
     // and says "extend"). Before payments, which would take "paid cash".
-    test: new RegExp(`\\b(?:give|add|get)\\b.*\\b(?:another|more|(?:an )?extra)\\s+(?:${NUM}\\s+)?(?:months?|quarters?|years?)\\b`),
+    // "sign asha up for another quarter" too.
+    test: new RegExp(`\\b(?:give|add|get|sign|keep)\\b.*\\b(?:another|more|(?:an )?extra)\\s+(?:${NUM}\\s+)?(?:months?|quarters?|years?)\\b`),
     build: (t, o) => {
       if (/^(who|which|how|what|show|list)\b/.test(t) || /\b(extend|free|compensat\w*|closed|shut)\b/.test(t)) return null;
       let member = null;
-      let m = o.match(/\b(?:give|get)\s+/i);
+      let m = o.match(/\b(?:give|get|keep|sign(?:\s+up)?)\s+/i);
       if (m) member = memberAfter(o, m.index + m[0].length);
-      if (member?.name) member.name = member.name.replace(new RegExp(`\\s+(?:another|more|an?|extra|${NUM})\\b.*$`, 'i'), '').trim();
+      if (member?.name) member.name = member.name.replace(new RegExp(`\\s+(?:up|going|on|for|another|more|an?|extra|${NUM})\\b.*$`, 'i'), '').trim();
       if (!member || member.name === '' || /^(another|more|an|extra|\d)/i.test(member.name || '')) {
         m = o.match(/\b(?:months?|quarters?|years?)\s+(?:for|to)\s+/i);
         member = m ? memberAfter(o, m.index + m[0].length) : null;
@@ -668,11 +678,11 @@ const RULES = [
     },
   },
   {
-    test: /\b(paid|has paid|payment from|payment of|received|collected|got)\b.*\b(from|by|via|in)\b|\brecord (?:a |an )?(?:\w+ )?payment\b|\b\w+ paid\b/,
+    test: /\b(paid|has paid|payment from|payment of|received|collected|got)\b.*\b(from|by|via|in)\b|\b(?:note(?: down)?|write down|log|put down|enter|take|took)\b\s+(?:₹|rs\.?\s*)?\d[\d,.]*k?\b.*\bfrom\b|\brecord (?:a |an )?(?:\w+ )?payment\b|\b\w+ paid\b/,
     build: (t, o) => {
       if (/^(who|which|how much|how many|what|show|list)\b/.test(t) || /\b(today|this month|this week|yesterday)'?s?\b.*\b(collected|received)\b/.test(t)) return null;
       let member = null;
-      let m = o.match(/\b(?:payment|paid|received|collected|got)\b(?:[^.]|\.(?=\d))*?\b(?:from|for)\s+/i); // a decimal point (₹1.5k) is not a sentence end
+      let m = o.match(/\b(?:payment|paid|received|collected|got|note|down|log|enter|take|took)\b(?:[^.]|\.(?=\d))*?\b(?:from|for)\s+/i); // a decimal point (₹1.5k) is not a sentence end
       if (m) member = memberAfter(o, m.index + m[0].length);
       if (!member) {
         m = o.match(/^(?:please\s+)?(?:record\s+(?:that\s+)?)?([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*){0,2}?)\s+(?:has\s+|just\s+)?paid\b/i);
@@ -739,9 +749,9 @@ const RULES = [
   // Staff, enquiries, messages, alerts, lookups.
   { test: /\bcorrections?\b|\bcorrection requests?\b/, build: () => ({ action: 'staff.corrections', params: {} }) },
   {
-    test: /\b(staff|employees?|trainers?|coach(?:es)?|team)\b.*\b(attendance|late|absent|check(?:ed)?[- ]?ins?|present|on leave|missing checkout|punch\w*|shifts?|turn(?:ed)? up|show(?:ed|n)? up|come in|came in|come to work)\b|\b(attendance|late|absent|on leave)\b.*\b(staff|employees?|trainers?|coaches)\b|\bwho (?:is|was|came) late\b/,
+    test: /\b(staff|employees?|trainers?|coach(?:es)?|team)\b.*\b(attendance|late|absent|check(?:ed)?[- ]?ins?|present|on leave|missing checkout|punch\w*|shifts?|turn(?:ed)? up|show(?:ed|n)? up|come in|came in|come to work|came|come|(?:are|is|were) (?:in|here)(?: today)?)\b|\b(attendance|late|absent|on leave)\b.*\b(staff|employees?|trainers?|coaches)\b|\bwho (?:is|was|came) late\b/,
     // "which trainer's clients haven't come in" is about members, not staff.
-    build: (t, o, env) => (/\b(clients?|members?|trainees?)\b/.test(t) ? null : { action: 'staff.attendance_today', params: { day: parseDay(t, env.today, { future: false }) || undefined } }),
+    build: (t, o, env) => (/\b(clients?|members?|trainees?)\b/.test(t.replace(/\b(?:staff|team) members?\b/g, 'staff')) ? null : { action: 'staff.attendance_today', params: { day: parseDay(t, env.today, { future: false }) || undefined } }),
   },
   // "show the leads we haven't called back yet": the follow-ups that are
   // due, not every enquiry (and not the "contacted" stage).
@@ -827,15 +837,21 @@ const RULES = [
     build: () => ({ action: 'insights.summary', params: {} }),
   },
   {
-    test: /\bnew (?:members|joinees|joiners|admissions|registrations|sign-?ups)\b|\b(?:joined|signed up|registered|enrolled)\b.*\b(?:today|yesterday|this|last|past|since|in (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b|\bwho (?:joined|signed up)\b/,
+    test: /\bnew (?:members|joinees|joiners|admissions|registrations|sign-?ups)\b|\bhow many (?:new )?(?:sign-?ups|joinees|joiners|joinings|admissions|registrations|enrolments|enrollments)\b|\b(?:joined|signed up|registered|enrolled)\b.*\b(?:today|yesterday|this|last|past|since|in (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b|\bwho (?:joined|signed up)\b/,
     build: (t, o, env) => {
       if (/\b(add|register|enrol|enroll|create)\s+(?:a\s+)?new\b/.test(t)) return null;
       return { action: 'members.joined', params: { range: parseRange(t, env.today) || undefined } };
     },
   },
   {
-    test: /\bhow many\b.*\b(members?|clients?|customers?|people)\b|\b(member|members) count\b|\bnumber of (?:members|clients)\b|\bcount (?:of )?(?:the )?members\b|\btotal members\b/,
-    build: (t) => ({ action: 'members.count', params: { status: statusOf(t, 'ACTIVE') } }),
+    test: /\bhow many\b.*\b(members?|clients?|customers?|people|guys|folks|students)\b|\b(member|members) count\b|\bnumber of (?:members|clients)\b|\bcount (?:of )?(?:the )?members\b|\btotal members\b/,
+    build: (t, o, env) => (/\b(came|come in|showed up|show up|turned up|visited|checked in|were (?:here|in))\b/.test(t)
+      // "how many people came today" counts visits, not memberships
+      ? { action: 'attendance.today', params: { day: parseDay(t, env.today, { future: false }) || undefined } }
+      // a count by plan is the plan's member list, which says how many
+      : /\b(?:on|in) (?:the |a )?[\w-]+(?: [\w-]+)? (?:plan|package)\b/.test(t) && parsePlan(t, o)
+        ? { action: 'members.list', params: { plan: parsePlan(t, o) } }
+        : { action: 'members.count', params: { status: statusOf(t, 'ACTIVE') } }),
   },
   {
     test: /\b(list|show|who are|which|give me)\b.*\b(members|clients)\b/,
@@ -847,10 +863,12 @@ const RULES = [
     },
   },
   {
-    test: /\b(tell me about|look up|lookup|find|search for|search|details (?:of|for|on)|info (?:on|about)|profile of|status of|how is|when does|when is|does)\b|['’]s (status|profile|details|membership|plan|dues|due|balance)\b/,
+    test: /\b(tell me about|look up|lookup|find|search for|search|details (?:of|for|on)|info (?:on|about)|profile of|status of|how is|when does|when is|does|pull up|bring up|what do you know about|what(?:'s| is) (?:going on|up) with)\b|['’]s (status|profile|details|membership|plan|dues|due|balance)\b|\b\w+s (?:details|profile)\b/,
     build: (t, o) => {
-      let m = o.match(/\b(?:tell me about|look up|lookup|find|search for|search|details (?:of|for|on)|info (?:on|about)|profile of|status of|how is|when does|when is|does)\s+/i);
+      let m = o.match(/\b(?:tell me about|look up|lookup|find|search for|search|details (?:of|for|on)|info (?:on|about)|profile of|status of|how is|when does|when is|does|pull up|bring up|what do you know about|what(?:'s| is) (?:going on|up) with)\s+/i);
       let member = m ? memberAfter(o, m.index + m[0].length) : null;
+      // "rahul sharmas details": a spoken possessive has no apostrophe
+      if (member?.name) member.name = member.name.replace(/(?:['’]?s)?\s+(?:details|profile|record|info|membership|plan|account)\b.*$/i, '').replace(/['’]s$/i, '').trim() || member.name;
       if (!member) {
         m = o.match(/(?:^|\b(?:is|what(?:'s| is)|show(?: me)?|check)\s+)([A-Z][\w-]*(?:\s+[A-Z][\w-]*)?)['’]s\s+(?:status|profile|details|membership|plan|dues|due|balance)/);
         if (m) member = { name: m[1] };
@@ -927,15 +945,22 @@ export function parse(text, env) {
   const steps = [];
   const unsupported = [];
   let unknown = 0;
+  let said = null; // "Ritika is back, take her off hold": who "her" is
   for (const clause of splitClauses(o)) {
     let r = parseClause(clause, env);
     if (r?.steps && r.steps.length === 1 && /\band\b|,/.test(clause) && !/^(members\.add|memberships\.|workflows\.|insights\.|lists\.)/.test(r.steps[0].action)) {
       const topics = splitTopics(clause, env);
       if (topics && topics.length > 1) r = { steps: topics };
     }
-    if (r?.steps) steps.push(...r.steps);
-    else if (r?.unsupported) unsupported.push(r.unsupported);
-    else unknown += 1;
+    if (r?.steps) {
+      if (said) for (const st of r.steps) if (st.params?.member?.ref) st.params = { ...st.params, member: { name: said } };
+      steps.push(...r.steps);
+    } else if (r?.unsupported) unsupported.push(r.unsupported);
+    else {
+      const who = clause.match(/^\s*([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s+(?:is|has|had|got|was|wants|wanted|left|says|said|called|came|just|will|needs|can't|cannot|won't)\b/i);
+      if (who && !PRONOUN_ONE.test(who[1]) && !/^(?:it|this|that|there|everyone|everybody|someone|somebody|nobody|no one|the\b.*|a\b.*|my\b.*|our\b.*|gym|today|he|she|they|we|i|you)$/i.test(who[1].trim())) { said = who[1].trim(); continue; }
+      unknown += 1;
+    }
   }
   if (!steps.length && unsupported.length) return { unsupported: unsupported[0] };
   if (!steps.length) return { unknown: true };

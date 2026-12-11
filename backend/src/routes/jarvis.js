@@ -54,6 +54,28 @@ const CHIT = {
   greeting: 'Hi! Ask me about members, money or attendance, or tell me what to do -- like "renew Rahul for 3 months, paid by UPI".',
   thanks: 'Anytime.',
 };
+const OUT_OF_SCOPE = "That's outside what I can do in Gym OS. I run the gym with you: members, renewals, payments, attendance, staff, enquiries and reports.";
+
+/** "Did you mean …?" options from the trained tier's closest intents: each sends a request the rules understand. */
+const SUGGEST_TEXT = {
+  'payments.pending>messages.remind': ['Remind everyone who owes', 'remind everyone who owes money'],
+  'members.expiring>messages.remind': ['Remind members expiring this week', 'send renewal reminders to everyone expiring this week'],
+};
+function suggestions(labels, portal) {
+  const out = [];
+  for (const l of labels || []) {
+    if (SUGGEST_TEXT[l]) { out.push({ label: SUGGEST_TEXT[l][0], value: SUGGEST_TEXT[l][1] }); continue; }
+    const a = getAction(l);
+    if (!a || a.hidden || !a.examples?.length || !portal?.permissions || !a.permissions.every((x) => portal.permissions.includes(x))) continue;
+    // Reads only, and none that needs a name: an example ("renew Rahul…",
+    // "show Amit's clients") names someone who may not be in this gym.
+    if (a.risk !== 'L1') continue;
+    if (Object.values(a.slots || {}).some((s) => s.required && ['member', 'members', 'trainer'].includes(s.type))) continue;
+    const ex = a.examples[0];
+    out.push({ label: ex[0].toUpperCase() + ex.slice(1), value: ex });
+  }
+  return out.slice(0, 3);
+}
 const UNKNOWN = 'I didn\'t catch an action in that. Try "who expires tomorrow?", "today\'s revenue", "show pending payments" or "renew Rahul for 3 months".';
 
 function refuse(res, e) {
@@ -140,6 +162,8 @@ export default function jarvisRoutes(db) {
     conversationId: z.string().max(60).optional().nullable(),
     // wake: said after "Jarvis" with Jarvis mode on
     source: z.enum(['text', 'voice', 'wake', 'suggestion', 'option']).optional().default('text'),
+    // What else the speech recogniser thought was said (voice only).
+    alts: z.array(z.string().trim().max(600)).max(5).optional(),
   })), async (req, res, next) => {
     try {
       const { text, conversationId } = req.body;
@@ -209,7 +233,7 @@ export default function jarvisRoutes(db) {
             // more than the one question: keep what else it clearly says.
             if (action?.slots?.phone && aw.slot !== 'phone' && !params.phone) { const ph = parsePhone(spokenDigits(text)); if (ph) params.phone = ph; }
             if (action?.slots?.email && aw.slot !== 'email' && !params.email) { const em = parseEmail(spokenEmail(text)); if (em) params.email = em.toLowerCase(); }
-            out = await runSteps(env, [{ action: aw.step.action, params }, ...(aw.rest || [])], { turnKey });
+            out = await runSteps(env, [{ action: aw.step.action, params, guessed: aw.step.guessed }, ...(aw.rest || [])], { turnKey });
           }
         }
       }
@@ -217,7 +241,8 @@ export default function jarvisRoutes(db) {
       // 3. A fresh request.
       let brain = 'rules';
       if (!out) {
-        const p = await plan(text, { cfg: env.cfg, env: penv, portal: req.portal, context: c, log });
+        const alts = ['voice', 'wake'].includes(req.body.source) ? (req.body.alts || []) : [];
+        const p = await plan(text, { cfg: env.cfg, env: penv, portal: req.portal, context: c, log, alts });
         brain = p.brain;
         env.brain = brain;
         brainNote = p.brainNote;
@@ -232,13 +257,18 @@ export default function jarvisRoutes(db) {
             p.steps.push({ action: 'messages.remind', params: { members: { ref: true }, kind: remind.params?.kind, text: remind.params?.text } });
             extra.splice(0, extra.length, 'Narrowing the list, then preparing the reminder again for who is left.');
           }
+          if (p.heardAs) extra.push(`I took that as “${p.heardAs}”.`);
           out = await runSteps(env, p.steps, { turnKey });
           if (p.unsupported?.length) out.items.push(...p.unsupported.map((u) => ({ status: 'unsupported', actionId: null, title: 'Not supported', text: u })));
           if (p.partial) out.items.push({ status: 'unsupported', actionId: null, title: 'Partly understood', text: "I didn't understand all of that -- tell me the rest again if I missed something." });
         } else {
-          const msg = p.unsupported ? (Array.isArray(p.unsupported) ? p.unsupported[0] : p.unsupported) : UNKNOWN;
           await store.writeAudit(db, { orgId: req.orgId, userId: req.user.sub, conversationId: conv.id, actionId: 'unknown', risk: 'L1', params: {}, status: 'unsupported', brain });
-          out = { items: [{ status: 'unsupported', actionId: null, title: 'Not understood', text: msg }] };
+          const options = p.unsupported ? [] : suggestions(p.suggest, req.portal);
+          const msg = p.unsupported ? (Array.isArray(p.unsupported) ? p.unsupported[0] : p.unsupported)
+            : options.length ? `I'm not sure what you meant. Did you mean ${options.length > 1 ? 'one of these' : 'this'}?`
+              : p.none ? OUT_OF_SCOPE : UNKNOWN;
+          out = { items: [{ status: options.length ? 'unclear' : 'unsupported', actionId: null, title: options.length ? 'Not sure' : 'Not understood', text: msg }] };
+          if (options.length) out.ask = { question: msg, options };
         }
       }
       await finish(req, res, conv, out, { extra, brainNote, brain });

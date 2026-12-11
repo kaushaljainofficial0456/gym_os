@@ -226,7 +226,7 @@ export async function runSteps(env, steps, opts = {}) {
         if (got.err) throw got.err;
         const { prep, result, retried } = got.ok;
         if (prep.ask) {
-          conv.context.awaiting = { step: { action: action.id, params }, slot: prep.ask.slot || null, question: prep.ask.question, rest: limited.slice(i + 1), options: prep.ask.options || [], current: prep.ask.current, at: Date.now() };
+          conv.context.awaiting = { step: { action: action.id, params, guessed: step.guessed || undefined }, slot: prep.ask.slot || null, question: prep.ask.question, rest: limited.slice(i + 1), options: prep.ask.options || [], current: prep.ask.current, at: Date.now() };
           ask = { question: prep.ask.question, options: prep.ask.options || [] };
           items.push({ status: 'ask', actionId: action.id, title: action.title, text: prep.ask.question });
           break;
@@ -255,7 +255,7 @@ export async function runSteps(env, steps, opts = {}) {
       }
       if (prep.ask) {
         conv.context.awaiting = {
-          step: { action: action.id, params }, slot: prep.ask.slot || null, question: prep.ask.question,
+          step: { action: action.id, params, guessed: step.guessed || undefined }, slot: prep.ask.slot || null, question: prep.ask.question,
           rest: limited.slice(i + 1), options: prep.ask.options || [], current: prep.ask.current, at: Date.now(),
         };
         ask = { question: prep.ask.question, options: prep.ask.options || [] };
@@ -267,7 +267,10 @@ export async function runSteps(env, steps, opts = {}) {
       // 2. Confirmation checkpoint.
       const risk = riskFor(action, params);
       const covered = confirmedHere && RANK[risk] <= RANK[opts.confirmedRisk?.get(i) || 'L1'];
-      if (needsConfirm(action, params, ctx) && !covered) {
+      // A write the trained tier proposed is always shown first, even one
+      // that would otherwise run at once (a check-in, a note): the owner
+      // sees exactly who and what before anything changes.
+      if ((needsConfirm(action, params, ctx) || (step.guessed && action.risk !== 'L1')) && !covered) {
         pending = await checkpoint(env, limited, i, { action, params, preview: prep.preview, risk });
         await audit({ actionId: action.id, risk, params, confirmation: 'required', status: 'pending' });
         items.push({ status: 'confirm', actionId: action.id, title: action.title, text: pending.preview.items.length > 1 ? `Here is the plan -- ${plural(pending.preview.items.length, 'step')}. Confirm to go ahead.` : `${pending.preview.title}. Confirm to go ahead.` });
@@ -354,16 +357,18 @@ async function checkpoint(env, steps, i, first) {
     risk,
     items: batch.map((b) => ({ action: b.action, risk: b.risk, title: b.preview.title, lines: b.preview.lines || [], warnings: b.preview.warnings || [], later: !!b.preview.later, read: !!b.preview.read, recipients: b.preview.recipients || undefined })),
   };
-  const plan = { steps: batch.map((b) => ({ action: b.action, params: b.params, prepared: b.prepared, risk: b.risk })) };
+  // which tier planned it travels with the run, so the audit after Confirm says so too
+  const plan = { steps: batch.map((b) => ({ action: b.action, params: b.params, prepared: b.prepared, risk: b.risk })), brain: env.brain || undefined };
   const run = await store.createRun(db, ctx.conv, { plan, preview, ttlMin: cfg.confirmTtlMin });
   ctx.conv.context.pendingRunId = run.id;
   return { runId: run.id, expiresAt: run.expiresAt, preview, voiceConfirm: risk !== 'L3' };
 }
 
 /** Confirm or cancel a pending run. Throws ActionError (404/409) when it can't. */
-export async function decide(env, runId, decision) {
-  const { db, ctx } = env;
+export async function decide(env0, runId, decision) {
+  const { db, ctx } = env0;
   const run = await store.getRun(db, { orgId: ctx.orgId, userId: ctx.userId, runId });
+  const env = run?.plan?.brain ? { ...env0, brain: run.plan.brain } : env0;
   if (!run || run.conversation_id !== ctx.conv.id) throw new ActionError('That request was not found.', { status: 404, code: 'run_not_found' });
   if (run.status !== 'pending') {
     const word = { confirmed: 'already confirmed', done: 'already done', failed: 'already run', cancelled: 'cancelled', expired: 'expired' }[run.status] || run.status;

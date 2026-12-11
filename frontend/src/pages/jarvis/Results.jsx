@@ -19,6 +19,7 @@ const STATUS = {
   error: { label: "Couldn't do it", tone: 'bad', icon: 'alert' },
   refused: { label: 'Not allowed', tone: 'bad', icon: 'ban' },
   unsupported: { label: 'Not supported', tone: 'mute', icon: 'ban' },
+  unclear: { label: 'Did you mean', tone: 'accent', icon: 'dot' },
   skipped: { label: 'Skipped', tone: 'mute', icon: 'skip' },
   cancelled: { label: 'Cancelled', tone: 'mute', icon: 'close' },
   stopped: { label: 'Stopped', tone: 'mute', icon: 'close' },
