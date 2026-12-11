@@ -86,7 +86,7 @@ export async function resolveMember(ctx, raw, { purpose = 'that' } = {}) {
     const listFirst = c.lastRef === 'list' || !c.lastMember;
     if (listFirst && c.lastList?.items?.length === 1) return { member: c.lastList.items[0] };
     if (listFirst && c.lastList?.items?.length > 1) {
-      return { ask: { question: 'Which of them do you mean?', options: c.lastList.items.slice(0, 6).map((m) => ({ label: m.name, value: m.name })) } };
+      return { ask: { question: 'Which of them do you mean?', options: c.lastList.items.slice(0, 6).map((m) => ({ label: m.name, value: m.name, id: m.id })) } };
     }
     if (c.lastMember) return { member: c.lastMember };
     return { ask: { question: `Which member do you mean for ${purpose}?`, options: [] } };
@@ -107,7 +107,13 @@ export async function resolveMember(ctx, raw, { purpose = 'that' } = {}) {
     return {
       ask: {
         question: `I found more than one ${name}. Which one?`,
-        options: out.many.map((m) => ({ label: m.name, value: m.name, hint: [m.planName, m.phone ? `…${String(m.phone).slice(-4)}` : null].filter(Boolean).join(' · ') })),
+        // Two members can share a name: each option carries its id (kept in
+        // the server's own conversation state, never taken from the client)
+        // and a label that tells them apart, which is what a tap sends back.
+        options: out.many.map((m) => {
+          const hint = [m.planName, m.phone ? `…${String(m.phone).slice(-4)}` : null].filter(Boolean).join(' · ');
+          return { label: hint ? `${m.name} · ${hint}` : m.name, value: m.name, id: m.id, hint };
+        }),
       },
     };
   }

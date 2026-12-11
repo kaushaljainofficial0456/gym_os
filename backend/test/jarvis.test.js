@@ -436,6 +436,25 @@ test('renew: missing payment is asked for, the answer continues the request, can
   assert.equal(subs[1].kind, 'RENEWAL');
 });
 
+test('two members with the same name: Jarvis asks, and the tapped option picks exactly that one', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Rahul Sharma', plan: 'monthly' });
+  const second = await member(w, 'A', { name: 'Rahul Sharma', plan: 'annual' });
+  let r = await w.say('A', 'Renew Rahul Sharma paid cash');
+  assert.ok(r.ask, JSON.stringify(r.items));
+  assert.equal(r.ask.options.length, 2);
+  const labels = r.ask.options.map((o) => o.label);
+  assert.notEqual(labels[0], labels[1], 'the options can be told apart');
+  const pick = r.ask.options.find((o) => /Annual/.test(o.label));
+  assert.ok(pick, labels.join(' | '));
+  r = await w.say('A', pick.label);
+  assert.ok(r.pending, JSON.stringify(r.items));
+  const c = await w.confirm('A', r.pending.runId);
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  const renewals = await w.db.q("SELECT client_id FROM subscriptions WHERE kind = 'RENEWAL'");
+  assert.deepEqual(renewals.map((x) => x.client_id), [second.memberId]);
+});
+
 test('confirmation runs at most once; expired and other gyms\' runs are refused', async (t) => {
   const w = await world(t);
   await member(w, 'A', { name: 'Kabir Mehta', plan: 'monthly' });

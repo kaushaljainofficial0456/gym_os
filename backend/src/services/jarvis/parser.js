@@ -677,6 +677,7 @@ export function parseSlotValue(type, text, env, { options = [], values = [] } = 
   switch (type) {
     case 'member': {
       if (PRONOUN_ONE.test(t)) return { ref: true };
+      if (opt?.id) return { id: String(opt.id), name: String(opt.value) };
       return o.length >= 2 ? { name: opt ? String(opt.value) : o.replace(/^(?:it'?s|its|that'?s|i mean|the one called)\s+/i, '') } : undefined;
     }
     case 'members': {
