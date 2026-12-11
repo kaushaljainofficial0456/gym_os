@@ -21,8 +21,8 @@ What the master prompt asked for, phase by phase, what was built, and what is le
 ## Waiting on a decision by the owner
 
 1. **Where to run the local model.** With the owner's OK, Ollama and `qwen3:4b` (2.5 GB) were installed on the development laptop and scored (JARVIS_TEST_REPORT.md, "Local model"). The result:
-   - **Use `JARVIS_LLM_MODE=fallback`.** Rules first, the model only for what the rules don't understand. That keeps all 89 labelled requests right and lifts requests the rules were never written for from 19/35 to 30/35, at p95 1.4 s.
-   - **Never `primary`.** On its own the model gets 73/89 of the labelled requests. It answers workflow requests with a single read, and it still swaps in a nearby action for things Jarvis can't do (profit, WhatsApp) even when told not to. The rules refuse those before the model is asked.
+   - **Use `JARVIS_LLM_MODE=fallback`.** Rules first, the model only for what the rules don't understand. That keeps all 95 labelled requests right and gets 46 of 51 requests the rules were not written for (the rules alone get 31), at p95 1.5 s.
+   - **Never `primary`.** On its own the model gets 75/95 of the labelled requests. It answers workflow requests with a single read, and it still swaps in a nearby action for things Jarvis can't do (profit, WhatsApp) even when told not to. The rules refuse those before the model is asked.
 
    The decision left is production. A Vercel deployment cannot reach a model on a laptop, so production stays on the rules unless the gym runs a small always-on box with Ollama (any machine with ~6 GB of free memory) and points `OLLAMA_BASE_URL` at it.
 2. **Server speech.** For browsers without speech recognition (Firefox), or to keep audio off Google, Microsoft and Apple: run Speaches (faster-whisper + Kokoro) on the same box and set `JARVIS_STT_URL` / `JARVIS_TTS_URL`.
@@ -31,8 +31,9 @@ What the master prompt asked for, phase by phase, what was built, and what is le
 
 ## Next, in order of value
 
-1. **Hindi and Hinglish requests.** Phrases like "Rahul ka membership renew karo 3 mahine", in both the rules and the eval set.
-2. **Scheduled briefings.** Deliver the morning briefing at the gym's opening time, as an in-app notification. This uses the existing notification route and needs no new channel.
-3. **Manager accounts.** Open Jarvis to Manager Portal staff. The registry already checks per-permission, so this is mainly the route gate plus tests per role.
-4. **Bulk writes beyond reminders.** For example "extend everyone by 3 days because we were closed". This needs a confirmed L3 batch with per-member results and the same stop control as reminders.
-5. **Wake word.** Only as a separate opt-in, processed on the device (for example openWakeWord in WASM). It must never be on by default.
+1. **Batch 3 of unseen phrasings, then the five batch-2 misses** (JARVIS_TEST_REPORT.md, "What still misses"). Best source: real owners' own wording, which neither the rules nor the sets have seen.
+2. **Hindi and Hinglish requests.** Phrases like "Rahul ka membership renew karo 3 mahine", in both the rules and the eval set.
+3. **Scheduled briefings.** Deliver the morning briefing at the gym's opening time, as an in-app notification. This uses the existing notification route and needs no new channel.
+4. **Manager accounts.** Open Jarvis to Manager Portal staff. The registry already checks per-permission, so this is mainly the route gate plus tests per role.
+5. **Bulk writes beyond reminders.** For example "extend everyone by 3 days because we were closed". This needs a confirmed L3 batch with per-member results and the same stop control as reminders.
+6. **Wake word.** Only as a separate opt-in, processed on the device (for example openWakeWord in WASM). It must never be on by default.

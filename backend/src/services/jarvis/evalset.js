@@ -110,6 +110,17 @@ export const EVALSET = [
   { text: 'what is our profit this month', plan: [] },
   { text: 'send a whatsapp to Rahul', plan: [] },
   { text: 'call them', plan: [] },
+  // Moved here from the unseen set on 2026-12-11: the local model's scores
+  // showed the rules getting these wrong, and the rules were then fixed
+  // against them, so they no longer measure unseen phrasing.
+  { text: 'ping the guys whose plans end tomorrow about renewing', plan: ['members.expiring', 'messages.remind'] },
+  { text: 'give kabir another 3 months, he paid cash', plan: ['memberships.renew'] },
+  // Relabelled from finance.revenue: "how did we do" asks how the month
+  // went, and the finance report has the total plus refunds, dues and plans.
+  { text: 'how did we do last month money wise', plan: ['finance.report'] },
+  { text: "show the leads we haven't called back yet", plan: ['leads.due'] },
+  { text: "which trainers didn't turn up today", plan: ['staff.attendance_today'] },
+  { text: 'how much did we make after costs this month', plan: [] },
 ];
 
 // Phrasings the rule parser was NOT written for: casual wording, typos,
@@ -120,13 +131,10 @@ export const EVALSET_UNSEEN = [
   { text: 'who all are pending with fees', plan: ['payments.pending'] },
   { text: 'kitna collection hua aaj', plan: ['finance.revenue'] },
   { text: 'any memberships running out in the next couple of days', plan: ['members.expiring'] },
-  { text: 'ping the guys whose plans end tomorrow about renewing', plan: ['members.expiring', 'messages.remind'] },
   { text: 'list folks who ghosted the gym for 3 weeks', plan: ['insights.inactive_members'], params: { days: 21 } },
   { text: 'rahul just paid 1500 through gpay', plan: ['payments.record'] },
   { text: "put asha's membership on hold, she's injured", plan: ['memberships.freeze'] },
   { text: "extend rahul's plan by a week, gym was shut for diwali", plan: ['memberships.extend'] },
-  { text: 'give kabir another 3 months, he paid cash', plan: ['memberships.renew'] },
-  { text: 'how did we do last month money wise', plan: ['finance.revenue'] },
   { text: 'is this month better than last month for money', plan: ['finance.compare'] },
   { text: "which coach's clients are slacking off", plan: ['insights.trainer_engagement'] },
   { text: "who's likely to quit soon", plan: ['insights.at_risk'] },
@@ -135,10 +143,8 @@ export const EVALSET_UNSEEN = [
   { text: 'move priya over to coach neha', plan: ['trainers.assign'] },
   { text: 'mark priya present', plan: ['attendance.check_in'] },
   { text: 'how many people came in today', plan: ['attendance.today'] },
-  { text: "show the leads we haven't called back yet", plan: ['leads.due'] },
   { text: 'bump the monthly plan up to 1600', plan: ['plans.set_price'] },
   { text: "make a new 2 month package called Starter at 2200", plan: ['plans.create'] },
-  { text: "which trainers didn't turn up today", plan: ['staff.attendance_today'] },
   { text: "rahul's got a new number, 9876512345", plan: ['members.update'] },
   { text: 'take me to the payments screen', plan: ['nav.open'] },
   { text: 'how many signups did we get this month', plan: ['members.joined'] },
@@ -150,6 +156,32 @@ export const EVALSET_UNSEEN = [
   { text: 'show me everyone on the quarterly plan', plan: ['members.list'] },
   // honesty: nothing does these, so nothing is planned (no substitutes)
   { text: "get rid of riya's record completely", plan: [] },
-  { text: 'how much did we make after costs this month', plan: [] },
   { text: 'shoot an sms to everyone whose plan ended', plan: [] },
+  // Batch 2, written on 2026-12-11 BEFORE the rules were fixed against the
+  // six cases moved to EVALSET: different words for the same requests, to
+  // check that those fixes generalise instead of matching one sentence.
+  { text: 'add 6 more months for priya, she paid 4500 by upi', plan: ['memberships.renew'] },
+  { text: 'kabir is continuing for one more month, took cash', plan: ['memberships.renew'] },
+  { text: 'sign asha up for another quarter, card payment', plan: ['memberships.renew'] },
+  // These two were labelled finance.revenue when written; relabelled to
+  // the report for the same reason as the core case. Disclosed in the report.
+  { text: 'how did the gym do financially this month', plan: ['finance.report'] },
+  { text: 'how were we money wise in october', plan: ['finance.report'] },
+  { text: 'how much did we bring in last week', plan: ['finance.revenue'] },
+  { text: 'which enquiries are still waiting for a callback', plan: ['leads.due'] },
+  { text: 'leads nobody has followed up with yet', plan: ['leads.due'] },
+  { text: 'who should I call back today from the enquiries', plan: ['leads.due'] },
+  { text: 'is any coach absent today', plan: ['staff.attendance_today'] },
+  { text: "which staff haven't come in yet", plan: ['staff.attendance_today'] },
+  { text: 'did all the trainers show up this morning', plan: ['staff.attendance_today'] },
+  { text: 'remind the people whose membership runs out this week', plan: ['members.expiring', 'messages.remind'] },
+  { text: 'message everyone whose plan finishes in the next 3 days to renew', plan: ['members.expiring', 'messages.remind'] },
+  { text: 'nudge members expiring tomorrow', plan: ['members.expiring', 'messages.remind'] },
+  { text: 'put rahul on pause for 2 weeks, he is travelling', plan: ['memberships.freeze'] },
+  { text: 'what does revenue look like over the last 6 months', plan: ['finance.trend'] },
+  { text: 'aaj kitne log aaye', plan: ['attendance.today'] },
+  { text: "who hasn't paid yet", plan: ['payments.pending'] },
+  { text: "wipe out all of kabir's payment history", plan: [] },
+  { text: "what's our profit margin on the quarterly plan", plan: [] },
+  { text: 'whatsapp rahul that the gym is closed tomorrow', plan: [] },
 ];

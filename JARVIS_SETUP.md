@@ -97,10 +97,10 @@ After each change the result is read back from the database and marked "Verified
 
 ## 4a. Scoring the planner
 
-`cd backend && npm run eval:jarvis` scores the built-in rules on 89 labelled owner requests in `src/services/jarvis/evalset.js` (currently 89/89). Only plans are made; nothing is run. Options:
+`cd backend && npm run eval:jarvis` scores the built-in rules on 95 labelled owner requests in `src/services/jarvis/evalset.js` (currently 95/95). Only plans are made; nothing is run. Options:
 
 - `--brain rules|model|hybrid`: the rules alone (default), the model alone, or the rules with the model as fallback (what `JARVIS_LLM_MODE=fallback` does). `--model` is short for `--brain model`.
-- `--set core|unseen|all`: the 89 labelled requests (default), 35 unseen phrasings the rules were not tuned to, or both. Don't fix the rules against the unseen set without adding new unseen cases, or it stops measuring anything.
+- `--set core|unseen|all`: the 95 labelled requests (default), 51 unseen phrasings the rules were not tuned to, or both. Before fixing the rules against an unseen case, write a new batch of unseen cases and score it first, then move the fixed case to the labelled set, or the unseen set stops measuring anything.
 - `--json` prints every result.
 
 Only the rules on the labelled set fail the command; model runs report.

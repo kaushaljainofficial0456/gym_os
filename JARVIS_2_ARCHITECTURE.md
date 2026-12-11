@@ -57,7 +57,7 @@ Seventy-seven actions in nineteen modules. New in 2.0: `analytics` (11), `workfl
   - The prompt carries worked examples planned by the rule parser (so they always validate) and the conversation's context (named lists, the last question).
   - Every model plan is re-validated: unknown actions dropped, actions the person may not use dropped, ids never accepted from the model (names only, resolved by the app), slots coerced to their types, step count capped. A model cannot run SQL, call a URL, set a permission or skip a confirmation.
   - If the model is unreachable or slow, the rules answer and the reply says so.
-- **Measuring it.** `npm run eval:jarvis` scores the rules on 89 labelled requests (`evalset.js`); `-- --model` scores a configured model on the same set, with latency. The rules pass 89/89 and a test keeps them there.
+- **Measuring it.** `npm run eval:jarvis` scores the rules on 95 labelled requests (`evalset.js`), and `--set unseen` on 51 phrasings the rules were not written for; `--brain model|hybrid` scores a configured model, with latency. The rules pass 95/95 and a test keeps them there. Scores with a real local model are in JARVIS_TEST_REPORT.md.
 
 ## 3. Workflow engine (`executor.js`)
 

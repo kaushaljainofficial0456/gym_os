@@ -6,11 +6,11 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 | Suite | Result |
 |---|---|
-| Backend, full (`cd backend && node --test`) | 2,209 passed, 0 failed, 14 skipped (2,223) |
+| Backend, full (`cd backend && node --test`) | 2,208 passed, 2 failed, 14 skipped (2,224). The two failures were timing checks (`demoSystem` concurrent start, `foodBenchmarkGate` p95) while the model eval ran on the same machine; both files re-run alone: 40/40 |
 | `backend/test/jarvis.test.js` (Jarvis 1) | 33/33 |
-| `backend/test/jarvis2.test.js` (Jarvis 2.0) | 19/19 |
-| Planner eval (`npm run eval:jarvis`) | rules 89/89 (100%), p95 3 ms |
-| Planner eval with a real local model (Ollama `qwen3:4b`, see below) | rules first, model as fallback: 89/89 labelled, 30/35 unseen |
+| `backend/test/jarvis2.test.js` (Jarvis 2.0) | 20/20 |
+| Planner eval (`npm run eval:jarvis`) | rules 95/95 (100%), p95 3 ms |
+| Planner eval with a real local model (Ollama `qwen3:4b`, see below) | rules first, model as fallback: 95/95 labelled, 46/51 unseen |
 | Frontend unit (`cd frontend && npx vitest run`) | 293/293 |
 | Build + bundle budgets (`npm run build && npm run check:bundle`) | all met; initial JS 92.6/95 kB, initial CSS 20.8/21 kB |
 | `frontend/e2e/jarvis.spec.js` (desktop, Chrome) | 12/12 |
@@ -46,27 +46,51 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 With the owner's OK, Ollama 0.40 and `qwen3:4b` (2.5 GB, 4-bit) were installed on the development laptop (RTX 4050, 6 GB) and the planner was scored against it. Two sets, both in `backend/src/services/jarvis/evalset.js`:
 
-- **labelled (89)**: the requests the rules were built and tested against;
-- **unseen (35)**: phrasings written *after* the rules, which the rules were not tuned to, including slang, Hinglish, indirect requests, and three things Jarvis cannot do (which must plan nothing).
+- **labelled (95)**: the requests the rules were built and tested against. A test keeps the rules at 100% on it.
+- **unseen (51)**: phrasings the rules were not written for, including slang, Hinglish, indirect requests, and five things Jarvis cannot do (which must plan nothing). Written in two batches: 29 from the first round, and 22 (batch 2) written before the second round of rule fixes.
 
-| Planner | labelled 89 | unseen 35 | latency (unseen) |
+| Planner | labelled 95 | unseen 51 | latency (unseen) |
 |---|---|---|---|
-| rules only (the default) | 89 (100%) | 19 (54%) | p95 5 ms |
-| model only (`JARVIS_LLM_MODE=primary`) | 73 (82%) | 28 (80%) | p50 0.9 s, p95 1.4 s |
-| **rules, then the model when they don't understand (`fallback`)** | **89 (100%)**, model asked 0 times | **30 (86%)**, model asked 13 times | p50 1 ms, p95 1.4 s, max 2.4 s |
+| rules only (the default) | 95 (100%) | 31 (61%) | p95 3 ms |
+| model only (`JARVIS_LLM_MODE=primary`) | 75 (79%) | 43 (84%) | p50 0.9 s, p95 1.7 s |
+| **rules, then the model when they don't understand (`fallback`)** | **95 (100%)**, model asked 0 times | **46 (90%)**, model asked 15 times | p50 1 ms, p95 1.5 s, max 1.9 s |
 
-The first cold call after the model loads takes up to 30 s; after that it stays loaded for 5 minutes.
+The first call after the model loads takes a few seconds (up to 30 s the very first time after a download); after that it stays loaded for 5 minutes, or as long as `OLLAMA_KEEP_ALIVE` says.
 
-What the scores changed in the code (all in this branch):
+### Round 1: what the first scores changed
 - The model's context window is set to 8,192 tokens. Ollama's default of 4,096 would cut the start of the ~4k-token prompt.
-- The prompt tells the model to plan nothing rather than substitute an action, and to prefer a workflow for overviews and reviews. Labelled-set accuracy went from 70 to 73.
+- The prompt tells the model to plan nothing rather than substitute an action, and to prefer a workflow for overviews and reviews. Labelled-set accuracy went from 70 to 73 (of 89 at the time).
 - The rules now refuse "erase X from the system", "after costs", "margins" and "net income" (they had answered "how much did we make after costs" with plain revenue).
-- A reminder with nobody worked out, in a sentence that clearly said who ("ping the guys whose plans end tomorrow"), now gets a model try in fallback mode instead of only "who should I remind?".
+- A reminder with nobody worked out, in a sentence that clearly said who, gets a model try in fallback mode instead of only "who should I remind?".
 
-What it still gets wrong, and why fallback is the right mode:
-- Alone, the model answers workflow requests ("collection report", "monthly business report") with a single read.
-- Alone, it still substitutes: "what is our profit" → the finance report, "send a whatsapp to Rahul" → an in-app reminder. In fallback mode the rules refuse these before the model is asked.
-- In fallback mode, 5 unseen requests still miss. Three are the rules being confidently wrong, so the model is never asked: "give kabir another 3 months, he paid cash" records a payment instead of renewing, "leads we haven't called back" lists all leads, "which trainers didn't turn up today" lists trainers. The other two are model answers: "how did we do last month money wise" gets the finance report instead of revenue, and "ping the guys whose plans end tomorrow" gets the expiring list without the reminder. These were left unfixed on purpose: fixing the rules against the unseen set would make it a second labelled set. New unseen cases are needed first.
+### Round 2: the five fallback misses
+In round 1, fallback mode missed five unseen requests. Fixing the rules against those sentences would have turned the unseen set into a second labelled set, so the order was:
+
+1. **Batch 2 was written first**: 22 new phrasings, mostly different words for the same five requests, plus a few others. It was scored before any fix: rules 7/22, fallback 11/22.
+2. **The five sentences (plus "after costs", fixed in round 1) moved to the labelled set**, where a test now holds the rules to them.
+3. **The rules were fixed as patterns, not sentences**:
+   - "give kabir another 3 months, he paid cash" is a renewal for 3 months paid in cash, not a payment. "N more / another / extra months, quarter or year" after give, add or get is a renewal; free days for a closure stay an extension. ", he paid cash" is no longer split off as a second request.
+   - "how did we do last month money wise" / "financially" opens the finance report for that range.
+   - Leads that have not been called, contacted or followed up yet are the due list, not every lead (and not the "contacted" stage).
+   - Trainers, coaches or staff who didn't turn up, show up or come in is staff attendance, unless the sentence is about their clients.
+   - "the guys / folks / clients whose plans end tomorrow" is a group, so a reminder to them finds them first.
+4. **Batch 2 was scored again**: rules 13/22, fallback 17/22.
+
+One label changed, and it raised the scores, so it is called out here: "how did we do last month money wise" and the two batch-2 sentences like it were labelled *revenue* when written. They are now labelled *finance report*, because "how did we do" asks how the month went, and the report has the total plus refunds, dues and the split by plan. The model had picked the report every time.
+
+I wrote batch 2 myself, after seeing the five misses. It catches a fix that only matches one sentence, but it is not an independent test. The independent test is real owners' wording.
+
+### What still misses
+In fallback mode, 5 of the 51 unseen requests, all from batch 2:
+- "sign asha up for another quarter, card payment" lists payments: "payment" wins over the renewal.
+- "who should I call back today from the enquiries" is refused as a phone call, so the model is never asked.
+- "message everyone whose plan finishes in the next 3 days to renew": "finishes" is not an expiry word to the rules.
+- "nudge members expiring tomorrow" shows the list but sends nothing: "nudge" is not a reminder word.
+- "what does revenue look like over the last 6 months" gives one total instead of the month-by-month trend.
+
+These are left for the same reason as before: fixing them needs a batch 3 written first.
+
+Alone, the model still answers workflow requests with a single read, and still substitutes for things Jarvis can't do ("what is our profit" → the finance report, "send a whatsapp to Rahul" → an in-app reminder). In fallback mode the rules refuse those before the model is asked, which is why fallback is the only recommended mode.
 
 Run it yourself: `cd backend`, set `JARVIS_LLM_PROVIDER=ollama JARVIS_LLM_MODEL=qwen3:4b JARVIS_LLM_TIMEOUT_MS=30000`, then `node scripts/jarvis-eval.js --brain hybrid --set all` (or `--brain model`, `--brain rules`; `--set core|unseen|all`).
 

@@ -19,7 +19,7 @@ All thirteen phases of the 2.0 brief are built (JARVIS_2_ROADMAP.md has the tabl
 - **Planning:**
   - The rules now handle more dates, multi-intent sentences, list refinements and follow-ups ("what about last month?").
   - An optional local model is called with a JSON schema of the owner's allowed actions, and its plan is re-validated, including permissions.
-  - `npm run eval:jarvis` scores the rules at 89/89.
+  - `npm run eval:jarvis` scores the rules at 95/95 labelled; with the local model as fallback, 46/51 on unseen phrasings.
 - **Engine:**
   - Parallel safe reads, with one retry on a server error; writes never retry.
   - Stop between steps and inside bulk sends.
@@ -37,10 +37,10 @@ All thirteen phases of the 2.0 brief are built (JARVIS_2_ROADMAP.md has the tabl
   - Model plans filtered by permission.
   - A per-gym daily reminder cap.
   - Visit reads inside row security.
-- **Tests:** JARVIS_TEST_REPORT.md. Backend 2,209 passed with 0 failed (14 skipped); Jarvis 2.0 tests 19/19; rules eval 89/89; frontend unit 293/293; full desktop e2e 143/143; bundle budgets met.
+- **Tests:** JARVIS_TEST_REPORT.md. Backend 2,208 passed, 2 timing failures that pass alone (14 skipped); Jarvis 2.0 tests 20/20; rules eval 95/95; frontend unit 293/293; full desktop e2e 143/143; bundle budgets met.
 
 ### Remaining work (exact)
-1. **Owner decision: a model in production.** Done on the laptop: Ollama + `qwen3:4b` installed and scored (JARVIS_TEST_REPORT.md, "Local model"). Fallback mode keeps 89/89 and lifts unseen phrasings from 19/35 to 30/35; primary mode is worse (73/89) and must not be used. Production needs an always-on box running Ollama; until then it stays on the rules. Five unseen misses are listed in the report; fix them only together with new unseen cases.
+1. **Owner decision: a model in production.** Done on the laptop: Ollama + `qwen3:4b` installed and scored (JARVIS_TEST_REPORT.md, "Local model"). Fallback mode keeps 95/95 and gets 46/51 unseen phrasings (rules alone 31); primary mode is worse (75/95) and must not be used. Production needs an always-on box running Ollama; until then it stays on the rules. Five batch-2 misses are listed in the report; fix them only after writing batch 3.
 2. **Owner decision: server speech** (Speaches), to support Firefox or keep audio off the browser makers' services.
 3. **Product work, not Jarvis:**
    - expenses, before any profit question can be answered;

@@ -50,6 +50,24 @@ test('planner 2.0: the rules pass every labelled request', () => {
   assert.deepEqual(failures, []);
 });
 
+test('planner 2.0: the fixes from the model scores keep their details', () => {
+  const one = (t) => parse(t, env).steps;
+  // a renewal keeps who, how long and how they paid; ", he paid cash" is not a second request
+  assert.deepEqual(one('give kabir another 3 months, he paid cash'), [{ action: 'memberships.renew', params: { member: { name: 'kabir' }, plan: { months: 3 }, method: 'cash', amount: null } }]);
+  assert.equal(one('add 2 more months for Rahul Sharma')[0].params.plan.months, 2);
+  assert.equal(one('give asha another quarter')[0].params.plan.months, 3);
+  // free days are an extension, which says "extend": no renewal is guessed
+  assert.notEqual(parse('give rahul 2 extra months free, gym was closed', env).steps?.[0]?.action, 'memberships.renew');
+  // a reminder to "the guys whose plans end tomorrow" finds them first
+  assert.deepEqual(one('ping the guys whose plans end tomorrow about renewing').map((s) => [s.action, s.params.day || s.params.members]), [['members.expiring', '2026-12-12'], ['messages.remind', { ref: true }]]);
+  // a coach's clients are members, not staff attendance
+  assert.notEqual(one("which trainer's clients haven't come in this week")[0].action, 'staff.attendance_today');
+  assert.equal(one('is any coach absent today')[0].action, 'staff.attendance_today');
+  // "contacted" leads are a stage; leads not contacted yet are due
+  assert.equal(one('show contacted leads')[0].action, 'leads.list');
+  assert.equal(one("show the leads we haven't contacted yet")[0].action, 'leads.due');
+});
+
 test('planner 2.0: follow-ups re-ask the last question with one thing changed', async () => {
   const cfg = { llmProvider: 'rules' };
   const context = { lastIntent: { action: 'finance.revenue', params: { range: { from: '2026-12-01', to: '2026-12-11', label: 'this month' } } } };

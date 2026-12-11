@@ -267,7 +267,7 @@ function recipientSteps(t, o, today) {
   if (/\b(who|that|which)\s+(owe|owes|have dues|has dues|are due|haven'?t paid|have not paid)\b|\bwith (dues|pending payments?|money due|outstanding)\b|\bdefaulters\b|\bpending payments?\b|\beveryone who owes\b/.test(t)) {
     return [{ action: 'payments.pending', params: {} }, { action: 'messages.remind', params: { members: { ref: true }, kind: kind || 'payment' } }];
   }
-  if (/\b(expir|expiring|ending|end|renewals? due|due for renewal|need to renew)\w*\b/.test(t) && /\b(everyone|all|members|people|those|whoever|anyone|who)\b/.test(t)) {
+  if (/\b(expir|expiring|ending|end|renewals? due|due for renewal|need to renew)\w*\b/.test(t) && /\b(everyone|everybody|all|members|clients|people|guys|folks|those|whoever|anyone|who|whose)\b/.test(t)) {
     const day = /\b(tomorrow|today|day after tomorrow|on \w+)\b/.test(t) ? parseDay(t, today) : null;
     const within = day ? null : parseWithin(t, today) ?? 7;
     return [{ action: 'members.expiring', params: day ? { day } : { within } }, { action: 'messages.remind', params: { members: { ref: true }, kind: kind || 'renewal' } }];
@@ -606,6 +606,32 @@ const RULES = [
     },
   },
   {
+    // "give kabir another 3 months, he paid cash", "add 2 more months for
+    // asha": another paid period, so a renewal (an extension is free days,
+    // and says "extend"). Before payments, which would take "paid cash".
+    test: new RegExp(`\\b(?:give|add|get)\\b.*\\b(?:another|more|(?:an )?extra)\\s+(?:${NUM}\\s+)?(?:months?|quarters?|years?)\\b`),
+    build: (t, o) => {
+      if (/^(who|which|how|what|show|list)\b/.test(t) || /\b(extend|free|compensat\w*|closed|shut)\b/.test(t)) return null;
+      let member = null;
+      let m = o.match(/\b(?:give|get)\s+/i);
+      if (m) member = memberAfter(o, m.index + m[0].length);
+      if (member?.name) member.name = member.name.replace(new RegExp(`\\s+(?:another|more|an?|extra|${NUM})\\b.*$`, 'i'), '').trim();
+      if (!member || member.name === '' || /^(another|more|an|extra|\d)/i.test(member.name || '')) {
+        m = o.match(/\b(?:months?|quarters?|years?)\s+(?:for|to)\s+/i);
+        member = m ? memberAfter(o, m.index + m[0].length) : null;
+      }
+      // "2 more months", "another 3 months", "another quarter"
+      const n = t.match(new RegExp(`\\b${NUM}\\s+(?:more|extra)\\s+(months?|quarters?|years?)\\b`)) || t.match(new RegExp(`\\b(?:another|more|extra)\\s+(?:${NUM}\\s+)?(months?|quarters?|years?)\\b`));
+      let plan = parsePlan(t, o);
+      if (n) {
+        const count = toInt(n[1]) || 1;
+        const unit = n[2];
+        plan = { ...(plan || {}), months: count * (unit.startsWith('quarter') ? 3 : unit.startsWith('year') ? 12 : 1) };
+      }
+      return { action: 'memberships.renew', params: { member: member || undefined, plan: plan || undefined, method: parseMethod(t), amount: parseAmount(t) } };
+    },
+  },
+  {
     test: /\b(assign|allot|allocate)\b|\b(put|move|shift)\b.*\b(with|under|to)\b.*\b(trainer|coach)\b|\btrainer for\b/,
     build: (t, o) => {
       let member = null; let trainer = null;
@@ -713,9 +739,13 @@ const RULES = [
   // Staff, enquiries, messages, alerts, lookups.
   { test: /\bcorrections?\b|\bcorrection requests?\b/, build: () => ({ action: 'staff.corrections', params: {} }) },
   {
-    test: /\b(staff|employees?|trainers?|coaches|team)\b.*\b(attendance|late|absent|check(?:ed)?[- ]?ins?|present|on leave|missing checkout|punch\w*|shifts?)\b|\b(attendance|late|absent|on leave)\b.*\b(staff|employees?|trainers?|coaches)\b|\bwho (?:is|was|came) late\b/,
-    build: (t, o, env) => ({ action: 'staff.attendance_today', params: { day: parseDay(t, env.today, { future: false }) || undefined } }),
+    test: /\b(staff|employees?|trainers?|coach(?:es)?|team)\b.*\b(attendance|late|absent|check(?:ed)?[- ]?ins?|present|on leave|missing checkout|punch\w*|shifts?|turn(?:ed)? up|show(?:ed|n)? up|come in|came in|come to work)\b|\b(attendance|late|absent|on leave)\b.*\b(staff|employees?|trainers?|coaches)\b|\bwho (?:is|was|came) late\b/,
+    // "which trainer's clients haven't come in" is about members, not staff.
+    build: (t, o, env) => (/\b(clients?|members?|trainees?)\b/.test(t) ? null : { action: 'staff.attendance_today', params: { day: parseDay(t, env.today, { future: false }) || undefined } }),
   },
+  // "show the leads we haven't called back yet": the follow-ups that are
+  // due, not every enquiry (and not the "contacted" stage).
+  { test: /\b(enquir\w*|inquir\w*|leads?|prospects?|walk-?ins?)\b.*\b(haven'?t|have not|hasn'?t|has not|not yet|never|nobody|no one|yet to)\b.*\b(call\w*|contact\w*|follow\w*|reach\w*|got back|get back|spoken|spoke|talked)\b/, build: () => ({ action: 'leads.due', params: {} }) },
   {
     test: /\b(open|lost|trial|contacted|converted|all)\s+(?:enquir\w*|inquir\w*|leads?)\b|\b(enquir\w*|inquir\w*|leads?)\b.*\b(on (?:a )?trial|lost|contacted|converted)\b|\b(list|show)\b.*\b(enquir\w*|inquir\w*|leads?)\b(?!.*\b(due|follow))/,
     build: (t) => ({ action: 'leads.list', params: { stage: /\blost\b/.test(t) ? 'LOST' : /\btrial\b/.test(t) ? 'TRIAL' : /\bcontacted\b/.test(t) ? 'CONTACTED' : /\b(converted|joined)\b/.test(t) ? 'CONVERTED' : /\bnew\b/.test(t) ? 'NEW' : /\ball\b/.test(t) ? 'ALL' : 'OPEN' } }),
@@ -742,7 +772,9 @@ const RULES = [
   { test: /\b(compare|comparison|vs\.?|versus|against|compared)\b.*\b(last|previous) month\b|\bthis month\b.*\b(vs\.?|versus|compared|against)\b|\bmonth on month\b|\bmom\b/, build: () => ({ action: 'finance.compare', params: {} }) },
   { test: /\b(revenue|income|collections?|sales|earnings)\s+(trend|history|graph|chart|over time|by month|month by month)\b|\b(last|past)\s+(6|six)\s+months\b.*\b(revenue|collect|income)\b/, build: () => ({ action: 'finance.trend', params: {} }) },
   {
-    test: /\b(finance|financial|monthly|accounts?|revenue|business|month'?s|money)\s+report\b|\breport\b.*\b(finance|money|month)\b/,
+    // "how did we do last month money wise" asks how the month went, which
+    // is the report (collected, refunds, dues, by plan), not one total.
+    test: /\b(finance|financial|monthly|accounts?|revenue|business|month'?s|money)\s+report\b|\breport\b.*\b(finance|money|month)\b|\bhow (?:did|do|are|were|was|is|have)\b.*\b(?:money[- ]?wise|financially|finance[- ]?wise|for money|on money)\b/,
     build: (t, o, env) => ({ action: 'finance.report', params: { range: parseRange(t, env.today) || undefined } }),
   },
   { test: /\b(churn|retention|renewal rate|attrition|drop[- ]?off)\b/, build: () => ({ action: 'insights.retention', params: {} }) },
@@ -897,7 +929,7 @@ export function parse(text, env) {
   let unknown = 0;
   for (const clause of splitClauses(o)) {
     let r = parseClause(clause, env);
-    if (r?.steps && r.steps.length === 1 && /\band\b|,/.test(clause) && !/^(members\.add|workflows\.|insights\.|lists\.)/.test(r.steps[0].action)) {
+    if (r?.steps && r.steps.length === 1 && /\band\b|,/.test(clause) && !/^(members\.add|memberships\.|workflows\.|insights\.|lists\.)/.test(r.steps[0].action)) {
       const topics = splitTopics(clause, env);
       if (topics && topics.length > 1) r = { steps: topics };
     }
