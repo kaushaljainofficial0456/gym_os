@@ -8,15 +8,22 @@
 // is re-validated against the registry and its slots, and ids it invents
 // are dropped (resolve.js looks every name up again).
 //
-// Providers: 'ollama' and the existing paid-gated ones go through
-// services/intelligence/aiProvider.js (the same zero-cost gate: anything
-// but Ollama needs ALLOW_PAID_AI=true and its key). 'openai_compat' is a
-// local OpenAI-style server (llama.cpp, LM Studio, vLLM, LocalAI); a
-// non-local base URL is treated as paid and needs ALLOW_PAID_AI=true too.
+// Providers: 'ollama' is called directly on its /api/chat with a JSON
+// schema (structured outputs), so the reply is shaped like a plan and the
+// action names are limited to the ones this person may use. The existing
+// paid-gated providers go through services/intelligence/aiProvider.js (the
+// same zero-cost gate: anything but Ollama needs ALLOW_PAID_AI=true and its
+// key). 'openai_compat' is a local OpenAI-style server (llama.cpp, LM
+// Studio, vLLM, LocalAI), asked for json_schema output first and plain JSON
+// if it does not support schemas; a non-local base URL is treated as paid
+// and needs ALLOW_PAID_AI=true too.
+//
+// The schema shapes the answer; it does not make it trustworthy. Every
+// plan is still validated below exactly as before.
 // ============================================================
 import { callProviderRaw, isProviderConfigured, parseJSON } from '../intelligence/aiProvider.js';
 import { getAction, catalogue } from './registry.js';
-import { parseRange, parseDay, parseMethod, toInt } from './parser.js';
+import { parse, parseRange, parseDay, parseMethod, toInt } from './parser.js';
 import { NAV_IDS } from './nav.js';
 
 const LOCAL_HOST = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|host\.docker\.internal|[\w-]+\.local)$/i;
@@ -55,8 +62,48 @@ const SLOT_HELP = {
   enum: 'one of the listed values',
 };
 
+// Worked examples, planned by the rule parser so their slot shapes are
+// exactly what validatePlan accepts. Only actions the person may use.
+const FEW_SHOT = [
+  'Renew Asha Verma for 3 months, paid by UPI',
+  'Who expires this week? Send them a renewal reminder',
+  'only the ones who owe money',
+  'Why has attendance fallen this month?',
+  "What's today's revenue and who hasn't visited in 2 weeks?",
+];
+function examples(ids, today) {
+  const out = [];
+  for (const text of FEW_SHOT) {
+    const r = parse(text, { today });
+    if (!r.steps?.length || !r.steps.every((x) => ids.has(x.action))) continue;
+    out.push(`Owner: ${text}\n${JSON.stringify({ steps: r.steps.map((x) => ({ action: x.action, params: Object.fromEntries(Object.entries(x.params || {}).filter(([, v]) => v != null).map(([k, v]) => [k, v?.label && v.from ? v.label : v])) })) })}`);
+  }
+  return out;
+}
+
+/** The JSON schema a plan must match: the person's own action ids only. */
+export function planSchema(portal, maxSteps = 6) {
+  return {
+    type: 'object',
+    properties: {
+      steps: {
+        type: 'array',
+        maxItems: maxSteps,
+        items: {
+          type: 'object',
+          properties: { action: { type: 'string', enum: catalogue(portal).map((a) => a.id) }, params: { type: 'object' } },
+          required: ['action', 'params'],
+        },
+      },
+    },
+    required: ['steps'],
+  };
+}
+
 export function systemPrompt(portal, hints, today) {
-  const actions = catalogue(portal).map((a) => {
+  const cat = catalogue(portal);
+  const shots = examples(new Set(cat.map((a) => a.id)), today);
+  const actions = cat.map((a) => {
     const slots = Object.entries(a.slots).map(([k, s]) => `${k}${s.required ? '*' : ''}: ${s.values ? `one of ${s.values.join('|')}` : SLOT_HELP[s.type] || s.type}`).join('; ');
     return `- ${a.id}: ${a.description}${slots ? ` Params: ${slots}` : ''}`;
   }).join('\n');
@@ -69,8 +116,12 @@ export function systemPrompt(portal, hints, today) {
     `Today is ${today}.`,
     hints.hasList ? `The last result was a list: "${hints.listLabel}" (${hints.listSize} members). "them"/"those" means that list: use {"ref":true}.` : 'There is no previous list.',
     hints.hasMember ? 'A single member was mentioned last; "him"/"her" means them: use {"ref":true}.' : '',
+    hints.lists?.length ? `Named lists from earlier in this conversation: ${hints.lists.join(', ')} (lists.filter and lists.show take one as "list").` : '',
+    hints.lastAction ? `The last question answered was ${hints.lastAction}; "what about ..." usually means the same action with one thing changed.` : '',
+    'Several requests in one sentence become several steps. "The ones who owe" / "those who have paid" about the list on screen is lists.filter, followed by the action on {"ref":true}.',
     'Actions:',
     actions,
+    shots.length ? `Examples:\n${shots.join('\n')}` : '',
   ].filter(Boolean).join('\n');
 }
 
@@ -124,32 +175,50 @@ export function validatePlan(raw, env, { maxSteps = 6 } = {}) {
   return steps;
 }
 
-async function callOpenAICompat(cfg, system, user) {
-  const base = cfg.llmBaseUrl.replace(/\/+$/, '');
-  const url = /\/v1$/.test(base) ? `${base}/chat/completions` : `${base}/v1/chat/completions`;
+async function postJSON(url, body, { timeoutMs, key } = {}) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), cfg.llmTimeoutMs);
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
-      method: 'POST',
-      signal: ctl.signal,
-      headers: { 'Content-Type': 'application/json', ...(cfg.llmKey ? { Authorization: `Bearer ${cfg.llmKey}` } : {}) },
-      body: JSON.stringify({ model: cfg.llmModel || 'local', temperature: 0, max_tokens: 600, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
+      method: 'POST', signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+      body: JSON.stringify(body),
     });
-    if (!res.ok) throw new Error(`model server answered ${res.status}`);
-    const body = await res.json();
-    return body?.choices?.[0]?.message?.content || '';
+    return { status: res.status, ok: res.ok, body: res.ok ? await res.json() : null };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function callOpenAICompat(cfg, system, user, schema) {
+  const base = cfg.llmBaseUrl.replace(/\/+$/, '');
+  const url = /\/v1$/.test(base) ? `${base}/chat/completions` : `${base}/v1/chat/completions`;
+  const req = (format) => postJSON(url, { model: cfg.llmModel || 'local', temperature: 0, max_tokens: 700, response_format: format, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }, { timeoutMs: cfg.llmTimeoutMs, key: cfg.llmKey });
+  let res = await req({ type: 'json_schema', json_schema: { name: 'jarvis_plan', schema, strict: false } });
+  // Older servers reject schemas: plain JSON mode still works.
+  if (res.status === 400 || res.status === 422) res = await req({ type: 'json_object' });
+  if (!res.ok) throw new Error(`model server answered ${res.status}`);
+  return res.body?.choices?.[0]?.message?.content || '';
+}
+
+async function callOllama(cfg, system, user, schema, env = process.env) {
+  const base = String(env.OLLAMA_BASE_URL || 'http://localhost:11434').replace(/\/+$/, '');
+  const res = await postJSON(`${base}/api/chat`, {
+    model: cfg.llmModel || env.OLLAMA_MODEL || 'qwen3:4b', stream: false, format: schema, think: false,
+    options: { temperature: 0 }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+  }, { timeoutMs: cfg.llmTimeoutMs });
+  if (!res.ok) throw new Error(`ollama answered ${res.status}`);
+  return res.body?.message?.content || '';
 }
 
 /** The model's plan, validated. Throws when the model is unreachable or useless. */
 export async function llmPlan(cfg, text, { portal, hints, env }) {
   const system = systemPrompt(portal, hints, env.today);
   const user = `Owner said: """${String(text).slice(0, cfg.maxTextChars)}"""`;
+  const schema = planSchema(portal, cfg.maxSteps);
   let content;
-  if (cfg.llmProvider === 'openai_compat') content = await callOpenAICompat(cfg, system, user);
+  if (cfg.llmProvider === 'openai_compat') content = await callOpenAICompat(cfg, system, user, schema);
+  else if (cfg.llmProvider === 'ollama') content = await callOllama(cfg, system, user, schema);
   else content = (await callProviderRaw(cfg.llmProvider, system, user, { json: true, timeoutMs: cfg.llmTimeoutMs, model: cfg.llmModel || undefined })).content;
   const parsed = parseJSON(content);
   if (!parsed || typeof parsed !== 'object') throw new Error('the model did not return JSON');
