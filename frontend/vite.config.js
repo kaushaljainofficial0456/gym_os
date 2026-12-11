@@ -10,7 +10,7 @@ import react from '@vitejs/plugin-react';
 // violations. Keep this string in sync with vercel.json's copy by hand;
 // there is no single source both configs can import from (one is JSON
 // consumed by Vercel's edge, the other is this JS config file).
-const PRODUCTION_CSP = "default-src 'self'; script-src 'self' https://checkout.razorpay.com https://accounts.google.com https://*.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.openfoodfacts.org https://*.openfoodfacts.net; font-src 'self'; connect-src 'self' https://*.razorpay.com https://accounts.google.com; frame-src https://*.razorpay.com https://accounts.google.com; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+const PRODUCTION_CSP = "default-src 'self'; script-src 'self' https://checkout.razorpay.com https://accounts.google.com https://*.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.openfoodfacts.org https://*.openfoodfacts.net; font-src 'self'; connect-src 'self' https://*.razorpay.com https://accounts.google.com; frame-src https://*.razorpay.com https://accounts.google.com; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 export default defineConfig({
   plugins: [react()],
