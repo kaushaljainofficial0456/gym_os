@@ -93,6 +93,8 @@ const AccessControl = lazy(() => import('./pages/trainer/AccessControl.jsx'));
 const MyAttendance = lazy(() => import('./pages/trainer/MyAttendance.jsx'));
 const Trainers = lazy(() => import('./pages/trainer/Trainers.jsx'));
 const Analytics = lazy(() => import('./pages/trainer/Analytics.jsx'));
+// Jarvis, the owner's assistant: one lazy entry; nobody else downloads it.
+const JarvisMode = lazy(() => import('./pages/jarvis/JarvisMode.jsx'));
 const HealthDevices = lazy(() => import('./pages/client/HealthDevices.jsx'));
 const BurnDetail = lazy(() => import('./pages/client/BurnDetail.jsx'));
 // Design-system showcase — same treatment it already had.
@@ -408,6 +410,7 @@ export default function App() {
         <Route path="trainers" element={<OwnerOnly ok={isOwner} ready={ready}>{page(Trainers)}</OwnerOnly>} />
         <Route path="analytics" element={<OwnerOnly ok={isOwner} ready={ready}>{page(Analytics)}</OwnerOnly>} />
         <Route path="business" element={<OwnerOnly ok={isOwner} ready={ready}>{page(Business)}</OwnerOnly>} />
+        <Route path="jarvis" element={<OwnerOnly ok={isOwner} ready={ready}>{page(JarvisMode)}</OwnerOnly>} />
         {/* Enterprise: SK OS billing THIS gym (packages/QR/upgrades) --
             distinct from Business above (this gym billing ITS OWN
             clients). Owner-only; TrainerLayout only shows the nav link

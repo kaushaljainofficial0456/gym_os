@@ -55,6 +55,10 @@ const ALERTS = { to: '/app/trainer/alerts', label: 'Needs attention', icon: 'bel
 const MESSAGES = { to: '/app/trainer/messages', label: 'Messages', icon: 'chat', tint: TINT.teal, badgeKey: 'messages' };
 const TOURNAMENTS = { to: '/app/trainer/tournaments', label: 'Tournaments', icon: 'trophy', tint: TINT.gold };
 const MORE = { to: '/app/trainer/more', label: 'More', icon: 'grid' };
+/** Jarvis, the owner's assistant: not one of the eight places but a way
+ *  to reach all of them, so it sits above the sidebar's list, in the phone
+ *  top bar, first on More, and behind Cmd/Ctrl+J. */
+export const JARVIS = { to: '/app/trainer/jarvis', label: 'Jarvis', icon: 'sparkle', tint: TINT.blue, keywords: 'jarvis assistant ai ask voice talk command help' };
 
 /* ── THE OWNER'S EIGHT PLACES ──
    `pages` are the screens a section holds, in tab order; the first is
@@ -170,7 +174,7 @@ export function workspaceTabs(isOwner) {
     HOME,
     { to: members.to, label: members.label, icon: members.icon, match: patternsOf(members) },
     { to: payments.to, label: payments.label, icon: payments.icon, match: patternsOf(payments) },
-    { ...MORE, match: [MORE.to, ...rest.flatMap(patternsOf)] },
+    { ...MORE, match: [MORE.to, JARVIS.to, ...rest.flatMap(patternsOf)] },
   ];
 }
 
@@ -180,7 +184,7 @@ export function workspaceTabs(isOwner) {
  * sit together under "Your gym".
  */
 export function everythingGroups() {
-  const groups = [];
+  const groups = [{ title: 'Assistant', items: [JARVIS] }];
   const single = [];
   for (const hub of OWNER_HUBS) {
     if (hub.pages.length > 1) groups.push({ title: hub.label, items: hub.pages });

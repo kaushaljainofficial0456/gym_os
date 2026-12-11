@@ -21,7 +21,7 @@ const STATUS = {
   skipped: { label: 'Skipped', tone: 'mute', icon: 'skip' },
   cancelled: { label: 'Cancelled', tone: 'mute', icon: 'close' },
   ask: { label: 'Question', tone: 'accent', icon: 'dot' },
-  confirm: { label: 'Needs confirmation', tone: 'accent', icon: 'dot' },
+  confirm: { label: 'Asked to confirm', tone: 'accent', icon: 'dot' },
 };
 
 const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -160,7 +160,7 @@ export function ResultCard({ item, moduleOf, onUndo, busy }) {
       <header className="jv-card-head">
         <span className="jv-chip" style={{ '--hue': hue }} aria-hidden="true"><Icon name={MODULE_ICON[mod] || 'sparkle'} size={15} strokeWidth={1.8} /></span>
         <span className="jv-card-title">{item.title || 'Jarvis'}</span>
-        {item.status === 'ok' && item.verified && <span className="jv-tag is-ok" title="Read back from the database after the change"><JIcon name="check" size={12} strokeWidth={2.4} /> Verified</span>}
+        {item.status === 'ok' && item.verified && item.risk && item.risk !== 'L1' && <span className="jv-tag is-ok" title="Read back from the database after the change"><JIcon name="check" size={12} strokeWidth={2.4} /> Verified</span>}
         {item.undone && <span className="jv-tag">Undone</span>}
         {st && <span className={`jv-tag is-${st.tone}`}>{st.label}</span>}
       </header>

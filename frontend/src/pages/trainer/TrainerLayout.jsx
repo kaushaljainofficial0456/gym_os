@@ -14,7 +14,7 @@ import { Avatar } from '../../components/UI.jsx';
 import BrandMark from '../../components/brand/BrandMark.jsx';
 import { useBrand } from '../../brand/BrandProvider.jsx';
 import GymLockup from '../../brand/GymLockup.jsx';
-import { workspaceSections, workspaceTabs, hubForPath } from '../../components/trainer/workspaceNav.js';
+import { workspaceSections, workspaceTabs, hubForPath, JARVIS } from '../../components/trainer/workspaceNav.js';
 import SectionTabs from '../../components/trainer/SectionTabs.jsx';
 import NewMenu from '../../components/trainer/NewMenu.jsx';
 import { GLIDE } from '../../components/trainer/wsMotion.jsx';
@@ -110,6 +110,21 @@ export default function TrainerLayout() {
   }, [reloadUnread]);
   useEffect(() => { reloadUnread({ silent: true }); }, [loc.pathname, reloadUnread]);
 
+  /* Cmd/Ctrl+J opens Jarvis from anywhere in the owner workspace (and
+     focuses its box when already there). Owners only: Jarvis is theirs. */
+  useEffect(() => {
+    if (!isOwner) return undefined;
+    const onKey = (e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'j') return;
+      e.preventDefault();
+      if (loc.pathname.startsWith(JARVIS.to)) window.dispatchEvent(new Event('jarvis:focus'));
+      else nav(JARVIS.to, { state: { jarvisFocus: true } });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOwner, loc.pathname, nav]);
+  const onJarvis = loc.pathname.startsWith(JARVIS.to);
+
   const sections = workspaceSections(isOwner);
   const roleLabel = user?.role === 'GYM_OWNER' ? 'Gym owner' : user?.role === 'TRAINER' ? 'Trainer' : 'Admin';
 
@@ -164,6 +179,14 @@ export default function TrainerLayout() {
           )}
         </button>
 
+        {isOwner && (
+          <Link to={JARVIS.to} className={`ws-jarvis${onJarvis ? ' is-active' : ''}`} aria-current={onJarvis ? 'page' : undefined}
+            aria-keyshortcuts="Control+J Meta+J">
+            <Icon name="sparkle" size={18} strokeWidth={1.8} />
+            <span className="flex-1 truncate">Ask Jarvis</span>
+            <kbd className="ws-jarvis-kbd" aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘J' : 'Ctrl J'}</kbd>
+          </Link>
+        )}
         {isOwner ? <OwnerNav pathname={loc.pathname} badges={badges} /> : (
         <nav className="ws-nav" data-tour="trainer-hamburger" aria-label="Main">
           {sections.map((sec, i) => (
@@ -223,6 +246,11 @@ export default function TrainerLayout() {
         <div className="ml-auto shrink-0 flex items-center gap-2">
           {/* An owner's phone tab bar is Home, Members, Payments and More,
               so Messages -- and its unread count -- lives up here. */}
+          {isOwner && (
+            <Link to={JARVIS.to} className="ws-top-btn" aria-label="Ask Jarvis" aria-current={onJarvis ? 'page' : undefined}>
+              <Icon name="sparkle" size={19} strokeWidth={1.8} />
+            </Link>
+          )}
           {isOwner && (
             <Link to="/app/trainer/messages" className="ws-top-btn"
               aria-label={badges.messages > 0 ? `Messages, ${badges.messages} unread` : 'Messages'}>
