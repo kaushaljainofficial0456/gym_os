@@ -4,7 +4,45 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
-Latest run, after the trained tier and the hearing work:
+### Latest: smarter reading, talk, and a voice that flows
+
+| Suite | Result |
+|---|---|
+| Backend, full (`cd backend && npm test`) | 2,230 passed, 0 failed, 14 skipped (2,244) |
+| `jarvis.test.js` + `jarvis2.test.js` | 74/74 |
+| Planner eval, labelled core | rules + trained tier 95/95 |
+| Batches 1–5 (all now tuned on, so **not** an honest score) | 186/186 |
+| **Batch 6, sealed, scored once as the honest number** | **40/45 (88.9%)**, up from 35/45 before this pass; without near-copies of training text 30/35, up from 27/37 |
+| Batch 5, before fixing anything from it | 25/43; after: 43/43 |
+| Frontend unit (`npx vitest run`) | 309/309 (two Google-button tests timed out while the backend suite ran on the same machine; that file alone passes 4/4) |
+| Build + bundle budgets | all met; initial JS 92.7/95 kB, initial CSS 20.8/21 kB |
+| `frontend/e2e/jarvis.spec.js` (desktop, Chrome) | 12/12 (2.5 min) |
+
+What changed in reading:
+- **Long requests are read part by part.** A part nobody understood is said back instead of dropped. Example: "show today's revenue and tell me a joke" shows the revenue and says the rest wasn't understood.
+- **Typos and mishearings are fixed, and the fix is said back:**
+  - "pendng paymnts", "chek in amit" and "frezze neha";
+  - "chicken priya" → check in Priya; "spending payments" → pending payments.
+  - Names are never "corrected": tested on "rahul sharma", "kamal" and "kabir".
+- **Hindi amounts and payment sentences:** "do hazaar", "dedh hazaar", "saadhe teen hazaar"; "rahul ne do hazaar cash diye" records ₹2,000 cash from Rahul.
+- **Devanagari**, spelt the way owners type it: "आज कितने लोग आए" → today's attendance.
+
+Talk (tested in `jarvis2.test.js`, and by typing on the local test gym):
+- Small talk works, aware of the time and the owner's name.
+- Gym advice comes with an offer, and "yes" runs it. Example: "how do I get more members?" → advice, then "yes" → open enquiries.
+- General questions go to the local model, labelled as not from the gym's data. The model is sent only the owner's words.
+
+Voice, measured:
+- **Streaming premium voice, in the browser pane.** A fake voice service sent a 1.3 MB MP3 in 16 KB pieces, 120 ms apart (about 10 s for the whole file). Playback started **0.27 s** in; before, Jarvis waited for the whole clip. On the server side, a test checks the first piece arrives in under 300 ms while the clip takes over 550 ms.
+- **Spoken text.** One utterance per reply where the voice allows it; it was one per sentence before. Recorded in the pane: "who expires this week" → one utterance, "2 memberships end in the next 7 days: Ritika Jain and Kavya Menon."
+- **The local model.**
+  - Planning: the first call after loading takes 5.4 s, then about 0.7 s, on the RTX 4050. Jarvis now loads it when it opens (`/jarvis/warm` → 202, seen in the pane).
+  - Talk: `qwen3:4b` is a reasoning model. Even with thinking off it reasons first, taking 2–25 s per answer, and two of six test questions got no answer within the limit. A non-thinking chat model is the fix (JARVIS_SETUP.md §2b). It was not downloaded without asking.
+- **Not verified here:** how it actually sounds.
+  - The pane has no speakers I can hear, and only Windows' old voices; the ElevenLabs key isn't set on the test API.
+  - The "one moment" cue and the faster turn-taking are covered by unit tests with a fake recogniser and speaker, not by a person talking.
+
+### Earlier: after the trained tier and the hearing work
 
 | Suite | Result |
 |---|---|

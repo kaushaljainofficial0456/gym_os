@@ -75,6 +75,27 @@ Built:
 
 Owner action: add an ElevenLabs key to the backend for the premium voice (JARVIS_SETUP.md §2a). Without it, the browser's best voice is used.
 
+## Smarter, talks, and sounds less robotic (2026-12-12)
+
+- **Reading:** part-by-part reading of long requests, typo and mishearing correction, Hindi amounts and payment sentences, and Devanagari. Sealed batch 6: 35/45 → 40/45.
+- **Talk (`talk.js`):**
+  - built-in small talk;
+  - gym-business advice with an offer that "yes" runs;
+  - general questions answered by the local model, which gets only the owner's words and whose answers can never run anything.
+- **Voice:**
+  - the premium voice streams;
+  - replies are written for the ear;
+  - fewer, longer browser utterances;
+  - faster turn-taking in Jarvis mode;
+  - "one moment" when slow;
+  - the model is warmed when Jarvis opens;
+  - a hint when the browser only has robotic voices.
+
+### Remaining (exact)
+1. **Owner decision: download a non-thinking chat model** (`qwen3:4b-instruct-2507-q4_K_M`, 2.5 GB) and set `JARVIS_TALK_MODEL` to it. Until then conversation uses `qwen3:4b`, which is slow (2–25 s) and sometimes gives no answer.
+2. **Owner: add the ElevenLabs key** (JARVIS_SETUP.md §2a), or use Microsoft Edge, for a natural voice. The desktop app's browser pane only has Windows' robotic voices.
+3. Hear it with a person talking: the "one moment" cue, the 0.45 s turn-taking, and the streamed premium voice with a real key.
+
 ## Jarvis 2.0 (this pass)
 
 All thirteen phases of the 2.0 brief are built (JARVIS_2_ROADMAP.md has the table, JARVIS_2_ARCHITECTURE.md the design):

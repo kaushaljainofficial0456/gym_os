@@ -48,6 +48,7 @@ Everything else is optional.
 | `JARVIS_LLM_MODE` | `fallback` | `fallback` asks the model only when the rules don't understand a request. `primary` asks the model first, and the rules still catch anything it fails on. |
 | `JARVIS_LLM_BASE_URL`, `JARVIS_LLM_MODEL`, `JARVIS_LLM_KEY`, `JARVIS_LLM_TIMEOUT_MS` | — / — / — / 8000 | `JARVIS_LLM_MODEL` names the model for any provider. `JARVIS_LLM_BASE_URL` and `JARVIS_LLM_KEY` are for `openai_compat`; a non-local base URL counts as paid and needs `ALLOW_PAID_AI=true`. |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | `http://localhost:11434` / — | Where Ollama runs. With `JARVIS_LLM_PROVIDER=ollama`, Jarvis calls its `/api/chat` with a JSON schema of the owner's allowed actions. The model is `JARVIS_LLM_MODEL`, else `OLLAMA_MODEL`, else `qwen3:4b`. |
+| `JARVIS_TALK_MODEL` | — (the planning model) | The model Jarvis talks with ("what is creatine", "why do members quit"). A reasoning model such as `qwen3:4b` reasons before every answer: 5–25 s and sometimes no answer. A non-thinking chat model such as `qwen3:4b-instruct-2507-q4_K_M` (2.5 GB in Ollama) answers in about a second on a laptop GPU. With no model at all, Jarvis still does small talk and gym-business advice from its own text. |
 | `JARVIS_DAILY_MESSAGE_CAP` | 300 | Most reminders Jarvis sends for one gym in one gym-day, across all requests (10–5000). |
 | `JARVIS_STT_URL`, `JARVIS_STT_KEY`, `JARVIS_STT_MODEL` | off / — / `whisper-1` | Optional server speech-to-text: an OpenAI-compatible `/audio/transcriptions` endpoint, such as whisper.cpp server or Speaches. Off means the browser does it. |
 | `JARVIS_TTS_URL`, `JARVIS_TTS_KEY`, `JARVIS_TTS_MODEL`, `JARVIS_TTS_VOICE` | off / — / `kokoro` / `af_heart` | Optional server voice: an OpenAI-compatible `/audio/speech` endpoint, such as Kokoro-FastAPI. Use stock voices only, never cloned ones. |
@@ -60,6 +61,31 @@ Everything else is optional.
 | `JARVIS_UNDO_WINDOW_MIN` | 15 | How long Undo stays available. |
 
 The server's speech services are called only from the backend, and their keys never reach the browser or the model. A hosted OpenAI speech URL is refused unless `ALLOW_PAID_AI=true`.
+
+## 2b. Making Jarvis sound and talk like a person
+
+What decides how natural Jarvis sounds, from most to least important:
+
+1. **The voice.**
+   - The browser's built-in voices vary a lot:
+     - **Microsoft Edge** has Microsoft's "Natural" neural voices, free and close to human.
+     - **Chrome** has Google's voices, which are decent.
+     - The desktop app's browser pane, and Chrome on some PCs, have only Windows' old voices (David, Zira, Ravi, Heera), and those are robotic.
+   - Jarvis picks the best voice the browser has. When all it has are robotic ones, Voice settings says so.
+   - For the most lifelike voice, add the premium voice (§2a), or a local Kokoro server through `JARVIS_TTS_URL`.
+2. **Waiting.** Five things cut it:
+   - The premium voice now streams, so playback starts on the first chunk, about 0.3 s in, instead of after the whole clip.
+   - In Jarvis mode, a finished-sounding sentence is acted on 0.45 s after the owner stops. One that is plainly unfinished ("renew Rahul for…") gets more time.
+   - The local model is loaded when Jarvis opens.
+   - A slow answer gets a short "One moment." instead of silence.
+   - For conversation, use a non-thinking model (`JARVIS_TALK_MODEL` above).
+3. **What it says.** Spoken replies are written for the ear, separately from the screen:
+   - dates as "December 14th";
+   - no brackets or symbols;
+   - phone numbers digit by digit;
+   - long answers cut to a few sentences, ending "The rest is on your screen".
+
+   The browser voice says each reply in as few pieces as it allows, because every break is an audible pause.
 
 ## 2a. The premium voice (ElevenLabs)
 

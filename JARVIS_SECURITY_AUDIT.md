@@ -192,6 +192,26 @@ The documented weakness was real, and it was wider than described.
   - The words sent to the browser's speech service for contextual biasing are a fixed list of gym words. Member names are never sent.
   - The echo-cancelled microphone track exists only while Jarvis mode is on and the page is visible. It is released on sleep, fault, turn-off and when the tab is hidden.
 
+### 20. Talk, typo correction and the streaming voice — OK
+- **Small talk and advice are built in.** Their words are fixed text in `talk.js`. An advice answer may end with an offer ("Want to see who owes money?").
+  - A "yes" within three minutes runs the offered request.
+  - That request is a fixed one written in `talk.js`, and every offer is a look-up (tested: each offer plans to an L1 action).
+  - It runs through the normal planner and executor, with the owner's permissions and token, like anything typed.
+  - An offer is used once and is dropped by any other message.
+- **The model's conversation answers can do nothing.**
+  - It gets only the owner's own words: this sentence and at most the last three conversational lines, within ten minutes.
+  - It never gets member data, tool results, ids or keys (tested: a member in the gym never appears in what the model is sent).
+  - Its answer is shown and spoken, never planned or run. It never carries an offer, so "yes" after it runs nothing (tested).
+  - Its reasoning is dropped, and markup is stripped.
+  - The card says it is a general answer that cannot see the gym's data and may be wrong.
+  - The model is the same opt-in local model. Anything billed still needs `ALLOW_PAID_AI=true`.
+- **Warming the model.** `POST /jarvis/warm` is owner-only and rate-limited (4 a minute). It only loads the configured local model (an empty prompt), and nothing billed is ever warmed.
+- **Typo and mishearing correction** changes how a sentence is read, never what is allowed.
+  - Words are corrected only towards a fixed list of gym words.
+  - A member's name in the plan is restored to what the owner said.
+  - Any correction that was used is said back ("I took that as …"), and a guessed change still confirms.
+- **Streaming voice.** Audio from ElevenLabs or the gym's own voice server is piped through as it arrives. The key stays on the server as before, and the daily character cap is charged as before. If the browser goes away, the upstream request is stopped, so no credits are spent on audio nobody hears.
+
 ### 18. Followups overview writes on read — Open
 - `GET /followups/overview` has side effects. Jarvis does not call it; it reads `/followups/rules` instead.
 - Fixing the route is outside Jarvis's scope and is listed for the AI Communication owners.
