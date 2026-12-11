@@ -50,6 +50,14 @@ test('planner 2.0: the rules pass every labelled request', () => {
   assert.deepEqual(failures, []);
 });
 
+test('staff attendance: a trainer with no shift set is never called absent, and no raw status shows', () => {
+  const a = allActions().find((x) => x.id === 'staff.attendance_today');
+  const out = a.summarize({ today: '2026-12-11' }, {}, { date: '2026-12-11', summary: { present: 0 }, roster: [{ name: 'Arjun Mehta', status: 'NO_RECORD' }] });
+  assert.match(out.text, /^Today, of 1 trainer: 0 in, 1 with no check-in and no shift set\. Without a shift I can't call a missing check-in absent\.$/);
+  assert.equal(out.display.items[0].sub, 'no check-in · no shift set');
+  assert.doesNotMatch(JSON.stringify(out), /no_record/i);
+});
+
 test('planner 2.0: the fixes from the model scores keep their details', () => {
   const one = (t) => parse(t, env).steps;
   // a renewal keeps who, how long and how they paid; ", he paid cash" is not a second request

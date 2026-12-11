@@ -10,6 +10,8 @@ import { get, send } from './_util.js';
 const STATUS_WORD = {
   PRESENT: 'in', LATE: 'late', ABSENT: 'absent', LEAVE: 'on leave', OFF_DAY: 'off today', MISSING_CHECKOUT: 'missing checkout',
   NOT_CHECKED_IN: 'not checked in yet', PENDING: 'not checked in yet',
+  // No shift set: nobody expected them, so no check-in is not "absent".
+  NO_RECORD: 'no check-in · no shift set', SCHEDULED: 'scheduled',
 };
 const hhmm = (iso) => (iso ? String(iso).slice(11, 16) : null);
 
@@ -36,9 +38,10 @@ export default [
       const roster = r.roster || [];
       const flagged = roster.filter((x) => ['LATE', 'ABSENT', 'MISSING_CHECKOUT', 'NOT_CHECKED_IN', 'PENDING'].includes(x.status) || x.correctionStatus === 'PENDING');
       const day = r.date === ctx.today ? 'Today' : dayText(r.date, ctx.today);
-      const parts = [`${s.present || 0} in`, s.late ? `${s.late} late` : null, s.absent ? `${s.absent} absent` : null, s.notCheckedIn ? `${s.notCheckedIn} not checked in yet` : null, s.missingCheckout ? `${s.missingCheckout} missing a checkout` : null, s.leave ? `${s.leave} on leave` : null].filter(Boolean);
+      const noShift = roster.filter((x) => x.status === 'NO_RECORD').length;
+      const parts = [`${s.present || 0} in`, s.late ? `${s.late} late` : null, s.absent ? `${s.absent} absent` : null, s.notCheckedIn ? `${s.notCheckedIn} not checked in yet` : null, s.missingCheckout ? `${s.missingCheckout} missing a checkout` : null, s.leave ? `${s.leave} on leave` : null, noShift ? `${noShift} with no check-in and no shift set` : null].filter(Boolean);
       return {
-        text: roster.length ? `${day}: ${parts.join(', ')} of ${plural(roster.length, 'trainer')}.${s.pendingCorrections ? ` ${plural(s.pendingCorrections, 'correction')} ${s.pendingCorrections === 1 ? 'is' : 'are'} waiting for you.` : ''}` : 'This gym has no trainers on the roster yet.',
+        text: roster.length ? `${day}, of ${plural(roster.length, 'trainer')}: ${parts.join(', ')}.${noShift ? ` Without a shift I can't call a missing check-in absent.` : ''}${s.pendingCorrections ? ` ${plural(s.pendingCorrections, 'correction')} ${s.pendingCorrections === 1 ? 'is' : 'are'} waiting for you.` : ''}` : 'This gym has no trainers on the roster yet.',
         display: {
           type: 'list', label: `Staff attendance · ${day}`,
           items: (flagged.length ? flagged : roster).map((x) => ({ title: x.name, sub: [STATUS_WORD[x.status] || String(x.status || '').toLowerCase(), x.checkIn ? `in ${hhmm(x.checkIn)}` : null, x.lateMinutes ? `${x.lateMinutes} min late` : null, x.correctionStatus === 'PENDING' ? 'correction pending' : null].filter(Boolean).join(' · ') })),
