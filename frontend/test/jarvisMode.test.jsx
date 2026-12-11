@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const chats = [];
 let nextReply = null;
+let chatDelay = 0;
 vi.mock('../src/api.js', () => ({
   getStoredUser: () => ({ id: 'owner-1' }),
   api: vi.fn(async (path, opts = {}) => {
@@ -21,6 +22,7 @@ vi.mock('../src/api.js', () => ({
     if (path === '/jarvis/chat') {
       const body = JSON.parse(opts.body);
       chats.push(body);
+      if (chatDelay) await new Promise((r) => setTimeout(r, chatDelay));
       const reply = nextReply || { text: `Done: ${body.text}`, speak: `Done: ${body.text}`, items: [{ status: 'ok', actionId: 'payments.pending', title: 'Pending payments' }], ask: null, pending: null };
       nextReply = null;
       return { conversationId: 'c1', reply };
@@ -60,6 +62,7 @@ let wake;
 beforeEach(async () => {
   vi.useFakeTimers();
   chats.length = 0;
+  chatDelay = 0;
   FakeSR.all = [];
   synth.auto = true;
   synth.queue = [];
@@ -197,5 +200,42 @@ describe('Jarvis mode', () => {
     live().onerror({ error: 'not-allowed' });
     expect(wake.wakeStore.get().on).toBe(false);
     expect(wake.wakeStore.get().error).toMatch(/microphone is blocked/i);
+  });
+
+  it('answers soon after a finished-sounding request, and waits when the owner is plainly mid-sentence', async () => {
+    expect(wake.soundsUnfinished('renew rahul for')).toBe(true);
+    expect(wake.soundsUnfinished('remind priya and')).toBe(true);
+    expect(wake.soundsUnfinished('show pending payments')).toBe(false);
+    await wake.turnOn({ welcome: false });
+    await settle(100);
+    live().hear('jarvis show pending payments');
+    await settle(600);
+    expect(chats.map((c) => c.text)).toEqual(['show pending payments']);
+    await settle(1000);
+    live().hear('jarvis renew rahul for');
+    await settle(700);
+    expect(chats.length).toBe(1);
+    live().hear('3 months');
+    await settle(700);
+    expect(chats.at(-1).text).toBe('renew rahul for 3 months');
+  });
+
+  it('says "one moment" when an answer is slow, and lets it finish before the answer', async () => {
+    await wake.turnOn({ welcome: false });
+    await settle(100);
+    chatDelay = 4000;
+    synth.auto = false;
+    live().hear('jarvis how do i get more members');
+    await settle(600);
+    expect(chats.length).toBe(1);
+    await settle(1600);
+    const said = synth.queue.map((u) => u.text);
+    expect(said.join(' ')).toMatch(/^(One moment|Let me check|Just a second|On it|Give me a second)\.$/);
+    // the filler finishes, then the answer
+    synth.queue.splice(0).forEach((u) => u.onend?.());
+    synth.auto = true;
+    await settle(3000);
+    expect(synth.queue.length).toBe(0);
+    expect(wake.wakeStore.get().lastReply?.reply?.text).toMatch(/^Done: how do i get more members/);
   });
 });

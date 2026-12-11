@@ -154,7 +154,14 @@ test('errors: an inner 401 is never passed on as 401 (that would sign the owner 
   const e = ActionError.fromRoute({ status: 401, body: { error: 'Not authenticated' } });
   assert.equal(e.status, 403);
   assert.equal(ActionError.fromRoute({ status: 500, body: {} }).status, 500);
-  assert.equal(toSpeech('Collected ₹12,500 · 3 payments'), 'Collected 12500 rupees , 3 payments');
+  assert.equal(toSpeech('Collected ₹12,500 · 3 payments'), 'Collected 12500 rupees, 3 payments');
+  // written for the ear
+  assert.equal(toSpeech('Rahul Sharma (Monthly · ends 14 Dec) and Priya (Quarterly) expire this week.'), 'Rahul Sharma and Priya expire this week.');
+  assert.equal(toSpeech('Kabir is renewed until 2027-01-11.'), 'Kabir is renewed until January 11th.');
+  assert.equal(toSpeech('Due Dec 3 -- call 98765 43210.'), 'Due December 3rd, call 9 8 7 6 5, 4 3 2 1 0.');
+  assert.equal(toSpeech('Up 12% vs last month.'), 'Up 12 percent versus last month.');
+  const long = toSpeech('One two three four five. '.repeat(30), { max: 120 });
+  assert.ok(long.length < 220 && long.endsWith('The rest is on your screen.'), long);
 });
 
 /* ─────────────── access ─────────────── */

@@ -8,8 +8,11 @@
  * Voices, best first:
  *  1. The server's voice (/api/jarvis/tts), when the operator set one up:
  *     ElevenLabs with a stock voice, or their own OpenAI-compatible server.
- *     The reply is sent in two parts -- the first sentence alone, then the
- *     rest -- so Jarvis starts talking while the rest is still being made.
+ *     The audio streams: playback starts on the first chunk, a few hundred
+ *     ms in, and the whole reply is one take, so it flows like speech
+ *     rather than sentence-by-sentence. Where a browser can't play a
+ *     stream, the reply goes in two parts -- the first sentence alone, then
+ *     the rest -- so Jarvis still starts talking early.
  *  2. The most natural voice this browser has: Edge's "Natural" voices and
  *     Chrome's Google voices first, then any British or other English
  *     voice. Windows' old desktop voices (the robotic ones) come last.
@@ -152,14 +155,82 @@ function meter(el) {
   } catch { /* no meter: the sound still plays */ }
 }
 
-async function fetchClip(text) {
+function ttsRequest(text, signal) {
   const body = { text, speed: snap.rate };
   if (snap.serverVoice) body.voice = snap.serverVoice;
-  const res = await fetch('/api/jarvis/tts', {
-    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  });
-  if (!res.ok) { const e = new Error('tts'); e.status = res.status; throw e; }
-  return res.blob();
+  return fetch('/api/jarvis/tts', {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+  }).then((res) => { if (!res.ok) { const e = new Error('tts'); e.status = res.status; throw e; } return res; });
+}
+
+async function fetchClip(text) {
+  return (await ttsRequest(text)).blob();
+}
+
+/** Can this browser play audio while it is still downloading? */
+export function canStreamAudio() {
+  try { return typeof window !== 'undefined' && !!window.MediaSource && window.MediaSource.isTypeSupported('audio/mpeg'); } catch { return false; }
+}
+
+/**
+ * The whole reply in one take, played as it arrives: the first sound in a
+ * few hundred ms, and natural flow across sentences. Resolves when it has
+ * been said; rejects (before any sound) if the server voice failed.
+ */
+function streamSay(text, my) {
+  const ctl = new AbortController();
+  return ttsRequest(text, ctl.signal).then((res) => new Promise((resolve, reject) => {
+    if (my !== token) { ctl.abort(); resolve(); return; }
+    if (!res.body?.getReader) { res.blob().then((b) => playClip(b, my)).then(resolve, reject); return; }
+    const ms = new window.MediaSource();
+    const url = URL.createObjectURL(ms);
+    const el = new Audio();
+    audio = el;
+    let started = false;
+    let settled = false;
+    const finish = (ok, err) => {
+      if (settled) return;
+      settled = true;
+      stopMeter();
+      ctl.abort();
+      URL.revokeObjectURL(url);
+      if (audio === el) audio = null;
+      if (ok || started) resolve(); else reject(err || new Error('play'));
+    };
+    el.onended = () => finish(true);
+    el.onerror = () => finish(false);
+    el.onpause = () => { if (my !== token) finish(true); };
+    ms.addEventListener('sourceopen', async () => {
+      let sb;
+      try { sb = ms.addSourceBuffer('audio/mpeg'); } catch (e) { finish(false, e); return; }
+      const reader = res.body.getReader();
+      const append = (chunk) => new Promise((ok, bad) => {
+        sb.addEventListener('updateend', ok, { once: true });
+        sb.addEventListener('error', bad, { once: true });
+        sb.appendBuffer(chunk);
+      });
+      try {
+        for (;;) {
+          if (my !== token) { finish(true); return; }
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value?.byteLength) continue;
+          await append(value);
+          if (!started) {
+            started = true;
+            meter(el);
+            el.play().catch((e) => finish(false, e));
+          }
+        }
+        if (ms.readyState === 'open') ms.endOfStream();
+        if (!started) finish(false);
+      } catch (e) {
+        if (ms.readyState === 'open') { try { ms.endOfStream(); } catch { /* */ } }
+        if (!started) finish(false, e);
+      }
+    }, { once: true });
+    el.src = url;
+  }));
 }
 
 function playClip(blob, my) {
@@ -182,20 +253,39 @@ function playClip(blob, my) {
   });
 }
 
+/**
+ * A reply in as few utterances as possible: every break between two is a
+ * pause the listener hears, and sentence-by-sentence sounds robotic.
+ * Chrome's online Google voices stop after ~15 seconds, so for those a
+ * piece stays under ~180 characters; other voices take ~420.
+ */
+export function browserChunks(text, limit = 420) {
+  const sentences = String(text || '').replace(/\s+/g, ' ').trim().match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g)?.map((x) => x.trim()).filter(Boolean) || [];
+  const out = [];
+  for (const x of sentences) {
+    const last = out[out.length - 1];
+    if (last && (last.length + 1 + x.length) <= limit) out[out.length - 1] = `${last} ${x}`;
+    else if (x.length > limit) out.push(...(x.match(new RegExp(`.{1,${limit}}(?:[,;:]\\s|\\s|$)`, 'g')) || [x]).map((y) => y.trim()).filter(Boolean));
+    else out.push(x);
+  }
+  return out;
+}
+
 function speakBrowser(parts, my) {
   return new Promise((resolve) => {
     if (!synth || !parts.length) { resolve(); return; }
     const all = synth.getVoices();
     const voice = all.find((v) => v.voiceURI === snap.voiceURI) || rankVoices(all)[0];
-    // Short utterances: Chrome cuts a long one off after ~15 seconds.
-    const bits = parts.join(' ').match(/[^.!?\n]+[.!?]*/g)?.map((x) => x.trim()).filter(Boolean) || parts;
+    const online = /^Google/i.test(voice?.name || '') || voice?.localService === false;
+    const bits = browserChunks(parts.join(' '), online ? 180 : 420);
+    if (!bits.length) { resolve(); return; }
     let pulse = 0;
     bits.forEach((part, i) => {
       const u = new SpeechSynthesisUtterance(part);
       u.lang = voice?.lang || 'en-GB';
       if (voice) u.voice = voice;
       u.rate = snap.rate;
-      u.pitch = 0.98;
+      u.pitch = 1;
       u.onboundary = () => { if (my === token) { pulse = pulse > 0.5 ? 0.35 : 0.75; emitLevel(pulse); } };
       if (i === bits.length - 1) {
         u.onend = () => { emitLevel(0); resolve(); };
@@ -210,7 +300,10 @@ function speakBrowser(parts, my) {
  * Say something. Resolves when it has been said (or stopped). A newer
  * speak() or stopSpeaking() ends this one.
  */
-export async function speak(text, { force = false } = {}) {
+export async function speak(text, { force = false, filler = false } = {}) {
+  // A "one moment" already playing finishes first: cutting it mid-word
+  // sounds like a glitch. It's short, and never held for long.
+  if (!filler && holding) await Promise.race([holding, new Promise((r) => setTimeout(r, 1500))]);
   stopSpeaking();
   const my = token;
   const parts = speechParts(text);
@@ -218,7 +311,16 @@ export async function speak(text, { force = false } = {}) {
   set({ speaking: true, text: parts.join(' ') });
   try {
     let i = 0;
-    if (snap.engine !== 'browser' && Date.now() > serverDownUntil) {
+    if (snap.engine !== 'browser' && Date.now() > serverDownUntil && canStreamAudio()) {
+      try {
+        set({ using: snap.engine });
+        await streamSay(parts.join(' '), my);
+        return;
+      } catch (e) {
+        if (my !== token) return;
+        if (!e.status || e.status >= 500 || e.status === 429 || e.status === 501) serverDownUntil = Date.now() + 3 * 60_000;
+      }
+    } else if (snap.engine !== 'browser' && Date.now() > serverDownUntil) {
       try {
         let next = fetchClip(parts[0]);
         for (; i < parts.length; i += 1) {
@@ -241,6 +343,26 @@ export async function speak(text, { force = false } = {}) {
   } finally {
     if (my === token) set({ speaking: false });
   }
+}
+
+/* ── "One moment": when an answer is slow, say so instead of going silent ── */
+const FILLERS = ['One moment.', 'Let me check.', 'Just a second.', 'On it.', 'Give me a second.'];
+let holding = null;
+let lastFiller = -1;
+/**
+ * Call when a spoken request goes to the server. If no answer has come
+ * after `delay` ms, Jarvis says a short "One moment." Returns a function to
+ * call when the answer is in (it cancels the cue if it hasn't started).
+ */
+export function holdOn(delay = 1400) {
+  const t = setTimeout(() => {
+    if (snap.speaking || snap.muted) return;
+    lastFiller = (lastFiller + 1 + Math.floor(Math.random() * (FILLERS.length - 1))) % FILLERS.length;
+    const p = speak(FILLERS[lastFiller], { filler: true });
+    holding = p;
+    p.finally(() => { if (holding === p) holding = null; });
+  }, delay);
+  return () => clearTimeout(t);
 }
 
 export function stopSpeaking() {

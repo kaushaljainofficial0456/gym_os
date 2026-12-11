@@ -23,7 +23,7 @@
 import { getAction, permitted, needsConfirm, riskFor } from './registry.js';
 import { ActionError } from './errors.js';
 import * as store from './store.js';
-import { toSpeech, plural } from './text.js';
+import { toSpeech, plural, SPOKEN_MAX } from './text.js';
 import { navPage, cleanNavParams } from './nav.js';
 
 const RANK = { L1: 1, L2: 2, L3: 3 };
@@ -451,7 +451,7 @@ export function compose(out, { extra = [], brainNote } = {}) {
   const navigate = out.items.map((x) => x.navigate).find((n) => n?.now) || null;
   return {
     text,
-    speak: toSpeech([...extra, ...speakParts].join(' ')).slice(0, 900),
+    speak: toSpeech([...extra, ...speakParts].join(' '), { max: SPOKEN_MAX }),
     items: out.items,
     ask: out.ask || null,
     pending: out.pending || null,

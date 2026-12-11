@@ -484,6 +484,11 @@ export default function JarvisMode() {
               <span className="jv-set-sub">★ marks natural-sounding voices. Microsoft Edge has the most natural free ones.</span>
             </label>
           )}
+          {voice.engine === 'browser' && voice.voices.length > 0 && !voice.voices.some((v) => v.natural) && (
+            <p className="jv-set-hint" role="note">
+              <strong>This browser only has robotic voices.</strong> For a natural voice at no cost, open Jarvis in Microsoft Edge (its “Natural” voices) or Chrome (its Google voices). For the most lifelike voice, your gym can add a premium voice.
+            </p>
+          )}
           <label className="jv-set-field">
             <span className="jv-set-title">Speed · {voice.rate.toFixed(2)}×</span>
             <input type="range" className="jv-range" min="0.7" max="1.4" step="0.05" value={voice.rate} onChange={(e) => voice.setRate(e.target.value)} />

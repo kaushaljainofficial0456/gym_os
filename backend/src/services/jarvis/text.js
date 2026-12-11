@@ -62,12 +62,57 @@ export const prevMonthStart = (key) => {
 };
 export const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
-/** What the voice says: rupees in words, no symbols a synthesiser trips on. */
-export const toSpeech = (s) => String(s || '')
-  .replace(/−₹/g, 'minus ₹')
-  .replace(/₹\s?([\d,]+(?:\.\d+)?)/g, (_, n) => `${n.replace(/,/g, '')} rupees`)
-  .replace(/[·•]/g, ',')
-  .replace(/\s–\s/g, ' to ')
-  .replace(/--/g, ',')
-  .replace(/\s+/g, ' ')
-  .trim();
+/* ── What the voice says ──
+   Written for the ear, the way a person would say it: rupees in words,
+   "14 Dec" as "December 14th", no brackets or symbols a synthesiser reads
+   out or stumbles on, phone numbers digit by digit, and a long answer cut
+   to its first few sentences ("the rest is on your screen") -- nobody
+   wants twenty names read aloud. */
+const MONTHS = { jan: 'January', feb: 'February', mar: 'March', apr: 'April', may: 'May', jun: 'June', jul: 'July', aug: 'August', sep: 'September', sept: 'September', oct: 'October', nov: 'November', dec: 'December' };
+// capitalised only: "I may 5 times" is not a date
+const SPOKEN_MON = '(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)[a-z]*\\.?';
+const nth = (n) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
+const spokenMonth = (m) => MONTHS[m.toLowerCase().replace(/\.$/, '').slice(0, m.toLowerCase().startsWith('sept') ? 4 : 3)] || m;
+const ISO_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const SPOKEN_MAX = 330;
+
+export function toSpeech(s, { max = 0 } = {}) {
+  let t = String(s || '')
+    .replace(/\n+/g, '. ')
+    .replace(/−₹/g, 'minus ₹')
+    .replace(/₹\s?([\d,]+(?:\.\d+)?)/g, (_, n) => `${n.replace(/,/g, '')} rupees`)
+    // dates: 2026-12-14, 14 Dec, Dec 14 -> December 14th
+    .replace(/\b(20\d\d)-(\d\d)-(\d\d)\b/g, (m, y, mo, d) => (ISO_MONTHS[Number(mo) - 1] ? `${ISO_MONTHS[Number(mo) - 1]} ${nth(Number(d))}` : m))
+    .replace(new RegExp(`\\b(\\d{1,2})\\s+${SPOKEN_MON}(?:\\s+(20\\d\\d))?\\b`, 'g'), (m, d, mo, y) => `${spokenMonth(mo)} ${nth(Number(d))}${y ? `, ${y}` : ''}`)
+    .replace(new RegExp(`\\b${SPOKEN_MON}\\s+(\\d{1,2})\\b(?!:)`, 'g'), (m, mo, d) => `${spokenMonth(mo)} ${nth(Number(d))}`)
+    // phone numbers and long codes: digit by digit, in groups
+    .replace(/(?:\+91[\s-]?)?\b\d{5}[\s-]?\d{5}\b/g, (m) => m.replace(/\D/g, '').slice(-10).replace(/(\d{5})(\d{5})/, '$1 $2').split('').join(' ').replace(/\s{3}/g, ', '))
+    // brackets: an aside the eye can skip but the ear can't
+    .replace(/\s*\([^)]{0,80}\)/g, '')
+    .replace(/\s*\[[^\]]{0,80}\]/g, '')
+    .replace(/[·•|]/g, ',')
+    .replace(/\s[–—]\s/g, ', ')
+    .replace(/(\d)\s?[–-]\s?(\d)/g, '$1 to $2')
+    .replace(/--/g, ',')
+    .replace(/&/g, ' and ')
+    .replace(/\be\.g\.\s?/gi, 'for example ')
+    .replace(/\bi\.e\.\s?/gi, 'that is ')
+    .replace(/\betc\.?/gi, 'and so on')
+    .replace(/\bvs\.?\s/gi, 'versus ')
+    .replace(/\b(\d+)\s?%/g, '$1 percent')
+    .replace(/\bapprox\.?\s/gi, 'about ')
+    .replace(/[“”"*_#`>]/g, '')
+    .replace(/\s+([,.!?;:])/g, '$1')
+    .replace(/([,;:])(?:\s*[,;:])+/g, '$1')
+    .replace(/\.(?:\s*\.)+/g, '.')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (max && t.length > max) {
+    const sentences = t.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [t];
+    let out = '';
+    for (const x of sentences) { if (out && (out + x).length > max) break; out += x; }
+    if (out.length > max * 1.4) out = `${out.slice(0, max).replace(/[,;:]?\s+\S*$/, '')}.`;
+    t = `${out.trim()} The rest is on your screen.`;
+  }
+  return t;
+}

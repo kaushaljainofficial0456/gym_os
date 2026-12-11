@@ -28,8 +28,21 @@ const getSR = () => (typeof window !== 'undefined' ? (window.SpeechRecognition |
 export const MODE_KEY = 'jarvis-mode';
 const FOLLOW_UP_MS = 12_000;
 const AWAKE_EMPTY_MS = 7_000;
-const FINAL_GAP_MS = 750;
-const INTERIM_GAP_MS = 1_700;
+// How long a pause ends the request. Short when the sentence sounds
+// finished ("show pending payments"), longer when it plainly isn't
+// ("renew Rahul for", "remind Priya and") -- so Jarvis neither waits
+// around nor cuts the owner off mid-thought.
+const FINAL_GAP_MS = 450;
+const FINAL_GAP_OPEN_MS = 1_150;
+const INTERIM_GAP_MS = 1_150;
+const INTERIM_GAP_OPEN_MS = 1_900;
+const OPEN_END = /\b(and|or|but|so|also|then|plus|to|for|of|with|by|from|in|on|at|about|than|the|a|an|my|his|her|their|our|this|that|these|those|who|whose|which|is|are|was|were|has|have|had|will|be|me|him|them|paid|pay|renew|remind|add|show|send|record|check|give|set|change|make|tell|find|get|list|move|update|ko|ka|ki|ke|se|aur|ya|rupees|rs|from|until|till|um+|uh+|er+|hmm+)$/i;
+/** Does what was heard so far sound like the owner is still mid-sentence? */
+export function soundsUnfinished(command) {
+  const c = String(command || '').toLowerCase().replace(/[.,!?]+$/, '').trim();
+  if (!c) return true;
+  return OPEN_END.test(c) || /[,:-]$/.test(String(command).trim());
+}
 const MAX_COMMAND_MS = 20_000;
 
 /* "Jarvis", and how speech services tend to mishear it. */
@@ -331,7 +344,9 @@ function schedule(e, final, command) {
   clearTimers();
   const n = e.results.length;
   if (Date.now() - commandSince > MAX_COMMAND_MS) { take(n, command); return; }
-  timer = setTimeout(() => take(n, snap.heard || command), final ? FINAL_GAP_MS : INTERIM_GAP_MS);
+  const open = soundsUnfinished(command);
+  const gap = final ? (open ? FINAL_GAP_OPEN_MS : FINAL_GAP_MS) : (open ? INTERIM_GAP_OPEN_MS : INTERIM_GAP_MS);
+  timer = setTimeout(() => take(n, snap.heard || command), gap);
 }
 
 /** The owner has finished saying something to Jarvis. */
