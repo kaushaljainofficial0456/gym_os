@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Sheet } from '../../components/UI.jsx';
 import useJarvis from './useJarvis.js';
-import useVoice from './useVoice.js';
+import useVoice, { audioRoute } from './useVoice.js';
 import Orb, { STATE_LABEL } from './Orb.jsx';
 import { ResultCard } from './Results.jsx';
 import ConfirmSheet from './ConfirmSheet.jsx';
@@ -22,11 +22,38 @@ import './jarvis.css';
 
 /** One-tap follow-ups after a list of members. */
 const FOLLOW_UPS = {
-  'members.expiring': ['Send them a renewal reminder'],
+  'members.expiring': ['Send them a renewal reminder', 'Only the ones who owe money'],
   'payments.pending': ['Send them a payment reminder'],
   'insights.inactive_members': ['Send them a reminder'],
   'finance.revenue': ['Compare this month with last month'],
+  'workflows.renewal_desk': ['Send the ready ones a renewal reminder', 'Send the ones who owe a payment reminder'],
+  'workflows.collections': ['Send them a payment reminder'],
+  'workflows.win_back': ['Send them a come-back message'],
+  'insights.at_risk': ['Exclude those who owe money', 'Send them a reminder'],
+  'insights.attendance_drop': ['Which members are at risk of leaving?'],
+  'workflows.briefing': ['Who expires this week? Separate the ones who owe money'],
+  'leads.due': ['Show open enquiries'],
+  'staff.attendance_today': ['Any attendance corrections pending?'],
 };
+
+const STEP_TONE = { ok: 'ok', error: 'bad', refused: 'bad', unverified: 'warn', confirm: 'accent', ask: 'accent' };
+
+/** "1 Find … · 2 Narrow … · 3 Send …": what Jarvis understood and did. */
+function Steps({ items }) {
+  const steps = items.filter((it) => it.actionId);
+  if (steps.length < 2) return null;
+  return (
+    <ol className="jv-steps" aria-label="Steps">
+      {steps.map((it, i) => (
+        <li key={`${it.actionId}-${i}`} className={`jv-step is-${STEP_TONE[it.status] || 'mute'}`} title={it.status}>
+          <span className="jv-step-dot" aria-hidden="true" />
+          <span className="jv-step-label">{i + 1}. {it.title}</span>
+          <span className="sr-only">: {it.status}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 function timeOfDay() {
   const h = new Date().getHours();
@@ -39,6 +66,8 @@ export default function JarvisMode() {
   const [sheetHidden, setSheetHidden] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const lastSourceRef = useRef('text');
   const [announce, setAnnounce] = useState('');
   const inputRef = useRef(null);
   const endRef = useRef(null);
@@ -47,7 +76,9 @@ export default function JarvisMode() {
   const onReply = useCallback((reply) => {
     setAnnounce(reply.text || '');
     setSheetHidden(false);
-    voiceRef.current?.speak(reply.speak || reply.text);
+    // Conversation mode listens again only after a spoken question, and
+    // not when the reply is leaving this page.
+    voiceRef.current?.speak(reply.speak || reply.text, { listenAfter: lastSourceRef.current === 'voice' && !reply.navigate?.now });
     const nav = reply.navigate;
     if (nav?.now) {
       const href = hrefFor(nav.page, nav.params);
@@ -59,7 +90,7 @@ export default function JarvisMode() {
   const voice = useVoice({
     serverStt: j.status?.voice?.stt === 'server',
     serverTts: j.status?.voice?.tts === 'server',
-    onFinal: (text) => j.send(text, 'voice'),
+    onFinal: (text) => { lastSourceRef.current = 'voice'; j.send(text, 'voice'); },
   });
   voiceRef.current = voice;
 
@@ -109,15 +140,16 @@ export default function JarvisMode() {
             : voice.speaking ? 'speaking' : 'idle';
   const orbVisual = orbState === 'transcribing' ? 'thinking' : orbState;
 
+  // Tapping while Jarvis talks cuts it off and listens (barge-in).
   const pressOrb = () => {
     if (voice.listening) voice.stop();
     else if (j.busy) j.stop();
-    else if (voice.speaking) voice.stopSpeaking();
     else voice.start();
   };
   const orbLabel = voice.listening ? 'Stop listening and send'
+    : j.phase === 'executing' ? 'Stop after the current step'
     : j.busy ? 'Stop waiting for Jarvis'
-      : voice.speaking ? 'Stop speaking'
+      : voice.speaking ? 'Interrupt and speak'
         : 'Talk to Jarvis';
 
   const submit = async (e) => {
@@ -125,6 +157,7 @@ export default function JarvisMode() {
     const text = draft.trim();
     if (!text || j.busy) return;
     voice.stopSpeaking();
+    lastSourceRef.current = 'text';
     if (await j.send(text, 'text')) setDraft('');
   };
 
@@ -160,6 +193,9 @@ export default function JarvisMode() {
             )}
           </div>
           <div className="jv-head-btns">
+            <button type="button" className="jv-icon-btn" onClick={() => setVoiceOpen(true)} aria-label="Voice settings" title="Voice settings">
+              <JIcon name="sliders" />
+            </button>
             <button type="button" className="jv-icon-btn" onClick={() => voice.setMuted(!voice.muted)} aria-pressed={voice.muted}
               aria-label={voice.muted ? 'Turn voice replies on' : 'Mute voice replies'} title={voice.muted ? 'Voice replies off' : 'Voice replies on'}>
               <JIcon name={voice.muted ? 'volumeOff' : 'volume'} />
@@ -182,7 +218,7 @@ export default function JarvisMode() {
 
         <div className="jv-hero">
           <Orb state={orbVisual} level={voice.level} onPress={pressOrb} label={orbLabel} disabled={j.disabled} />
-          <p className="jv-state" aria-hidden="true">{STATE_LABEL[orbState] || ''}</p>
+          <p className="jv-state" aria-hidden="true">{STATE_LABEL[orbState] || ''}{voice.conversation && orbState === 'idle' ? ' · conversation on' : ''}</p>
           {voice.interim && <p className="jv-interim">&ldquo;{voice.interim}&rdquo;</p>}
           {voice.error && (
             <p className="jv-voice-error" role="alert">
@@ -221,6 +257,7 @@ export default function JarvisMode() {
             <div key={t.id} className={`jv-you${t.source === 'button' ? ' is-button' : ''}`}><span>{t.text}</span></div>
           ) : (
             <div key={t.id} className="jv-reply">
+              <Steps items={t.reply.items || []} />
               {(t.reply.items || []).length > 0
                 ? t.reply.items.filter((it) => !(it.status === 'confirm' && t.reply.pending && j.pending?.runId === t.reply.pending.runId)).map((it, i) => (
                   <ResultCard key={`${t.id}-${i}`} item={it} moduleOf={moduleOf} onUndo={j.undo} busy={j.busy} />
@@ -271,7 +308,7 @@ export default function JarvisMode() {
             enterKeyHint="send"
           />
           {j.busy ? (
-            <button type="button" className="jv-send is-stop" onClick={j.stop} aria-label="Stop waiting"><JIcon name="stop" size={16} strokeWidth={2.2} /></button>
+            <button type="button" className="jv-send is-stop" onClick={j.stop} aria-label={j.phase === 'executing' ? 'Stop after the current step' : 'Stop waiting'}><JIcon name="stop" size={16} strokeWidth={2.2} /></button>
           ) : draft.trim() ? (
             <button type="submit" className="jv-send" aria-label="Send" disabled={j.disabled}><JIcon name="send" size={18} strokeWidth={2.2} /></button>
           ) : (
@@ -312,6 +349,42 @@ export default function JarvisMode() {
             ))}
           </ul>
         )}
+      </Sheet>
+
+      <Sheet open={voiceOpen} onClose={() => setVoiceOpen(false)} title="Voice" sub="Saved on this device only.">
+        <div className="jv-voice-set">
+          <label className="jv-set-row">
+            <span className="jv-set-text">
+              <span className="jv-set-title">Conversation mode</span>
+              <span className="jv-set-sub">After Jarvis answers something you said, it listens again -- no tap needed. It stops when you tap stop, press Esc, leave the tab, or stay quiet twice. Off by default; there is no wake word.</span>
+            </span>
+            <input type="checkbox" className="jv-switch" checked={voice.conversation} onChange={(e) => voice.setConversation(e.target.checked)} />
+          </label>
+          <label className="jv-set-row">
+            <span className="jv-set-text"><span className="jv-set-title">Spoken replies</span><span className="jv-set-sub">Jarvis reads its answers aloud.</span></span>
+            <input type="checkbox" className="jv-switch" checked={!voice.muted} onChange={(e) => voice.setMuted(!e.target.checked)} />
+          </label>
+          {voice.voices.length > 0 && !j.status?.voice?.tts?.startsWith('server') && (
+            <label className="jv-set-field">
+              <span className="jv-set-title">Voice</span>
+              <select className="jv-select" value={voice.voiceURI} onChange={(e) => voice.setVoiceURI(e.target.value)}>
+                <option value="">Automatic (English, India first)</option>
+                {voice.voices.map((v) => <option key={v.uri} value={v.uri}>{v.name} · {v.lang}{v.local ? '' : ' · online'}</option>)}
+              </select>
+            </label>
+          )}
+          <label className="jv-set-field">
+            <span className="jv-set-title">Speed · {voice.rate.toFixed(2)}×</span>
+            <input type="range" className="jv-range" min="0.7" max="1.4" step="0.05" value={voice.rate} onChange={(e) => voice.setRate(e.target.value)} />
+          </label>
+          <button type="button" className="btn-secondary jv-test-voice" onClick={() => voice.speak("Hi, I'm Jarvis. This is how I sound.")} disabled={voice.muted}>
+            <JIcon name="volume" size={15} /> Test voice
+          </button>
+          <div className="jv-set-note">
+            <p><strong>Where your voice goes.</strong> {audioRoute(voice.provider === 'server')} Nothing is heard or recorded before you tap the mic (or, in conversation mode, right after Jarvis answers you).</p>
+            <p>Microphone: {voice.permission === 'granted' ? 'allowed' : voice.permission === 'denied' ? 'blocked in this browser -- allow it in the site settings to speak' : 'the browser will ask the first time you tap the mic'}.</p>
+          </div>
+        </div>
       </Sheet>
 
       <Sheet open={activityOpen} onClose={() => setActivityOpen(false)} title="Activity">

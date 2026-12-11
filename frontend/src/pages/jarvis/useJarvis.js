@@ -45,6 +45,7 @@ export default function useJarvis({ onReply } = {}) {
   const [restoring, setRestoring] = useState(true);
   const busyRef = useRef(false);
   const abortRef = useRef(null);
+  const runningRef = useRef(null);
   const settleTimer = useRef(0);
   const convRef = useRef(null);
   const onReplyRef = useRef(onReply);
@@ -150,6 +151,7 @@ export default function useJarvis({ onReply } = {}) {
     setTurns((t) => [...t, { id: uid(), role: 'user', text: decision === 'confirm' ? 'Confirm' : 'Cancel', source: 'button', at: new Date().toISOString() }]);
     setPending(null);
     setPhase(decision === 'confirm' ? 'executing' : 'thinking');
+    if (decision === 'confirm') runningRef.current = run.runId;
     try {
       const res = await api(`/jarvis/runs/${encodeURIComponent(run.runId)}/confirm`, {
         method: 'POST', timeoutMs: CHAT_TIMEOUT_MS, body: JSON.stringify({ decision }),
@@ -157,7 +159,7 @@ export default function useJarvis({ onReply } = {}) {
       handleReply(res, { kind: decision });
     } catch (e) {
       fail(e);
-    } finally { busyRef.current = false; }
+    } finally { busyRef.current = false; runningRef.current = null; }
   }, [fail, handleReply, pending, setPhase]);
 
   /** Undo one finished action (within the server's undo window). */
@@ -176,8 +178,17 @@ export default function useJarvis({ onReply } = {}) {
     } finally { busyRef.current = false; }
   }, [fail, handleReply, setPhase]);
 
-  /** Stop waiting. A change the server already started still finishes. */
+  /** Stop. A confirmed request is asked to stop before its next change
+   *  (its reply then says what was and wasn't done); a question in flight
+   *  is no longer waited for. */
   const stop = useCallback(() => {
+    const running = runningRef.current;
+    if (running) {
+      runningRef.current = null;
+      setTurns((t) => [...t, { id: uid(), role: 'user', text: 'Stop', source: 'button', at: new Date().toISOString() }]);
+      api(`/jarvis/runs/${encodeURIComponent(running)}/stop`, { method: 'POST', timeoutMs: 15_000 }).catch(() => {});
+      return;
+    }
     if (abortRef.current) {
       abortRef.current.abort();
       abortRef.current = null;

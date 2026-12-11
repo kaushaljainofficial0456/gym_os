@@ -7,17 +7,40 @@
  * /api/jarvis/stt instead. One tap = one utterance; nothing listens in
  * the background and nothing is recorded before the tap.
  *
+ * Conversation mode (off unless the owner turns it on, remembered on this
+ * device): after Jarvis answers something that was SPOKEN, it listens once
+ * more, so a back-and-forth needs no taps. It stops the moment the owner
+ * taps stop or presses Esc, when the tab is hidden, and after two turns in
+ * which nobody spoke. There is no wake word and no background listening.
+ *
  * Speaking: the browser's own voice (or the operator's JARVIS_TTS_URL).
- * Stock voices only -- no cloned or character voices. Muting is
- * remembered on this device.
+ * Stock voices only -- no cloned or character voices. The voice, speed and
+ * mute are remembered on this device. Tapping the mic while Jarvis talks
+ * cuts it off and listens (barge-in).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api.js';
 
 const SR = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
 const MUTE_KEY = 'jarvis-muted';
+const VOICE_KEY = 'jarvis-voice';
+const RATE_KEY = 'jarvis-rate';
+const CONVO_KEY = 'jarvis-conversation';
 const MAX_CLIP_MS = 15_000;
-const SILENCE_MS = 1_600;
+const SILENCE_MS = 1_400;
+const NO_SPEECH_MS = 7_000;
+const read = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
+
+/** Where spoken audio goes, said plainly for the settings sheet. */
+export function audioRoute(serverStt) {
+  if (serverStt) return 'Your voice is recorded on this device after you tap, and sent once to this gym\'s own speech server to be turned into text.';
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  if (/Edg\//.test(ua)) return "Microsoft Edge turns your speech into text using Microsoft's online speech service, after you tap.";
+  if (/Chrome\//.test(ua) && !/OPR\//.test(ua)) return "Chrome turns your speech into text using Google's online speech service, after you tap.";
+  if (/Safari\//.test(ua) && !/Chrome\//.test(ua)) return 'Safari turns your speech into text with Apple\'s speech recognition (on the device where it can), after you tap.';
+  return "Your browser's own speech service turns your speech into text after you tap; it may use its maker's online service.";
+}
 
 export function voiceSupport() {
   if (typeof window === 'undefined') return { stt: false, tts: false, record: false };
@@ -61,6 +84,14 @@ export default function useVoice({ serverStt = false, serverTts = false, onFinal
   const [level, setLevel] = useState(0);
   const [muted, setMutedState] = useState(() => { try { return localStorage.getItem(MUTE_KEY) === '1'; } catch { return false; } });
   const [permission, setPermission] = useState('unknown'); // granted | denied | prompt | unknown
+  const [voices, setVoices] = useState([]);
+  const [voiceURI, setVoiceURIState] = useState(() => read(VOICE_KEY, ''));
+  const [rate, setRateState] = useState(() => Math.min(1.4, Math.max(0.7, Number(read(RATE_KEY, '1.03')) || 1.03)));
+  const [conversation, setConversationState] = useState(() => read(CONVO_KEY, '0') === '1');
+  const listenAfterRef = useRef(false);
+  const quietTurnsRef = useRef(0);
+  const startRef = useRef(null);
+  const autoRef = useRef(false);
   const recRef = useRef(null);
   const mediaRef = useRef(null);
   const cancelledRef = useRef(false);
@@ -83,8 +114,32 @@ export default function useVoice({ serverStt = false, serverTts = false, onFinal
     return () => { alive = false; if (status) status.onchange = null; };
   }, []);
 
+  /* ── the voices this browser offers (they load late in Chrome) ── */
+  useEffect(() => {
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+    if (!synth) return undefined;
+    const load = () => setVoices(synth.getVoices().filter((v) => /^en/i.test(v.lang)).map((v) => ({ uri: v.voiceURI, name: v.name, lang: v.lang, local: v.localService })));
+    load();
+    synth.addEventListener?.('voiceschanged', load);
+    return () => synth.removeEventListener?.('voiceschanged', load);
+  }, []);
+
+  /* ── conversation mode: listen again after a spoken answer ── */
+  const listenAgain = useCallback(() => {
+    const go = listenAfterRef.current;
+    listenAfterRef.current = false;
+    if (!go || typeof document === 'undefined' || document.visibilityState !== 'visible') return;
+    setTimeout(() => startRef.current?.({ auto: true }), 350);
+  }, []);
+  useEffect(() => {
+    const off = () => { if (document.visibilityState !== 'visible') listenAfterRef.current = false; };
+    document.addEventListener('visibilitychange', off);
+    return () => document.removeEventListener('visibilitychange', off);
+  }, []);
+
   /* ── speaking ── */
   const stopSpeaking = useCallback(() => {
+    listenAfterRef.current = false;
     try { window.speechSynthesis?.cancel(); } catch { /* */ }
     if (audioRef.current) { audioRef.current.pause(); URL.revokeObjectURL(audioRef.current.src); audioRef.current = null; }
     setSpeaking(false);
@@ -92,25 +147,35 @@ export default function useVoice({ serverStt = false, serverTts = false, onFinal
 
   const speakBrowser = useCallback((text) => {
     const synth = window.speechSynthesis;
-    if (!synth) return;
-    const voices = synth.getVoices();
-    const voice = voices.find((v) => v.lang === lang) || voices.find((v) => v.lang?.startsWith('en-GB')) || voices.find((v) => v.lang?.startsWith('en'));
+    if (!synth) { listenAgain(); return; }
+    const all = synth.getVoices();
+    const voice = all.find((v) => v.voiceURI === voiceURI) || all.find((v) => v.lang === lang) || all.find((v) => v.lang?.startsWith('en-GB')) || all.find((v) => v.lang?.startsWith('en'));
     // Short utterances: some browsers cut a long one off mid-sentence.
     const parts = String(text).match(/[^.!?\n]+[.!?]?/g)?.map((x) => x.trim()).filter(Boolean) || [text];
     parts.forEach((part, i) => {
       const u = new SpeechSynthesisUtterance(part);
-      u.lang = lang;
+      u.lang = voice?.lang || lang;
       if (voice) u.voice = voice;
-      u.rate = 1.03;
+      u.rate = rate;
       if (i === 0) u.onstart = () => setSpeaking(true);
-      if (i === parts.length - 1) { u.onend = () => setSpeaking(false); u.onerror = () => setSpeaking(false); }
+      if (i === parts.length - 1) {
+        u.onend = () => { setSpeaking(false); listenAgain(); };
+        u.onerror = (e) => { setSpeaking(false); if (e?.error !== 'interrupted' && e?.error !== 'canceled') listenAgain(); };
+      }
       synth.speak(u);
     });
-  }, [lang]);
+  }, [lang, listenAgain, rate, voiceURI]);
 
-  const speak = useCallback(async (text) => {
-    if (muted || !text) return;
+  /** Say a reply. `listenAfter`: in conversation mode, listen again when it ends. */
+  const speak = useCallback(async (text, { listenAfter = false } = {}) => {
+    const wantListen = listenAfter && conversation;
+    if (muted || !text) {
+      listenAfterRef.current = wantListen;
+      if (wantListen) listenAgain();
+      return;
+    }
     stopSpeaking();
+    listenAfterRef.current = wantListen;
     if (serverTts) {
       try {
         const res = await fetch('/api/jarvis/tts', {
@@ -121,20 +186,28 @@ export default function useVoice({ serverStt = false, serverTts = false, onFinal
           const audio = new Audio(url);
           audioRef.current = audio;
           audio.onplay = () => setSpeaking(true);
-          audio.onended = () => { setSpeaking(false); URL.revokeObjectURL(url); if (audioRef.current === audio) audioRef.current = null; };
+          audio.onended = () => { setSpeaking(false); URL.revokeObjectURL(url); if (audioRef.current === audio) audioRef.current = null; listenAgain(); };
           await audio.play();
           return;
         }
       } catch { /* fall through to the browser's voice */ }
     }
     speakBrowser(text);
-  }, [muted, serverTts, speakBrowser, stopSpeaking]);
+  }, [conversation, listenAgain, muted, serverTts, speakBrowser, stopSpeaking]);
 
   const setMuted = useCallback((m) => {
     setMutedState(m);
-    try { localStorage.setItem(MUTE_KEY, m ? '1' : '0'); } catch { /* */ }
+    write(MUTE_KEY, m ? '1' : '0');
     if (m) stopSpeaking();
   }, [stopSpeaking]);
+  const setVoiceURI = useCallback((uri) => { setVoiceURIState(uri); write(VOICE_KEY, uri); }, []);
+  const setRate = useCallback((r) => { const v = Math.min(1.4, Math.max(0.7, Number(r) || 1)); setRateState(v); write(RATE_KEY, String(v)); }, []);
+  const setConversation = useCallback((on) => {
+    setConversationState(!!on);
+    write(CONVO_KEY, on ? '1' : '0');
+    if (!on) listenAfterRef.current = false;
+    quietTurnsRef.current = 0;
+  }, []);
 
   /* ── listening: the browser's recogniser ── */
   const listenBrowser = useCallback(() => {
@@ -158,6 +231,8 @@ export default function useVoice({ serverStt = false, serverTts = false, onFinal
     rec.onerror = (e) => {
       if (e.error === 'aborted') return;
       if (e.error === 'not-allowed') setPermission('denied');
+      // A quiet turn in conversation mode just ends the conversation.
+      if (e.error === 'no-speech' && autoRef.current) return;
       setError(MIC_ERRORS[e.error] || 'Voice input stopped. Type instead, or try again.');
     };
     rec.onend = () => {
@@ -166,7 +241,7 @@ export default function useVoice({ serverStt = false, serverTts = false, onFinal
       setLevel(0);
       setInterim('');
       const text = finalText.trim();
-      if (text && !cancelledRef.current) onFinalRef.current?.(text, 'voice');
+      if (text && !cancelledRef.current) { quietTurnsRef.current = 0; onFinalRef.current?.(text, 'voice'); } else if (!text) quietTurnsRef.current += 1;
     };
     recRef.current = rec;
     try { rec.start(); } catch { recRef.current = null; setListening(false); setError('Voice input could not start. Type instead.'); }
@@ -195,6 +270,11 @@ export default function useVoice({ serverStt = false, serverTts = false, onFinal
     let quietSince = 0;
     let raf = 0;
     let shown = 0;
+    // Voice activity: the first ~300 ms measure the room, and speech is
+    // anything well above that floor -- a fan or a busy gym floor raises
+    // the bar instead of keeping the clip open forever.
+    let floor = 0;
+    let floorN = 0;
     const started = Date.now();
     const tick = () => {
       if (analyser) {
@@ -202,10 +282,13 @@ export default function useVoice({ serverStt = false, serverTts = false, onFinal
         let sum = 0;
         for (let i = 0; i < buf.length; i += 1) { const v = (buf[i] - 128) / 128; sum += v * v; }
         const rms = Math.min(1, Math.sqrt(sum / buf.length) * 4);
+        if (Date.now() - started < 300) { floor = (floor * floorN + rms) / (floorN + 1); floorN += 1; }
+        const bar = Math.min(0.5, Math.max(0.1, floor * 2.5));
         // Re-render only when the level visibly changes, not every frame.
         if (Math.abs(rms - shown) > 0.06) { shown = rms; setLevel(rms); }
-        if (rms > 0.12) { heard = true; quietSince = 0; } else if (heard) quietSince ||= Date.now();
+        if (rms > bar) { heard = true; quietSince = 0; } else if (heard) quietSince ||= Date.now();
         if (heard && quietSince && Date.now() - quietSince > SILENCE_MS) { stop(); return; }
+        if (!heard && Date.now() - started > NO_SPEECH_MS) { cancelledRef.current = true; quietTurnsRef.current += 1; stop(); if (!autoRef.current) setError(MIC_ERRORS['no-speech']); return; }
       }
       if (Date.now() - started > MAX_CLIP_MS) { stop(); return; }
       raf = requestAnimationFrame(tick);
@@ -239,8 +322,12 @@ export default function useVoice({ serverStt = false, serverTts = false, onFinal
     raf = requestAnimationFrame(tick);
   }, []);
 
-  const start = useCallback(() => {
+  const start = useCallback(({ auto = false } = {}) => {
     if (recRef.current || mediaRef.current) return;
+    // Conversation mode stops itself after two turns in which nobody spoke.
+    if (auto && quietTurnsRef.current >= 2) { quietTurnsRef.current = 0; return; }
+    if (!auto) quietTurnsRef.current = 0;
+    autoRef.current = auto;
     setError(null);
     if (micBlockedByPolicy()) { setError('The microphone is switched off for this site. Type instead.'); return; }
     if (!canListen) { setError("This browser can't take voice input. Type instead -- Chrome, Edge and Safari can."); return; }
@@ -250,6 +337,7 @@ export default function useVoice({ serverStt = false, serverTts = false, onFinal
     setListening(true);
     if (serverStt) listenServer(); else listenBrowser();
   }, [canListen, listenBrowser, listenServer, serverStt, stopSpeaking]);
+  startRef.current = start;
 
   /** Finish the utterance and send what was heard. */
   const stop = useCallback(() => {
@@ -257,9 +345,10 @@ export default function useVoice({ serverStt = false, serverTts = false, onFinal
     if (mediaRef.current) mediaRef.current.stop();
   }, []);
 
-  /** Drop the utterance: nothing is sent. */
+  /** Drop the utterance: nothing is sent, and conversation mode waits for a tap. */
   const cancel = useCallback(() => {
     cancelledRef.current = true;
+    listenAfterRef.current = false;
     if (recRef.current) { try { recRef.current.abort(); } catch { /* */ } }
     if (mediaRef.current) mediaRef.current.stop();
     setListening(false);
@@ -277,5 +366,6 @@ export default function useVoice({ serverStt = false, serverTts = false, onFinal
   return {
     canListen, canSpeak: support.tts || serverTts, listening, transcribing, interim, error, clearError: () => setError(null),
     level, speaking, muted, setMuted, speak, stopSpeaking, start, stop, cancel, permission,
+    voices, voiceURI, setVoiceURI, rate, setRate, conversation, setConversation, provider: serverStt ? 'server' : 'browser',
   };
 }

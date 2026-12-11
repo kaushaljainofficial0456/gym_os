@@ -246,7 +246,34 @@
 .jv-kv dt { color: var(--jv-mute); flex: none; }
 .jv-kv dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }
 
+.jv-note { margin: 4px 0 0; font-size: 14px; line-height: 1.5; color: var(--jv-ink); overflow-wrap: anywhere; }
+.jv-card-note { margin: 6px 0 0; font-size: 12.5px; color: var(--jv-mute); }
+.jv-report { display: grid; gap: 10px; }
+.jv-report-sec { min-width: 0; padding: 10px 12px 12px; border-radius: 14px; background: rgb(255 255 255 / .025); border: 1px solid var(--jv-line); }
+.jv-report-title { margin: 0; font-size: 12.5px; font-weight: 650; letter-spacing: .02em; color: var(--jv-ink); }
+.jv-display--nested { margin-top: 6px; }
+.jv-steps { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.jv-step { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 5px 10px; border-radius: 999px; font-size: 12.5px; color: var(--jv-mute); background: rgb(255 255 255 / .04); border: 1px solid var(--jv-line); }
+.jv-step-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: currentColor; }
+.jv-step.is-ok { color: var(--jv-ok); }
+.jv-step.is-bad { color: var(--jv-bad); }
+.jv-step.is-warn { color: var(--jv-warn); }
+.jv-step.is-accent { color: var(--jv-accent); }
+.jv-step-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--jv-ink); }
 .jv-basis { margin-top: 10px; }
+/* voice settings sheet (rendered in the app's light Sheet) */
+.jv-voice-set { display: grid; gap: 16px; }
+.jv-set-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; cursor: pointer; }
+.jv-set-text { display: grid; gap: 3px; min-width: 0; }
+.jv-set-title { font-size: 15px; font-weight: 600; }
+.jv-set-sub { font-size: 13px; line-height: 1.45; opacity: .75; }
+.jv-switch { width: 22px; height: 22px; flex: none; margin-top: 2px; accent-color: var(--accent, #6AA8FF); }
+.jv-set-field { display: grid; gap: 6px; }
+.jv-select { font: inherit; font-size: 16px; padding: 9px 10px; border-radius: 12px; border: 1px solid rgba(0,0,0,.15); background: transparent; color: inherit; min-width: 0; max-width: 100%; }
+.jv-range { width: 100%; accent-color: var(--accent, #6AA8FF); }
+.jv-test-voice { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
+.jv-set-note { font-size: 13px; line-height: 1.5; opacity: .85; display: grid; gap: 6px; }
+.jv-set-note p { margin: 0; }
 .jv-basis-chip {
   font: inherit; font-size: 11.5px; padding: 4px 9px; border-radius: 999px; cursor: pointer;
   color: var(--jv-ok); background: rgb(138 204 170 / .08); border: 1px solid rgb(138 204 170 / .22);

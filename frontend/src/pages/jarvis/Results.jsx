@@ -1,6 +1,7 @@
 /**
  * RESULT CARDS -- what each step returned, drawn from the server's
- * `display` (metric, metrics, members, list, bars, compare, done).
+ * `display` (metric, metrics, members, list, bars, compare, done, note,
+ * and report: titled sections that each hold one of the others).
  *
  * Every number says where it came from: "Actual" is counted from the
  * gym's records, "Estimate" is a stated rule of thumb (its rule is one tap
@@ -20,6 +21,7 @@ const STATUS = {
   unsupported: { label: 'Not supported', tone: 'mute', icon: 'ban' },
   skipped: { label: 'Skipped', tone: 'mute', icon: 'skip' },
   cancelled: { label: 'Cancelled', tone: 'mute', icon: 'close' },
+  stopped: { label: 'Stopped', tone: 'mute', icon: 'close' },
   ask: { label: 'Question', tone: 'accent', icon: 'dot' },
   confirm: { label: 'Asked to confirm', tone: 'accent', icon: 'dot' },
 };
@@ -106,7 +108,7 @@ function Compare({ d }) {
   );
 }
 
-function Display({ d }) {
+function Display({ d, nested = false }) {
   if (!d) return null;
   let body = null;
   if (d.type === 'metric') {
@@ -145,8 +147,21 @@ function Display({ d }) {
     body = <><div className="jv-k">{d.label}</div><Compare d={d} /></>;
   } else if (d.type === 'done') {
     body = <dl className="jv-kv">{(d.items || []).filter(Boolean).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+  } else if (d.type === 'note') {
+    body = <p className="jv-note">{d.text}</p>;
+  } else if (d.type === 'report' && !nested) {
+    body = (
+      <div className="jv-report">
+        {(d.sections || []).filter((x) => x?.display).map((x, i) => (
+          <section key={`${x.title}-${i}`} className="jv-report-sec" aria-label={x.title}>
+            {x.title && <h4 className="jv-report-title">{x.title}</h4>}
+            <Display d={x.display} nested />
+          </section>
+        ))}
+      </div>
+    );
   }
-  return <div className="jv-display">{body}<Basis basis={d.basis} /></div>;
+  return <div className={`jv-display${nested ? ' jv-display--nested' : ''}`}>{body}<Basis basis={d.basis} /></div>;
 }
 
 export function ResultCard({ item, moduleOf, onUndo, busy }) {
@@ -165,6 +180,7 @@ export function ResultCard({ item, moduleOf, onUndo, busy }) {
         {st && <span className={`jv-tag is-${st.tone}`}>{st.label}</span>}
       </header>
       {item.text && <p className="jv-card-text">{item.text}</p>}
+      {item.retried && <p className="jv-card-note">The first try failed on the server, so I asked again.</p>}
       <Display d={item.display} />
       {(href || item.undo) && (
         <div className="jv-card-actions">
