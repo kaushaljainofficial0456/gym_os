@@ -148,7 +148,7 @@ export default function managerRoutes(db) {
   /** The member row for this gym, or null. The ONE way any member route
    *  finds a member: by id AND this gym. */
   const getMember = (q, orgId, clientId) => q.q1(
-    `SELECT c.*, u.name, u.email, u.phone, u.active AS user_active, u.email_verified, u.avatar, u.role AS user_role
+    `SELECT c.*, u.name, u.email, u.phone, u.active AS user_active, u.email_verified, u.terms_accepted_at, u.avatar, u.role AS user_role
        FROM clients c JOIN users u ON u.id = c.user_id
       WHERE c.id = ? AND c.org_id = ?`, [clientId, orgId]);
   const getMembership = (q, orgId, subId) => q.q1('SELECT * FROM subscriptions WHERE id = ? AND org_id = ?', [subId, orgId]);
@@ -645,7 +645,14 @@ export default function managerRoutes(db) {
         if (b.email && b.email !== m.email) {
           // The email is the member's sign-in. Once they have set their own
           // password it is theirs to change, not the front desk's.
-          if (Number(m.email_verified)) return { status: 409, error: 'This member has already set up their account, so only they can change its email.' };
+          // "Set up" is any sign the account is the member's own: a verified
+          // address, terms accepted at their first sign-in, or an account
+          // they created themselves (no registered_by). email_verified alone
+          // was not enough -- most self-registered members never click the
+          // verification link, and the desk could then move their sign-in
+          // to another address and reset the password: an account takeover.
+          const ownedByMember = Number(m.email_verified) || m.terms_accepted_at || !m.registered_by;
+          if (ownedByMember) return { status: 409, error: 'This member has already set up their account, so only they can change its email.' };
           const taken = await tx.q1('SELECT id FROM users WHERE email = ? AND id <> ?', [b.email, m.user_id]);
           if (taken) return { status: 409, error: 'This email is already used by another Barbell account.' };
         }

@@ -38,17 +38,17 @@ export default function Payments() {
       {problem && <Notice tone="bad" onClose={() => setProblem('')}>{problem}</Notice>}
       {error ? <ErrorState error={error} onRetry={reload} /> : !data ? <Spinner /> : (
         <>
-          <Table head={['Date', 'Member', 'Plan', { label: 'Amount', right: true }, 'Method', 'Receipt', '']}
+          <Table list head={['Date', 'Member', 'Plan', { label: 'Amount', right: true }, 'Method', 'Receipt', '']}
             empty={!data.payments.length && <Empty title="No payments found" hint="Payments appear here as they are recorded." />}>
             {data.payments.map((p) => (
               <tr key={p.id}>
-                <td className="whitespace-nowrap">{fmtDate(p.paidAt)}</td>
-                <td><Link to={`/manager/members/${p.memberId}`} style={{ color: 'var(--accent)', fontWeight: 600 }}>{p.memberName}</Link></td>
-                <td>{p.planName || '—'}</td>
-                <td className="mp-num"><b>{inr(p.amount)}</b>{p.adjusted !== 0 && <div className="t-sub" style={{ fontSize: '.72rem' }}>adjusted {p.adjusted < 0 ? '−' : '+'}{inr(Math.abs(p.adjusted))}</div>}</td>
-                <td>{METHOD_LABEL[p.method] || p.method || '—'}{p.reference && <div className="t-sub" style={{ fontSize: '.72rem' }}>{p.reference}</div>}</td>
-                <td className="whitespace-nowrap">{p.receiptNumber || '—'}{(p.recordedBy || !p.manual) && <div className="t-sub" style={{ fontSize: '.72rem' }}>{p.manual ? `by ${p.recordedBy}` : 'Paid online · verified'}</div>}</td>
-                <td className="text-right">{portal.can('receipts.generate') && <button className="btn-ghost btn-sm" onClick={() => receipt(p)}>Receipt</button>}</td>
+                <td data-ls="meta" className="whitespace-nowrap">{fmtDate(p.paidAt)}</td>
+                <td data-ls="primary"><Link to={`/manager/members/${p.memberId}`} style={{ color: 'var(--accent)', fontWeight: 600 }}>{p.memberName}</Link></td>
+                <td data-ls="meta">{p.planName || <span className="ls-dash">—</span>}</td>
+                <td data-ls="value" className="mp-num"><b>{inr(p.amount)}</b>{p.adjusted !== 0 && <div className="t-sub" style={{ fontSize: '.72rem' }}>adjusted {p.adjusted < 0 ? '−' : '+'}{inr(Math.abs(p.adjusted))}</div>}</td>
+                <td data-ls="meta">{METHOD_LABEL[p.method] || p.method || '—'}{p.reference && <div className="t-sub" style={{ fontSize: '.72rem' }}>{p.reference}</div>}</td>
+                <td data-ls="meta" className="whitespace-nowrap">{p.receiptNumber || '—'}{(p.recordedBy || !p.manual) && <div className="t-sub" style={{ fontSize: '.72rem' }}>{p.manual ? `by ${p.recordedBy}` : 'Paid online · verified'}</div>}</td>
+                <td data-ls="end" className="text-right">{portal.can('receipts.generate') && <button className="btn-ghost btn-sm" onClick={() => receipt(p)}>Receipt</button>}</td>
               </tr>
             ))}
           </Table>

@@ -13,7 +13,7 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../src/config.js';
 import { memDb, pgPoolDb, PG_URL } from './helpers/followupsDb.js';
-import { applyManagerPortalSqlite, applyManagerPortalPg } from '../scripts/lib/managerPortalSchema.js';
+import { applyManagerPortalSqlite, applyManagerPortalPg, widenUsersRoleSqlite } from '../scripts/lib/managerPortalSchema.js';
 import managerRoutes from '../src/routes/manager.js';
 import authRoutes from '../src/routes/auth.js';
 import { hashPassword, JWT_ALGORITHM } from '../src/auth.js';
@@ -91,6 +91,20 @@ test('permissions: defaults exclude money corrections; staff.manage is never gra
   assert.deepEqual(sanitizePermissions(['staff.manage', 'members.view', '*', 'nope']), ['members.view']);
   assert.deepEqual(parseStoredPermissions(JSON.stringify(['staff.manage', 'reports.financial'])), ['reports.financial']);
   assert.deepEqual(parseStoredPermissions('not json'), [...DEFAULT_MANAGER_PERMISSIONS]);
+});
+
+test('sqlite: a database made before the portal is upgraded to allow MANAGER (defensive mode on)', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const raw = new DatabaseSync(':memory:');
+  raw.exec(`CREATE TABLE users (id TEXT PRIMARY KEY, role          TEXT NOT NULL CHECK (role IN ('SUPER_ADMIN','GYM_OWNER','TRAINER','CLIENT')))`);
+  raw.exec(`INSERT INTO users VALUES ('u1', 'CLIENT')`);
+  assert.throws(() => raw.exec(`INSERT INTO users VALUES ('u2', 'MANAGER')`));
+  assert.equal(widenUsersRoleSqlite(raw), true);
+  raw.exec(`INSERT INTO users VALUES ('u2', 'MANAGER')`);
+  assert.throws(() => raw.exec(`INSERT INTO users VALUES ('u3', 'NOBODY')`));
+  assert.equal(widenUsersRoleSqlite(raw), false); // idempotent
+  // Defensive mode is back on afterwards.
+  assert.throws(() => { raw.exec('PRAGMA writable_schema = ON'); raw.exec(`UPDATE sqlite_schema SET sql = sql WHERE name = 'users'`); });
 });
 
 /* ─────────────── harness ─────────────── */
@@ -396,6 +410,22 @@ test('member edit: details change with an audit trail; a claimed email belongs t
   assert.equal((await w.call('PATCH', `/manager/members/${id}`, { token: owner('A'), body: { email: 'other@example.com' } })).status, 409);
   const audit = await w.db.q1(`SELECT * FROM gym_audit_logs WHERE action = 'member.updated'`);
   assert.ok(JSON.parse(audit.before_json).address === null && JSON.parse(audit.after_json).address === '12 MG Road');
+});
+
+test('member edit: the desk cannot move the sign-in of a member who uses their own account (takeover guard)', async (t) => {
+  const w = await world(t);
+  // Registered at the desk, then the member signed in and accepted the terms
+  // -- but never clicked a verification link.
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
+  const id = reg.body.memberId;
+  await w.db.run(`UPDATE users SET terms_accepted_at = '2026-12-01T00:00:00Z', email_verified = 0 WHERE id = (SELECT user_id FROM clients WHERE id = ?)`, [id]);
+  assert.equal((await w.call('PATCH', `/manager/members/${id}`, { token: owner('A'), body: { email: 'desk.takeover@example.com' } })).status, 409);
+  // A member who created their own account (no registered_by) is theirs too.
+  await w.db.run(`UPDATE users SET terms_accepted_at = NULL WHERE id = (SELECT user_id FROM clients WHERE id = ?)`, [id]);
+  await w.db.run('UPDATE clients SET registered_by = NULL WHERE id = ?', [id]);
+  assert.equal((await w.call('PATCH', `/manager/members/${id}`, { token: owner('A'), body: { email: 'desk.takeover@example.com' } })).status, 409);
+  // Other details stay editable.
+  assert.equal((await w.call('PATCH', `/manager/members/${id}`, { token: owner('A'), body: { address: '7 Park St' } })).status, 200);
 });
 
 test('deactivation keeps history and ends the member\'s sessions', async (t) => {

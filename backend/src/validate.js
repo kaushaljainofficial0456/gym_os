@@ -393,7 +393,7 @@ export const schemas = {
     started_at: z.string().max(40).optional(),
     duration_sec: z.number().int().min(30).max(12 * 3600),
     effort: z.enum(['light', 'moderate', 'hard']).optional(),
-    params: z.record(z.union([z.string(), z.number()])).optional(),
+    params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
     kcal: z.number().min(0).max(10000).nullable().optional(),
     source: z.enum(['live', 'manual_retroactive']).optional(),
   }),

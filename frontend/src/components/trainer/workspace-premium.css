@@ -11,7 +11,7 @@ html.ws {
   /* The workspace spring (wsMotion.jsx SPRING), sampled for CSS:
      ~0.6 s, bounce 0.15 -- a quick start, a soft landing. */
   --ws-spring: linear(0, 0.0336, 0.1145, 0.2197, 0.3336, 0.4457, 0.5498, 0.6423, 0.722, 0.7888, 0.8434, 0.887, 0.9211, 0.9471, 0.9666, 0.9808, 0.9908, 0.9975, 1.0019, 1.0045, 1.0058, 1.0063, 1.0062, 1.0057, 1.0051, 1.0044, 1.0037, 1.003, 1);
-  --ws-spring-t: .62s;
+  --ws-spring-t: .4s;
   --ws-ease: cubic-bezier(.2, .9, .25, 1);
   --ws-hair: color-mix(in srgb, var(--ink) 9%, transparent);
   --ws-raise: 0 1px 0 rgb(var(--tint-rgb) / .05) inset, 0 1px 2px rgb(0 0 0 / .18), 0 10px 30px -18px rgb(0 0 0 / .45);
@@ -25,7 +25,9 @@ html.ws.light {
 }
 
 /* ── page arrival: rises into place on the spring ── */
-.ws-route { animation: wsArrive var(--ws-spring-t) var(--ws-spring) backwards; }
+/* A page change answers at once: mostly visible on its first frame. */
+@keyframes wsRouteIn { from { opacity: .45; transform: translateY(4px); } }
+.ws-route { animation: wsRouteIn .22s cubic-bezier(.2, .9, .25, 1) backwards; }
 @keyframes wsArrive { from { opacity: 0; transform: translateY(12px); } }
 
 /* ── the large title ── */
@@ -200,9 +202,9 @@ a.ws-row:hover .ws-row-chev { transform: translateX(2px); }
    and what needs you -- Apple Fitness's summary, for a gym. ═══ */
 .td { display: flex; flex-direction: column; gap: 30px; }
 .td > * { animation: wsArrive var(--ws-spring-t) var(--ws-spring) backwards; }
-.td > :nth-child(2) { animation-delay: 50ms; }
-.td > :nth-child(3) { animation-delay: 110ms; }
-.td > :nth-child(4) { animation-delay: 170ms; }
+.td > :nth-child(2) { animation-delay: 30ms; }
+.td > :nth-child(3) { animation-delay: 60ms; }
+.td > :nth-child(4) { animation-delay: 90ms; }
 .td-top { display: grid; gap: 16px; }
 @media (min-width: 1024px) { .td-top { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); } }
 
@@ -303,3 +305,50 @@ a.ws-row:hover .ws-row-chev { transform: translateX(2px); }
 .ws-row--nav { min-height: 54px; padding-top: 9px; padding-bottom: 9px; }
 .ws-row--nav + .ws-row::before, .ws-row + .ws-row--nav::before { left: 64px; }
 .ws-more { max-width: 760px; }
+
+/* ═══ TABLES AS LISTS ON A PHONE (.ls-table) ═══
+   A seven-column table squeezed onto a 390px screen wrapped every name
+   onto three lines. On a phone each row becomes a two-line list row, the
+   way iOS shows transactions: the name (data-ls="primary") and the amount
+   (value) on top, the rest (meta) in one quiet line under them, the row's
+   button (end) at the right. Computers keep the table. */
+@media (max-width: 639px) {
+  table.ls-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  table.ls-table, table.ls-table tbody { display: block; width: 100%; }
+  table.ls-table tr {
+    display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; row-gap: 3px;
+    padding: 11px 2px;
+  }
+  table.ls-table tr::after { content: ""; order: 1; flex-basis: 100%; height: 0; }
+  table.ls-table td { display: block; padding: 0 !important; border: 0 !important; }
+  table.ls-table td[data-ls="primary"] {
+    order: 0; flex: 1 1 0; min-width: 0;
+    font-size: 15.5px !important; font-weight: 600; color: var(--ink);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  table.ls-table td[data-ls="primary"] a { display: block; overflow: hidden; text-overflow: ellipsis; }
+  table.ls-table td[data-ls="value"] { order: 0; flex: none; text-align: right; font-size: 15.5px; }
+  table.ls-table td[data-ls="value"] .t-sub { display: none; }
+  table.ls-table td[data-ls="meta"] { order: 2; flex: none; font-size: 13px !important; color: var(--mute); white-space: nowrap; }
+  table.ls-table td[data-ls="meta"] .t-sub { display: none; }
+  table.ls-table td[data-ls="meta"] ~ td[data-ls="meta"]::before { content: "·"; margin-right: 6px; color: var(--faint); }
+  table.ls-table td[data-ls="meta"]:empty { display: none; }
+  table.ls-table td[data-ls="end"] { order: 3; margin-left: auto; }
+  table.ls-table td[data-ls="end"]:empty { display: none; }
+  table.ls-table tr + tr { border-top: 1px solid var(--ws-hair, var(--line)); }
+}
+
+@media (max-width: 639px) {
+  /* Many short facts (goal, weight, plan, tags) wrap: spaced, not dotted,
+     so no wrapped line starts with a separator. */
+  table.ls-table--tags tr { column-gap: 10px; }
+  table.ls-table--tags td[data-ls="meta"] ~ td[data-ls="meta"]::before { content: none; }
+  /* A placeholder dash says nothing in a list row. */
+  table.ls-table td[data-ls="meta"]:has(> .ls-dash:only-child) { display: none; }
+}
+
+/* Icons, one weight (same system as the member app, client-premium.css):
+   line icons regular, small control glyphs a step heavier. */
+html.ws svg.lucide { stroke-width: 1.8; }
+html.ws svg:is(.lucide-check, .lucide-check-check, .lucide-x, .lucide-plus, .lucide-minus,
+  .lucide-chevron-right, .lucide-chevron-left, .lucide-chevron-down, .lucide-chevron-up, .lucide-arrow-left, .lucide-arrow-right) { stroke-width: 2.3; }

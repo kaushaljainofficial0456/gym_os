@@ -11,8 +11,12 @@
  *
  * Skipped for automated browsers, like the intro.
  */
-import { useEffect, useState } from 'react';
-import MotivationalWelcome from './MotivationalWelcome.jsx';
+import { lazy, Suspense, useEffect, useState } from 'react';
+
+// Lazy: it plays once, after a sign-in, yet with its quotes it was ~5 kB of
+// every visitor's first download. Its chunk starts loading the moment the
+// arrival is announced, while the dashboard loads underneath anyway.
+const MotivationalWelcome = lazy(() => import('./MotivationalWelcome.jsx'));
 
 const EVENT = 'barbell:arrival';
 
@@ -29,5 +33,5 @@ export default function ArrivalHost() {
     return () => window.removeEventListener(EVENT, on);
   }, []);
   if (name === null) return null;
-  return <MotivationalWelcome name={name} onComplete={() => setName(null)} />;
+  return <Suspense fallback={null}><MotivationalWelcome name={name} onComplete={() => setName(null)} /></Suspense>;
 }

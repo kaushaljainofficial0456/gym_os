@@ -22,6 +22,7 @@ import WeightInput from '../WeightInput.jsx';
 import { loadedTarget, repsText } from './TodayView.jsx';
 import { useDragSort } from './useDragSort.js';
 import { groupPosition, isLinked, setLabels } from './supersets.js';
+import { shortNumber, toUnit } from './volume.js';
 
 export const clock = (sec) => {
   const s = Math.max(0, Math.floor(sec || 0));
@@ -52,7 +53,58 @@ const activeSeconds = (startedAt, pausedAt, pausedMs) => {
   return Math.max(0, Math.floor((end - startedAt - (pausedMs || 0)) / 1000));
 };
 
-export function PlayerHeader({ name, startedAt, pausedAt, pausedMs, paused, doneSets, totalSets, onPause, onResume }) {
+/**
+ * LIVE VOLUME, in a small box beside the clock: reps × weight over every
+ * set ticked so far, in the member's unit. When it grows, the number rolls
+ * up to the new total and the amount just added floats off it ("+600"),
+ * so a tick is felt as progress. A bodyweight-only session shows reps
+ * instead of "0 kg". Tap it for the breakdown by exercise.
+ */
+function VolumeBox({ volume, imperial, onOpen, compact }) {
+  const unit = imperial ? 'lb' : 'kg';
+  const weighted = volume.kg > 0 || volume.bodyweightReps === 0;
+  const target = weighted ? toUnit(volume.kg, imperial) : volume.bodyweightReps;
+  const [shown, setShown] = useState(target);
+  const [delta, setDelta] = useState(null);
+  const from = useRef(target);
+  useEffect(() => {
+    const start = from.current;
+    from.current = target;
+    if (start === target) return undefined;
+    if (target > start) setDelta({ n: target - start, id: Date.now() });
+    let reduce = false;
+    try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* old browser */ }
+    if (reduce) { setShown(target); return undefined; }
+    let raf = 0;
+    const t0 = performance.now();
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / 450);
+      setShown(start + (target - start) * (1 - (1 - k) ** 3));
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target]);
+  useEffect(() => {
+    if (!delta) return undefined;
+    const h = setTimeout(() => setDelta(null), 1100);
+    return () => clearTimeout(h);
+  }, [delta]);
+  const label = weighted ? 'Volume' : 'Reps';
+  const full = `${Math.round(target).toLocaleString('en-IN')}${weighted ? ` ${unit}` : ''}`;
+  return (
+    <button type="button" className={`wk-vol${compact ? ' is-compact' : ''}`} onClick={onOpen}
+      aria-label={`${label} so far: ${full}. Show the breakdown`}>
+      <span className="wk-vol__label">{label}</span>
+      <span className="wk-vol__value">
+        <b>{shortNumber(shown)}</b>{weighted && <small>{unit}</small>}
+      </span>
+      {delta && <span key={delta.id} className="wk-vol__delta" aria-hidden="true">+{shortNumber(delta.n)}</span>}
+    </button>
+  );
+}
+
+export function PlayerHeader({ name, startedAt, pausedAt, pausedMs, paused, doneSets, totalSets, onPause, onResume, volume, imperial, onVolume }) {
   const pct = totalSets ? doneSets / totalSets : 0;
   // The clock owns its tick, so only this header re-renders each second.
   const [elapsed, setElapsed] = useState(() => activeSeconds(startedAt, pausedAt, pausedMs));
@@ -86,17 +138,20 @@ export function PlayerHeader({ name, startedAt, pausedAt, pausedMs, paused, done
       <div className="wk-player__main">
         <div className="wk-player__label">{paused ? 'Paused' : name || 'Session'}</div>
         <div className="wk-clock" role="timer" aria-live="off">{clock(elapsed)}</div>
+        <div className="wk-player__sets"><b>{doneSets}</b> of {totalSets} sets</div>
       </div>
-      <div className="wk-player__ring">
-        <Ring value={pct} size={62} stroke={6} label={`${doneSets} of ${totalSets} sets done`} />
-        <span className="wk-player__count"><b>{doneSets}</b>/{totalSets}</span>
+      {volume && <VolumeBox volume={volume} imperial={imperial} onOpen={onVolume} compact={stuck} />}
+      {/* Progress rings the control, the way iOS rings a download's stop
+          button: one round thing that says how far, and stops it. */}
+      <div className="wk-player__ctl">
+        <Ring value={pct} size={52} stroke={4} label={`${doneSets} of ${totalSets} sets done`} />
+        <button type="button" className="wk-player__pause" onClick={paused ? onResume : onPause}
+          aria-label={paused ? 'Resume session' : 'Pause session'}>
+          {paused
+            ? <Play size={17} strokeWidth={2.2} fill="currentColor" aria-hidden="true" />
+            : <Pause size={17} strokeWidth={2.2} fill="currentColor" aria-hidden="true" />}
+        </button>
       </div>
-      <button type="button" className="wk-iconbtn wk-iconbtn--lg" onClick={paused ? onResume : onPause}
-        aria-label={paused ? 'Resume session' : 'Pause session'}>
-        {paused
-          ? <Play size={18} strokeWidth={2.2} fill="currentColor" aria-hidden="true" />
-          : <Pause size={18} strokeWidth={2.2} fill="currentColor" aria-hidden="true" />}
-      </button>
     </section>
     </>
   );

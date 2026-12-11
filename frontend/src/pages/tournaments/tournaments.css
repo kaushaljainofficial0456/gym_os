@@ -118,11 +118,11 @@
 /* a fixture is a ticket */
 .tr-ticket { display: flex; width: 100%; min-height: 128px; text-align: left; border-radius: 22px; overflow: hidden; background: var(--surface); box-shadow: var(--edge); }
 .tr-ticket:active { opacity: .86; }
-.tr-ticket-stub { position: relative; flex: none; width: 74px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 12px 4px; color: #fff; background: linear-gradient(165deg, rgb(var(--t-a)), rgb(var(--t-b))); }
+.tr-ticket-stub { position: relative; flex: none; width: 74px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 10px 4px; color: #fff; background: linear-gradient(165deg, rgb(var(--t-a)), rgb(var(--t-b))); }
 .tr-ticket-stub::before, .tr-ticket-stub::after { content: ''; position: absolute; right: -8px; width: 16px; height: 16px; border-radius: 50%; background: var(--bg); }
 .tr-ticket-stub::before { top: -8px; }
 .tr-ticket-stub::after { bottom: -8px; }
-.tr-ticket-stub b { font-size: 34px; line-height: .95; font-weight: 900; font-style: italic; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.tr-ticket-stub b { font-size: 34px; line-height: 1.04; font-weight: 900; font-style: italic; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
 .tr-ticket-stub small { font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: rgba(255, 255, 255, .92); }
 .tr-ticket-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px 12px 16px; border-left: 2px dotted rgb(var(--tint-rgb) / .14); }
 .tr-ticket-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
