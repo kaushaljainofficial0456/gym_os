@@ -528,6 +528,12 @@ const RULES = [
         const names = after.split(/\s*(?:,|\band\b|&)\s*/).map(cutName).filter((n) => n && !PRONOUN_ONE.test(n)).slice(0, 10);
         if (names.length) return { action: 'messages.remind', params: { members: { names }, kind, text: preset } };
       }
+      // "send Asha Verma a renewal reminder", "message Rahul and Ravi a reminder"
+      const indirect = o.match(/\b(?:send|give|drop)\s+(?!them\b|him\b|her\b|a\b|an\b|the\b)(.+?)\s+(?:a|an)\s+(?:quick\s+)?(?:(?:renewal|payment|welcome|come-?back)\s+)?(?:reminder|message|note)\b/i);
+      if (indirect) {
+        const names = indirect[1].split(/\s*(?:,|\band\b|&)\s*/).map(cutName).filter((n) => n && !PRONOUN_ONE.test(n)).slice(0, 10);
+        if (names.length) return { action: 'messages.remind', params: { members: { names }, kind, text: preset } };
+      }
       return { action: 'messages.remind', params: { members: {}, kind, text: preset } };
     },
   },

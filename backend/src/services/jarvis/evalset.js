@@ -75,6 +75,7 @@ export const EVALSET = [
   // notifications and messages
   { text: 'Send renewal reminders to Asha Verma and Ravi Kumar', plan: ['messages.remind'] },
   { text: 'remind everyone who owes money', plan: ['payments.pending', 'messages.remind'] },
+  { text: 'send Asha Verma a renewal reminder', plan: ['messages.remind'], params: { members: { names: ['Asha Verma'] }, kind: 'renewal' } },
   { text: 'do I have any unread messages', plan: ['messages.unread'] },
   { text: 'any alerts', plan: ['alerts.list'] },
   { text: 'which clients need attention', plan: ['insights.attention'] },

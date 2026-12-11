@@ -472,6 +472,15 @@ export default function clientRoutes(db) {
     const client = await resolveClient(db, req, res, req.params.id);
     if (!client) return;
     const b = req.body;
+    // A member's own coach may edit the record (resolveClient), but who
+    // coaches a member is the gym's decision: only the owner changes it.
+    // Before this, a coach could hand their client to anyone -- even a user
+    // of another gym. No screen sends trainer_id here; Jarvis does, as the
+    // owner.
+    const ownerish = req.user.role === 'GYM_OWNER' || req.user.role === 'SUPER_ADMIN';
+    if (b.trainer_id !== undefined && !ownerish) {
+      return res.status(403).json({ error: 'Only the gym owner can change who coaches a member.', code: 'owner_only' });
+    }
     // '' unassigns, like null; any other value must be a coach of this gym.
     const newTrainer = b.trainer_id === undefined ? undefined : (b.trainer_id || null);
     if (newTrainer !== undefined) {

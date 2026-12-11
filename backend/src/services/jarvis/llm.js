@@ -22,7 +22,7 @@
 // plan is still validated below exactly as before.
 // ============================================================
 import { callProviderRaw, isProviderConfigured, parseJSON } from '../intelligence/aiProvider.js';
-import { getAction, catalogue } from './registry.js';
+import { getAction, catalogue, permitted } from './registry.js';
 import { parse, parseRange, parseDay, parseMethod, toInt } from './parser.js';
 import { NAV_IDS } from './nav.js';
 
@@ -159,11 +159,14 @@ export function coerceSlot(slot, v, env) {
 }
 
 /** Keep only steps for real actions and slots they declare. */
-export function validatePlan(raw, env, { maxSteps = 6 } = {}) {
+export function validatePlan(raw, env, { maxSteps = 6, portal = null } = {}) {
   const steps = [];
   for (const s of Array.isArray(raw?.steps) ? raw.steps.slice(0, maxSteps) : []) {
     const action = getAction(String(s?.action || ''));
     if (!action) continue;
+    // An action this person may not use, or an internal one, is dropped
+    // here; the executor would refuse it anyway, but it never gets that far.
+    if (action.hidden || (portal && !permitted(action, portal))) continue;
     const params = {};
     for (const [k, slot] of Object.entries(action.slots || {})) {
       const v = coerceSlot(slot, s.params?.[k], env);
@@ -203,8 +206,12 @@ async function callOpenAICompat(cfg, system, user, schema) {
 
 async function callOllama(cfg, system, user, schema, env = process.env) {
   const base = String(env.OLLAMA_BASE_URL || 'http://localhost:11434').replace(/\/+$/, '');
+  const model = cfg.llmModel || env.OLLAMA_MODEL || 'qwen3:4b';
   const res = await postJSON(`${base}/api/chat`, {
-    model: cfg.llmModel || env.OLLAMA_MODEL || 'qwen3:4b', stream: false, format: schema, think: false,
+    model, stream: false, format: schema,
+    // Thinking models answer far faster without a reasoning pass, and the
+    // schema already fixes the shape. Other models are not sent the flag.
+    ...(/qwen3|deepseek-r1/i.test(model) ? { think: false } : {}),
     options: { temperature: 0 }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
   }, { timeoutMs: cfg.llmTimeoutMs });
   if (!res.ok) throw new Error(`ollama answered ${res.status}`);
@@ -222,5 +229,5 @@ export async function llmPlan(cfg, text, { portal, hints, env }) {
   else content = (await callProviderRaw(cfg.llmProvider, system, user, { json: true, timeoutMs: cfg.llmTimeoutMs, model: cfg.llmModel || undefined })).content;
   const parsed = parseJSON(content);
   if (!parsed || typeof parsed !== 'object') throw new Error('the model did not return JSON');
-  return validatePlan(parsed, env, { maxSteps: cfg.maxSteps });
+  return validatePlan(parsed, env, { maxSteps: cfg.maxSteps, portal });
 }
