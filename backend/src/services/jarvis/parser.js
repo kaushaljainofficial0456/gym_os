@@ -351,9 +351,9 @@ function planNameOf(o) {
 }
 
 const UNSUPPORTED = [
-  [/\b(delete|erase|wipe)\b.*\b(member|client|payment|receipt|plan|account|data)s?\b|\bremove\b.*\b(member|client|payment|receipt|account|data)s?\b(?!.*\b(list|ones|those)\b)/, 'Deleting members, payments or plans is not something I do -- records are kept for the books. I can deactivate a member, cancel a membership, record a refund or archive a plan instead.'],
+  [/\b(delete|erase|wipe)\b.*\b(member|client|payment|receipt|plan|account|data)s?\b|\b(delete|erase|wipe|remove)\b.*\bfrom (?:the )?(?:system|records?|app|database|books)\b|\bremove\b.*\b(member|client|payment|receipt|account|data)s?\b(?!.*\b(list|ones|those)\b)/, 'Deleting members, payments or plans is not something I do -- records are kept for the books. I can deactivate a member, cancel a membership, record a refund or archive a plan instead.'],
   [/\b(salary|salaries|payroll|wages)\b/, 'Payroll is not part of Gym OS yet, so I cannot pay or calculate salaries.'],
-  [/\b(expense|expenses|rent|electricity bill|profit and loss|p ?& ?l|profit)\b/, 'Gym OS records money coming in, not expenses, so I cannot work out profit. I can show revenue, refunds and dues.'],
+  [/\b(expense|expenses|rent|electricity bill|profit and loss|p ?& ?l|profits?|margins?|net (?:income|earnings|revenue)|after (?:costs?|expenses|salaries)|costs? of running)\b/, 'Gym OS records money coming in, not expenses, so I cannot work out profit. I can show revenue, refunds and dues.'],
   [/\b(gst|tax return|file tax|itr)\b/, 'Tax filing is outside Gym OS. Your reports and receipts can be exported from Reports for your accountant.'],
   [/\b(password|reset login|change my (?:email|login))\b/, "I don't change passwords or sign-in details. Use Settings or the member's own app for that."],
   [/\b(call|ring|dial)\s+(them|him|her|everyone|all|members?|\w+)\b(?!.*\bcampaign)|\bphone\s+(them|him|her|everyone|all|members)\b/, "I don't place calls myself. Calls run through AI Communication campaigns, with consent and calling hours. Say \"open AI Communication\" to set one up, or I can send an in-app reminder instead."],
@@ -910,7 +910,11 @@ export function parse(text, env) {
   // "find everyone with pending payments and show their balances" reads
   // the same thing twice: once is enough.
   const uniq = steps.filter((s, i) => i === 0 || JSON.stringify(s) !== JSON.stringify(steps[i - 1]));
-  return { steps: uniq, unsupported: unsupported.length ? unsupported : undefined, partial: unknown > 0 };
+  // "ping the guys whose plans end tomorrow about renewing": a reminder
+  // with nobody worked out, in a sentence that said who. A model, if one is
+  // on, gets a try; without one, Jarvis just asks who.
+  const vague = uniq.some((s) => s.action === 'messages.remind' && !Object.keys(s.params?.members || {}).length) && o.trim().split(/\s+/).length > 5;
+  return { steps: uniq, unsupported: unsupported.length ? unsupported : undefined, partial: unknown > 0, vague: vague || undefined };
 }
 
 /* ─────────────── slot answers ─────────────── */

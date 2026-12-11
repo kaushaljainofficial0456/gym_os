@@ -54,7 +54,7 @@ export async function plan(text, { cfg, env, portal, context, log = () => {} }) 
   if (rules.unknown) rules = followUp(text, context, env) || rules;
   const base = { ...rules, brain: 'rules' };
   if (rules.chit || !llmAvailable(cfg)) return base;
-  const ask = cfg.llmMode === 'primary' || rules.unknown || rules.partial;
+  const ask = cfg.llmMode === 'primary' || rules.unknown || rules.partial || rules.vague;
   if (!ask) return base;
   try {
     const steps = await llmPlan(cfg, text, { portal, hints: hintsFrom(context), env });

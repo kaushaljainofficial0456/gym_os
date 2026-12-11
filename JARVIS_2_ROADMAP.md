@@ -20,17 +20,11 @@ What the master prompt asked for, phase by phase, what was built, and what is le
 
 ## Waiting on a decision by the owner
 
-1. **A local model for Jarvis.** The rules already answer every labelled request (89/89). A model would help with phrasings the rules have never seen. It is free, but it needs a download, which this session was not allowed to do on its own (Ollama ~1 GB, plus a model of 2.5–5 GB). Suggested for this machine (RTX 4050 6 GB, 16 GB RAM):
-   ```
-   winget install Ollama.Ollama
-   ollama pull qwen3:4b
-   ```
-   Then set `JARVIS_LLM_PROVIDER=ollama` and `JARVIS_LLM_MODEL=qwen3:4b`, and score it before turning it on for anyone:
-   ```
-   cd backend
-   npm run eval:jarvis -- --model
-   ```
-   Keep `JARVIS_LLM_MODE=fallback` unless the model scores at least as well as the rules with p95 under 3 seconds. A hosted Vercel deployment cannot reach a model on a laptop, so for production this means a small always-on box running Ollama, or staying on the rules.
+1. **Where to run the local model.** With the owner's OK, Ollama and `qwen3:4b` (2.5 GB) were installed on the development laptop and scored (JARVIS_TEST_REPORT.md, "Local model"). The result:
+   - **Use `JARVIS_LLM_MODE=fallback`.** Rules first, the model only for what the rules don't understand. That keeps all 89 labelled requests right and lifts requests the rules were never written for from 19/35 to 30/35, at p95 1.4 s.
+   - **Never `primary`.** On its own the model gets 73/89 of the labelled requests. It answers workflow requests with a single read, and it still swaps in a nearby action for things Jarvis can't do (profit, WhatsApp) even when told not to. The rules refuse those before the model is asked.
+
+   The decision left is production. A Vercel deployment cannot reach a model on a laptop, so production stays on the rules unless the gym runs a small always-on box with Ollama (any machine with ~6 GB of free memory) and points `OLLAMA_BASE_URL` at it.
 2. **Server speech.** For browsers without speech recognition (Firefox), or to keep audio off Google, Microsoft and Apple: run Speaches (faster-whisper + Kokoro) on the same box and set `JARVIS_STT_URL` / `JARVIS_TTS_URL`.
 3. **Expenses.** Profit, margin and cost questions need Gym OS to record expenses first. Jarvis says so instead of guessing.
 4. **Visual baselines.** 14 screenshots on `main` were already out of date before this work. They need one deliberate `npm run test:visual -- --update-snapshots` run after review.

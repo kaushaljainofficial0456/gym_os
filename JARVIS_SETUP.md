@@ -97,7 +97,27 @@ After each change the result is read back from the database and marked "Verified
 
 ## 4a. Scoring the planner
 
-`cd backend && npm run eval:jarvis` scores the built-in rules on 89 labelled owner requests in `src/services/jarvis/evalset.js` (currently 89/89). With a model configured, `npm run eval:jarvis -- --model` scores the model on the same set and prints its accuracy and latency. Only plans are made; nothing is run.
+`cd backend && npm run eval:jarvis` scores the built-in rules on 89 labelled owner requests in `src/services/jarvis/evalset.js` (currently 89/89). Only plans are made; nothing is run. Options:
+
+- `--brain rules|model|hybrid`: the rules alone (default), the model alone, or the rules with the model as fallback (what `JARVIS_LLM_MODE=fallback` does). `--model` is short for `--brain model`.
+- `--set core|unseen|all`: the 89 labelled requests (default), 35 unseen phrasings the rules were not tuned to, or both. Don't fix the rules against the unseen set without adding new unseen cases, or it stops measuring anything.
+- `--json` prints every result.
+
+Only the rules on the labelled set fail the command; model runs report.
+
+### A local model on Windows without admin rights
+
+The steps used on the development laptop, which had little room on C: (scores in JARVIS_TEST_REPORT.md):
+
+1. Download `ollama-windows-amd64.zip` from the Ollama GitHub releases, check its SHA-256 against the release page, and extract it to `D:\ollama`.
+2. Start it, keeping models on D: as well:
+   ```powershell
+   $env:OLLAMA_MODELS = 'D:\ollama\models'; & 'D:\ollama\ollama.exe' serve
+   ```
+3. In a second terminal: `$env:OLLAMA_MODELS = 'D:\ollama\models'; & 'D:\ollama\ollama.exe' pull qwen3:4b`.
+4. In `backend/.env`: `JARVIS_LLM_PROVIDER=ollama`, `JARVIS_LLM_MODEL=qwen3:4b`, `JARVIS_LLM_MODE=fallback`.
+
+Nothing is added to PATH, the registry or startup; stop it with Ctrl-C and delete the folder to remove it. Jarvis asks Ollama for an 8,192-token window, because the action catalogue is about 4k tokens and Ollama's default (4,096) would cut it. `qwen3:4b` needs about 4 GB of GPU or system memory at that size.
 
 `node scripts/jarvis-matrix.js` regenerates JARVIS_2_FEATURE_MATRIX.md from the registry.
 

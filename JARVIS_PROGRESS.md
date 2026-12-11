@@ -40,7 +40,7 @@ All thirteen phases of the 2.0 brief are built (JARVIS_2_ROADMAP.md has the tabl
 - **Tests:** JARVIS_TEST_REPORT.md. Backend 2,209 passed with 0 failed (14 skipped); Jarvis 2.0 tests 19/19; rules eval 89/89; frontend unit 293/293; full desktop e2e 143/143; bundle budgets met.
 
 ### Remaining work (exact)
-1. **Owner decision: a local model.** Installing one needs a download, which needs the owner's OK; the commands are in JARVIS_2_ROADMAP.md. After installing, run `npm run eval:jarvis -- --model` and keep `fallback` mode unless it matches the rules.
+1. **Owner decision: a model in production.** Done on the laptop: Ollama + `qwen3:4b` installed and scored (JARVIS_TEST_REPORT.md, "Local model"). Fallback mode keeps 89/89 and lifts unseen phrasings from 19/35 to 30/35; primary mode is worse (73/89) and must not be used. Production needs an always-on box running Ollama; until then it stays on the rules. Five unseen misses are listed in the report; fix them only together with new unseen cases.
 2. **Owner decision: server speech** (Speaches), to support Firefox or keep audio off the browser makers' services.
 3. **Product work, not Jarvis:**
    - expenses, before any profit question can be answered;
