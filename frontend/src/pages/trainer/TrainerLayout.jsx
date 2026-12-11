@@ -21,6 +21,24 @@ import { GLIDE } from '../../components/trainer/wsMotion.jsx';
 import '../../components/trainer/workspace.css';
 import '../../components/trainer/workspace-premium.css';
 
+/* The Jarvis mode switch. The mode itself (wake.js) and its floating
+   panel (mounted in App.jsx) load only when it's first turned on. */
+const loadWake = () => import('../jarvis/wake.js');
+function useJarvisMode() {
+  const [mode, setMode] = useState({ on: false, state: 'off' });
+  useEffect(() => {
+    const on = (e) => setMode(e.detail);
+    window.addEventListener('jarvis:mode', on);
+    // On before this layout mounted (another layout, a reload): read it.
+    let was = false;
+    try { was = sessionStorage.getItem('jarvis-mode') === '1'; } catch { /* */ }
+    if (was) loadWake().then((w) => setMode(w.wakeStore.get()));
+    return () => window.removeEventListener('jarvis:mode', on);
+  }, []);
+  const toggle = () => { loadWake().then((w) => w.toggle()); };
+  return { on: mode.on, state: mode.state, toggle, preload: loadWake };
+}
+
 /**
  * THE OWNER & TRAINER WORKSPACE SHELL.
  *
@@ -124,6 +142,7 @@ export default function TrainerLayout() {
     return () => window.removeEventListener('keydown', onKey);
   }, [isOwner, loc.pathname, nav]);
   const onJarvis = loc.pathname.startsWith(JARVIS.to);
+  const jm = useJarvisMode();
 
   const sections = workspaceSections(isOwner);
   const roleLabel = user?.role === 'GYM_OWNER' ? 'Gym owner' : user?.role === 'TRAINER' ? 'Trainer' : 'Admin';
@@ -187,6 +206,14 @@ export default function TrainerLayout() {
             <kbd className="ws-jarvis-kbd" aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘J' : 'Ctrl J'}</kbd>
           </Link>
         )}
+        {isOwner && (
+          <button type="button" className={`ws-jmode${jm.on ? ' is-on' : ''}`} onClick={jm.toggle} onPointerEnter={jm.preload} onFocus={jm.preload}
+            aria-pressed={jm.on} title="Always listening on every page; acts only when you say “Jarvis”">
+            <span className="ws-jmode-dot" aria-hidden="true" />
+            <span className="flex-1 truncate text-left">Jarvis mode</span>
+            <span className="ws-jmode-switch" aria-hidden="true"><span /></span>
+          </button>
+        )}
         {isOwner ? <OwnerNav pathname={loc.pathname} badges={badges} /> : (
         <nav className="ws-nav" data-tour="trainer-hamburger" aria-label="Main">
           {sections.map((sec, i) => (
@@ -246,6 +273,11 @@ export default function TrainerLayout() {
         <div className="ml-auto shrink-0 flex items-center gap-2">
           {/* An owner's phone tab bar is Home, Members, Payments and More,
               so Messages -- and its unread count -- lives up here. */}
+          {isOwner && (
+            <button type="button" className={`ws-top-btn ws-jmode-top${jm.on ? ' is-on' : ''}`} onClick={jm.toggle} aria-pressed={jm.on} aria-label="Jarvis mode">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3ZM19 11a7 7 0 0 1-14 0M12 18v3" /></svg>
+            </button>
+          )}
           {isOwner && (
             <Link to={JARVIS.to} className="ws-top-btn" aria-label="Ask Jarvis" aria-current={onJarvis ? 'page' : undefined}>
               <Icon name="sparkle" size={19} strokeWidth={1.8} />

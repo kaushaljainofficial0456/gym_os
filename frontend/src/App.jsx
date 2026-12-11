@@ -1,4 +1,4 @@
-import { Suspense } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 // Route screens: a screen whose code vanished in a deploy reloads into the
 // new version instead of failing (see lazyWithReload.js).
 import { lazyWithReload as lazy } from './lazyWithReload.js';
@@ -95,6 +95,21 @@ const Trainers = lazy(() => import('./pages/trainer/Trainers.jsx'));
 const Analytics = lazy(() => import('./pages/trainer/Analytics.jsx'));
 // Jarvis, the owner's assistant: one lazy entry; nobody else downloads it.
 const JarvisMode = lazy(() => import('./pages/jarvis/JarvisMode.jsx'));
+const JarvisHost = lazy(() => import('./pages/jarvis/JarvisHost.jsx'));
+
+/* Jarvis mode's floating panel, for owners, on every page of the app
+   (both workspace layouts), so moving around never switches it off. Its
+   code loads only once the mode is turned on (or was on before a reload). */
+function JarvisModeMount() {
+  const [want, setWant] = useState(() => { try { return sessionStorage.getItem('jarvis-mode') === '1'; } catch { return false; } });
+  useEffect(() => {
+    const on = (e) => { if (e.detail?.on) setWant(true); };
+    window.addEventListener('jarvis:mode', on);
+    return () => window.removeEventListener('jarvis:mode', on);
+  }, []);
+  if (!want) return null;
+  return <ErrorBoundary fallback={() => null}><Suspense fallback={null}><JarvisHost /></Suspense></ErrorBoundary>;
+}
 const HealthDevices = lazy(() => import('./pages/client/HealthDevices.jsx'));
 const BurnDetail = lazy(() => import('./pages/client/BurnDetail.jsx'));
 // Design-system showcase — same treatment it already had.
@@ -231,6 +246,7 @@ export default function App() {
   return (
     <ClickSparkLazy>
     <ArrivalHost />
+    {isOwner && <JarvisModeMount />}
     <Routes>
       {/* Every signed-out screen shares one AuthLayout, so the stage -- the
           brand mark and its draw-in -- carries on from screen to screen instead

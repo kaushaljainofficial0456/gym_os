@@ -112,22 +112,71 @@ test.describe('Jarvis (owner)', () => {
     expect(await card.locator('.jv-report-sec').count()).toBeGreaterThanOrEqual(3);
   });
 
-  test('voice settings: conversation mode is off until chosen, and the choice is kept on this device', async ({ page }) => {
-    await page.goto('/app/trainer/jarvis');
+  test('Jarvis mode: always listening, acts only on "Jarvis", keeps working across pages, sleeps on request', async ({ page }) => {
+    // A scripted microphone and an instant speaker: headless Chromium has
+    // neither a real recogniser nor voices.
+    await page.addInitScript(() => {
+      class FakeSR {
+        constructor() { this.results = []; this.started = false; (window.__srs ||= []).push(this); }
+        start() { this.started = true; }
+        abort() { if (!this.started) return; this.started = false; setTimeout(() => this.onend?.(), 0); }
+        stop() { this.abort(); }
+      }
+      window.SpeechRecognition = FakeSR;
+      window.webkitSpeechRecognition = FakeSR;
+      window.__hear = (text) => {
+        const r = (window.__srs || []).filter((x) => x.started).at(-1);
+        if (!r) return false;
+        r.results.push(Object.assign([{ transcript: text }], { isFinal: true }));
+        r.onresult?.({ resultIndex: 0, results: r.results });
+        return true;
+      };
+      const synth = window.speechSynthesis;
+      if (synth) {
+        synth.speak = (u) => setTimeout(() => u.onend?.(), 30);
+        synth.cancel = () => {};
+      }
+    });
+    // The listener restarts for a moment after Jarvis speaks: say it once it's live.
+    const hear = (text) => expect.poll(() => page.evaluate((t) => window.__hear(t), text)).toBe(true);
+    await page.goto('/app/trainer');
+    const toggle = page.locator('.ws-jmode');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    const bar = page.locator('.jv-hud-bar');
+    await expect(bar).toContainText('Say “Jarvis…”');
+
+    // Talk that isn't for Jarvis is not acted on.
+    await hear('so how was the weekend');
+    await page.waitForTimeout(1500);
+    await expect(page.getByRole('region', { name: "Jarvis's answer" })).toHaveCount(0);
+
+    await hear('Jarvis show pending payments');
+    const answer = page.getByRole('region', { name: "Jarvis's answer" });
+    await expect(answer.getByRole('article', { name: 'Pending payments' })).toBeVisible();
+    await expect(bar).toContainText('Say “Jarvis…”');
+
+    // It follows "open …" to another page -- here the Manager Portal, a
+    // different layout -- and is still listening there.
+    await hear('Jarvis open the payments page');
+    await expect(page).toHaveURL(/\/manager\/payments/);
+    await expect(bar).toContainText('Say “Jarvis…”');
+
+    // The Jarvis page has what was said, marked as said in Jarvis mode.
+    await page.getByRole('link', { name: /Owner workspace/ }).first().click();
+    await expect(bar).toContainText('Say “Jarvis…”');
+    await page.getByRole('link', { name: /Ask Jarvis/ }).click();
+    await expect(page.locator('.jv-you', { hasText: 'show pending payments' }).first()).toContainText('Jarvis mode');
     await page.getByRole('button', { name: 'Voice settings' }).click();
     const sheet = page.getByRole('dialog', { name: 'Voice' });
     await expect(sheet.getByText('Where your voice goes.')).toBeVisible();
-    const convo = sheet.getByRole('checkbox', { name: /Conversation mode/ });
-    await expect(convo).not.toBeChecked();
-    await convo.check();
+    await expect(sheet.getByRole('checkbox', { name: /Jarvis mode/ })).toBeChecked();
     await sheet.getByRole('button', { name: 'Close' }).click();
-    await expect(page.getByText('conversation on')).toBeVisible();
-    await page.reload();
-    await expect(page.getByText('conversation on')).toBeVisible();
-    // Put it back for the specs that follow.
-    await page.getByRole('button', { name: 'Voice settings' }).click();
-    await page.getByRole('dialog', { name: 'Voice' }).getByRole('checkbox', { name: /Conversation mode/ }).uncheck();
-    expect(await page.evaluate(() => localStorage.getItem('jarvis-conversation'))).toBe('0');
+
+    await hear('Jarvis go to sleep');
+    await expect(page.locator('.jv-mode')).toHaveAttribute('aria-pressed', 'false');
+    expect(await page.evaluate(() => (window.__srs || []).filter((x) => x.started).length)).toBe(0);
   });
 
   test('no sideways scroll from 320 to 1440 pixels wide', async ({ page }) => {

@@ -2,15 +2,22 @@
  * JARVIS STATE -- the conversation, the current phase, the pending
  * confirmation and the activity log, all from /api/jarvis.
  *
+ * One conversation for the whole workspace: the state lives in this
+ * module, not in a component, so the Jarvis page and Jarvis mode (the
+ * always-listening panel on every page) show the same turns, and moving
+ * between pages loses nothing. Every turn is saved on the server, so the
+ * Jarvis page's history has everything said in Jarvis mode too.
+ *
  * Phases: idle, thinking (waiting for a reply), executing (a confirmed
- * action is running), done, error. Listening is the voice hook's.
+ * action is running), done, error. Listening is the voice hooks'.
  *
  * Everything that changes the gym happens on the server, after the server
- * has checked permissions; this hook only sends what the owner said or
+ * has checked permissions; this module only sends what the owner said or
  * tapped and shows what came back.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../../api.js';
+import { useSyncExternalStore } from 'react';
+import { api, getStoredUser } from '../../api.js';
+import { configureSpeech } from './speech.js';
 
 const LAST_KEY = 'jarvis-last-conversation';
 const CHAT_TIMEOUT_MS = 70_000;
@@ -32,205 +39,217 @@ function errorTurn(e) {
   return { id: uid(), role: 'assistant', at: new Date().toISOString(), reply: { text, items: [{ status: 'error', text, title: 'Error' }], ask: null, pending: null } };
 }
 
-export default function useJarvis({ onReply } = {}) {
-  const [status, setStatus] = useState(null);
-  const [statusError, setStatusError] = useState(null);
-  const [disabled, setDisabled] = useState(false);
-  const [conversationId, setConversationId] = useState(null);
-  const [turns, setTurns] = useState([]);
-  const [phase, setPhaseState] = useState('idle');
-  const [pending, setPending] = useState(null);
-  const [audit, setAudit] = useState([]);
-  const [conversations, setConversations] = useState(null);
-  const [restoring, setRestoring] = useState(true);
-  const busyRef = useRef(false);
-  const abortRef = useRef(null);
-  const runningRef = useRef(null);
-  const settleTimer = useRef(0);
-  const convRef = useRef(null);
-  const onReplyRef = useRef(onReply);
-  useEffect(() => { onReplyRef.current = onReply; });
-  useEffect(() => { convRef.current = conversationId; }, [conversationId]);
+const EMPTY = {
+  status: null, statusError: null, disabled: false, restoring: true,
+  conversationId: null, turns: [], phase: 'idle', pending: null, audit: [], conversations: null,
+};
+let state = { ...EMPTY };
+let owner = null; // whose conversation this is: a different sign-in starts clean
+let started = false;
+const subs = new Set();
+const set = (patch) => {
+  state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) };
+  state.busy = state.phase === 'thinking' || state.phase === 'executing';
+  subs.forEach((f) => f());
+};
+let busy = false;
+let abort = null;
+let running = null;
+let settle = 0;
 
-  const setPhase = useCallback((p) => {
-    clearTimeout(settleTimer.current);
-    setPhaseState(p);
-    if (p === 'done') settleTimer.current = setTimeout(() => setPhaseState('idle'), 2400);
-  }, []);
-  useEffect(() => () => clearTimeout(settleTimer.current), []);
+/* replies go to whoever asked (the page or Jarvis mode) */
+const replySubs = new Set();
+/** fn(reply, { kind, origin, source }) for every reply. Returns an unsubscribe. */
+export const onReply = (fn) => { replySubs.add(fn); return () => replySubs.delete(fn); };
+const emit = (reply, meta) => replySubs.forEach((f) => { try { f(reply, meta); } catch { /* a listener's bug is its own */ } });
 
-  const refreshAudit = useCallback(async () => {
-    try { setAudit((await api('/jarvis/audit?limit=40')).audit || []); } catch { /* the log is a convenience */ }
-  }, []);
+function setPhase(p) {
+  clearTimeout(settle);
+  set({ phase: p });
+  if (p === 'done') settle = setTimeout(() => set({ phase: 'idle' }), 2400);
+}
 
-  /* ── start-up: what Jarvis can do, and the last conversation ── */
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const s = await api('/jarvis/status');
-        if (!alive) return;
-        setStatus(s);
-        if (s.enabled === false) setDisabled(true);
-      } catch (e) {
-        if (alive) setStatusError(e);
-      }
-      let last = null;
-      try { last = localStorage.getItem(LAST_KEY); } catch { /* */ }
-      if (last) {
-        try {
-          const c = await api(`/jarvis/conversations/${encodeURIComponent(last)}`);
-          if (!alive) return;
-          setConversationId(c.conversation.id);
-          setTurns(c.messages.map(toTurn));
-          setPending(c.pending || null);
-        } catch {
-          try { localStorage.removeItem(LAST_KEY); } catch { /* */ }
-        }
-      }
-      if (alive) setRestoring(false);
-      refreshAudit();
-    })();
-    return () => { alive = false; };
-  }, [refreshAudit]);
+export async function refreshAudit() {
+  try { set({ audit: (await api('/jarvis/audit?limit=40')).audit || [] }); } catch { /* the log is a convenience */ }
+}
 
-  const remember = (id) => {
-    setConversationId(id);
-    try { localStorage.setItem(LAST_KEY, id); } catch { /* */ }
-  };
-
-  const handleReply = useCallback((res, { kind } = {}) => {
-    const reply = res.reply;
-    remember(res.conversationId);
-    setTurns((t) => [...t, { id: uid(), role: 'assistant', at: new Date().toISOString(), reply }]);
-    setPending(reply.pending || null);
-    const items = reply.items || [];
-    const failed = items.length > 0 && items.every((i) => ['error', 'refused'].includes(i.status));
-    setPhase(failed ? 'error' : reply.pending || reply.ask ? 'idle' : 'done');
-    onReplyRef.current?.(reply, { kind });
-    refreshAudit();
-  }, [refreshAudit, setPhase]);
-
-  const fail = useCallback((e) => {
-    if (e?.status === 503 && e?.data?.code === 'jarvis_disabled') setDisabled(true);
-    const turn = errorTurn(e);
-    setTurns((t) => [...t, turn]);
-    setPhase('error');
-    onReplyRef.current?.(turn.reply, { kind: 'error' });
-  }, [setPhase]);
-
-  /** Say something to Jarvis (typed, spoken, a suggestion or an option). */
-  const send = useCallback(async (raw, source = 'text') => {
-    const text = String(raw || '').trim().slice(0, 600);
-    if (!text || busyRef.current) return false;
-    busyRef.current = true;
-    setTurns((t) => [...t, { id: uid(), role: 'user', text, source, at: new Date().toISOString() }]);
-    setPhase('thinking');
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
+/** Load once per sign-in: what Jarvis can do, and the last conversation. */
+async function start() {
+  const me = getStoredUser()?.id || null;
+  if (started && owner === me) return;
+  started = true;
+  owner = me;
+  busy = false;
+  state = { ...EMPTY };
+  set({});
+  try {
+    const s = await api('/jarvis/status');
+    if (owner !== me) return;
+    configureSpeech(s.voice);
+    set({ status: s, disabled: s.enabled === false });
+  } catch (e) {
+    if (owner === me) set({ statusError: e });
+  }
+  let last = null;
+  try { last = localStorage.getItem(LAST_KEY); } catch { /* */ }
+  if (last) {
     try {
-      const res = await api('/jarvis/chat', {
-        method: 'POST', signal: ctrl.signal, timeoutMs: CHAT_TIMEOUT_MS,
-        body: JSON.stringify({ text, conversationId: convRef.current, source }),
-      });
-      handleReply(res);
-    } catch (e) {
-      if (!ctrl.signal.aborted) fail(e);
-    } finally {
-      busyRef.current = false;
-      if (abortRef.current === ctrl) abortRef.current = null;
+      const c = await api(`/jarvis/conversations/${encodeURIComponent(last)}`);
+      if (owner !== me) return;
+      // Something said while this was loading stays on screen.
+      if (!state.turns.length) set({ conversationId: c.conversation.id, turns: c.messages.map(toTurn), pending: c.pending || null });
+    } catch {
+      try { localStorage.removeItem(LAST_KEY); } catch { /* */ }
     }
-    return true;
-  }, [fail, handleReply, setPhase]);
+  }
+  if (owner === me) set({ restoring: false });
+  refreshAudit();
+}
 
-  /** Confirm or cancel the pending request. */
-  const decide = useCallback(async (decision) => {
-    const run = pending;
-    if (!run || busyRef.current) return;
-    busyRef.current = true;
-    setTurns((t) => [...t, { id: uid(), role: 'user', text: decision === 'confirm' ? 'Confirm' : 'Cancel', source: 'button', at: new Date().toISOString() }]);
-    setPending(null);
-    setPhase(decision === 'confirm' ? 'executing' : 'thinking');
-    if (decision === 'confirm') runningRef.current = run.runId;
-    try {
-      const res = await api(`/jarvis/runs/${encodeURIComponent(run.runId)}/confirm`, {
-        method: 'POST', timeoutMs: CHAT_TIMEOUT_MS, body: JSON.stringify({ decision }),
-      });
-      handleReply(res, { kind: decision });
-    } catch (e) {
-      fail(e);
-    } finally { busyRef.current = false; runningRef.current = null; }
-  }, [fail, handleReply, pending, setPhase]);
+const remember = (id) => {
+  set({ conversationId: id });
+  try { localStorage.setItem(LAST_KEY, id); } catch { /* */ }
+};
 
-  /** Undo one finished action (within the server's undo window). */
-  const undo = useCallback(async (auditId) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setTurns((t) => [
-      ...t.map((turn) => (turn.reply ? { ...turn, reply: { ...turn.reply, items: turn.reply.items.map((it) => (it.undo?.auditId === auditId ? { ...it, undo: null, undone: true } : it)) } } : turn)),
+function handleReply(res, meta) {
+  const reply = res.reply;
+  remember(res.conversationId);
+  set((s) => ({ turns: [...s.turns, { id: uid(), role: 'assistant', at: new Date().toISOString(), reply, origin: meta.origin }], pending: reply.pending || null }));
+  const items = reply.items || [];
+  const failed = items.length > 0 && items.every((i) => ['error', 'refused'].includes(i.status));
+  setPhase(failed ? 'error' : reply.pending || reply.ask ? 'idle' : 'done');
+  emit(reply, meta);
+  refreshAudit();
+}
+
+function fail(e, meta) {
+  if (e?.status === 503 && e?.data?.code === 'jarvis_disabled') set({ disabled: true });
+  const turn = errorTurn(e);
+  set((s) => ({ turns: [...s.turns, turn] }));
+  setPhase('error');
+  emit(turn.reply, { ...meta, kind: 'error' });
+}
+
+/** Say something to Jarvis (typed, spoken, a suggestion or an option). */
+export async function send(raw, source = 'text', { origin = 'page' } = {}) {
+  const text = String(raw || '').trim().slice(0, 600);
+  if (!text || busy) return false;
+  busy = true;
+  set((s) => ({ turns: [...s.turns, { id: uid(), role: 'user', text, source, at: new Date().toISOString() }] }));
+  setPhase('thinking');
+  const ctrl = new AbortController();
+  abort = ctrl;
+  const meta = { kind: 'chat', origin, source };
+  try {
+    const res = await api('/jarvis/chat', {
+      method: 'POST', signal: ctrl.signal, timeoutMs: CHAT_TIMEOUT_MS,
+      body: JSON.stringify({ text, conversationId: state.conversationId, source }),
+    });
+    handleReply(res, meta);
+  } catch (e) {
+    if (!ctrl.signal.aborted) fail(e, meta);
+  } finally {
+    busy = false;
+    if (abort === ctrl) abort = null;
+  }
+  return true;
+}
+
+/** Confirm or cancel the pending request. */
+export async function decide(decision, { origin = 'page' } = {}) {
+  const run = state.pending;
+  if (!run || busy) return;
+  busy = true;
+  set((s) => ({ turns: [...s.turns, { id: uid(), role: 'user', text: decision === 'confirm' ? 'Confirm' : 'Cancel', source: 'button', at: new Date().toISOString() }], pending: null }));
+  setPhase(decision === 'confirm' ? 'executing' : 'thinking');
+  if (decision === 'confirm') running = run.runId;
+  const meta = { kind: decision, origin, source: 'button' };
+  try {
+    const res = await api(`/jarvis/runs/${encodeURIComponent(run.runId)}/confirm`, {
+      method: 'POST', timeoutMs: CHAT_TIMEOUT_MS, body: JSON.stringify({ decision }),
+    });
+    handleReply(res, meta);
+  } catch (e) {
+    fail(e, meta);
+  } finally { busy = false; running = null; }
+}
+
+/** Undo one finished action (within the server's undo window). */
+export async function undo(auditId, { origin = 'page' } = {}) {
+  if (busy) return;
+  busy = true;
+  set((s) => ({
+    turns: [
+      ...s.turns.map((turn) => (turn.reply ? { ...turn, reply: { ...turn.reply, items: turn.reply.items.map((it) => (it.undo?.auditId === auditId ? { ...it, undo: null, undone: true } : it)) } } : turn)),
       { id: uid(), role: 'user', text: 'Undo', source: 'button', at: new Date().toISOString() },
-    ]);
-    setPhase('executing');
-    try {
-      handleReply(await api(`/jarvis/undo/${encodeURIComponent(auditId)}`, { method: 'POST', timeoutMs: CHAT_TIMEOUT_MS }), { kind: 'undo' });
-    } catch (e) {
-      fail(e);
-    } finally { busyRef.current = false; }
-  }, [fail, handleReply, setPhase]);
+    ],
+  }));
+  setPhase('executing');
+  const meta = { kind: 'undo', origin, source: 'button' };
+  try {
+    handleReply(await api(`/jarvis/undo/${encodeURIComponent(auditId)}`, { method: 'POST', timeoutMs: CHAT_TIMEOUT_MS }), meta);
+  } catch (e) {
+    fail(e, meta);
+  } finally { busy = false; }
+}
 
-  /** Stop. A confirmed request is asked to stop before its next change
-   *  (its reply then says what was and wasn't done); a question in flight
-   *  is no longer waited for. */
-  const stop = useCallback(() => {
-    const running = runningRef.current;
-    if (running) {
-      runningRef.current = null;
-      setTurns((t) => [...t, { id: uid(), role: 'user', text: 'Stop', source: 'button', at: new Date().toISOString() }]);
-      api(`/jarvis/runs/${encodeURIComponent(running)}/stop`, { method: 'POST', timeoutMs: 15_000 }).catch(() => {});
-      return;
-    }
-    if (abortRef.current) {
-      abortRef.current.abort();
-      abortRef.current = null;
-      busyRef.current = false;
-      const text = 'Stopped waiting for that reply. If a change had already started it will still finish -- Activity shows what happened.';
-      setTurns((t) => [...t, { id: uid(), role: 'assistant', at: new Date().toISOString(), reply: { text, items: [{ status: 'cancelled', text, title: 'Stopped' }], ask: null, pending: null } }]);
-      setTimeout(refreshAudit, 1500);
-    }
-    setPhase('idle');
-  }, [refreshAudit, setPhase]);
+/** Stop. A confirmed request is asked to stop before its next change
+ *  (its reply then says what was and wasn't done); a question in flight
+ *  is no longer waited for. */
+export function stop() {
+  const r = running;
+  if (r) {
+    running = null;
+    set((s) => ({ turns: [...s.turns, { id: uid(), role: 'user', text: 'Stop', source: 'button', at: new Date().toISOString() }] }));
+    api(`/jarvis/runs/${encodeURIComponent(r)}/stop`, { method: 'POST', timeoutMs: 15_000 }).catch(() => {});
+    return;
+  }
+  if (abort) {
+    abort.abort();
+    abort = null;
+    busy = false;
+    const text = 'Stopped waiting for that reply. If a change had already started it will still finish -- Activity shows what happened.';
+    set((s) => ({ turns: [...s.turns, { id: uid(), role: 'assistant', at: new Date().toISOString(), reply: { text, items: [{ status: 'cancelled', text, title: 'Stopped' }], ask: null, pending: null } }] }));
+    setTimeout(refreshAudit, 1500);
+  }
+  setPhase('idle');
+}
 
-  const newConversation = useCallback(() => {
-    if (busyRef.current) return;
-    setConversationId(null);
-    setTurns([]);
-    setPending(null);
-    setPhase('idle');
-    try { localStorage.removeItem(LAST_KEY); } catch { /* */ }
-  }, [setPhase]);
+export function newConversation() {
+  if (busy) return;
+  set({ conversationId: null, turns: [], pending: null });
+  setPhase('idle');
+  try { localStorage.removeItem(LAST_KEY); } catch { /* */ }
+}
 
-  const loadConversations = useCallback(async () => {
-    try { setConversations((await api('/jarvis/conversations')).conversations || []); } catch (e) { setConversations([]); throw e; }
-  }, []);
+export async function loadConversations() {
+  try { set({ conversations: (await api('/jarvis/conversations')).conversations || [] }); } catch (e) { set({ conversations: [] }); throw e; }
+}
 
-  const openConversation = useCallback(async (id) => {
-    if (busyRef.current) return;
-    const c = await api(`/jarvis/conversations/${encodeURIComponent(id)}`);
-    remember(c.conversation.id);
-    setTurns(c.messages.map(toTurn));
-    setPending(c.pending || null);
-    setPhase('idle');
-  }, [setPhase]);
+export async function openConversation(id) {
+  if (busy) return;
+  const c = await api(`/jarvis/conversations/${encodeURIComponent(id)}`);
+  remember(c.conversation.id);
+  set({ turns: c.messages.map(toTurn), pending: c.pending || null });
+  setPhase('idle');
+}
 
-  const deleteConversation = useCallback(async (id) => {
-    await api(`/jarvis/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    setConversations((list) => (list || []).filter((c) => c.id !== id));
-    if (convRef.current === id) newConversation();
-  }, [newConversation]);
+export async function deleteConversation(id) {
+  await api(`/jarvis/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  set((s) => ({ conversations: (s.conversations || []).filter((c) => c.id !== id) }));
+  if (state.conversationId === id) newConversation();
+}
 
-  return {
-    status, statusError, disabled, restoring, conversationId, turns, phase, pending, audit, conversations,
-    send, decide, undo, stop, newConversation, loadConversations, openConversation, deleteConversation, refreshAudit,
-    busy: phase === 'thinking' || phase === 'executing',
-  };
+export const jarvisStore = {
+  subscribe: (f) => { subs.add(f); return () => subs.delete(f); },
+  get: () => state,
+  start,
+};
+const actions = { send, decide, undo, stop, newConversation, loadConversations, openConversation, deleteConversation, refreshAudit };
+
+/** The shared Jarvis state, plus what can be done with it. */
+export default function useJarvis() {
+  const s = useSyncExternalStore(jarvisStore.subscribe, jarvisStore.get);
+  if (!started || owner !== (getStoredUser()?.id || null)) queueMicrotask(start);
+  return { ...s, ...actions, busy: s.phase === 'thinking' || s.phase === 'executing' };
 }

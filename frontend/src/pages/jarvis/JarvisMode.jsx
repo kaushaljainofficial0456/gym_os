@@ -1,17 +1,21 @@
 /**
- * JARVIS MODE -- the owner's assistant: speak or type, see what it found
- * or did, confirm changes, undo the last one.
+ * THE JARVIS PAGE -- the owner's assistant: speak or type, see what it
+ * found or did, confirm changes, undo the last one, and every
+ * conversation -- typed here or said in Jarvis mode on any page.
  *
  * Lazy: nobody downloads any of this until they open it. Everything that
  * changes the gym runs on the server through the same routes as the rest
  * of the app; if Jarvis is switched off or unreachable, this page says so
  * and the rest of the app carries on.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Sheet } from '../../components/UI.jsx';
-import useJarvis from './useJarvis.js';
+import Icon from '../../components/Icon.jsx';
+import useJarvis, { onReply } from './useJarvis.js';
 import useVoice, { audioRoute } from './useVoice.js';
+import { wakeStore, toggle as toggleMode, turnOn, setNavigator } from './wake.js';
+import { speechStore } from './speech.js';
 import Orb, { STATE_LABEL } from './Orb.jsx';
 import { ResultCard } from './Results.jsx';
 import ConfirmSheet from './ConfirmSheet.jsx';
@@ -35,6 +39,8 @@ const FOLLOW_UPS = {
   'leads.due': ['Show open enquiries'],
   'staff.attendance_today': ['Any attendance corrections pending?'],
 };
+const GROUP_ICON = { today: 'bolt', members: 'users', money: 'rupee', team: 'whistle' };
+const GROUP_HUE = { today: '#86BFC2', members: '#8DB7D6', money: '#8FC4A4', team: '#D9B48A' };
 
 const STEP_TONE = { ok: 'ok', error: 'bad', refused: 'bad', unverified: 'warn', confirm: 'accent', ask: 'accent' };
 
@@ -57,7 +63,30 @@ function Steps({ items }) {
 
 function timeOfDay() {
   const h = new Date().getHours();
-  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  return h < 5 ? 'Working late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+}
+
+const when = (at) => new Date(at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+/** Saved conversations: a rail on wide screens, a sheet on narrow ones. */
+function History({ j, onOpened }) {
+  if (j.conversations == null) return <p className="jv-muted">Loading…</p>;
+  if (!j.conversations.length) return <p className="jv-muted">No saved conversations yet. Everything you say to Jarvis — here or in Jarvis mode — is kept here.</p>;
+  return (
+    <ul className="jv-hist">
+      {j.conversations.map((c) => (
+        <li key={c.id} className={c.id === j.conversationId ? 'is-current' : undefined}>
+          <button type="button" className="jv-hist-open" onClick={async () => { try { await j.openConversation(c.id); onOpened?.(); } catch { /* stays open */ } }}>
+            <span className="jv-hist-title">{c.title || 'Conversation'}</span>
+            <span className="jv-hist-when">{when(c.updatedAt)}</span>
+          </button>
+          <button type="button" className="jv-hist-del" onClick={() => j.deleteConversation(c.id).catch(() => {})} aria-label={`Delete ${c.title || 'conversation'}`}>
+            <JIcon name="trash" size={16} />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export default function JarvisMode() {
@@ -67,32 +96,44 @@ export default function JarvisMode() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
-  const lastSourceRef = useRef('text');
   const [announce, setAnnounce] = useState('');
   const inputRef = useRef(null);
   const endRef = useRef(null);
-  const voiceRef = useRef(null);
 
-  const onReply = useCallback((reply) => {
+  const j = useJarvis();
+  const mode = useSyncExternalStore(wakeStore.subscribe, wakeStore.get);
+  const sp = useSyncExternalStore(speechStore.subscribe, speechStore.get);
+  const voice = useVoice({
+    serverStt: j.status?.voice?.stt === 'server',
+    onFinal: (text) => { j.send(text, 'voice'); },
+  });
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+
+  /* Replies to what was asked on this page: say them, follow "open …".
+     Jarvis mode speaks its own (wake.js). */
+  useEffect(() => onReply((reply, meta) => {
     setAnnounce(reply.text || '');
     setSheetHidden(false);
-    // Conversation mode listens again only after a spoken question, and
-    // not when the reply is leaving this page.
-    voiceRef.current?.speak(reply.speak || reply.text, { listenAfter: lastSourceRef.current === 'voice' && !reply.navigate?.now });
+    if (meta.origin !== 'page') return;
+    voiceRef.current.speak(reply.speak || reply.text);
     const nav = reply.navigate;
     if (nav?.now) {
       const href = hrefFor(nav.page, nav.params);
       if (href) setTimeout(() => navigate(href), 650);
     }
-  }, [navigate]);
+  }), [navigate]);
 
-  const j = useJarvis({ onReply });
-  const voice = useVoice({
-    serverStt: j.status?.voice?.stt === 'server',
-    serverTts: j.status?.voice?.tts === 'server',
-    onFinal: (text) => { lastSourceRef.current = 'voice'; j.send(text, 'voice'); },
-  });
-  voiceRef.current = voice;
+  /* Jarvis mode's "open payments" while this page is open (the panel that
+     usually does this isn't shown here). */
+  useEffect(() => {
+    if (!mode.on) return undefined;
+    setNavigator((t) => {
+      const href = typeof t === 'string' ? t : hrefFor(t.page, t.params);
+      if (href) navigate(href);
+    });
+    return undefined;
+  }, [mode.on, navigate]);
 
   /* titles for the activity log and module for each action, from /status */
   const catalogue = useMemo(() => {
@@ -102,6 +143,10 @@ export default function JarvisMode() {
   }, [j.status]);
   const titleOf = useCallback((id) => catalogue[id]?.title || id, [catalogue]);
   const moduleOf = useCallback((id) => catalogue[id]?.module || (id ? id.split('.')[0] : 'help'), [catalogue]);
+
+  /* the conversation list: a rail on wide screens */
+  const { loadConversations } = j;
+  useEffect(() => { loadConversations().catch(() => {}); }, [j.conversationId, loadConversations]);
 
   /* keep the newest reply in view */
   const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -124,21 +169,26 @@ export default function JarvisMode() {
     const onKey = (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      if (voice.listening) voice.cancel();
+      const v = voiceRef.current;
+      if (v.listening) v.cancel();
       else if (j.busy) j.stop();
-      else if (voice.speaking) voice.stopSpeaking();
+      else if (v.speaking) v.stopSpeaking();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [voice, j]);
+  }, [j]);
 
+  const modeState = mode.on ? mode.state : null;
   const orbState = j.disabled ? 'disabled'
     : voice.listening ? 'listening'
       : voice.transcribing ? 'transcribing'
-        : j.phase === 'thinking' || j.phase === 'executing' || j.phase === 'error' || j.phase === 'done' ? j.phase
-          : j.pending ? 'confirm'
-            : voice.speaking ? 'speaking' : 'idle';
+        : modeState && ['awake', 'followup'].includes(modeState) ? modeState
+          : j.phase === 'thinking' || j.phase === 'executing' || j.phase === 'error' || j.phase === 'done' ? j.phase
+            : j.pending ? 'confirm'
+              : sp.speaking ? 'speaking'
+                : modeState === 'standby' ? 'standby' : 'idle';
   const orbVisual = orbState === 'transcribing' ? 'thinking' : orbState;
+  const heard = voice.interim || (mode.on ? mode.heard : '');
 
   // Tapping while Jarvis talks cuts it off and listens (barge-in).
   const pressOrb = () => {
@@ -148,16 +198,15 @@ export default function JarvisMode() {
   };
   const orbLabel = voice.listening ? 'Stop listening and send'
     : j.phase === 'executing' ? 'Stop after the current step'
-    : j.busy ? 'Stop waiting for Jarvis'
-      : voice.speaking ? 'Interrupt and speak'
-        : 'Talk to Jarvis';
+      : j.busy ? 'Stop waiting for Jarvis'
+        : sp.speaking ? 'Interrupt and speak'
+          : 'Talk to Jarvis';
 
   const submit = async (e) => {
     e?.preventDefault();
     const text = draft.trim();
     if (!text || j.busy) return;
     voice.stopSpeaking();
-    lastSourceRef.current = 'text';
     if (await j.send(text, 'text')) setDraft('');
   };
 
@@ -169,6 +218,8 @@ export default function JarvisMode() {
   const brain = j.status?.brain;
   const maxChars = j.status?.limits?.maxTextChars || 600;
   const empty = !j.turns.length && !j.restoring;
+  const groups = j.status?.suggestionGroups || (j.status?.suggestions ? [{ id: 'today', title: 'Try', items: j.status.suggestions }] : []);
+  const voiceName = sp.engine === 'elevenlabs' ? 'Premium voice' : sp.engine === 'server' ? "Gym's voice" : (sp.voices.find((v) => v.uri === sp.voiceURI) || sp.voices[0])?.natural ? 'Natural voice' : 'Browser voice';
 
   if (j.statusError && !j.status) {
     return (
@@ -180,9 +231,26 @@ export default function JarvisMode() {
     );
   }
 
+  const modeSwitch = (
+    <button type="button" className={`jv-mode${mode.on ? ' is-on' : ''}`} onClick={() => toggleMode()} disabled={j.disabled || !mode.supported}
+      aria-pressed={mode.on} title={mode.supported ? 'Always listening; acts only when you say “Jarvis”' : 'Needs Chrome, Edge or Safari'}>
+      <span className="jv-mode-dot" aria-hidden="true" />
+      <span>Jarvis mode</span>
+      <span className="jv-mode-state" aria-hidden="true">{mode.on ? 'On' : 'Off'}</span>
+    </button>
+  );
+
   return (
     <div className="jv">
-      <div className="jv-stage">
+      <aside className="jv-rail" aria-label="Conversations">
+        <div className="jv-rail-head">
+          <h2 className="jv-h2">Conversations</h2>
+          <button type="button" className="jv-icon-btn is-light" onClick={j.newConversation} disabled={j.busy} aria-label="Start a new conversation"><JIcon name="plus" size={16} /></button>
+        </div>
+        <History j={j} />
+      </aside>
+
+      <div className={`jv-stage${empty ? ' is-empty' : ''}`}>
         <header className="jv-head">
           <div className="jv-head-main">
             <h1 className="jv-title">Jarvis</h1>
@@ -191,16 +259,18 @@ export default function JarvisMode() {
                 {brain.mode === 'model' ? `Model · ${brain.model || brain.provider}` : 'Built-in rules'}
               </span>
             )}
+            <span className="jv-brain is-voice" title={sp.engine === 'elevenlabs' ? 'Spoken with an ElevenLabs stock voice' : 'Spoken by your browser'}>{voiceName}</span>
           </div>
           <div className="jv-head-btns">
+            {modeSwitch}
             <button type="button" className="jv-icon-btn" onClick={() => setVoiceOpen(true)} aria-label="Voice settings" title="Voice settings">
               <JIcon name="sliders" />
             </button>
-            <button type="button" className="jv-icon-btn" onClick={() => voice.setMuted(!voice.muted)} aria-pressed={voice.muted}
+            <button type="button" className="jv-icon-btn jv-hide-phone" onClick={() => voice.setMuted(!voice.muted)} aria-pressed={voice.muted}
               aria-label={voice.muted ? 'Turn voice replies on' : 'Mute voice replies'} title={voice.muted ? 'Voice replies off' : 'Voice replies on'}>
               <JIcon name={voice.muted ? 'volumeOff' : 'volume'} />
             </button>
-            <button type="button" className="jv-icon-btn" onClick={() => { setHistoryOpen(true); j.loadConversations().catch(() => {}); }} aria-label="Conversation history">
+            <button type="button" className="jv-icon-btn jv-no-rail" onClick={() => { setHistoryOpen(true); j.loadConversations().catch(() => {}); }} aria-label="Conversation history">
               <JIcon name="history" />
             </button>
             <button type="button" className="jv-icon-btn jv-only-narrow" onClick={() => { setActivityOpen(true); j.refreshAudit(); }} aria-label="Activity">
@@ -215,31 +285,57 @@ export default function JarvisMode() {
         {j.disabled && (
           <p className="jv-notice" role="status">Jarvis is turned off for now. Everything else in the app works as usual.</p>
         )}
+        {mode.state === 'error' && mode.error && (
+          <p className="jv-notice" role="alert">{mode.error}</p>
+        )}
 
-        <div className="jv-hero">
-          <Orb state={orbVisual} level={voice.level} onPress={pressOrb} label={orbLabel} disabled={j.disabled} />
-          <p className="jv-state" aria-hidden="true">{STATE_LABEL[orbState] || ''}{voice.conversation && orbState === 'idle' ? ' · conversation on' : ''}</p>
-          {voice.interim && <p className="jv-interim">&ldquo;{voice.interim}&rdquo;</p>}
-          {voice.error && (
-            <p className="jv-voice-error" role="alert">
-              <span>{voice.error}</span>
-              <button type="button" className="jv-link" onClick={() => { voice.clearError(); inputRef.current?.focus(); }}>Type instead</button>
+        <div className={`jv-hero${empty ? '' : ' is-compact'}`}>
+          <Orb state={orbVisual} level={voice.level} onPress={pressOrb} label={orbLabel} disabled={j.disabled} size={empty ? 'lg' : 'sm'} />
+          <div className="jv-hero-text">
+            <p className="jv-state" aria-hidden="true">
+              {STATE_LABEL[orbState] || ''}
+              {mode.on && orbState !== 'standby' && !['awake', 'followup'].includes(orbState) ? ' · Jarvis mode on' : ''}
             </p>
-          )}
+            {heard && <p className="jv-interim">&ldquo;{heard}&rdquo;</p>}
+            {voice.error && (
+              <p className="jv-voice-error" role="alert">
+                <span>{voice.error}</span>
+                <button type="button" className="jv-link" onClick={() => { voice.clearError(); inputRef.current?.focus(); }}>Type instead</button>
+              </p>
+            )}
+          </div>
         </div>
 
         <div className="jv-convo" aria-label="Conversation">
           {empty && (
             <div className="jv-empty">
-              <p className="jv-greet">{timeOfDay()}. Ask about members, money or attendance, or tell me what to do.</p>
-              <div className="jv-chips" role="list" aria-label="Suggestions">
-                {(j.status?.suggestions || []).map((s) => (
-                  <button key={s} type="button" role="listitem" className="jv-chip-btn" onClick={() => j.send(s, 'suggestion')} disabled={j.busy || j.disabled}>{s}</button>
+              <p className="jv-greet">{timeOfDay()}. Ask about members, money or attendance — or tell me what to do.</p>
+              {mode.supported && !mode.on && !j.disabled && (
+                <button type="button" className="jv-mode-cta" onClick={() => turnOn()}>
+                  <span className="jv-mode-cta-icon" aria-hidden="true"><JIcon name="mic" size={18} /></span>
+                  <span className="jv-mode-cta-text">
+                    <strong>Turn on Jarvis mode</strong>
+                    <span>Hands-free on every page: say “Jarvis”, then what you need.</span>
+                  </span>
+                </button>
+              )}
+              <div className="jv-groups">
+                {groups.map((g) => (
+                  <section key={g.id} className="jv-group" style={{ '--hue': GROUP_HUE[g.id] || 'var(--jv-accent)' }}>
+                    <h3 className="jv-group-title"><span className="jv-chip" aria-hidden="true"><Icon name={GROUP_ICON[g.id] || 'sparkle'} size={15} strokeWidth={1.8} /></span>{g.title}</h3>
+                    <div className="jv-group-list" role="list" aria-label={g.title}>
+                      {g.items.map((s) => (
+                        <button key={s} type="button" role="listitem" className="jv-sugg" onClick={() => j.send(s, 'suggestion')} disabled={j.busy || j.disabled}>
+                          <span>{s}</span><JIcon name="open" size={14} />
+                        </button>
+                      ))}
+                    </div>
+                  </section>
                 ))}
               </div>
               {j.status?.capabilities && (
                 <details className="jv-caps">
-                  <summary>What can Jarvis do?</summary>
+                  <summary>Everything Jarvis can do</summary>
                   <div className="jv-caps-grid">
                     {Object.entries(j.status.capabilities).map(([mod, list]) => (
                       <div key={mod} className="jv-caps-group">
@@ -254,20 +350,25 @@ export default function JarvisMode() {
           )}
 
           {j.turns.map((t) => (t.role === 'user' ? (
-            <div key={t.id} className={`jv-you${t.source === 'button' ? ' is-button' : ''}`}><span>{t.text}</span></div>
+            <div key={t.id} className={`jv-you${t.source === 'button' ? ' is-button' : ''}`}>
+              <span>{t.source === 'wake' && <span className="jv-you-tag">Jarvis mode</span>}{t.text}</span>
+            </div>
           ) : (
             <div key={t.id} className="jv-reply">
-              <Steps items={t.reply.items || []} />
-              {(t.reply.items || []).length > 0
-                ? t.reply.items.filter((it) => !(it.status === 'confirm' && t.reply.pending && j.pending?.runId === t.reply.pending.runId)).map((it, i) => (
-                  <ResultCard key={`${t.id}-${i}`} item={it} moduleOf={moduleOf} onUndo={j.undo} busy={j.busy} />
-                ))
-                : <p className="jv-reply-text">{t.reply.text}</p>}
-              {t.reply.pending && j.pending?.runId === t.reply.pending.runId && (
-                <button type="button" className="jv-pending" onClick={() => setSheetHidden(false)}>
-                  <JIcon name="alert" size={16} /> Review and confirm: {t.reply.pending.preview?.title}
-                </button>
-              )}
+              <span className="jv-reply-mark" aria-hidden="true" />
+              <div className="jv-reply-body">
+                <Steps items={t.reply.items || []} />
+                {(t.reply.items || []).length > 0
+                  ? t.reply.items.filter((it) => !(it.status === 'confirm' && t.reply.pending && j.pending?.runId === t.reply.pending.runId)).map((it, i) => (
+                    <ResultCard key={`${t.id}-${i}`} item={it} moduleOf={moduleOf} onUndo={j.undo} busy={j.busy} />
+                  ))
+                  : <p className="jv-reply-text">{t.reply.text}</p>}
+                {t.reply.pending && j.pending?.runId === t.reply.pending.runId && (
+                  <button type="button" className="jv-pending" onClick={() => setSheetHidden(false)}>
+                    <JIcon name="alert" size={16} /> Review and confirm: {t.reply.pending.preview?.title}
+                  </button>
+                )}
+              </div>
             </div>
           )))}
 
@@ -301,7 +402,7 @@ export default function JarvisMode() {
             rows={1}
             value={draft}
             maxLength={maxChars}
-            placeholder={voice.canListen ? 'Ask or tell Jarvis…' : 'Type to Jarvis…'}
+            placeholder={mode.on ? 'Say “Jarvis…” or type' : voice.canListen ? 'Ask or tell Jarvis…' : 'Type to Jarvis…'}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e); }}
             disabled={j.disabled}
@@ -321,6 +422,19 @@ export default function JarvisMode() {
       </div>
 
       <aside className="jv-side">
+        <section className={`jv-live${mode.on ? ' is-on' : ''}`} aria-label="Jarvis mode">
+          <div className="jv-live-head">
+            <span className="jv-live-dot" aria-hidden="true" />
+            <h2 className="jv-h2">Jarvis mode</h2>
+            <span className="jv-live-state">{mode.on ? (STATE_LABEL[mode.state] || mode.state) : 'Off'}</span>
+          </div>
+          <p className="jv-muted">
+            {mode.on
+              ? 'Listening on every page. Say “Jarvis”, then what you need; “Jarvis, stop” cuts me off; “Jarvis, go to sleep” turns this off.'
+              : 'Turn it on and talk to Jarvis from anywhere in the app — it acts only when you say its name.'}
+          </p>
+          {mode.lastCommand && mode.on && <p className="jv-live-last">Last: “{mode.lastCommand}”</p>}
+        </section>
         <Activity audit={j.audit} titleOf={titleOf} onRefresh={j.refreshAudit} />
       </aside>
 
@@ -334,54 +448,52 @@ export default function JarvisMode() {
       />
 
       <Sheet open={historyOpen} onClose={() => setHistoryOpen(false)} title="Conversations" sub="Kept on this gym's server; delete any you don't need.">
-        {j.conversations == null ? <p className="t-sub">Loading…</p> : !j.conversations.length ? <p className="t-sub">No saved conversations yet.</p> : (
-          <ul className="jv-hist">
-            {j.conversations.map((c) => (
-              <li key={c.id} className={c.id === j.conversationId ? 'is-current' : undefined}>
-                <button type="button" className="jv-hist-open" onClick={async () => { try { await j.openConversation(c.id); setHistoryOpen(false); } catch { /* stays open */ } }}>
-                  <span className="jv-hist-title">{c.title || 'Conversation'}</span>
-                  <span className="jv-hist-when">{new Date(c.updatedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>
-                </button>
-                <button type="button" className="jv-hist-del" onClick={() => j.deleteConversation(c.id).catch(() => {})} aria-label={`Delete ${c.title || 'conversation'}`}>
-                  <JIcon name="trash" size={16} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <History j={j} onOpened={() => setHistoryOpen(false)} />
       </Sheet>
 
       <Sheet open={voiceOpen} onClose={() => setVoiceOpen(false)} title="Voice" sub="Saved on this device only.">
         <div className="jv-voice-set">
           <label className="jv-set-row">
             <span className="jv-set-text">
-              <span className="jv-set-title">Conversation mode</span>
-              <span className="jv-set-sub">After Jarvis answers something you said, it listens again -- no tap needed. It stops when you tap stop, press Esc, leave the tab, or stay quiet twice. Off by default; there is no wake word.</span>
+              <span className="jv-set-title">Jarvis mode</span>
+              <span className="jv-set-sub">Always listening on every page while it's on, but it only acts when you say “Jarvis”. It pauses when you leave the tab and stays off after a reload until you tap. {mode.supported ? '' : 'Needs Chrome, Edge or Safari.'}</span>
             </span>
-            <input type="checkbox" className="jv-switch" checked={voice.conversation} onChange={(e) => voice.setConversation(e.target.checked)} />
+            <input type="checkbox" className="jv-switch" checked={mode.on} disabled={!mode.supported || j.disabled} onChange={() => toggleMode()} />
           </label>
           <label className="jv-set-row">
             <span className="jv-set-text"><span className="jv-set-title">Spoken replies</span><span className="jv-set-sub">Jarvis reads its answers aloud.</span></span>
             <input type="checkbox" className="jv-switch" checked={!voice.muted} onChange={(e) => voice.setMuted(!e.target.checked)} />
           </label>
-          {voice.voices.length > 0 && !j.status?.voice?.tts?.startsWith('server') && (
+          {voice.engine === 'elevenlabs' && voice.serverVoices.length > 0 && (
             <label className="jv-set-field">
-              <span className="jv-set-title">Voice</span>
-              <select className="jv-select" value={voice.voiceURI} onChange={(e) => voice.setVoiceURI(e.target.value)}>
-                <option value="">Automatic (English, India first)</option>
-                {voice.voices.map((v) => <option key={v.uri} value={v.uri}>{v.name} · {v.lang}{v.local ? '' : ' · online'}</option>)}
+              <span className="jv-set-title">Premium voice</span>
+              <select className="jv-select" value={voice.serverVoice} onChange={(e) => voice.setServerVoice(e.target.value)}>
+                <option value="">This gym's default</option>
+                {voice.serverVoices.filter((v) => v.id !== 'default').map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
               </select>
+              <span className="jv-set-sub">ElevenLabs stock voices, set up by your gym. If they can't be reached, your browser's voice takes over.</span>
+            </label>
+          )}
+          {voice.voices.length > 0 && (
+            <label className="jv-set-field">
+              <span className="jv-set-title">{voice.engine === 'browser' ? 'Voice' : 'Backup voice (this browser)'}</span>
+              <select className="jv-select" value={voice.voiceURI} onChange={(e) => voice.setVoiceURI(e.target.value)}>
+                <option value="">Automatic (the most natural one)</option>
+                {voice.voices.map((v) => <option key={v.uri} value={v.uri}>{v.natural ? '★ ' : ''}{v.name} · {v.lang}</option>)}
+              </select>
+              <span className="jv-set-sub">★ marks natural-sounding voices. Microsoft Edge has the most natural free ones.</span>
             </label>
           )}
           <label className="jv-set-field">
             <span className="jv-set-title">Speed · {voice.rate.toFixed(2)}×</span>
             <input type="range" className="jv-range" min="0.7" max="1.4" step="0.05" value={voice.rate} onChange={(e) => voice.setRate(e.target.value)} />
           </label>
-          <button type="button" className="btn-secondary jv-test-voice" onClick={() => voice.speak("Hi, I'm Jarvis. This is how I sound.")} disabled={voice.muted}>
+          <button type="button" className="btn-secondary jv-test-voice" onClick={() => voice.speak("Hello. I'm Jarvis. This is how I sound.")} disabled={voice.muted}>
             <JIcon name="volume" size={15} /> Test voice
           </button>
           <div className="jv-set-note">
-            <p><strong>Where your voice goes.</strong> {audioRoute(voice.provider === 'server')} Nothing is heard or recorded before you tap the mic (or, in conversation mode, right after Jarvis answers you).</p>
+            <p><strong>Where your voice goes.</strong> {audioRoute(voice.provider === 'server')} Tap to talk hears nothing before you tap. Jarvis mode hears the room while it's on (your browser's speech service turns it into text), and acts only on what follows “Jarvis”.</p>
+            {voice.engine === 'elevenlabs' && <p>Jarvis's replies are spoken by ElevenLabs: the reply text goes to them through this gym's server. Your microphone audio never does.</p>}
             <p>Microphone: {voice.permission === 'granted' ? 'allowed' : voice.permission === 'denied' ? 'blocked in this browser -- allow it in the site settings to speak' : 'the browser will ask the first time you tap the mic'}.</p>
           </div>
         </div>

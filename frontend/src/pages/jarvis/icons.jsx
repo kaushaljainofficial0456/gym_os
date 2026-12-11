@@ -25,6 +25,9 @@ const P = {
   ban: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM5.6 5.6l12.8 12.8',
   sliders: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',
   loop: 'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3',
+  power: 'M12 3v8M6.4 7.4a8 8 0 1 0 11.2 0',
+  chat: 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z',
+  chevronDown: 'M6 9l6 6 6-6',
 };
 
 export default function JIcon({ name, size = 18, strokeWidth = 1.9, className }) {
