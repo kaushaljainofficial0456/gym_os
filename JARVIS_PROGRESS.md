@@ -1,6 +1,59 @@
 # Jarvis — progress
 
-Status: **built and tested. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` (see JARVIS_SETUP.md §1).
+Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for Jarvis 1's four tables (see JARVIS_SETUP.md §1). Jarvis 2.0 adds no tables.
+
+## Jarvis 2.0 (this pass)
+
+All thirteen phases of the 2.0 brief are built (JARVIS_2_ROADMAP.md has the table, JARVIS_2_ARCHITECTURE.md the design):
+
+- **Registry:** 77 actions in 19 modules, up from 44. New:
+  - 11 analytics actions from real data
+  - 7 read-only workflows
+  - staff corrections and roster
+  - enquiries
+  - plan create and archive
+  - member contact edits and invites
+  - unread messages and alerts
+  - refining the list on screen
+- **Feature matrix:** JARVIS_2_FEATURE_MATRIX.md is generated from the registry, with routes read from each action's source.
+- **Planning:**
+  - The rules now handle more dates, multi-intent sentences, list refinements and follow-ups ("what about last month?").
+  - An optional local model is called with a JSON schema of the owner's allowed actions, and its plan is re-validated, including permissions.
+  - `npm run eval:jarvis` scores the rules at 89/89.
+- **Engine:**
+  - Parallel safe reads, with one retry on a server error; writes never retry.
+  - Stop between steps and inside bulk sends.
+  - Named lists in memory with a 30-minute expiry; they are never used as authorisation.
+- **Voice:**
+  - Opt-in conversation mode (no wake word).
+  - Interrupt by tapping the orb.
+  - Silence detection measured against the room's noise floor.
+  - Voice and speed choice.
+  - A plain statement of where audio goes.
+- **Navigation:** 35 pages, with the filters and tabs each page reads from its address.
+- **Security:** JARVIS_SECURITY_AUDIT.md (18 areas). Fixed:
+  - `PATCH /clients/:id` `trainer_id`: same gym, active coach, owner-only, audited.
+  - Money counted on the gym's day.
+  - Model plans filtered by permission.
+  - A per-gym daily reminder cap.
+  - Visit reads inside row security.
+- **Tests:** JARVIS_TEST_REPORT.md. Backend 2,209 passed with 0 failed (14 skipped); Jarvis 2.0 tests 19/19; rules eval 89/89; frontend unit 293/293; full desktop e2e 143/143; bundle budgets met.
+
+### Remaining work (exact)
+1. **Owner decision: a local model.** Installing one needs a download, which needs the owner's OK; the commands are in JARVIS_2_ROADMAP.md. After installing, run `npm run eval:jarvis -- --model` and keep `fallback` mode unless it matches the rules.
+2. **Owner decision: server speech** (Speaches), to support Firefox or keep audio off the browser makers' services.
+3. **Product work, not Jarvis:**
+   - expenses, before any profit question can be answered;
+   - the followups overview route, which writes on read.
+4. **After merge:** one deliberate visual-baseline update (14 screens were stale on `main` before this work).
+5. **Next features** (JARVIS_2_ROADMAP.md):
+   - Hindi and Hinglish
+   - scheduled briefings
+   - manager accounts
+   - bulk extensions
+   - an opt-in on-device wake word
+
+## Jarvis 1
 
 ## Done
 - **Phase 0 docs:**
@@ -61,10 +114,10 @@ See JARVIS_ARCHITECTURE.md §6. In short:
 - **Reminders** are in-app messages, up to 50 recipients. Calls, SMS and WhatsApp stay in AI Communication.
 - **Layout:** an in-page dark stage with the app's own sheets, not a full-screen layer.
 
-## Problems found (pre-existing; listed, not fixed)
-- **Manager Portal reports** compare a UTC `paid_at` with gym-day keys (`moneyIn` in routes/manager.js). A payment made between 00:00 and 05:30 IST counts as the previous day, on the Reports page and in Jarvis's "today's revenue".
-- **`PATCH /clients/:id`** has no same-gym check and no audit on `trainer_id`, and trainers can set it. Jarvis only passes roster ids.
-- **The followups overview endpoint** has side effects when read. Jarvis uses `/followups/rules`.
+## Problems found (pre-existing)
+- **Fixed in 2.0:** Manager Portal reports compared a UTC `paid_at` with gym-day keys, so a payment made between 00:00 and 05:30 IST counted as the previous day. Every range now uses `dayStartUtc` (commit 3d8f28f).
+- **Fixed in 2.0:** `PATCH /clients/:id` stored any `trainer_id`, including another gym's user, and a coach could set it. Now the trainer must be an active coach of the same gym, only the owner may change it, and the change is audited (c535ade and the security commit).
+- **Open — the followups overview endpoint** has side effects when read. Jarvis uses `/followups/rules`.
 - **Visual baselines** in `frontend/e2e/__screenshots__` (last updated 10 Nov) are out of date on main for 14 owner and client screens. They need one deliberate `npm run test:visual -- --update-snapshots` run with installed Chrome after this merges.
 
 ## Not in scope

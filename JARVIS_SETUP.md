@@ -15,6 +15,8 @@ Out of the box it works with **no AI key and no cost**:
 
 Everything else is optional.
 
+> **Jarvis 2.0 adds no tables.** If the four tables below already exist on production (they came with Jarvis 1), deploying 2.0 needs no `db:init`. It also adds no services and no new dependencies.
+
 ## 1. Deploying (required once)
 
 1. **Run the migration on production before this code goes live.** Jarvis adds four tables:
@@ -38,7 +40,9 @@ Everything else is optional.
 | `JARVIS_ENABLED` | `true` | `false` turns Jarvis off. It answers 503 `jarvis_disabled`, the page says so, and the rest of the app is untouched. |
 | `JARVIS_LLM_PROVIDER` | `rules` | `rules` uses the built-in parser only. `ollama` uses a local model through the existing AI provider. `openai_compat` uses any OpenAI-compatible server (`JARVIS_LLM_BASE_URL`). Paid providers (`groq`, `gemini`, `openrouter`, `openai`) are refused unless `ALLOW_PAID_AI=true` and their key is set. |
 | `JARVIS_LLM_MODE` | `fallback` | `fallback` asks the model only when the rules don't understand a request. `primary` asks the model first, and the rules still catch anything it fails on. |
-| `JARVIS_LLM_BASE_URL`, `JARVIS_LLM_MODEL`, `JARVIS_LLM_KEY`, `JARVIS_LLM_TIMEOUT_MS` | — / — / — / 8000 | Settings for `openai_compat`. A non-local base URL counts as paid and needs `ALLOW_PAID_AI=true`. |
+| `JARVIS_LLM_BASE_URL`, `JARVIS_LLM_MODEL`, `JARVIS_LLM_KEY`, `JARVIS_LLM_TIMEOUT_MS` | — / — / — / 8000 | `JARVIS_LLM_MODEL` names the model for any provider. `JARVIS_LLM_BASE_URL` and `JARVIS_LLM_KEY` are for `openai_compat`; a non-local base URL counts as paid and needs `ALLOW_PAID_AI=true`. |
+| `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | `http://localhost:11434` / — | Where Ollama runs. With `JARVIS_LLM_PROVIDER=ollama`, Jarvis calls its `/api/chat` with a JSON schema of the owner's allowed actions. The model is `JARVIS_LLM_MODEL`, else `OLLAMA_MODEL`, else `qwen3:4b`. |
+| `JARVIS_DAILY_MESSAGE_CAP` | 300 | Most reminders Jarvis sends for one gym in one gym-day, across all requests (10–5000). |
 | `JARVIS_STT_URL`, `JARVIS_STT_KEY`, `JARVIS_STT_MODEL` | off / — / `whisper-1` | Optional server speech-to-text: an OpenAI-compatible `/audio/transcriptions` endpoint, such as whisper.cpp server or Speaches. Off means the browser does it. |
 | `JARVIS_TTS_URL`, `JARVIS_TTS_KEY`, `JARVIS_TTS_MODEL`, `JARVIS_TTS_VOICE` | off / — / `kokoro` / `af_heart` | Optional server voice: an OpenAI-compatible `/audio/speech` endpoint, such as Kokoro-FastAPI. Use stock voices only, never cloned ones. |
 | `JARVIS_MAX_STEPS` | 6 | Most steps one request may run. |
@@ -62,7 +66,8 @@ The server's speech services are called only from the backend, and their keys ne
 
 **Jarvis's own rate limits** protect the gym's API from loops:
 - chat: 30 requests a minute per owner
-- confirm/undo: 30 a minute
+- confirm/stop/undo: 30 a minute
+- reminders: 50 per request and 300 per gym per day (`JARVIS_DAILY_MESSAGE_CAP`)
 - server speech: 20 a minute
 - per gym: 600 a day
 
@@ -82,6 +87,20 @@ After each change the result is read back from the database and marked "Verified
 
 **Activity** lists every attempt from the audit log, including the refused and cancelled ones.
 
+**Stop.** While a confirmed request runs, the orb and Esc stop it after the current step (`POST /api/jarvis/runs/:id/stop`). A bulk send checks every 5 messages. Finished steps stay done and are listed; the rest are marked "stopped".
+
+**Voice settings** (the sliders button) are saved on the device:
+- Conversation mode: off by default. When on, Jarvis listens again after answering something you said.
+- Spoken replies on or off.
+- The voice and its speed.
+- A plain statement of where this browser sends audio.
+
+## 4a. Scoring the planner
+
+`cd backend && npm run eval:jarvis` scores the built-in rules on 89 labelled owner requests in `src/services/jarvis/evalset.js` (currently 89/89). With a model configured, `npm run eval:jarvis -- --model` scores the model on the same set and prints its accuracy and latency. Only plans are made; nothing is run.
+
+`node scripts/jarvis-matrix.js` regenerates JARVIS_2_FEATURE_MATRIX.md from the registry.
+
 ## 5. Running it locally
 
 Run the backend and frontend as usual, sign in as a gym owner and open /app/trainer/jarvis. For a throwaway database:
@@ -93,5 +112,5 @@ SQLITE_PATH=backend/data/jarvis-preview.db node backend/src/index.js
 Then sign in as `owner@ironforge.in` (the seed's demo password).
 
 **Tests:**
-- Backend: `cd backend && node --test test/jarvis.test.js`
+- Backend: `cd backend && node --test test/jarvis.test.js test/jarvis2.test.js`
 - UI: `cd frontend && E2E_CHANNEL=msedge npx playwright test --project=desktop e2e/jarvis.spec.js` (ports 4310/4311 must be free)
