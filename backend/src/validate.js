@@ -524,7 +524,7 @@ export const schemas = {
     target_weight: bodyWeight().optional(),
     goal_date: z.string().optional(),
     status: z.enum(['ON_TRACK', 'NEEDS_ATTENTION', 'AT_RISK', 'INACTIVE']).optional(),
-    trainer_id: z.string().optional(),
+    trainer_id: z.string().max(60).nullable().optional(),
     name: z.string().min(1).max(80).optional()
   }),
   // Frontend ErrorBoundary crash report -- see clientError.js. Public
