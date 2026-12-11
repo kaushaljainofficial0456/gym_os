@@ -1,0 +1,97 @@
+# Jarvis: setup, deployment and free-tier limits
+
+Jarvis is the gym owner's voice and text assistant at **/app/trainer/jarvis**. You can open it from three places:
+
+- "Ask Jarvis" in the owner sidebar
+- the sparkle button in the phone top bar
+- the Assistant group on More
+
+The ⌘/Ctrl+J shortcut also opens it.
+
+Out of the box it works with **no AI key and no cost**:
+
+- **Planning:** a built-in rule parser turns requests into actions.
+- **Listening and speaking:** the browser's own speech recognition and voice.
+
+Everything else is optional.
+
+## 1. Deploying (required once)
+
+1. **Run the migration on production before this code goes live.** Jarvis adds four tables:
+   - `jarvis_conversations`
+   - `jarvis_messages`
+   - `jarvis_runs`
+   - `jarvis_audit`
+
+   The production Vercel build runs `npm run db:check` and **fails** while they are missing. An operator runs:
+   ```
+   DATABASE_URL=<production url> npm run db:init
+   ```
+   Without `DATABASE_URL`, `db:init` migrates the local SQLite file and still prints success. Preview deploys skip the check and would crash at runtime instead.
+2. **Microphone.** `vercel.json` now sends `Permissions-Policy: microphone=(self)`; it was `microphone=()`, which blocked voice input on the live site. Nothing else is needed. Browsers still ask the owner for permission on first use.
+3. Nothing else to configure. Jarvis is on by default for gym owners only.
+
+## 2. Switches (environment variables on the backend)
+
+| Variable | Default | What it does |
+|---|---|---|
+| `JARVIS_ENABLED` | `true` | `false` turns Jarvis off. It answers 503 `jarvis_disabled`, the page says so, and the rest of the app is untouched. |
+| `JARVIS_LLM_PROVIDER` | `rules` | `rules` uses the built-in parser only. `ollama` uses a local model through the existing AI provider. `openai_compat` uses any OpenAI-compatible server (`JARVIS_LLM_BASE_URL`). Paid providers (`groq`, `gemini`, `openrouter`, `openai`) are refused unless `ALLOW_PAID_AI=true` and their key is set. |
+| `JARVIS_LLM_MODE` | `fallback` | `fallback` asks the model only when the rules don't understand a request. `primary` asks the model first, and the rules still catch anything it fails on. |
+| `JARVIS_LLM_BASE_URL`, `JARVIS_LLM_MODEL`, `JARVIS_LLM_KEY`, `JARVIS_LLM_TIMEOUT_MS` | — / — / — / 8000 | Settings for `openai_compat`. A non-local base URL counts as paid and needs `ALLOW_PAID_AI=true`. |
+| `JARVIS_STT_URL`, `JARVIS_STT_KEY`, `JARVIS_STT_MODEL` | off / — / `whisper-1` | Optional server speech-to-text: an OpenAI-compatible `/audio/transcriptions` endpoint, such as whisper.cpp server or Speaches. Off means the browser does it. |
+| `JARVIS_TTS_URL`, `JARVIS_TTS_KEY`, `JARVIS_TTS_MODEL`, `JARVIS_TTS_VOICE` | off / — / `kokoro` / `af_heart` | Optional server voice: an OpenAI-compatible `/audio/speech` endpoint, such as Kokoro-FastAPI. Use stock voices only, never cloned ones. |
+| `JARVIS_MAX_STEPS` | 6 | Most steps one request may run. |
+| `JARVIS_STEP_TIMEOUT_MS`, `JARVIS_TURN_BUDGET_MS` | 15000, 45000 | Time limit for one step, and for one whole request. |
+| `JARVIS_CONFIRM_TTL_MIN` | 10 | How long a confirmation card stays valid. |
+| `JARVIS_UNDO_WINDOW_MIN` | 15 | How long Undo stays available. |
+
+The server's speech services are called only from the backend, and their keys never reach the browser or the model. A hosted OpenAI speech URL is refused unless `ALLOW_PAID_AI=true`.
+
+## 3. Free-tier limits
+
+**Model:** none needed. With `rules`, Jarvis makes no outside calls, so there is no quota to run out of.
+
+**Browser speech recognition:**
+- Chrome and Edge send the audio to the browser maker's speech service. It is free and needs a connection.
+- Safari uses on-device recognition where it can.
+- Firefox has no recognition, so the page offers typing instead.
+- Each tap is one utterance. Nothing listens in the background.
+
+**Browser voice:** built in, free, and works offline. Voices differ by device. The owner can mute replies, and the choice is remembered on that device.
+
+**Jarvis's own rate limits** protect the gym's API from loops:
+- chat: 30 requests a minute per owner
+- confirm/undo: 30 a minute
+- server speech: 20 a minute
+- per gym: 600 a day
+
+A refused request is a 429 with a plain message. It never signs the owner out.
+
+**If you add a free hosted model**, its limits apply on top. Groq's free tier is about 30 requests a minute and needs `ALLOW_PAID_AI=true`, because it is an outside service. Jarvis uses the model only for requests the rules don't understand (in `fallback` mode), so normal use stays far below those limits.
+
+## 4. What the owner sees
+
+**Reads** run straight away. Each number is labelled "Actual" (counted from the gym's records) or "Estimate" (a stated rule of thumb; tap the label for the rule).
+
+**Changes** run only after confirmation:
+- **L2 (a record change):** confirm with the sheet's button, or by saying "yes".
+- **L3 (money back, cancellations, deactivation, prices, financial settings, messages to two or more members):** the button only.
+
+After each change the result is read back from the database and marked "Verified". Check-ins, notes, reactivation, unfreezing and some trainer moves can be undone for 15 minutes. Money is never reversed automatically; a refund is its own confirmed action.
+
+**Activity** lists every attempt from the audit log, including the refused and cancelled ones.
+
+## 5. Running it locally
+
+Run the backend and frontend as usual, sign in as a gym owner and open /app/trainer/jarvis. For a throwaway database:
+```
+SQLITE_PATH=backend/data/jarvis-preview.db node backend/scripts/init-db.js --force
+SQLITE_PATH=backend/data/jarvis-preview.db node backend/scripts/seed.js
+SQLITE_PATH=backend/data/jarvis-preview.db node backend/src/index.js
+```
+Then sign in as `owner@ironforge.in` (the seed's demo password).
+
+**Tests:**
+- Backend: `cd backend && node --test test/jarvis.test.js`
+- UI: `cd frontend && E2E_CHANNEL=msedge npx playwright test --project=desktop e2e/jarvis.spec.js` (ports 4310/4311 must be free)

@@ -387,3 +387,35 @@ client maps it with `navigate()`. Unknown keys are ignored.
 | Route refuses (403/409/422) | the route's own message is relayed; nothing is claimed |
 | Write succeeds, verification fails | "Saved, but I couldn't confirm it; please check" + link |
 | Network drop mid-turn | the UI shows the error; a committed write stays committed, and the conversation reloads it |
+
+## 6. Decisions made while building (where this differs from the plan above)
+
+- **An in-page stage, not a full-viewport layer.** Jarvis renders inside the
+  workspace like any page: a dark graphite rounded stage, with the activity
+  panel beside it on a computer. The sidebar, phone tab bar and iOS-style
+  compact title keep working, so the owner never loses their place. Only the
+  sheets (confirmation, history, activity on a phone) are portalled to
+  `<body>`, through the app's own `Sheet`.
+- **Confirmations use the app's own Sheet, in the app's theme.** A
+  confirmation is the app asking, so it looks like every other app dialog
+  and not like the assistant.
+- **Where the entry points sit.** "Ask Jarvis" is a search-field-like pill
+  above the eight owner sections, not a ninth section. On a phone it is a
+  sparkle button in the top bar. On More it is first, under "Assistant".
+  ⌘/Ctrl+J opens it from anywhere. The More tab stays lit while Jarvis is
+  open.
+- **Voice confirmation.** A spoken "yes" confirms L2 only. L3 needs the
+  button, and the server enforces this as well.
+- **Same-name members.** When two members share a name, the options Jarvis
+  offers carry their ids in the server's own conversation state and use
+  labels that tell them apart, so a tap picks exactly one. Ids are never
+  accepted from the client or the model.
+- **Trainer names.** A spoken word that matches nothing in a trainer's name
+  rules that name out, so "Vikram B" is not "Vikram A".
+- **The duplicate-member pre-check** reads the same rows the registration
+  route checks and gives the same answers. The route stays the authority.
+- **Verification shown honestly.** "Verified" appears only on writes whose
+  result was read back. Reads are labelled "Actual" or "Estimate" instead.
+
+See JARVIS_SETUP.md for deployment and limits, and JARVIS_PROGRESS.md for
+status.
