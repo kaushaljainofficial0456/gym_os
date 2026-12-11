@@ -105,15 +105,17 @@ export default [
     async verify(ctx, p) { return { ok: (await storedTrainer(ctx, p.member.id)) === p.trainer.id }; },
     undo: {
       label: 'Put back',
-      // Only when there was a trainer before: the route cannot clear the
-      // field to "no trainer", and Jarvis does not write SQL to do it.
-      available: (p) => !!p.previousTrainerId,
+      // PATCH /clients/:id takes null for "no trainer" (and checks that a
+      // trainer id belongs to this gym's team), so this always has a way back.
       async run(ctx, p) {
-        const roster = await loadTrainers(ctx);
-        if (!roster.some((t) => t.id === p.previousTrainerId)) throw new ActionError('Their previous trainer is no longer on the roster.', { status: 409, code: 'trainer_gone' });
-        await send(ctx, 'PATCH', `/clients/${encodeURIComponent(p.member.id)}`, { trainer_id: p.previousTrainerId });
-        if ((await storedTrainer(ctx, p.member.id)) !== p.previousTrainerId) throw new ActionError('The previous trainer could not be put back.', { status: 409, code: 'undo_unverified' });
-        return `${p.member.name} is back with their previous trainer.`;
+        const prev = p.previousTrainerId || null;
+        if (prev) {
+          const roster = await loadTrainers(ctx);
+          if (!roster.some((t) => t.id === prev)) throw new ActionError('Their previous trainer is no longer on the roster.', { status: 409, code: 'trainer_gone' });
+        }
+        await send(ctx, 'PATCH', `/clients/${encodeURIComponent(p.member.id)}`, { trainer_id: prev });
+        if (((await storedTrainer(ctx, p.member.id)) || null) !== prev) throw new ActionError('The previous trainer could not be put back.', { status: 409, code: 'undo_unverified' });
+        return prev ? `${p.member.name} is back with their previous trainer.` : `${p.member.name} has no trainer again.`;
       },
     },
     summarize(ctx, p) {

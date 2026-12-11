@@ -28,6 +28,10 @@ export function jarvisConfig(env = process.env) {
     stepTimeoutMs: num(env.JARVIS_STEP_TIMEOUT_MS, 15_000, 2000, 60_000),
     turnBudgetMs: num(env.JARVIS_TURN_BUDGET_MS, 45_000, 5000, 120_000),
     confirmTtlMin: num(env.JARVIS_CONFIRM_TTL_MIN, 10, 1, 60),
+    // Reminders Jarvis may send for one gym in one gym-day, across every
+    // request and every staff member. A runaway loop or a mistaken "remind
+    // everyone" repeated ten times stops here.
+    dailyMessageCap: num(env.JARVIS_DAILY_MESSAGE_CAP, 300, 10, 5000),
     sttUrl: String(env.JARVIS_STT_URL || '').trim(),
     sttKey: String(env.JARVIS_STT_KEY || '').trim(),
     sttModel: String(env.JARVIS_STT_MODEL || 'whisper-1').trim(),

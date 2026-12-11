@@ -24,11 +24,22 @@ import attendance from './actions/attendance.js';
 import messages from './actions/messages.js';
 import insights from './actions/insights.js';
 import misc from './actions/misc.js';
+import analytics from './actions/analytics.js';
+import staff from './actions/staff.js';
+import leads from './actions/leads.js';
+import plans from './actions/plans.js';
+import memberEdits from './actions/memberEdits.js';
+import notifications from './actions/notifications.js';
+import lists from './actions/lists.js';
+import workflows from './actions/workflows.js';
 
 export const RISKS = ['L1', 'L2', 'L3'];
 export const SLOT_TYPES = ['member', 'members', 'trainer', 'plan', 'text', 'int', 'amount', 'method', 'enum', 'day', 'range', 'phone', 'email', 'page', 'bool', 'campaign'];
 
-const ALL = [...members, ...memberships, ...payments, ...finance, ...trainers, ...attendance, ...messages, ...insights, ...misc];
+const ALL = [
+  ...members, ...memberships, ...payments, ...finance, ...trainers, ...attendance, ...messages, ...insights, ...misc,
+  ...analytics, ...staff, ...leads, ...plans, ...memberEdits, ...notifications, ...lists, ...workflows,
+];
 
 function check(a) {
   const where = `jarvis action ${a.id || '(no id)'}`;
@@ -39,6 +50,8 @@ function check(a) {
   if (typeof a.run !== 'function') throw new Error(`${where}: run() is required`);
   if (typeof a.summarize !== 'function') throw new Error(`${where}: summarize() is required`);
   if (a.risk !== 'L1' && typeof a.verify !== 'function' && !a.noVerify) throw new Error(`${where}: writes must verify() the stored result`);
+  if (a.routes && !Array.isArray(a.routes)) throw new Error(`${where}: routes must be an array`);
+  if (a.undo && typeof a.undo.run !== 'function') throw new Error(`${where}: undo needs run()`);
   for (const [k, s] of Object.entries(a.slots || {})) {
     if (!SLOT_TYPES.includes(s.type)) throw new Error(`${where}: slot ${k} has unknown type ${s.type}`);
     if (s.required && !s.ask && s.default === undefined) throw new Error(`${where}: required slot ${k} needs a question`);
@@ -84,4 +97,15 @@ export function catalogue(portal) {
       slots: Object.fromEntries(Object.entries(a.slots || {}).map(([k, s]) => [k, { type: s.type, required: !!s.required, ...(s.values ? { values: s.values } : {}) }])),
       examples: a.examples || [],
     }));
+}
+
+/** The full registry with its metadata, for the feature matrix and docs. */
+export function describeAll() {
+  return allActions().map((a) => ({
+    id: a.id, module: a.module, title: a.title, risk: a.risk, riskFor: !!a.riskFor,
+    confirm: a.risk === 'L3' ? 'always' : a.risk === 'L1' ? 'never' : (typeof a.confirm === 'function' ? 'depends' : a.confirm ? 'always' : 'never'),
+    permissions: a.permissions, routes: a.routes || [], nav: a.nav || null, output: a.output || null,
+    slots: Object.keys(a.slots || {}), verify: typeof a.verify === 'function', undo: !!a.undo, hidden: !!a.hidden,
+    examples: a.examples || [],
+  }));
 }

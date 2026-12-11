@@ -3,7 +3,7 @@
 // read from an existing report or computed by a rule stated in `basis`.
 import { inr, plural, nameList, dayText, daysBetween } from '../text.js';
 import { dayKey, shiftDayKey } from '../../../utils/time.js';
-import { get, allMembers, listItems } from './_util.js';
+import { get, allMembers, listItems, scopedRead } from './_util.js';
 
 /**
  * Last visit per member: the latest desk check-in (attendance) or door
@@ -11,10 +11,12 @@ import { get, allMembers, listItems } from './_util.js';
  * Read-only.
  */
 export async function lastVisits(ctx) {
-  const [desk, door] = await Promise.all([
-    ctx.db.q('SELECT client_id, MAX(date) AS last FROM attendance WHERE org_id = ? AND present = 1 GROUP BY client_id', [ctx.orgId]),
-    ctx.db.q(`SELECT client_id, MAX(occurred_at) AS last FROM access_events WHERE org_id = ? AND event_type = 'ENTRY' AND client_id IS NOT NULL GROUP BY client_id`, [ctx.orgId]).catch(() => []),
-  ]);
+  // Inside the gym's own scope on Postgres (row security), and filtered by
+  // org_id in SQL as well, so a read never depends on one of the two.
+  const [desk, door] = await scopedRead(ctx, (db) => Promise.all([
+    db.q('SELECT client_id, MAX(date) AS last FROM attendance WHERE org_id = ? AND present = 1 GROUP BY client_id', [ctx.orgId]),
+    db.q(`SELECT client_id, MAX(occurred_at) AS last FROM access_events WHERE org_id = ? AND event_type = 'ENTRY' AND client_id IS NOT NULL GROUP BY client_id`, [ctx.orgId]).catch(() => []),
+  ]));
   const out = new Map();
   for (const r of desk) if (r.last) out.set(r.client_id, String(r.last).slice(0, 10));
   for (const r of door) {

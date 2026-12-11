@@ -93,6 +93,18 @@ export async function finishRun(db, run, { status, result }) {
   await db.run('UPDATE jarvis_runs SET status = ?, result_json = ? WHERE id = ? AND org_id = ?', [status, str(result), run.id, run.org_id]);
 }
 
+// A confirmed run is executing: result_json is unused until finishRun
+// writes the outcome, so it carries the owner's stop request meanwhile
+// (no new status value -- the table's CHECK constraint stays as shipped).
+export async function requestRunStop(db, run) {
+  await db.run(`UPDATE jarvis_runs SET result_json = ? WHERE id = ? AND org_id = ? AND user_id = ? AND status = 'confirmed'`, [JSON.stringify({ stop: true }), run.id, run.org_id, run.user_id]);
+}
+
+export async function runStopRequested(db, { orgId, runId }) {
+  const row = await db.q1(`SELECT result_json FROM jarvis_runs WHERE id = ? AND org_id = ? AND status = 'confirmed'`, [runId, orgId]);
+  return !!parse(row?.result_json, null)?.stop;
+}
+
 export async function expireStaleRuns(db, { orgId, userId }) {
   await db.run(`UPDATE jarvis_runs SET status = 'expired' WHERE org_id = ? AND user_id = ? AND status = 'pending' AND expires_at <= ?`, [orgId, userId, now()]);
 }

@@ -123,6 +123,13 @@ export async function resolveMember(ctx, raw, { purpose = 'that' } = {}) {
 /** Several members: a reference to the last list, or names. */
 export async function resolveMembers(ctx, raw) {
   if (Array.isArray(raw?.ids) && raw.ids.length) return { members: raw.ids.map((x) => (typeof x === 'object' ? x : { id: x })) };
+  if (raw?.list) {
+    // A list a workflow named ("the ready-to-renew list"). Server-held
+    // context; the ids are checked again by the route each action calls.
+    const l = ctx.conv?.context?.lists?.[raw.list];
+    if (!l?.items?.length) return { ask: { question: 'That list is no longer available. Ask me for it again first.', options: [] } };
+    return { members: l.items, label: l.label || null };
+  }
   if (raw?.ref) {
     // "them": the last list, unless a single member was mentioned since.
     const c = ctx.conv?.context || {};

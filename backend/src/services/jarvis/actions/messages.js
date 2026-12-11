@@ -10,6 +10,8 @@ import { ActionError } from '../errors.js';
 import { resolveMembers, pick } from '../resolve.js';
 import { inr, plural, nameList, firstName, relDay } from '../text.js';
 import { get, send, memberDetail, targetMembership } from './_util.js';
+import { jarvisConfig } from '../config.js';
+import { dayStartUtc } from '../../../utils/time.js';
 
 export const MAX_RECIPIENTS = 50;
 const KINDS = ['renewal', 'payment', 'general'];
@@ -34,6 +36,19 @@ function kindFrom(p, label) {
   if (/due|owe|pay/i.test(l)) return 'payment';
   if (/end|expir|renew/i.test(l)) return 'renewal';
   return 'general';
+}
+
+/** Reminders Jarvis already sent (or tried to) for this gym today. */
+export async function sentToday(ctx) {
+  const rows = await ctx.db.q(
+    `SELECT params_json FROM jarvis_audit WHERE org_id = ? AND action_id = 'messages.remind' AND status IN ('ok', 'unverified') AND created_at >= ?`,
+    [ctx.orgId, dayStartUtc(ctx.today, ctx.tz)],
+  );
+  let n = 0;
+  for (const r of rows) {
+    try { n += (JSON.parse(r.params_json || '{}').recipients || []).length || 1; } catch { n += 1; }
+  }
+  return n;
 }
 
 async function mapLimit(items, limit, fn) {
@@ -69,6 +84,14 @@ export default [
       const unique = [...new Map(r.members.map((m) => [m.id, m])).values()];
       if (!unique.length) throw new ActionError('There is nobody on that list to remind.', { status: 422, code: 'no_recipients' });
       if (unique.length > MAX_RECIPIENTS) throw new ActionError(`That is ${unique.length} members. I send at most ${MAX_RECIPIENTS} reminders at once -- narrow the list first.`, { status: 422, code: 'too_many_recipients' });
+      const cap = jarvisConfig().dailyMessageCap;
+      const already = await sentToday(ctx);
+      if (already + unique.length > cap) {
+        const left = Math.max(0, cap - already);
+        throw new ActionError(left
+          ? `Jarvis has sent ${already} reminders for this gym today; the daily limit is ${cap}, so I can send ${left} more. Narrow the list, or send the rest tomorrow.`
+          : `Jarvis has reached today's limit of ${cap} reminders for this gym. Try again tomorrow, or message members from the Messages page.`, { status: 422, code: 'daily_cap' });
+      }
       const kind = kindFrom(p, r.label);
       const details = await mapLimit(unique, 5, async (m) => {
         const d = await memberDetail(ctx, m.id);
@@ -93,13 +116,16 @@ export default [
     async run(ctx, p) {
       const sent = [];
       const failed = [];
-      for (const m of p.recipients) {
+      const notSent = [];
+      for (const [k, m] of p.recipients.entries()) {
+        // The owner can stop a bulk send; check every few messages.
+        if (k > 0 && k % 5 === 0 && ctx.stopRequested && await ctx.stopRequested()) { notSent.push(...p.recipients.slice(k).map((x) => x.name)); break; }
         const res = await ctx.call('POST', '/messages', { body: { client_id: m.id, type: 'message', body: m.body } });
         if (res.status === 201 && res.body?.id) sent.push({ id: res.body.id, memberId: m.id, name: m.name });
         else failed.push({ memberId: m.id, name: m.name, error: res.body?.error || `status ${res.status}` });
       }
       if (!sent.length) throw new ActionError(`No reminders could be sent: ${failed[0]?.error || 'unknown error'}.`, { status: 422, code: 'send_failed' });
-      return { sent, failed };
+      return { sent, failed, notSent };
     },
     async verify(ctx, p, r) {
       const ids = r.sent.map((s) => s.id);
@@ -110,8 +136,9 @@ export default [
     summarize(ctx, p, r) {
       const what = { renewal: 'renewal reminder', payment: 'payment reminder', general: 'message' }[p.kind];
       const fail = r.failed.length ? ` ${plural(r.failed.length, 'could not be sent', 'could not be sent')}: ${nameList(r.failed.map((f) => f.name))}.` : '';
+      const stopped = r.notSent?.length ? ` You stopped it before ${plural(r.notSent.length, 'member')} got one (${nameList(r.notSent, 3)}).` : '';
       return {
-        text: `Sent a ${what} to ${r.sent.length === 1 ? r.sent[0].name : plural(r.sent.length, 'member')} in the app.${fail}`,
+        text: `Sent a ${what} to ${r.sent.length === 1 ? r.sent[0].name : plural(r.sent.length, 'member')} in the app.${fail}${stopped}`,
         display: { type: 'done', items: [['Sent', String(r.sent.length)], ['Type', what], r.failed.length ? ['Failed', nameList(r.failed.map((f) => f.name))] : null, p.skipped?.length ? ['Skipped', nameList(p.skipped)] : null].filter(Boolean) },
         navigate: { page: 'messages' },
       };

@@ -21,7 +21,7 @@ import { jarvisConfig } from '../services/jarvis/config.js';
 import { makeCaller, JARVIS_CALL_HEADER } from '../services/jarvis/inject.js';
 import * as store from '../services/jarvis/store.js';
 import { plan } from '../services/jarvis/planner.js';
-import { runSteps, decide, undo, compose } from '../services/jarvis/executor.js';
+import { runSteps, decide, undo, compose, pruneContext, requestStop } from '../services/jarvis/executor.js';
 import { isYes, isNo, parseSlotValue, looksLikeCommand } from '../services/jarvis/parser.js';
 import { catalogue, getAction } from '../services/jarvis/registry.js';
 import { llmAvailable } from '../services/jarvis/llm.js';
@@ -32,11 +32,11 @@ const AWAIT_TTL_MS = 15 * 60_000;
 const log = (...a) => console.warn('[jarvis]', ...a);
 
 export const SUGGESTIONS = [
-  "What's today's revenue?",
-  'Who expires tomorrow?',
-  'How many active members do I have?',
+  'Give me a complete overview of my gym today',
+  'Who expires this week? Separate the ones who owe money',
+  'Which members are at risk of leaving?',
+  'Why has attendance fallen this month?',
   'Show pending payments',
-  "Who hasn't visited in 15 days?",
   'Compare this month with last month',
 ];
 
@@ -132,10 +132,11 @@ export default function jarvisRoutes(db) {
       const env = context(req, conv);
       const penv = { today: env.ctx.today, tz: req.tz };
       const turnKey = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-      const c = conv.context;
+      const c = pruneContext(conv.context);
       let out = null;
       const extra = [];
       let brainNote;
+      let setAside = null;
 
       // 1. A pending confirmation: "yes" confirms (not L3 -- that needs the
       //    button), "no" cancels, anything else sets it aside.
@@ -153,6 +154,7 @@ export default function jarvisRoutes(db) {
           } else {
             await store.cancelOpenRuns(db, conv);
             delete c.pendingRunId;
+            setAside = run;
             extra.push('I set the earlier request aside -- nothing was changed.');
           }
         } else {
@@ -192,6 +194,14 @@ export default function jarvisRoutes(db) {
         if (p.chit) {
           out = { items: [{ status: 'ok', actionId: null, title: 'Jarvis', text: CHIT[p.chit] }] };
         } else if (p.steps?.length) {
+          // "Exclude those who already paid" while a reminder to that list
+          // was waiting: narrow the list, then prepare the reminder again
+          // for the narrower list (a fresh confirmation, never the old one).
+          const remind = setAside?.plan?.steps?.find((s) => s.action === 'messages.remind');
+          if (remind && p.steps.length === 1 && p.steps[0].action === 'lists.filter') {
+            p.steps.push({ action: 'messages.remind', params: { members: { ref: true }, kind: remind.params?.kind, text: remind.params?.text } });
+            extra.splice(0, extra.length, 'Narrowing the list, then preparing the reminder again for who is left.');
+          }
           out = await runSteps(env, p.steps, { turnKey });
           if (p.unsupported?.length) out.items.push(...p.unsupported.map((u) => ({ status: 'unsupported', actionId: null, title: 'Not supported', text: u })));
           if (p.partial) out.items.push({ status: 'unsupported', actionId: null, title: 'Partly understood', text: "I didn't understand all of that -- tell me the rest again if I missed something." });
@@ -217,6 +227,22 @@ export default function jarvisRoutes(db) {
       try { out = await decide(env, run.id, req.body.decision); } catch (e) { if (e instanceof ActionError) return refuse(res, e); throw e; }
       await store.addMessage(db, conv, { role: 'user', text: req.body.decision === 'confirm' ? 'Confirm' : 'Cancel', data: { source: 'button' } });
       await finish(req, res, conv, out, { brain: 'confirmation' });
+    } catch (e) { next(e); }
+  });
+
+  /* ─────────────── stop a running request ─────────────── */
+  // A confirmed run stops before its next write (a bulk send, before its
+  // next message); a still-pending one is simply cancelled.
+  r.post('/runs/:id/stop', confirmLimit, async (req, res, next) => {
+    try {
+      const run = await store.getRun(db, { orgId: req.orgId, userId: req.user.sub, runId: req.params.id });
+      if (!run) return res.status(404).json({ error: 'That request was not found.', code: 'run_not_found' });
+      const conv = await store.getConversation(db, { orgId: req.orgId, userId: req.user.sub, conversationId: run.conversation_id });
+      if (!conv) return res.status(404).json({ error: 'That conversation was deleted.', code: 'conversation_not_found' });
+      try {
+        const out = await requestStop(context(req, conv), run.id);
+        res.json({ ok: true, text: out.items[0]?.text || 'Stopped.' });
+      } catch (e) { if (e instanceof ActionError) return refuse(res, e); throw e; }
     } catch (e) { next(e); }
   });
 

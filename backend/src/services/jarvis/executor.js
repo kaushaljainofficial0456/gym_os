@@ -14,6 +14,11 @@
 //   * failure: a failed write stops the steps after it (they may depend on
 //     it). Money is never moved back automatically.
 //   * audit: one jarvis_audit row per step attempted
+//   * reads in a row run together (each checked and audited on its own),
+//     and a read that hit a server error or timeout is tried once more;
+//     writes always run one at a time, in order, and are never retried
+//   * stop: the owner can stop a confirmed run between steps (and a bulk
+//     send between messages); what already ran stays done and is reported
 // ============================================================
 import { getAction, permitted, needsConfirm, riskFor } from './registry.js';
 import { ActionError } from './errors.js';
@@ -40,25 +45,60 @@ function applyDefaults(action, params) {
   return params;
 }
 
-/** The minimum an undo needs, kept with the audit row. */
-function undoState(params, result) {
-  return {
-    p: { member: params.member?.id ? { id: params.member.id, name: params.member.name } : undefined, previousTrainerId: params.previousTrainerId, reason: params.reason },
-    r: { date: result?.date, already: result?.already },
-  };
+/** The minimum an undo needs, kept with the audit row. An action names
+ *  any further params its undo reads in `undo.keep`. */
+function undoState(action, params, result) {
+  const p = { member: params.member?.id ? { id: params.member.id, name: params.member.name } : undefined, previousTrainerId: params.previousTrainerId, reason: params.reason };
+  for (const k of action.undo?.keep || []) if (params[k] !== undefined) p[k] = clone(params[k]);
+  return { p, r: { date: result?.date, already: result?.already } };
 }
 
-function rememberResult(conv, sum) {
+export const LIST_TTL_MS = 30 * 60_000;
+const MAX_LISTS = 6;
+const slim = (items) => items.slice(0, 200).map((m) => ({ id: m.id, name: m.name }));
+
+/** Named lists older than LIST_TTL_MS are dropped; so is a stale "last list". */
+export function pruneContext(c, now = Date.now()) {
+  if (c.lists) {
+    for (const [k, l] of Object.entries(c.lists)) if (!l?.at || now - l.at > LIST_TTL_MS) delete c.lists[k];
+    if (!Object.keys(c.lists).length) delete c.lists;
+  }
+  if (c.lastList?.at && now - c.lastList.at > LIST_TTL_MS) { delete c.lastList; if (c.lastRef === 'list') delete c.lastRef; }
+  if (c.lastIntent?.at && now - c.lastIntent.at > LIST_TTL_MS) delete c.lastIntent;
+  return c;
+}
+
+function rememberResult(conv, sum, actionId) {
   const c = conv.context;
+  const at = Date.now();
   if (sum.list) {
-    c.lastList = { kind: sum.list.kind, label: String(sum.list.label || '').slice(0, 120), items: sum.list.items.slice(0, 200).map((m) => ({ id: m.id, name: m.name })) };
+    c.lastList = { kind: sum.list.kind, label: String(sum.list.label || '').slice(0, 120), items: slim(sum.list.items), at };
     c.lastRef = 'list';
     if (sum.list.items.length === 1) c.lastMember = { id: sum.list.items[0].id, name: sum.list.items[0].name };
+  }
+  if (sum.lists) {
+    c.lists = c.lists || {};
+    for (const [k, l] of Object.entries(sum.lists)) {
+      if (!/^[a-z_]{2,30}$/.test(k) || !Array.isArray(l?.items)) continue;
+      c.lists[k] = { label: String(l.label || k).slice(0, 120), items: slim(l.items), at };
+    }
+    const keys = Object.keys(c.lists).sort((a, b) => c.lists[b].at - c.lists[a].at);
+    for (const k of keys.slice(MAX_LISTS)) delete c.lists[k];
   }
   if (sum.member) {
     c.lastMember = { id: sum.member.id, name: sum.member.name };
     c.lastRef = 'member';
+    c.recent = [{ id: sum.member.id, name: sum.member.name }, ...(c.recent || []).filter((m) => m.id !== sum.member.id)].slice(0, 5);
   }
+  if (sum.trainer?.id) c.lastTrainer = { id: sum.trainer.id, name: sum.trainer.name };
+  if (actionId) c.lastAction = actionId;
+}
+
+/** The last question asked, so "what about last month?" can ask it again. */
+function rememberIntent(conv, action, params) {
+  if (action.risk !== 'L1' || ['lists', 'navigation', 'help'].includes(action.module)) return;
+  const p = JSON.stringify(params || {});
+  if (p.length <= 2000) conv.context.lastIntent = { action: action.id, params: JSON.parse(p), at: Date.now() };
 }
 
 /** A member named in a step is "him/her" for the steps after it. */
@@ -80,7 +120,21 @@ function errorText(e) {
   return 'Something went wrong on my side. Nothing more was done.';
 }
 
-const usesRef = (params) => JSON.stringify(params || {}).includes('"ref":true');
+const usesRef = (params) => /"ref":true|"list":"/.test(JSON.stringify(params || {}));
+const transient = (e) => (e?.status >= 500 || e?.code === 'jarvis_step_timeout') && e?.code !== 'jarvis_disabled';
+
+/** Can step `s` run alongside the reads before it? Only a read that leans
+ *  on nothing an earlier step produces. */
+function parallelRead(s) {
+  const a = getAction(s.action);
+  return !!a && a.risk === 'L1' && a.module !== 'lists' && !usesRef(s.params);
+}
+
+/** Has the owner asked to stop this confirmed run? */
+async function stopAsked(env, runId) {
+  if (!runId) return false;
+  try { return await store.runStopRequested(env.db, { orgId: env.ctx.orgId, runId }); } catch { return false; }
+}
 
 /**
  * Run steps from `from`. opts: { runId, turnKey, confirmed (Set of step
@@ -100,9 +154,43 @@ export async function runSteps(env, steps, opts = {}) {
     items.push({ status: 'skipped', actionId: null, title: 'Too many steps', text: `I can do up to ${cfg.maxSteps} things in one go, so I did the first ${cfg.maxSteps}. Ask me for the rest next.` });
   }
 
+  // Reads that sit next to each other start together; each is still
+  // permission-checked, audited and reported in order below.
+  const early = new Map();
+  const readOnce = async (action, params) => {
+    const prep = action.prepare ? await withTimeout(action.prepare(ctx, params), cfg.stepTimeoutMs, action.title) : {};
+    if (prep.ask) return { prep };
+    const result = await withTimeout(action.run(ctx, params), cfg.stepTimeoutMs, action.title);
+    return { prep, result };
+  };
+  const readStep = async (action, params) => {
+    try { return await readOnce(action, params); } catch (e) {
+      if (!transient(e) || Date.now() - started + cfg.stepTimeoutMs > cfg.turnBudgetMs) throw e;
+      return { ...(await readOnce(action, params)), retried: true };
+    }
+  };
+  const startGroup = (i) => {
+    for (let j = i; j < limited.length && parallelRead(limited[j]) && (j === i || j - i < 4); j += 1) {
+      if (early.has(j)) continue;
+      const a = getAction(limited[j].action);
+      if (!permitted(a, ctx.portal)) continue;
+      const params = applyDefaults(a, clone(limited[j].params) || {});
+      const p = readStep(a, params).then((v) => ({ ok: v, params }), (err) => ({ err, params }));
+      early.set(j, p);
+    }
+  };
+
   for (let i = 0; i < limited.length; i += 1) {
     const step = limited[i];
     const action = getAction(step.action);
+    if (opts.runId && action && action.risk !== 'L1' && i > 0 && await stopAsked(env, opts.runId)) {
+      for (let k = i; k < limited.length; k += 1) {
+        const a = getAction(limited[k].action);
+        items.push({ status: 'stopped', actionId: a?.id || limited[k].action, title: a?.title || 'Step', text: `${a?.title || 'Step'}: not done -- you stopped it.` });
+      }
+      break;
+    }
+    if (!early.has(i) && parallelRead(step) && i + 1 < limited.length && parallelRead(limited[i + 1])) startGroup(i);
     const key = `${opts.runId || opts.turnKey}:${i}`;
     ctx.idem = (tag) => `jv-${key}-${tag}`.replace(/[^\w:.-]/g, '').slice(0, 80);
     const audit = (row) => store.writeAudit(db, {
@@ -129,9 +217,35 @@ export async function runSteps(env, steps, opts = {}) {
       continue;
     }
 
-    const params = applyDefaults(action, clone(step.params) || {});
     const t0 = Date.now();
     const confirmedHere = opts.confirmed?.has(i);
+    if (early.has(i)) {
+      const got = await early.get(i);
+      const params = got.params;
+      try {
+        if (got.err) throw got.err;
+        const { prep, result, retried } = got.ok;
+        if (prep.ask) {
+          conv.context.awaiting = { step: { action: action.id, params }, slot: prep.ask.slot || null, question: prep.ask.question, rest: limited.slice(i + 1), options: prep.ask.options || [], at: Date.now() };
+          ask = { question: prep.ask.question, options: prep.ask.options || [] };
+          items.push({ status: 'ask', actionId: action.id, title: action.title, text: prep.ask.question });
+          break;
+        }
+        rememberMention(conv, params);
+        const sum = action.summarize(ctx, params, result) || {};
+        const auditId = await audit({ actionId: action.id, risk: action.risk, params, confirmation: 'none', status: 'ok', durationMs: Date.now() - t0 });
+        rememberResult(conv, sum, action.id);
+        rememberIntent(conv, action, params);
+        items.push({ status: 'ok', actionId: action.id, title: action.title, risk: action.risk, text: sum.text, speak: sum.speak, display: sum.display || null, navigate: navOf(sum), auditId, undo: null, verified: true, parallel: true, retried: !!retried, durationMs: Date.now() - t0 });
+      } catch (e) {
+        if (!(e instanceof ActionError)) env.log?.('jarvis_step_error', action.id, e?.stack || e?.message);
+        await audit({ actionId: action.id, risk: action.risk, params, confirmation: 'none', status: 'error', error: e?.message || String(e), durationMs: Date.now() - t0 });
+        items.push({ status: 'error', actionId: action.id, title: action.title, text: errorText(e), code: e?.code || 'error' });
+      }
+      continue;
+    }
+
+    const params = applyDefaults(action, clone(step.params) || {});
     try {
       // 1. Resolve and validate. A prepared step from a confirmed run is
       //    used exactly as the owner saw it on the confirmation sheet.
@@ -160,8 +274,16 @@ export async function runSteps(env, steps, opts = {}) {
         break;
       }
 
-      // 3. Run, 4. verify, 5. summarise, 6. audit.
-      const result = await withTimeout(action.run(ctx, params), cfg.stepTimeoutMs, action.title);
+      // 3. Run, 4. verify, 5. summarise, 6. audit. A read that hit a
+      //    server error is tried once more; a write never is.
+      ctx.stopRequested = () => stopAsked(env, opts.runId);
+      let result;
+      try {
+        result = await withTimeout(action.run(ctx, params), cfg.stepTimeoutMs, action.title);
+      } catch (e) {
+        if (action.risk !== 'L1' || !transient(e) || Date.now() - started + cfg.stepTimeoutMs > cfg.turnBudgetMs) throw e;
+        result = await withTimeout(action.run(ctx, params), cfg.stepTimeoutMs, action.title);
+      }
       let verified = true;
       if (action.risk !== 'L1' && action.verify) {
         try { verified = !!(await withTimeout(action.verify(ctx, params, result), cfg.stepTimeoutMs, 'Checking the result')).ok; } catch { verified = false; }
@@ -171,9 +293,10 @@ export async function runSteps(env, steps, opts = {}) {
       const canUndo = status === 'ok' && action.undo && (!action.undo.available || action.undo.available(params, result));
       const auditId = await audit({
         actionId: action.id, risk, params, confirmation: confirmedHere ? 'confirmed' : 'none', status,
-        result: canUndo ? { undo: undoState(params, result) } : null, durationMs: Date.now() - t0,
+        result: canUndo ? { undo: undoState(action, params, result) } : null, durationMs: Date.now() - t0,
       });
-      rememberResult(conv, sum);
+      rememberResult(conv, sum, action.id);
+      if (status === 'ok') rememberIntent(conv, action, params);
       const text = verified ? sum.text : `${sum.text} I could not confirm it saved, so please check ${action.risk === 'L1' ? 'the page' : 'before trying again'}.`;
       items.push({
         status, actionId: action.id, title: action.title, risk, text, speak: sum.speak, display: sum.display || null,
@@ -278,6 +401,17 @@ export async function decide(env, runId, decision) {
   const failed = out.items.some((x) => x.status === 'error' || x.status === 'unverified');
   await store.finishRun(db, run, { status: failed ? 'failed' : 'done', result: { items: out.items.map((x) => ({ actionId: x.actionId, status: x.status, auditId: x.auditId || null })) } });
   return out;
+}
+
+/** Ask a confirmed run to stop between steps. Steps already done stay done. */
+export async function requestStop(env, runId) {
+  const { db, ctx } = env;
+  const run = await store.getRun(db, { orgId: ctx.orgId, userId: ctx.userId, runId });
+  if (!run) throw new ActionError('That request was not found.', { status: 404, code: 'run_not_found' });
+  if (run.status === 'pending') return decide(env, runId, 'cancel');
+  if (run.status !== 'confirmed') throw new ActionError('That request has already finished.', { status: 409, code: 'run_finished' });
+  await store.requestRunStop(db, run);
+  return { items: [{ status: 'stopped', actionId: null, title: 'Stopping', text: 'Stopping after the current step. Anything already done stays done.' }], ask: null, pending: null };
 }
 
 /** Undo a recent step that offered it. */
