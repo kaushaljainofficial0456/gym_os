@@ -1,6 +1,21 @@
 # Jarvis — progress
 
-Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for Jarvis 1's four tables (see JARVIS_SETUP.md §1). Jarvis 2.0 adds no tables.
+Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
+
+## Knows the app, learns from the owner, an open conversation (2026-12-12)
+
+- **App guide (`appGuide.js`):** about 45 answers written from what each page really does ("how do I add a trainer?", "what is the Today page?", "plans kahan hain?"), each with an offer to open the page. The same text grounds the talk model, with a paragraph on the whole app.
+- **Learning (`memory.js`, table `jarvis_memory`):** corrections, "did you mean" picks, confirmed rephrasings and taught phrases ("when I say X, I mean Y"), with names and numbers as slots; notes ("remember that…"). Per owner and gym; listed and erasable in *What Jarvis has learned*; changes reached through it always confirm.
+- **One fast local model:** `qwen3:4b-instruct-2507-q4_K_M` (downloaded with the owner's yes) both plans and talks: about a second an answer, in the owner's language, never inventing gym facts.
+- **Jarvis mode, an open conversation:** after each reply it keeps listening for ~8 s with no "Jarvis" needed (changes then always confirm; misheard chatter gets no reply); the name works at the end; no deaf gap after it speaks; "stop" alone interrupts.
+- **ElevenLabs:** Eric by default, eight stock voices, Flash v2.5, and a safe fallback from a newer model.
+- **The benchmark (`bench.js`, ~6,200 requests, sealed test half):** see JARVIS_TEST_REPORT.md. Sealed: 63.0% → 70.1% (rules + trained tier, no model).
+
+### Remaining (exact)
+1. **Operator:** `DATABASE_URL=<production url> npm run db:init` before deploying (adds `jarvis_memory` with the other Jarvis tables).
+2. **Owner:** add the ElevenLabs key on the backend (JARVIS_SETUP.md §2a) to hear Eric; without it the browser's voice is used. Not heard in this pass: the pane has no audio I can hear.
+3. **Owner:** for the local model in production, run Ollama on a machine the backend can reach and set `JARVIS_LLM_PROVIDER=ollama`; without it Jarvis runs on rules + trained tier (scores above) and its own talk text.
+4. **Next accuracy step:** the sealed half shows what generalises: about 70% of unseen phrasings with no model. Real owners' words (learned per owner), and a fresh sealed set written by someone else, are the honest way up from here; the test half is now used and should not be tuned on.
 
 ## Smarter, and hears better (2026-12-12)
 

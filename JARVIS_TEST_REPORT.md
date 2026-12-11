@@ -4,12 +4,47 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
-### Latest: smarter reading, talk, and a voice that flows
+### Latest: knows the app, learns, an open conversation, and a 6,200-request benchmark
+
+| Suite | Result |
+|---|---|
+| Backend, full (`cd backend && npm test`) | 2,237 passed, 0 failed, 14 skipped (2,251) |
+| `jarvis.test.js` + `jarvis2.test.js` | 80/80 |
+| Frontend unit (`npx vitest run`) | 311/313 with the backend suite and the model running on the same machine; the two failures were the Google-button file timing out, which passes 4/4 alone (it has nothing to do with Jarvis) |
+| `jarvisMode.test.jsx` + Jarvis unit tests | 20/20 |
+| Build + bundle budgets | all met; initial JS 92.7/95 kB, initial CSS 20.8/21 kB, largest route 47.9/50 kB |
+| `frontend/e2e/jarvis.spec.js` (desktop, Chrome) | 12/12 (2.0 min) |
+| Planner eval, core / batches 1–5 / batch 6 (rules + trained tier) | 95/95 / 185/186 / 40/45 |
+
+**The benchmark** (`backend/scripts/jarvis-bench.js`, patterns in `bench.js`): 261 phrasing patterns, written in their own words with their own names and amounts. They expand into 6,210 requests, with noise: no punctuation, fillers, one typo, a trailing "jarvis". The split is by pattern. The dev half (4,701 requests) is also training data for the trained tier. The test half (1,509) is sealed: it was scored once before any fix and once after, and nothing was tuned on it.
+
+| Sealed test half | Right | Wrong action | Missed | Right action, wrong detail |
+|---|---|---|---|---|
+| Rules + trained tier, before | 951 (63.0%) | 231 (15.3%) | 264 | 63 |
+| Rules + trained tier, after | 1,058 (70.1%) | 195 (12.9%) | 205 | 51 |
+| With the local model as fallback (`--hybrid`, qwen3:4b-instruct), after | 1,200 (79.5%) | 203 (13.5%) | 55 | 51 |
+
+What this does and doesn't show:
+- **On the dev half Jarvis went from 69.4% to 94.6%.** Most of that is learning those phrasings, so it is not a measure of quality. The sealed half is: about 70% of phrasings it has never seen, with no model, and 79.5% with the local model. A whole unseen phrasing of an intent can still fail every time (several intents score 0% on the sealed half for that reason).
+- **Wrong is counted apart from missed.** A miss asks again. A wrong action is a read of the wrong thing, or a change that stops at Confirm. Among the dev half's 4,701 requests, 21 planned a wrong *change* after the fixes, all still stopped at Confirm.
+- **Not given to the model as a before/after:** the hybrid run was scored once, after the fixes.
+- **One author.** The benchmark, the training text and the fixes were written by the same hand. Real owners' words are the next honest test, and per-owner learning is how Jarvis adapts to them.
+- **One regression in the older sets.** In batches 1–5, "kabir is continuing for one more month, took cash" now scores 0.393 against the 0.40 bar and isn't acted on (it was before). It was left alone rather than fixed by tuning on that set.
+
+**Checked live in the browser pane** (local test gym, typed):
+- "how do I add a trainer?" → the app guide's answer.
+- "when I say collection, I mean pending payments" → Learned. Then "collection" → pending payments.
+- "remember that we open at 6 am" → Noted.
+- "what have you learned" → 1 phrase and 1 note.
+- *What Jarvis has learned* lists both; Forget removed the note (DELETE 200). No console errors.
+- Not heard: the voice (no audio in the pane, no ElevenLabs key on the test API).
+
+### Earlier: smarter reading, talk, and a voice that flows
 
 | Suite | Result |
 |---|---|
 | Backend, full (`cd backend && npm test`) | 2,230 passed, 0 failed, 14 skipped (2,244) |
-| `jarvis.test.js` + `jarvis2.test.js` | 74/74 |
+| `jarvis.test.js` + `jarvis2.test.js` | 73/73 |
 | Planner eval, labelled core | rules + trained tier 95/95 |
 | Batches 1–5 (all now tuned on, so **not** an honest score) | 186/186 |
 | **Batch 6, sealed, scored once as the honest number** | **40/45 (88.9%)**, up from 35/45 before this pass; without near-copies of training text 30/35, up from 27/37 |

@@ -212,6 +212,17 @@ The documented weakness was real, and it was wider than described.
   - Any correction that was used is said back ("I took that as …"), and a guessed change still confirms.
 - **Streaming voice.** Audio from ElevenLabs or the gym's own voice server is piped through as it arrives. The key stays on the server as before, and the daily character cap is charged as before. If the browser goes away, the upstream request is stopped, so no credits are spent on audio nobody hears.
 
+### 21. Learning, the open conversation and app questions — OK, two rules added
+- **What Jarvis learns (`jarvis_memory`).**
+  - Rows are per gym and per owner (`org_id`, `user_id`), under the same forced row security as the other Jarvis tables. Another gym's owner gets 0 rows from `GET /jarvis/memory` and 404 from `DELETE /jarvis/memory/:id` (tested).
+  - A learned phrase only rewrites the words before planning. The plan then goes through the same permission and risk checks, and **every change reached through a learned phrase is marked guessed, so it always waits for Confirm** (tested with a learned check-in). Memory is never proof of authorisation (§11).
+  - A phrase whose meaning Jarvis can't plan is refused, not stored (tested). At most 300 phrases and 60 notes an owner; the least-used are dropped first.
+  - Notes ("remember that we open at 6") go only to the talk model, as the owner's own words. They are never planned or run.
+  - Everything is listed and erasable by the owner: one by one, "forget that", or Forget everything (asks first).
+- **Said without "Jarvis" (the open conversation).** Speech in the few seconds after a reply is sent with `addressed: false`. The server then **marks every change guessed (Confirm needed)**, and a sentence it doesn't understand gets a quiet reply, which the browser doesn't speak. So a conversation in the room can't run anything, and Jarvis doesn't chime in on it (tested both ways).
+- **App questions** are answered from fixed text in `appGuide.js`. The only thing they can offer is opening a page (an L1 read). A sentence that names a real member still runs as a request, not a how-to.
+- **The benchmark's fixes** removed four ways a wrong change could be planned, each still caught at Confirm before: "is Kunal paid up" (a payment for "is Kunal"), "message all who hasnt paid" (a reminder to a member called "all"), "freeze kaise karte hain" (a freeze for "kaise karte hain"), and "coach revew" corrected to "renew". A typo now goes uncorrected when two gym words are equally close.
+
 ### 18. Followups overview writes on read — Open
 - `GET /followups/overview` has side effects. Jarvis does not call it; it reads `/followups/rules` instead.
 - Fixing the route is outside Jarvis's scope and is listed for the AI Communication owners.

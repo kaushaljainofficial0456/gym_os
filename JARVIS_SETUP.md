@@ -25,11 +25,12 @@ Everything else is optional.
 
 ## 1. Deploying (required once)
 
-1. **Run the migration on production before this code goes live.** Jarvis adds four tables:
+1. **Run the migration on production before this code goes live.** Jarvis adds five tables:
    - `jarvis_conversations`
    - `jarvis_messages`
    - `jarvis_runs`
    - `jarvis_audit`
+   - `jarvis_memory` (what each owner taught Jarvis; under row security like the others)
 
    The production Vercel build runs `npm run db:check` and **fails** while they are missing. An operator runs:
    ```
@@ -48,12 +49,12 @@ Everything else is optional.
 | `JARVIS_LLM_MODE` | `fallback` | `fallback` asks the model only when the rules don't understand a request. `primary` asks the model first, and the rules still catch anything it fails on. |
 | `JARVIS_LLM_BASE_URL`, `JARVIS_LLM_MODEL`, `JARVIS_LLM_KEY`, `JARVIS_LLM_TIMEOUT_MS` | — / — / — / 8000 | `JARVIS_LLM_MODEL` names the model for any provider. `JARVIS_LLM_BASE_URL` and `JARVIS_LLM_KEY` are for `openai_compat`; a non-local base URL counts as paid and needs `ALLOW_PAID_AI=true`. |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | `http://localhost:11434` / — | Where Ollama runs. With `JARVIS_LLM_PROVIDER=ollama`, Jarvis calls its `/api/chat` with a JSON schema of the owner's allowed actions. The model is `JARVIS_LLM_MODEL`, else `OLLAMA_MODEL`, else `qwen3:4b`. |
-| `JARVIS_TALK_MODEL` | — (the planning model) | The model Jarvis talks with ("what is creatine", "why do members quit"). A reasoning model such as `qwen3:4b` reasons before every answer: 5–25 s and sometimes no answer. A non-thinking chat model such as `qwen3:4b-instruct-2507-q4_K_M` (2.5 GB in Ollama) answers in about a second on a laptop GPU. With no model at all, Jarvis still does small talk and gym-business advice from its own text. |
+| `JARVIS_TALK_MODEL` | `qwen3:4b-instruct-2507-q4_K_M` | The model Jarvis talks with ("what is creatine", "why do members quit"). The default is a non-thinking chat model (2.5 GB in Ollama): about a second an answer on a laptop GPU. It also plans as well as `qwen3:4b` did (core 95/95 as fallback), so one model does both jobs and nothing swaps on a 6 GB GPU. A reasoning model such as `qwen3:4b` reasons before every answer (5–25 s). It is told the gym's name, a summary of the app and the owner's own notes, to answer in the owner's language, and never to invent facts about the gym. With no model at all, Jarvis still does small talk, app questions and gym-business advice from its own text. |
 | `JARVIS_DAILY_MESSAGE_CAP` | 300 | Most reminders Jarvis sends for one gym in one gym-day, across all requests (10–5000). |
 | `JARVIS_STT_URL`, `JARVIS_STT_KEY`, `JARVIS_STT_MODEL` | off / — / `whisper-1` | Optional server speech-to-text: an OpenAI-compatible `/audio/transcriptions` endpoint, such as whisper.cpp server or Speaches. Off means the browser does it. |
 | `JARVIS_TTS_URL`, `JARVIS_TTS_KEY`, `JARVIS_TTS_MODEL`, `JARVIS_TTS_VOICE` | off / — / `kokoro` / `af_heart` | Optional server voice: an OpenAI-compatible `/audio/speech` endpoint, such as Kokoro-FastAPI. Use stock voices only, never cloned ones. |
 | `JARVIS_TTS_PROVIDER`, `ELEVENLABS_API_KEY` | off / — | The premium voice (§2a). Both are needed: `JARVIS_TTS_PROVIDER=elevenlabs` is the explicit opt-in, and the key alone does nothing. When set, this takes priority over `JARVIS_TTS_URL`. |
-| `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL` | Daniel (`onwK4e9ZLuTAKqWW03F9`) / `eleven_flash_v2_5` | The default stock voice and the model. Flash is ElevenLabs' fastest model. The owner can switch between Daniel and George in Voice settings. |
+| `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL` | Eric (`cjVigY5qzO86Huf0OWal`) / `eleven_flash_v2_5` | The default stock voice and the model. Eric is the voice ElevenLabs describes as made for agents; Flash v2.5 is its real-time model (about 0.1 s, speaks Hindi). Setting `ELEVENLABS_MODEL=eleven_v4_turbo` (the most expressive real-time model) is safe: if ElevenLabs refuses it for streaming (400/404/422), Jarvis drops it for the server's life and uses Flash, so no reply is lost. The owner picks from eight stock voices in Voice settings. |
 | `JARVIS_TTS_DAILY_CHARS` | 20000 | Most characters one gym may have spoken by the premium voice in a day (500–2,000,000). Past the cap, the browser's voice takes over until tomorrow. |
 | `JARVIS_MAX_STEPS` | 6 | Most steps one request may run. |
 | `JARVIS_STEP_TIMEOUT_MS`, `JARVIS_TURN_BUDGET_MS` | 15000, 45000 | Time limit for one step, and for one whole request. |
@@ -105,7 +106,8 @@ To turn it on:
 
 How it behaves:
 - **Key.** The key stays on the server. The browser asks `/api/jarvis/tts`, which calls ElevenLabs and returns only the audio. No CSP change is needed, because the browser never contacts ElevenLabs.
-- **Voices.** Stock ("premade") voices only: Daniel (calm, British; the default) and George (warm, British). Nothing is cloned, and no real person's voice is imitated.
+- **Voices.** Stock ("premade") voices only. ElevenLabs lists these for conversation: Eric (the default), Chris, Jessica, Will, Roger and River; George and Daniel (British) are kept from before. Nothing is cloned, and no real person's or character's voice is imitated.
+- **Sound.** Stability 0.45 and no style boost: a little less even than narration, which reads as speech, and no added delay.
 - **Speed.** Replies are spoken in two parts: the first sentence on its own, then the rest. Jarvis starts talking while the rest is still being made.
 - **Failures.** If ElevenLabs fails (bad key, credits used up, timeout), the server answers 503 and the browser's voice says the reply. The server is left alone for 3 minutes before it is tried again.
 - **Cost.** It uses ElevenLabs credits, which are characters of speech; see your plan for the allowance. A reply is at most 900 characters. `JARVIS_TTS_DAILY_CHARS` caps each gym per day.
@@ -152,6 +154,15 @@ After each change the result is read back from the database and marked "Verified
 
 **Activity** lists every attempt from the audit log, including the refused and cancelled ones.
 
+**Questions about the app** ("how do I add a trainer?", "what is the Today page?", "can members pay online?", "plans kahan hain?") are answered from what each page really does, with an offer to open it. They need no model.
+
+**Learning.** Jarvis learns each owner's own words, for that owner and gym only:
+- a correction: "no, I meant pending payments";
+- a pick from "did you mean…";
+- a rephrase it then understood ("should I remember that 'collection' means this?");
+- or teaching: "when I say collection, I mean pending payments", "jab main X bolun to Y".
+Names and numbers are slots, so "rahul ka 2000 aa gaya" taught once also reads "amit ka 1500 aa gaya". Notes too: "remember that we open at 6" (given to the talk model). A learned phrase only changes how the words are read: any change it leads to waits for Confirm, and permissions are checked as always. **What Jarvis has learned** (Voice settings) lists it all, with Forget and Forget everything; "forget that" and "what have you learned" work by voice.
+
 **Stop.** While a confirmed request runs, the orb and Esc stop it after the current step (`POST /api/jarvis/runs/:id/stop`). A bulk send checks every 5 messages. Finished steps stay done and are listed; the rest are marked "stopped".
 
 **Voice settings** (the sliders button) are saved on the device:
@@ -163,7 +174,8 @@ After each change the result is read back from the database and marked "Verified
 **Jarvis mode, in use:**
 - **"Jarvis, who owes money?"** The request is caught as it's said; about 0.75 s of quiet ends it. The panel shows what was heard, then the answer, and Jarvis speaks a summary.
 - **Just "Jarvis".** Jarvis says "Yes?" and waits a few seconds for the request.
-- **Questions and confirmations.** After Jarvis asks something ("How did Kabir pay?") or asks to confirm, it listens for the answer for 12 s without needing its name. "Yes" or "no" works for L2 changes; L3 still needs the Confirm button.
+- **An open conversation.** After every reply Jarvis keeps listening for about 8 s (12 s after a question), so the owner just carries on: "who owes money?" … "remind them". No "Jarvis" needed. What is said in that window is sent as *not addressed*: anything that would change something waits for Confirm, and a sentence Jarvis doesn't understand gets no spoken reply (it was probably not meant for it). Switch: **Keep listening after I answer** in Voice settings. The name also works at the end ("show pending payments, Jarvis") and after hello/oye/arre.
+- **Questions and confirmations.** After Jarvis asks something ("How did Kabir pay?") or asks to confirm, it listens for the answer without needing its name. "Yes" or "no" works for L2 changes; L3 still needs the Confirm button.
 - **While Jarvis talks:**
   - "Jarvis, stop" (or cancel / quiet / wait) cuts it off.
   - A new "Jarvis, …" request cuts in and runs, unless what was heard matches what Jarvis is saying. That means its own voice coming back through the speakers can't trigger anything.
@@ -198,6 +210,8 @@ After each change the result is read back from the database and marked "Verified
 - `--json` prints every result.
 
 Only the rules on the labelled set fail the command; model runs report.
+
+**The benchmark** (`node scripts/jarvis-bench.js --split dev|test|all [--hybrid] [--json out.json]`): about 6,200 requests from 261 phrasing patterns in `bench.js`, with their own names and amounts and with noise (no punctuation, fillers, a typo, a trailing "jarvis"). It is split by pattern: the dev half is also training data for the trained tier; the **test half is sealed** and was scored once before the fixes and once after. A wrong action is counted apart from a miss: a miss asks again, a wrong action has to be caught at Confirm. A name typed as "Manojs membership" counts as right only because the resolver tries "Manoj" when nobody is called "Manojs".
 
 ### A local model on Windows without admin rights
 
