@@ -40,8 +40,8 @@ Status: **built and tested. The PR is open for review, not merged.** Before prod
 
 ## Tests
 - `backend/test/jarvis.test.js`: 33 tests, all passing. They cover the 15 required scenarios, access control, cross-gym isolation, validation, confirmation (once only, expiry, cancel, other gym), duplicate members, a refused overpayment with no rows written, an L3 refund that needs the button, multi-step plans across modules, same-name members, undo, audit rows, prompt injection and model-plan re-validation.
-- Full backend suite: 2,185 passed, 14 skipped, 0 failed.
-- Frontend vitest: 289/289. `workspaceNav.test.js` now expects Jarvis on More.
+- Full backend suite after merging main: 2,203 tests, 2,189 passed, 14 skipped, 0 failed.
+- Frontend vitest: 293/293 after merging main. `workspaceNav.test.js` now expects Jarvis on More.
 - `frontend/e2e/jarvis.spec.js`: 7 tests, all passing:
   - the sidebar opens Jarvis
   - a sourced answer
@@ -51,9 +51,9 @@ Status: **built and tested. The PR is open for review, not merged.** Before prod
   - the switched-off state
   - no sideways scroll from 320 to 1440 px
   - a trainer is refused
-- Full desktop e2e: 141/141 passed (Chrome channel `msedge`, ports 4310/4311).
+- Full desktop e2e: 141/141 passed before and after merging main (Edge, then installed Chrome; ports 4310/4311).
 - Visual baselines (`test:visual`, not part of CI): 15 pass and 14 differ. The 9 owner screens now show the "Ask Jarvis" entry. All 14, including 5 client screens this change does not touch, were already out of date on main: they predate gym branding, the floating tab bar and the owner More redesign. They were not regenerated here (see Problems found).
-- Bundle (`check:bundle`): passes as CI builds it. With the local `frontend/.env`, initial JS is 95.3/95.0 kB, the same with and without this change, so that overage already exists on main.
+- Bundle (`check:bundle`), after merging main: all budgets met. Initial JS is 92.6/95 kB and the Jarvis chunk is 12.9 kB JS and 4.3 kB CSS gzipped.
 
 ## Decisions taken (owner asleep; authorised)
 See JARVIS_ARCHITECTURE.md §6. In short:
@@ -66,7 +66,6 @@ See JARVIS_ARCHITECTURE.md §6. In short:
 - **`PATCH /clients/:id`** has no same-gym check and no audit on `trainer_id`, and trainers can set it. Jarvis only passes roster ids.
 - **The followups overview endpoint** has side effects when read. Jarvis uses `/followups/rules`.
 - **Visual baselines** in `frontend/e2e/__screenshots__` (last updated 10 Nov) are out of date on main for 14 owner and client screens. They need one deliberate `npm run test:visual -- --update-snapshots` run with installed Chrome after this merges.
-- **Initial JS** is over budget when built with the local `.env` (95.3/95.0 kB). This was already the case before Jarvis.
 
 ## Not in scope
 - Jarvis for managers
