@@ -34,7 +34,7 @@ import lists from './actions/lists.js';
 import workflows from './actions/workflows.js';
 
 export const RISKS = ['L1', 'L2', 'L3'];
-export const SLOT_TYPES = ['member', 'members', 'trainer', 'plan', 'text', 'int', 'amount', 'method', 'enum', 'day', 'range', 'phone', 'email', 'page', 'bool', 'campaign'];
+export const SLOT_TYPES = ['member', 'members', 'trainer', 'plan', 'text', 'name', 'int', 'amount', 'method', 'enum', 'day', 'range', 'phone', 'email', 'page', 'bool', 'campaign'];
 
 const ALL = [
   ...members, ...memberships, ...payments, ...finance, ...trainers, ...attendance, ...messages, ...insights, ...misc,

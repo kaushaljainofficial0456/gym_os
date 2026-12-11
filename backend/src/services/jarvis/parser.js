@@ -955,6 +955,94 @@ export function parse(text, env) {
  * The owner's answer to "Which plan?", "How did they pay?" etc. Returns the
  * value for that slot, or undefined when the answer doesn't fit.
  */
+/* ─────────────── spoken answers ───────────────
+   What a microphone gives for "what's their name / number / email?" is
+   not what a form gets: "his name is Rahul", "nine eight seven six…",
+   "rahul at gmail dot com", or a sentence cut off after "his name is". */
+
+const NAME_LEADIN = /^(?:(?:ok(?:ay)?|so|um+|uh+|er+|well|yeah|yes|right|sure)[,\s]+)*(?:(?:his|her|their|the(?:\s+new)?(?:\s+member'?s)?|member'?s|my)\s+(?:full\s+)?name\s+(?:is|was|will be)\b|(?:full\s+)?name\s+(?:is|was)\b|(?:he|she|they)\s+(?:is|are|'s|'re)\s+(?:called\s+)?|(?:he'?s|she'?s|they'?re|it'?s|its|that'?s|this is|i mean|call (?:him|her|them)|called|it is)\b)\s*/i;
+const NOT_A_NAME = /^(?:his|her|their|he|she|they|him|them|it|the|a|an|name|is|um+|uh+|er+|hmm+|wait|hold on|one sec(?:ond)?|i don'?t know|dunno|no idea|not sure|yes|yeah|yep|no|nope|ok(?:ay)?|sure|right|fine|cancel|stop|skip)$/i;
+
+/** "his name is rahul sharma." -> "Rahul Sharma"; "His name is." -> undefined. */
+export function parseSpokenName(text) {
+  let n = String(text || '').replace(/[.!?]+\s*$/, '').trim();
+  for (let i = 0; i < 3; i += 1) { const next = n.replace(NAME_LEADIN, '').trim(); if (next === n) break; n = next; }
+  n = n.split(/\s*[,;]\s*|\s+(?=\+?\d)/)[0];
+  n = n.replace(/\s+(?:and|he|she|they|who|from|phone|number|email|mobile)\b.*$/i, '');
+  n = n.replace(/[^\p{L}\p{M}\s.'-]/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (n.length < 2 || NOT_A_NAME.test(n) || n.split(' ').length > 5) return undefined;
+  if (n.split(' ').every((w) => NOT_A_NAME.test(w))) return undefined;
+  // Speech gives "rahul sharma": names are written with capitals.
+  return n.split(' ').map((w) => (w === w.toLowerCase() ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(' ');
+}
+
+const DIGIT_WORD = { zero: '0', oh: '0', o: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9' };
+/** "nine eight seven double six…" -> "98766…"; text without spoken digits is returned as it was. */
+export function spokenDigits(text) {
+  const words = String(text || '').toLowerCase().replace(/[,.-]/g, ' ').split(/\s+/).filter(Boolean);
+  let out = '';
+  let n = 0;
+  for (let i = 0; i < words.length; i += 1) {
+    const w = words[i];
+    const rep = w === 'double' ? 2 : w === 'triple' ? 3 : 0;
+    if (rep && DIGIT_WORD[words[i + 1]] !== undefined) { out += DIGIT_WORD[words[i + 1]].repeat(rep); i += 1; n += 1; continue; }
+    if (DIGIT_WORD[w] !== undefined) { out += DIGIT_WORD[w]; n += 1; continue; }
+    if (/^\+?\d+$/.test(w)) { out += w; continue; }
+  }
+  return n >= 3 && out.replace(/\D/g, '').length >= 7 ? out : String(text || '');
+}
+
+/** "rahul at gmail dot com" -> "rahul@gmail.com". */
+export function spokenEmail(text) {
+  const o = String(text || '').trim();
+  if (o.includes('@')) return o.replace(/\s*@\s*/g, '@');
+  if (!/\b(?:at|at the rate(?: of)?)\b/i.test(o) || !/\bdot\b|\.\w{2,}\b/i.test(o)) return o;
+  return o.replace(/\s+at(?: the rate(?: of)?)?\s+/i, '@').replace(/\s+dot\s+/gi, '.').replace(/\s+/g, '');
+}
+
+/** Ten digits for an Indian mobile, after +91 / 0. null when it isn't that. */
+export function indianMobileDigits(phone) {
+  let d = String(phone || '').replace(/\D/g, '');
+  if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+  if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  return d.length === 10 ? d : null;
+}
+
+const DONT_KNOW = /\b(?:don'?t|do not|didn'?t|did not|doesn'?t|does not|can'?t|cannot)\s+(?:know|have|remember|recall|got)\b|\bno idea\b|\bnot sure\b|\bdunno\b|\bskip\b|\bno (?:email|e-mail|phone|number|mobile)\b|\bnone\b|\bnot available\b|\bnot given\b/i;
+const FILLER = /^(?:yes|yeah|yep|yup|sure|ok|okay|fine|right|alright|hmm+|um+|uh+|er+|go ahead|carry on|continue|haan|ha)(?:[,\s]+(?:yes|yeah|sure|ok|okay|please|go ahead))*[.!?\s]*$/i;
+/** "keep it", "that's right": the value Jarvis read back is correct. */
+export const KEEP = /^(?:keep(?: it| that| the same| this)?|use (?:it|that|this)(?: anyway)?|(?:that'?s|it'?s|thats|its) (?:right|correct|fine)|correct|same|leave it|as it is)\b/i;
+
+/**
+ * When an answer doesn't fit the question: say why and ask again in a way
+ * that helps, instead of "Sorry, I didn't get that".
+ */
+export function retryQuestion(type, answer, question, { options = [], who = 'them' } = {}) {
+  const t = String(answer || '').trim();
+  const list = options.map((o) => String(o.label || '')).filter(Boolean).map((l, i) => (i && l !== l.toUpperCase() ? l.toLowerCase() : l));
+  const choices = list.length > 1 ? `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}` : '';
+  switch (type) {
+    case 'name':
+      return /\bname\s+(?:is|was)\s*[.!?]*$/i.test(t) ? `I missed the name itself. ${question}` : `I didn't catch a name there. ${question}`;
+    case 'email':
+      if (DONT_KNOW.test(t)) return "I need an email: it's how the member signs in to the app, so I can't register them without one. Tell me the email, or say cancel and add them from the front desk later.";
+      return `That didn't sound like an email address. Say it like "rahul at gmail dot com". ${question}`;
+    case 'phone':
+      if (DONT_KNOW.test(t)) return 'A phone number is required for every member. Tell me the number, or say cancel.';
+      return `I need the number in digits, like 98765 43210. ${question}`;
+    case 'method':
+      return FILLER.test(t) ? `Sure, but how was it paid? ${choices || 'Cash, UPI, card, bank transfer, or not paid yet'}?` : `How was it paid? ${choices || 'Cash, UPI, card, bank transfer, or not paid yet'}?`;
+    case 'plan': case 'member': case 'trainer':
+      return choices ? `I didn't catch which one. ${choices}?` : `I didn't catch which one. ${question}`;
+    case 'amount':
+      return `I need an amount in rupees, like 1,500. ${question}`;
+    case 'day': case 'range':
+      return `I didn't catch the date. Try "today", "tomorrow" or "15 March". ${question}`;
+    default:
+      return FILLER.test(t) ? question : `I didn't catch that. ${question}`;
+  }
+}
+
 export function parseSlotValue(type, text, env, { options = [], values = [] } = {}) {
   const o = String(text || '').trim();
   const t = o.toLowerCase();
@@ -970,6 +1058,7 @@ export function parseSlotValue(type, text, env, { options = [], values = [] } = 
       const names = o.split(/\s*(?:,|\band\b|&)\s*/i).map((x) => x.trim()).filter((x) => x.length >= 2);
       return names.length ? { names } : undefined;
     }
+    case 'name': return opt ? String(opt.value) : parseSpokenName(o);
     case 'trainer': case 'campaign': return o.length >= 2 ? { name: opt ? String(opt.value) : o } : undefined;
     case 'plan': {
       if (opt) return { name: String(opt.value) };
@@ -993,8 +1082,8 @@ export function parseSlotValue(type, text, env, { options = [], values = [] } = 
     }
     case 'day': return parseDay(t, env.today) || undefined;
     case 'range': return parseRange(t, env.today) || undefined;
-    case 'phone': return parsePhone(o) || undefined;
-    case 'email': return parseEmail(o) || undefined;
+    case 'phone': return parsePhone(spokenDigits(o)) || undefined;
+    case 'email': { const e = parseEmail(spokenEmail(o)); return e ? e.toLowerCase() : undefined; }
     case 'page': return navTarget(t) || undefined;
     case 'bool': return /^(yes|yeah|true|y)\b/.test(t) ? true : /^(no|false|n)\b/.test(t) ? false : undefined;
     default: return undefined;

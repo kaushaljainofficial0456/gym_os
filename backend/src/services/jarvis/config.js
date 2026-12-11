@@ -11,9 +11,15 @@ const num = (v, d, lo, hi) => {
 
 export const LLM_PROVIDERS = ['rules', 'ollama', 'openai_compat', 'groq', 'gemini', 'openrouter', 'openai'];
 
+/** ElevenLabs stock ("premade") voices: usable by any API key, never cloned. */
+export const ELEVEN_VOICES = {
+  daniel: { id: 'onwK4e9ZLuTAKqWW03F9', label: 'Daniel · calm British' },
+  george: { id: 'JBFqnCBsd6RMkjVDRZzb', label: 'George · warm British' },
+};
+
 export function jarvisConfig(env = process.env) {
   const provider = String(env.JARVIS_LLM_PROVIDER || 'rules').trim().toLowerCase();
-  return {
+  const cfg = {
     enabled: String(env.JARVIS_ENABLED ?? 'true').trim().toLowerCase() !== 'false',
     llmProvider: LLM_PROVIDERS.includes(provider) ? provider : 'rules',
     llmBaseUrl: String(env.JARVIS_LLM_BASE_URL || '').trim().replace(/\/+$/, ''),
@@ -39,6 +45,16 @@ export function jarvisConfig(env = process.env) {
     ttsKey: String(env.JARVIS_TTS_KEY || '').trim(),
     ttsModel: String(env.JARVIS_TTS_MODEL || 'kokoro').trim(),
     ttsVoice: String(env.JARVIS_TTS_VOICE || 'af_heart').trim(),
+    // ElevenLabs: only when the operator picks it AND gives a key. The key
+    // stays on the server; the browser only ever gets the audio.
+    elevenKey: String(env.JARVIS_TTS_PROVIDER || '').trim().toLowerCase() === 'elevenlabs' ? String(env.ELEVENLABS_API_KEY || '').trim() : '',
+    elevenVoice: String(env.ELEVENLABS_VOICE_ID || ELEVEN_VOICES.daniel.id).trim(),
+    elevenModel: String(env.ELEVENLABS_MODEL || 'eleven_flash_v2_5').trim(),
+    // Characters one gym may have spoken by a hosted voice in a day, so a
+    // stuck loop can't use up the account's credits.
+    ttsDailyChars: num(env.JARVIS_TTS_DAILY_CHARS, 20_000, 500, 2_000_000),
     maxTextChars: 600,
   };
+  cfg.ttsEngine = cfg.elevenKey ? 'elevenlabs' : cfg.ttsUrl ? 'server' : 'browser';
+  return cfg;
 }

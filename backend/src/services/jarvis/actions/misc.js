@@ -157,7 +157,7 @@ export default [
     confirm: false,
     permissions: ['leads.manage'],
     slots: {
-      name: { type: 'text', required: true, ask: "What's their name?" },
+      name: { type: 'name', required: true, ask: "What's their name?" },
       phone: { type: 'phone', required: true, ask: "What's their phone number?" },
       interest: { type: 'text' },
     },

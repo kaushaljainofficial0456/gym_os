@@ -6,6 +6,7 @@ import { resolvePlan } from '../resolve.js';
 import { inr, plural, dayText, relDay, nameList, firstName, daysBetween } from '../text.js';
 import { shiftDayKey } from '../../../utils/time.js';
 import { get, send, needMember, memberDetail, targetMembership, allMembers, listItems, STATUS_WORDS, METHOD_WORDS } from './_util.js';
+import { indianMobileDigits } from '../parser.js';
 
 const PHONE_RE = /^[+\d][\d\s-]{6,19}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -233,7 +234,7 @@ export default [
     permissions: ['members.create'],
     produces: 'member',
     slots: {
-      name: { type: 'text', required: true, ask: "What's the new member's full name?" },
+      name: { type: 'name', required: true, ask: "What's the new member's full name?" },
       phone: { type: 'phone', required: true, ask: "What's their phone number?" },
       email: { type: 'email', required: true, ask: "What's their email? It becomes their sign-in." },
       plan: { type: 'plan', required: true, ask: 'Which plan are they joining?' },
@@ -248,6 +249,13 @@ export default [
       const name = String(p.name || '').trim();
       if (name.length < 2) return { ask: { slot: 'name', question: "What's the new member's full name?" } };
       if (!p.phone || !PHONE_RE.test(String(p.phone).trim())) return { ask: { slot: 'phone', question: `What's ${firstName(name)}'s phone number?` } };
+      // 15 digits is almost always a mis-heard or mis-typed mobile: say so
+      // once, and take the number as it is if the owner says it's right.
+      if (!indianMobileDigits(p.phone) && !p.phoneChecked) {
+        p.phoneChecked = true;
+        const n = String(p.phone).replace(/\D/g, '').length;
+        return { ask: { slot: 'phone', current: String(p.phone).trim(), question: `That number has ${n} digits, and Indian mobile numbers have 10. What's ${firstName(name)}'s number? Or say "keep it" to use it as it is.` } };
+      }
       if (!p.email || !EMAIL_RE.test(String(p.email).trim())) return { ask: { slot: 'email', question: `What's ${firstName(name)}'s email? It becomes their sign-in.` } };
       if (!p.plan?.id) {
         const r = await resolvePlan(ctx, p.plan || {});
@@ -285,7 +293,7 @@ export default [
           title: `Register ${name}`,
           lines: [
             ['Name', name], ['Phone', p.phone], ['Email', email],
-            ['Plan', `${p.plan.name} · ${inr(p.plan.price)}${p.plan.durationLabel ? ` · ${p.plan.durationLabel}` : ''}`],
+            ['Plan', `${p.plan.name} · ${inr(p.plan.price)}${p.plan.durationLabel && p.plan.durationLabel.toLowerCase() !== String(p.plan.name).toLowerCase() ? ` · ${p.plan.durationLabel}` : ''}`],
             ['Starts', p.startDate ? dayText(p.startDate, ctx.today) : 'Today'],
             ['Payment', paymentLine(pay, p.plan.price)],
             ['Invite', `Sign-in link emailed to ${email}`],

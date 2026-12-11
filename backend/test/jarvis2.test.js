@@ -361,3 +361,99 @@ test('money on the gym\'s day: a payment at 01:00 IST counts today, not yesterda
   const yesterdays = await w.call('GET', `/manager/payments?from=${K(-1)}&to=${K(-1)}`, { token: owner('A') });
   assert.equal(yesterdays.body.payments.filter((p) => p.memberId === m.memberId).length, 0);
 });
+
+/* ───────────────────── spoken answers to questions ───────────────────── */
+
+test('dialogue: the add-member conversation from the owner\'s screenshots, spoken', async (t) => {
+  const w = await world(t);
+  let r = await w.say('A', 'Okay, now add a new member.', { fresh: true });
+  assert.equal(r.ask?.question, "What's the new member's full name?");
+  // the microphone cut off after "his name is": no member called "His"
+  r = await w.say('A', 'His name is.');
+  assert.match(r.text, /^I missed the name itself\. What's the new member's full name\?$/);
+  r = await w.say('A', 'his name is kabir singh.');
+  assert.equal(r.ask?.question, "What's Kabir's phone number?");
+  // 15 digits: said once, kept if the owner says so
+  r = await w.say('A', '111222222222222.');
+  assert.match(r.text, /^That number has 15 digits, and Indian mobile numbers have 10\. What's Kabir's number\?/);
+  r = await w.say('A', 'nine eight seven six five double four three two one');
+  assert.match(r.ask?.question || '', /^What's Kabir's email\?/);
+  // "I don't know" is answered, not "Sorry, I didn't get that"
+  r = await w.say('A', "I don't know his email.");
+  assert.match(r.text, /it's how the member signs in/);
+  assert.doesNotMatch(r.text, /Sorry, I didn't get that/);
+  r = await w.say('A', 'kabir at gmail dot com');
+  assert.match(r.ask?.question || '', /^Which plan is Kabir joining\?/);
+  r = await w.say('A', 'The monthly plan.');
+  assert.match(r.ask?.question || '', /^How did Kabir pay/);
+  r = await w.say('A', 'Yeah, sure.');
+  assert.match(r.text, /^Sure, but how was it paid\? Cash, UPI, card, bank transfer or not paid yet\?$/);
+  r = await w.say('A', 'Cash.');
+  assert.ok(r.pending, JSON.stringify(r));
+  const lines = Object.fromEntries(r.pending.preview.items[0].lines);
+  assert.equal(lines.Name, 'Kabir Singh');
+  assert.equal(lines.Phone, '9876544321');
+  assert.equal(lines.Email, 'kabir@gmail.com');
+  // nothing is written before the confirmation
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM users WHERE email = 'kabir@gmail.com'"), 0);
+});
+
+test('dialogue: "keep it" keeps a number Jarvis queried, and one answer can fill two questions', async (t) => {
+  const w = await world(t);
+  let r = await w.say('A', 'add a new member', { fresh: true });
+  r = await w.say('A', 'Meera Nair, 98765 12345, meera at gmail dot com');
+  // name, phone and email from one answer: straight to the plan
+  assert.match(r.ask?.question || '', /^Which plan is Meera joining\?/);
+  r = await w.say('A', 'add a new member Dev Rao, phone 0044 20 7946 0958', { fresh: true });
+  assert.match(r.text, /digits, and Indian mobile numbers have 10/);
+  r = await w.say('A', 'keep it');
+  assert.match(r.ask?.question || '', /^What's Dev's email\?/);
+});
+
+test('voice: ElevenLabs speaks with the server\'s key, never shows it, falls back on failure, and has a daily cap', async (t) => {
+  const keys = ['JARVIS_TTS_PROVIDER', 'ELEVENLABS_API_KEY', 'JARVIS_TTS_DAILY_CHARS'];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  Object.assign(process.env, { JARVIS_TTS_PROVIDER: 'elevenlabs', ELEVENLABS_API_KEY: 'sk_test_server_only', JARVIS_TTS_DAILY_CHARS: '500' });
+  t.after(() => { for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+  const realFetch = globalThis.fetch;
+  const seen = [];
+  let answer = 200;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('https://api.elevenlabs.io/')) return realFetch(url, init);
+    seen.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) });
+    return answer === 200 ? new Response(new Uint8Array([0xff, 0xfb, 0x90, 0x44]), { status: 200, headers: { 'content-type': 'audio/mpeg' } }) : new Response('{"detail":"invalid key"}', { status: answer });
+  };
+  t.after(() => { globalThis.fetch = realFetch; });
+  const w = await world(t);
+
+  const st = await w.call('GET', '/jarvis/status', { token: owner('A') });
+  assert.equal(st.body.voice.engine, 'elevenlabs');
+  assert.equal(st.body.voice.tts, 'server');
+  assert.deepEqual(st.body.voice.voices.map((v) => v.id), ['daniel', 'george']);
+  assert.doesNotMatch(JSON.stringify(st.body), /sk_test_server_only/);
+
+  let r = await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'Good morning.', voice: 'george', speed: 1.1 } });
+  assert.equal(r.status, 200);
+  assert.match(seen[0].url, /\/v1\/text-to-speech\/JBFqnCBsd6RMkjVDRZzb\?output_format=mp3_44100_128$/);
+  assert.equal(seen[0].headers['xi-api-key'], 'sk_test_server_only');
+  assert.equal(seen[0].body.model_id, 'eleven_flash_v2_5');
+  assert.equal(seen[0].body.voice_settings.speed, 1.1);
+  // an unknown voice id from the browser is ignored: the configured one is used
+  await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'Hi.', voice: 'some-cloned-voice-id' } });
+  assert.match(seen[1].url, /onwK4e9ZLuTAKqWW03F9/);
+
+  answer = 401;
+  r = await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'Hello again.' } });
+  assert.equal(r.status, 503);
+  assert.equal(r.body.code, 'tts_bad_key');
+
+  answer = 200;
+  r = await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'x'.repeat(450) } });
+  assert.equal(r.status, 200);
+  r = await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'y'.repeat(100) } });
+  assert.equal(r.status, 429);
+  assert.equal(r.body.code, 'tts_daily_cap');
+  // the cap is per gym
+  r = await w.call('POST', '/jarvis/tts', { token: owner('B'), body: { text: 'y'.repeat(100) } });
+  assert.equal(r.status, 200);
+});

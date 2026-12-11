@@ -155,7 +155,7 @@ export function coerceSlot(slot, v, env) {
     case 'enum': return slot.values?.includes(v) ? v : undefined;
     case 'page': return NAV_IDS.includes(v) ? v : undefined;
     case 'bool': return typeof v === 'boolean' ? v : undefined;
-    case 'text': case 'phone': case 'email': return str(String(v), slot.type === 'text' ? 1500 : 160);
+    case 'text': case 'name': case 'phone': case 'email': return str(String(v), slot.type === 'text' ? 1500 : 160);
     default: return undefined;
   }
 }

@@ -17,12 +17,12 @@ import { rateLimit } from '../rateLimit.js';
 import { validate } from '../validate.js';
 import { resolvePortalAccess } from '../services/manager/permissions.js';
 import { dayKey } from '../utils/time.js';
-import { jarvisConfig } from '../services/jarvis/config.js';
+import { jarvisConfig, ELEVEN_VOICES } from '../services/jarvis/config.js';
 import { makeCaller, JARVIS_CALL_HEADER } from '../services/jarvis/inject.js';
 import * as store from '../services/jarvis/store.js';
 import { plan } from '../services/jarvis/planner.js';
 import { runSteps, decide, undo, compose, pruneContext, requestStop } from '../services/jarvis/executor.js';
-import { isYes, isNo, parseSlotValue, looksLikeCommand } from '../services/jarvis/parser.js';
+import { isYes, isNo, parseSlotValue, looksLikeCommand, retryQuestion, KEEP, parsePhone, parseEmail, spokenDigits, spokenEmail } from '../services/jarvis/parser.js';
 import { catalogue, getAction } from '../services/jarvis/registry.js';
 import { llmAvailable } from '../services/jarvis/llm.js';
 import { ActionError } from '../services/jarvis/errors.js';
@@ -79,6 +79,8 @@ export default function jarvisRoutes(db) {
   const gymDayLimit = rateLimit({ windowMs: 24 * 60 * 60_000, max: 600, keyFn: (req) => `jarvis-gym:${req.orgId || 'none'}` });
   const confirmLimit = rateLimit({ windowMs: 60_000, max: 30, keyFn: byUser });
   const voiceLimit = rateLimit({ windowMs: 60_000, max: 20, keyFn: byUser });
+  // Spoken replies go sentence by sentence, so a reply is a few requests.
+  const ttsLimit = rateLimit({ windowMs: 60_000, max: 90, keyFn: byUser });
 
   function context(req, conv) {
     const cfg = req.jarvisCfg;
@@ -106,7 +108,15 @@ export default function jarvisRoutes(db) {
     res.json({
       enabled: cfg.enabled,
       brain: { mode: model ? 'model' : 'rules', provider: model ? cfg.llmProvider : 'rules', model: model ? (cfg.llmModel || null) : null, fallback: 'rules', configured: cfg.llmProvider, llmMode: cfg.llmMode },
-      voice: { stt: cfg.sttUrl ? 'server' : 'browser', tts: cfg.ttsUrl ? 'server' : 'browser' },
+      voice: {
+        stt: cfg.sttUrl ? 'server' : 'browser',
+        tts: cfg.ttsEngine === 'browser' ? 'browser' : 'server',
+        engine: cfg.ttsEngine,
+        voices: cfg.ttsEngine === 'elevenlabs' ? [
+          ...(Object.values(ELEVEN_VOICES).some((v) => v.id === cfg.elevenVoice) ? [] : [{ id: 'default', label: "This gym's voice" }]),
+          ...Object.entries(ELEVEN_VOICES).map(([id, v]) => ({ id, label: v.label })),
+        ] : [],
+      },
       limits: { maxTextChars: cfg.maxTextChars, maxSteps: cfg.maxSteps, confirmTtlMin: cfg.confirmTtlMin, undoWindowMin: cfg.undoWindowMin },
       capabilities: groups,
       suggestions: SUGGESTIONS,
@@ -173,12 +183,20 @@ export default function jarvisRoutes(db) {
         } else {
           const action = getAction(aw.step?.action);
           const slotDef = action?.slots?.[aw.slot] || { type: 'text' };
-          const value = parseSlotValue(slotDef.type, text, penv, { options: aw.options || [], values: slotDef.values || [] });
+          // "keep it" after Jarvis read a value back; otherwise the answer.
+          const value = aw.current !== undefined && KEEP.test(text.trim()) ? aw.current
+            : parseSlotValue(slotDef.type, text, penv, { options: aw.options || [], values: slotDef.values || [] });
           if (value === undefined) {
-            out = { items: [{ status: 'ask', actionId: aw.step.action, title: 'Question', text: `Sorry, I didn't get that. ${aw.question || ''}`.trim() }], ask: { question: aw.question, options: aw.options || [] } };
+            aw.at = Date.now();
+            const again = retryQuestion(slotDef.type, text, aw.question || '', { options: aw.options || [] });
+            out = { items: [{ status: 'ask', actionId: aw.step.action, title: action?.title || 'Question', text: again }], ask: { question: aw.question, options: aw.options || [] } };
           } else {
             delete c.awaiting;
             const params = { ...aw.step.params, [aw.slot]: value };
+            // "Rahul Sharma, 98765 43210, rahul at gmail dot com" answers
+            // more than the one question: keep what else it clearly says.
+            if (action?.slots?.phone && aw.slot !== 'phone' && !params.phone) { const ph = parsePhone(spokenDigits(text)); if (ph) params.phone = ph; }
+            if (action?.slots?.email && aw.slot !== 'email' && !params.email) { const em = parseEmail(spokenEmail(text)); if (em) params.email = em.toLowerCase(); }
             out = await runSteps(env, [{ action: aw.step.action, params }, ...(aw.rest || [])], { turnKey });
           }
         }
@@ -319,9 +337,14 @@ export default function jarvisRoutes(db) {
     } catch (e) { next(e); }
   });
 
-  r.post('/tts', live, voiceLimit, validate(z.object({ text: z.string().trim().min(1).max(900) })), async (req, res, next) => {
+  r.post('/tts', live, ttsLimit, validate(z.object({
+    text: z.string().trim().min(1).max(900),
+    voice: z.string().max(40).optional(),
+    speed: z.number().min(0.7).max(1.4).optional(),
+  })), async (req, res, next) => {
     try {
       const cfg = req.jarvisCfg;
+      if (cfg.ttsEngine === 'elevenlabs') return elevenSpeak(req, res);
       if (!cfg.ttsUrl) return res.status(501).json({ error: 'Server voice is not set up. Your browser\'s own voice is used.', code: 'tts_not_configured' });
       if (paidBlocked(cfg.ttsUrl)) return res.status(501).json({ error: 'That voice service is billed and paid AI is off.', code: 'tts_paid_blocked' });
       const ctl = new AbortController();
@@ -342,6 +365,46 @@ export default function jarvisRoutes(db) {
       } finally { clearTimeout(timer); }
     } catch (e) { next(e); }
   });
+
+  /* ElevenLabs: the operator's key, a stock voice, the low-latency model.
+     Any failure (bad key, credits used up, timeout) is a 503 and the
+     browser speaks with its own voice instead. */
+  const spokenToday = new Map(); // `${orgId}:${day}` -> characters (per server instance)
+  async function elevenSpeak(req, res) {
+    const cfg = req.jarvisCfg;
+    const text = req.body.text;
+    const k = `${req.orgId}:${dayKey(new Date(), req.tz)}`;
+    const used = spokenToday.get(k) || 0;
+    if (used + text.length > cfg.ttsDailyChars) return res.status(429).json({ error: "Today's allowance for the premium voice is used up; the browser's voice is used until tomorrow.", code: 'tts_daily_cap' });
+    if (spokenToday.size > 5000) spokenToday.clear();
+    spokenToday.set(k, used + text.length);
+    const pick = req.body.voice && ELEVEN_VOICES[req.body.voice] ? ELEVEN_VOICES[req.body.voice].id : cfg.elevenVoice;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 15_000);
+    try {
+      const out = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(pick)}?output_format=mp3_44100_128`, {
+        method: 'POST', signal: ctl.signal,
+        headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg', 'xi-api-key': cfg.elevenKey },
+        body: JSON.stringify({
+          text,
+          model_id: cfg.elevenModel,
+          voice_settings: { stability: 0.5, similarity_boost: 0.8, style: 0.1, use_speaker_boost: true, speed: Math.min(1.2, Math.max(0.7, req.body.speed || 1)) },
+        }),
+      });
+      if (!out.ok) {
+        spokenToday.set(k, used);
+        log('elevenlabs_failed', out.status);
+        return res.status(503).json({ error: 'The premium voice did not answer.', code: out.status === 401 ? 'tts_bad_key' : out.status === 429 ? 'tts_quota' : 'tts_unavailable' });
+      }
+      const buf = Buffer.from(await out.arrayBuffer());
+      res.set('Content-Type', 'audio/mpeg');
+      res.set('Cache-Control', 'no-store');
+      res.send(buf);
+    } catch {
+      spokenToday.set(k, used);
+      res.status(503).json({ error: 'The premium voice did not answer.', code: 'tts_unavailable' });
+    } finally { clearTimeout(timer); }
+  }
 
   return r;
 }

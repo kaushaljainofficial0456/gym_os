@@ -226,7 +226,7 @@ export async function runSteps(env, steps, opts = {}) {
         if (got.err) throw got.err;
         const { prep, result, retried } = got.ok;
         if (prep.ask) {
-          conv.context.awaiting = { step: { action: action.id, params }, slot: prep.ask.slot || null, question: prep.ask.question, rest: limited.slice(i + 1), options: prep.ask.options || [], at: Date.now() };
+          conv.context.awaiting = { step: { action: action.id, params }, slot: prep.ask.slot || null, question: prep.ask.question, rest: limited.slice(i + 1), options: prep.ask.options || [], current: prep.ask.current, at: Date.now() };
           ask = { question: prep.ask.question, options: prep.ask.options || [] };
           items.push({ status: 'ask', actionId: action.id, title: action.title, text: prep.ask.question });
           break;
@@ -256,7 +256,7 @@ export async function runSteps(env, steps, opts = {}) {
       if (prep.ask) {
         conv.context.awaiting = {
           step: { action: action.id, params }, slot: prep.ask.slot || null, question: prep.ask.question,
-          rest: limited.slice(i + 1), options: prep.ask.options || [], at: Date.now(),
+          rest: limited.slice(i + 1), options: prep.ask.options || [], current: prep.ask.current, at: Date.now(),
         };
         ask = { question: prep.ask.question, options: prep.ask.options || [] };
         items.push({ status: 'ask', actionId: action.id, title: action.title, text: prep.ask.question });

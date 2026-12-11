@@ -199,5 +199,5 @@ export async function resolvePlan(ctx, raw) {
     if (out.one) return { plan: out.one };
     if (out.many) return { ask: { question: 'Which plan?', options: out.many.map((p) => ({ label: `${p.name} · ₹${p.price.toLocaleString('en-IN')}`, value: p.name })) } };
   }
-  return { ask: { question: 'Which plan?', options: plans.slice(0, 6).map((p) => ({ label: `${p.name} · ₹${p.price.toLocaleString('en-IN')} · ${p.durationLabel}`, value: p.name })) } };
+  return { ask: { question: 'Which plan?', options: plans.slice(0, 6).map((p) => ({ label: [p.name, `₹${p.price.toLocaleString('en-IN')}`, String(p.durationLabel || '').toLowerCase() === String(p.name).toLowerCase() ? null : p.durationLabel].filter(Boolean).join(' · '), value: p.name })) } };
 }
