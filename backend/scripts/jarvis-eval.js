@@ -16,7 +16,7 @@
 //
 // A case passes when the planned action ids match the label in order (and
 // the labelled params match). Nothing is ever run: only plans are made.
-import { EVALSET, EVALSET_UNSEEN, EVALSET_BATCH3, EVALSET_BATCH4 } from '../src/services/jarvis/evalset.js';
+import { EVALSET, EVALSET_UNSEEN, EVALSET_BATCH3, EVALSET_BATCH4, EVALSET_BATCH5, EVALSET_BATCH6 } from '../src/services/jarvis/evalset.js';
 import { parse } from '../src/services/jarvis/parser.js';
 import { plan } from '../src/services/jarvis/planner.js';
 import { jarvisConfig } from '../src/services/jarvis/config.js';
@@ -29,7 +29,8 @@ const argv = process.argv.slice(2);
 const opt = (name, d) => { const i = argv.indexOf(`--${name}`); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : d; };
 const brain = argv.includes('--model') ? 'model' : opt('brain', 'rules');
 const setName = opt('set', 'core');
-const cases = { core: EVALSET, unseen: [...EVALSET_UNSEEN, ...EVALSET_BATCH3, ...EVALSET_BATCH4], batch3: EVALSET_BATCH3, batch4: EVALSET_BATCH4, all: [...EVALSET, ...EVALSET_UNSEEN, ...EVALSET_BATCH3, ...EVALSET_BATCH4] }[setName];
+// batch6 is sealed until scored once at the end of a pass: it is in no combined set
+const cases = { core: EVALSET, unseen: [...EVALSET_UNSEEN, ...EVALSET_BATCH3, ...EVALSET_BATCH4, ...EVALSET_BATCH5], batch3: EVALSET_BATCH3, batch4: EVALSET_BATCH4, batch5: EVALSET_BATCH5, batch6: EVALSET_BATCH6, all: [...EVALSET, ...EVALSET_UNSEEN, ...EVALSET_BATCH3, ...EVALSET_BATCH4, ...EVALSET_BATCH5] }[setName];
 if (!cases || !['rules', 'trained', 'model', 'hybrid'].includes(brain)) { console.error('usage: --brain rules|trained|model|hybrid --set core|unseen|batch3|all'); process.exit(2); }
 
 const env = { today: dayKey(new Date(), 'Asia/Kolkata'), tz: 'Asia/Kolkata' };

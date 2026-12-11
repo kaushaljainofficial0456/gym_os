@@ -473,7 +473,9 @@ test('starter commands: every suggestion on the Jarvis screen plans with the rul
 import { classify, trainedPlan, fillSlots, expandTraining } from '../src/services/jarvis/intent.js';
 import { normalizeHinglish } from '../src/services/jarvis/hinglish.js';
 import { soundKey, nameScore } from '../src/services/jarvis/resolve.js';
-import { EVALSET_UNSEEN, EVALSET_BATCH3, EVALSET_BATCH4 } from '../src/services/jarvis/evalset.js';
+import { EVALSET_UNSEEN, EVALSET_BATCH3, EVALSET_BATCH4, EVALSET_BATCH5 } from '../src/services/jarvis/evalset.js';
+import { correctTypos, fixHeard } from '../src/services/jarvis/spell.js';
+import { devanagariToLatin } from '../src/services/jarvis/hinglish.js';
 
 test('trained tier: thousands of phrasings, the same model on every machine, and the rules still decide first', async () => {
   const a = expandTraining();
@@ -500,6 +502,7 @@ test('trained tier: thousands of phrasings, the same model on every machine, and
   assert.ok(await score(EVALSET_UNSEEN) >= 50, 'batches 1-2');
   assert.ok(await score(EVALSET_BATCH3) >= 56, 'batch 3');
   assert.ok(await score(EVALSET_BATCH4) >= 32, 'batch 4');
+  assert.ok(await score(EVALSET_BATCH5) >= 41, 'batch 5');
 });
 
 test('trained tier: names, amounts, methods and reasons come from what was said', () => {
@@ -594,4 +597,56 @@ test('chat: close but unsure becomes "did you mean", and outside Gym OS says so'
   // a weak guess at a change that names nobody is never planned
   r = await w.say('A', 'members stuff', { fresh: true });
   assert.ok(!r.pending && !r.ask?.question?.startsWith("What's the new member"), JSON.stringify(r));
+});
+
+test('longer requests: each part is read, and a part nobody understood is said, not dropped', async () => {
+  const cfg = { llmProvider: 'none' };
+  const p = (t) => plan(t, { cfg, env, portal: ownerPortal, context: {} });
+  let r = await p('renew rahul for 3 months and log a visit for him');
+  assert.deepEqual(r.steps.map((x) => x.action), ['memberships.renew', 'attendance.check_in']);
+  assert.equal(r.steps[1].guessed, true, 'the part the trained tier read waits for Confirm');
+  r = await p('who owes money, also kabir got charged twice so return 500 to him');
+  assert.deepEqual(r.steps.map((x) => [x.action, x.params.member?.name, x.params.amount]), [['payments.pending', undefined, undefined], ['payments.refund', 'Kabir', 500]]);
+  r = await p('show pending payments and which coach has the laziest clients');
+  assert.deepEqual(r.steps.map((x) => x.action), ['payments.pending', 'insights.trainer_engagement']);
+  // Jarvis doesn't tell jokes: the revenue is shown, and the reply says the rest was not understood
+  r = await p("show today's revenue and tell me a joke");
+  assert.deepEqual(r.steps.map((x) => x.action), ['finance.revenue']);
+  assert.equal(r.partial, true);
+  // two names in one reminder stay one reminder
+  assert.deepEqual(parse('remind rahul and priya about their payment', env).steps.map((x) => [x.action, x.params.members]), [['messages.remind', { names: ['rahul', 'priya'] }]]);
+});
+
+test('typos and mishearings: read as meant, said back, and names are never "corrected"', async () => {
+  assert.equal(correctTypos('pendng paymnts').text, 'pending payments');
+  assert.equal(correctTypos('frezze neha membership').text, 'freeze neha membership');
+  assert.equal(fixHeard('chicken priya').text, 'check in priya');
+  assert.equal(fixHeard('show me spending payments').text, 'show me pending payments');
+  // real words and names stay as said
+  for (const t of ['trainer stuff', 'kabir is continuing for one more month', 'tell me about rahul sharma', 'kamal ka plan', 'who renews this week']) assert.equal(correctTypos(t).text, t.toLowerCase());
+  const cfg = { llmProvider: 'none' };
+  const r = await plan('chek in amit', { cfg, env, portal: ownerPortal, context: {} });
+  assert.deepEqual(r.steps.map((x) => [x.action, x.params.member.name]), [['attendance.check_in', 'amit']]);
+  assert.equal(r.heardAs, 'check in amit');
+  const r2 = await plan('chicken priya', { cfg, env, portal: ownerPortal, context: {} });
+  assert.equal(r2.steps[0].action, 'attendance.check_in');
+  assert.equal(r2.heardAs, 'check in priya');
+});
+
+test('Hindi: numbers, payment sentences, and Devanagari', async () => {
+  assert.equal(normalizeHinglish('rahul ne do hazaar cash diye'), 'rahul paid 2000 cash');
+  assert.equal(normalizeHinglish('priya se dedh hazaar upi mein mila'), 'received 1500 upi from priya');
+  assert.equal(normalizeHinglish('kabir ko paanch sau wapas karo'), 'refund 500 to kabir');
+  assert.equal(normalizeHinglish('saadhe teen hazaar'), '3500');
+  assert.equal(normalizeHinglish('do mahine'), '2 months');
+  assert.equal(devanagariToLatin('आज कितने लोग आए'), 'aaj kitne log aaye');
+  assert.equal(devanagariToLatin('किसके पैसे बाकी हैं'), 'kiske paise baaki hain');
+  const cfg = { llmProvider: 'none' };
+  const p = (t) => plan(t, { cfg, env, portal: ownerPortal, context: {} });
+  let r = await p('rahul ne do hazaar cash diye');
+  assert.deepEqual(r.steps.map((x) => [x.action, x.params.member.name, x.params.amount, x.params.method]), [['payments.record', 'rahul', 2000, 'cash']]);
+  r = await p('इस महीने की कमाई कितनी है');
+  assert.equal(r.steps[0].action, 'finance.revenue');
+  r = await p('आज कितने लोग आए');
+  assert.equal(r.steps[0].action, 'attendance.today');
 });
