@@ -24,6 +24,10 @@ export function jarvisConfig(env = process.env) {
     llmProvider: LLM_PROVIDERS.includes(provider) ? provider : 'rules',
     llmBaseUrl: String(env.JARVIS_LLM_BASE_URL || '').trim().replace(/\/+$/, ''),
     llmModel: String(env.JARVIS_LLM_MODEL || '').trim(),
+    // Conversation ("what is creatine", "why do members quit"): a fast
+    // non-thinking model answers in about a second; a reasoning model is slow
+    // to talk with. Defaults to the planning model.
+    talkModel: String(env.JARVIS_TALK_MODEL || '').trim(),
     llmKey: String(env.JARVIS_LLM_KEY || '').trim(),
     llmTimeoutMs: num(env.JARVIS_LLM_TIMEOUT_MS, 8000, 1000, 30_000),
     // fallback: the model is asked only when the rules can't place the

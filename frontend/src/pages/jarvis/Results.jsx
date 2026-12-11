@@ -182,6 +182,7 @@ export function ResultCard({ item, moduleOf, onUndo, busy }) {
       </header>
       {item.text && <p className="jv-card-text">{item.text}</p>}
       {item.retried && <p className="jv-card-note">The first try failed on the server, so I asked again.</p>}
+      {item.talk === 'model' && <p className="jv-card-note">A general answer from the AI model. It can't see your gym's data and may be wrong.</p>}
       <Display d={item.display} />
       {(href || item.undo) && (
         <div className="jv-card-actions">

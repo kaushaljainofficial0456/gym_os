@@ -17,7 +17,16 @@
  */
 import { useSyncExternalStore } from 'react';
 import { api, getStoredUser } from '../../api.js';
-import { configureSpeech } from './speech.js';
+import { configureSpeech, holdOn } from './speech.js';
+
+/* A local model is loaded when Jarvis opens, not on the first question
+   (a cold start is several seconds). At most every ten minutes. */
+let warmedAt = 0;
+function warmModel(s) {
+  if (s?.brain?.mode !== 'model' || Date.now() - warmedAt < 10 * 60_000) return;
+  warmedAt = Date.now();
+  api('/jarvis/warm', { method: 'POST' }).catch(() => { /* warming is a nicety */ });
+}
 
 const LAST_KEY = 'jarvis-last-conversation';
 const CHAT_TIMEOUT_MS = 70_000;
@@ -87,6 +96,7 @@ async function start() {
     if (owner !== me) return;
     configureSpeech(s.voice);
     set({ status: s, disabled: s.enabled === false });
+    warmModel(s);
   } catch (e) {
     if (owner === me) set({ statusError: e });
   }
@@ -140,6 +150,8 @@ export async function send(raw, source = 'text', { origin = 'page', alts } = {})
   const ctrl = new AbortController();
   abort = ctrl;
   const meta = { kind: 'chat', origin, source };
+  // Spoken to: if the answer takes a moment, Jarvis says so rather than going quiet.
+  const answered = source === 'voice' || source === 'wake' ? holdOn() : () => {};
   try {
     const res = await api('/jarvis/chat', {
       method: 'POST', signal: ctrl.signal, timeoutMs: CHAT_TIMEOUT_MS,
@@ -153,6 +165,7 @@ export async function send(raw, source = 'text', { origin = 'page', alts } = {})
   } catch (e) {
     if (!ctrl.signal.aborted) fail(e, meta);
   } finally {
+    answered();
     busy = false;
     if (abort === ctrl) abort = null;
   }

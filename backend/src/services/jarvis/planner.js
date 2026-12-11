@@ -15,6 +15,7 @@ import { llmAvailable, llmPlan } from './llm.js';
 import { getAction } from './registry.js';
 import { normalizeHinglish, looksHinglish } from './hinglish.js';
 import { correctTypos, keepNames, fixHeard } from './spell.js';
+import { smallTalkKind, adviceFor, looksConversational } from './talk.js';
 import { trainedPlan, classify, ARBITRATE, ARBITRATE_GAP } from './intent.js';
 
 // "what about last month?", "and Asha?", "same for Neha", "now for 30 days"
@@ -124,7 +125,18 @@ export async function plan(text, { cfg, env, portal, context, log = () => {}, al
   rules = rules || parse(text, env);
   if (rules.unknown) rules = followUp(text, context, env) || rules;
   let base = { ...rules, brain: 'rules', heardAs: heardFirst };
+  // Talk, not a request: small talk and gym-business advice are answered
+  // the way a person would, before anything tries to find an action in them.
+  if (rules.chit || rules.unknown) {
+    const kind = smallTalkKind(text);
+    if (kind) return { chit: kind, brain: 'talk' };
+  }
   if (rules.chit) return base;
+  // "How do I get members to renew?" is a question about running the gym,
+  // not "renew" with nobody named. Advice wins unless a person is named.
+  const advice = adviceFor(text);
+  const named = (rules.steps || []).some((st) => st.params?.member?.name || st.params?.members?.names?.length || st.params?.name || st.params?.trainer?.name);
+  if (advice && !named) return { talk: 'advice', advice, brain: 'talk' };
   const primary = cfg.llmMode === 'primary' && llmAvailable(cfg);
   if (!primary && !rules.unknown && !rules.partial && !rules.vague) return arbitrate(text, rules, env) || base;
 
@@ -186,12 +198,19 @@ export async function plan(text, { cfg, env, portal, context, log = () => {}, al
   }
   const fallback = { ...base, suggest: trained?.suggest, none: trained?.none };
 
+  // A general or opinion question ("what is creatine", "why do people
+  // quit gyms") is talk: the local model answers it, if there is one.
+  const talky = rules.unknown && !rules.unsupported && looksConversational(text);
+  if (talky) return { talk: llmAvailable(cfg) ? 'model' : 'none', brain: 'talk', suggest: trained?.suggest };
+
   // 5. A model, if one is configured.
   if (!llmAvailable(cfg)) return fallback;
   const ask = primary || rules.unknown || rules.partial || rules.vague;
   if (!ask) return base;
   try {
     const steps = await llmPlan(cfg, text, { portal, hints: hintsFrom(context), env });
+    // A question the model could only answer with "open a page" is better talked through.
+    if (rules.unknown && steps.length === 1 && steps[0].action === 'nav.open' && /\?$|^(how|why|what|should|can|could|would|is|are|do|does)\b/i.test(text.trim()) && !/\b(page|screen|open|go to|take me|where)\b/i.test(text)) return { talk: 'model', brain: 'talk' };
     if (steps.length) return { steps, brain: `model:${cfg.llmProvider}`, unsupported: rules.unsupported };
     if (trained?.steps) return { steps: trained.steps, brain: 'trained' };
     return fallback;

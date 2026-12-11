@@ -27,6 +27,7 @@ import { catalogue, getAction } from '../services/jarvis/registry.js';
 import { llmAvailable } from '../services/jarvis/llm.js';
 import { ActionError } from '../services/jarvis/errors.js';
 import { isLocalUrl } from '../services/jarvis/llm.js';
+import { smallTalk, modelTalk, warmModel, NO_MODEL_TALK } from '../services/jarvis/talk.js';
 
 const AWAIT_TTL_MS = 15 * 60_000;
 const log = (...a) => console.warn('[jarvis]', ...a);
@@ -50,10 +51,8 @@ export const SUGGESTION_GROUPS = [
   { id: 'team', title: 'Team & enquiries', items: ['Which trainers are absent today?', 'Show the leads we haven\'t called back yet', 'Why has attendance fallen this month?'] },
 ];
 
-const CHIT = {
-  greeting: 'Hi! Ask me about members, money or attendance, or tell me what to do -- like "renew Rahul for 3 months, paid by UPI".',
-  thanks: 'Anytime.',
-};
+const OFFER_TTL_MS = 3 * 60_000;
+const TALK_TTL_MS = 10 * 60_000;
 const OUT_OF_SCOPE = "That's outside what I can do in Gym OS. I run the gym with you: members, renewals, payments, attendance, staff, enquiries and reports.";
 
 /** "Did you mean …?" options from the trained tier's closest intents: each sends a request the rules understand. */
@@ -166,7 +165,8 @@ export default function jarvisRoutes(db) {
     alts: z.array(z.string().trim().max(600)).max(5).optional(),
   })), async (req, res, next) => {
     try {
-      const { text, conversationId } = req.body;
+      const { conversationId } = req.body;
+      let text = req.body.text;
       let conv = null;
       if (conversationId) {
         conv = await store.getConversation(db, { orgId: req.orgId, userId: req.user.sub, conversationId });
@@ -238,7 +238,14 @@ export default function jarvisRoutes(db) {
         }
       }
 
-      // 3. A fresh request.
+      // 3. "Yes" to something Jarvis offered ("Want to see who owes money?"):
+      //    the offered request -- a fixed one Jarvis wrote, never model text.
+      if (c.offer) {
+        if (!out && isYes(text) && Date.now() - (c.offer.at || 0) < OFFER_TTL_MS) text = c.offer.text;
+        delete c.offer;
+      }
+
+      // 4. A fresh request.
       let brain = 'rules';
       if (!out) {
         const alts = ['voice', 'wake'].includes(req.body.source) ? (req.body.alts || []) : [];
@@ -246,8 +253,8 @@ export default function jarvisRoutes(db) {
         brain = p.brain;
         env.brain = brain;
         brainNote = p.brainNote;
-        if (p.chit) {
-          out = { items: [{ status: 'ok', actionId: null, title: 'Jarvis', text: CHIT[p.chit] }] };
+        if (p.chit || p.talk) {
+          out = await talkReply(req, c, text, p);
         } else if (p.steps?.length) {
           // "Exclude those who already paid" while a reminder to that list
           // was waiting: narrow the list, then prepare the reminder again
@@ -273,6 +280,40 @@ export default function jarvisRoutes(db) {
       }
       await finish(req, res, conv, out, { extra, brainNote, brain });
     } catch (e) { next(e); }
+  });
+
+  /* Talk: small talk, built-in advice with an offer, or the local model. */
+  async function talkReply(req, c, text, p) {
+    const cfg = req.jarvisCfg;
+    const said = String(text).slice(0, 300);
+    const history = (c.talkLog || []).filter((h) => Date.now() - (h.at || 0) < TALK_TTL_MS).map((h) => h.text);
+    c.talkLog = [...(c.talkLog || []).filter((h) => Date.now() - (h.at || 0) < TALK_TTL_MS), { text: said, at: Date.now() }].slice(-3);
+    let r = null;
+    if (p.chit) r = smallTalk(p.chit, { tz: req.tz, name: req.user?.name, said: text });
+    else if (p.talk === 'advice') r = { text: p.advice.text, offer: p.advice.offer };
+    else if (p.talk === 'model') {
+      try {
+        const answer = await modelTalk(cfg, text, { history });
+        if (answer) r = { text: answer, model: true };
+      } catch (e) { log('jarvis_talk_failed', e.message); }
+      if (!r) r = { text: "I couldn't reach the AI model just now, so I can't talk that through. Ask me about your members, money or attendance instead." };
+    } else r = { text: NO_MODEL_TALK };
+    const item = { status: 'ok', actionId: null, title: 'Jarvis', text: r.text, talk: r.model ? 'model' : 'built-in' };
+    const out = { items: [item] };
+    if (r.offer) {
+      c.offer = { text: r.offer.text, at: Date.now() };
+      out.ask = { question: r.text, options: [{ label: r.offer.label, value: r.offer.text }] };
+    } else if (r.ask) out.ask = r.ask;
+    return out;
+  }
+
+  /* Load the local model when Jarvis opens, so the first question is quick. */
+  const warmLimit = rateLimit({ windowMs: 60_000, max: 4, keyFn: byUser });
+  r.post('/warm', live, warmLimit, (req, res) => {
+    const cfg = req.jarvisCfg;
+    if (!llmAvailable(cfg)) return res.json({ warming: false });
+    warmModel(cfg).catch((e) => log('jarvis_warm_failed', e.message));
+    res.status(202).json({ warming: true });
   });
 
   /* ─────────────── confirm / cancel ─────────────── */
@@ -395,18 +436,35 @@ export default function jarvisRoutes(db) {
         const out = await fetch(cfg.ttsUrl, {
           method: 'POST', signal: ctl.signal,
           headers: { 'Content-Type': 'application/json', ...(cfg.ttsKey ? { Authorization: `Bearer ${cfg.ttsKey}` } : {}) },
-          body: JSON.stringify({ model: cfg.ttsModel, voice: cfg.ttsVoice, input: req.body.text, response_format: 'mp3' }),
+          // stream: servers that can (Kokoro-FastAPI) send audio as it is made
+          body: JSON.stringify({ model: cfg.ttsModel, voice: cfg.ttsVoice, input: req.body.text, response_format: 'mp3', stream: true, speed: req.body.speed || 1 }),
         });
         if (!out.ok) return res.status(503).json({ error: 'The voice service did not answer.', code: 'tts_unavailable' });
-        const buf = Buffer.from(await out.arrayBuffer());
-        res.set('Content-Type', 'audio/mpeg');
-        res.set('Cache-Control', 'no-store');
-        res.send(buf);
+        await pipeAudio(out, res, ctl);
       } catch {
-        res.status(503).json({ error: 'The voice service did not answer.', code: 'tts_unavailable' });
+        if (!res.headersSent) res.status(503).json({ error: 'The voice service did not answer.', code: 'tts_unavailable' });
+        else res.end();
       } finally { clearTimeout(timer); }
     } catch (e) { next(e); }
   });
+
+  /* Audio goes to the browser as it arrives, so playback starts on the
+     first chunk instead of after the whole clip (the difference between
+     a reply that starts in a third of a second and one that starts in
+     one to two). If the browser goes away, the upstream request stops. */
+  async function pipeAudio(out, res, ctl) {
+    res.set('Content-Type', 'audio/mpeg');
+    res.set('Cache-Control', 'no-store');
+    res.set('X-Accel-Buffering', 'no');
+    res.on('close', () => { if (!res.writableFinished) ctl.abort(); });
+    if (!out.body) { res.send(Buffer.from(await out.arrayBuffer())); return; }
+    res.flushHeaders?.();
+    for await (const chunk of out.body) {
+      if (res.destroyed) break;
+      if (!res.write(chunk)) await new Promise((ok) => { res.once('drain', ok); res.once('close', ok); });
+    }
+    res.end();
+  }
 
   /* ElevenLabs: the operator's key, a stock voice, the low-latency model.
      Any failure (bad key, credits used up, timeout) is a 503 and the
@@ -422,9 +480,10 @@ export default function jarvisRoutes(db) {
     spokenToday.set(k, used + text.length);
     const pick = req.body.voice && ELEVEN_VOICES[req.body.voice] ? ELEVEN_VOICES[req.body.voice].id : cfg.elevenVoice;
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 15_000);
+    const timer = setTimeout(() => ctl.abort(), 20_000);
     try {
-      const out = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(pick)}?output_format=mp3_44100_128`, {
+      // The streaming endpoint: the first audio arrives in a few hundred ms.
+      const out = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(pick)}/stream?output_format=mp3_44100_128`, {
         method: 'POST', signal: ctl.signal,
         headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg', 'xi-api-key': cfg.elevenKey },
         body: JSON.stringify({
@@ -438,13 +497,12 @@ export default function jarvisRoutes(db) {
         log('elevenlabs_failed', out.status);
         return res.status(503).json({ error: 'The premium voice did not answer.', code: out.status === 401 ? 'tts_bad_key' : out.status === 429 ? 'tts_quota' : 'tts_unavailable' });
       }
-      const buf = Buffer.from(await out.arrayBuffer());
-      res.set('Content-Type', 'audio/mpeg');
-      res.set('Cache-Control', 'no-store');
-      res.send(buf);
+      await pipeAudio(out, res, ctl);
     } catch {
-      spokenToday.set(k, used);
-      res.status(503).json({ error: 'The premium voice did not answer.', code: 'tts_unavailable' });
+      if (!res.headersSent) {
+        spokenToday.set(k, used);
+        res.status(503).json({ error: 'The premium voice did not answer.', code: 'tts_unavailable' });
+      } else res.end();
     } finally { clearTimeout(timer); }
   }
 

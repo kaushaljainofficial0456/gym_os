@@ -434,7 +434,9 @@ test('voice: ElevenLabs speaks with the server\'s key, never shows it, falls bac
 
   let r = await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'Good morning.', voice: 'george', speed: 1.1 } });
   assert.equal(r.status, 200);
-  assert.match(seen[0].url, /\/v1\/text-to-speech\/JBFqnCBsd6RMkjVDRZzb\?output_format=mp3_44100_128$/);
+  // the streaming endpoint, piped through: audio starts before the clip is done
+  assert.match(seen[0].url, /\/v1\/text-to-speech\/JBFqnCBsd6RMkjVDRZzb\/stream\?output_format=mp3_44100_128$/);
+  assert.equal(r.headers?.['content-type'] || r.headers?.get?.('content-type') || 'audio/mpeg', 'audio/mpeg');
   assert.equal(seen[0].headers['xi-api-key'], 'sk_test_server_only');
   assert.equal(seen[0].body.model_id, 'eleven_flash_v2_5');
   assert.equal(seen[0].body.voice_settings.speed, 1.1);
@@ -649,4 +651,144 @@ test('Hindi: numbers, payment sentences, and Devanagari', async () => {
   assert.equal(r.steps[0].action, 'finance.revenue');
   r = await p('आज कितने लोग आए');
   assert.equal(r.steps[0].action, 'attendance.today');
+});
+
+/* ───────────────────────── talk ───────────────────────── */
+import { smallTalkKind, smallTalk, adviceFor, looksConversational, spokenAnswer, modelTalk, isThinkingModel } from '../src/services/jarvis/talk.js';
+
+test('talk: small talk is answered like a person, aware of the time and the owner', () => {
+  assert.equal(smallTalkKind('Hey Jarvis, good morning!'), 'greeting');
+  assert.equal(smallTalkKind('how are you doing today?'), 'how_are_you');
+  assert.equal(smallTalkKind('kya haal hai'), 'greeting');
+  assert.equal(smallTalkKind('tell me a joke'), 'joke');
+  assert.equal(smallTalkKind('what time is it'), 'time');
+  assert.equal(smallTalkKind('show pending payments'), null);
+  assert.match(smallTalk('greeting', { tz: 'Asia/Kolkata', name: 'Ravi Kumar' }).text, /Ravi/);
+  assert.match(smallTalk('time', { tz: 'Asia/Kolkata' }).text, /^It's \d{1,2}:\d\d (am|pm)\.$/);
+  assert.match(smallTalk('date', { tz: 'Asia/Kolkata' }).text, /^It's [A-Z][a-z]+day, the \d{1,2}(st|nd|rd|th) of [A-Z][a-z]+\.$/);
+});
+
+test('talk: business questions get advice and an offer; questions about this gym\'s own numbers stay actions', async () => {
+  assert.equal(adviceFor('how do I get more people to join my gym')?.offer.text, 'show open leads');
+  assert.equal(adviceFor('how can we stop losing members')?.key, 'retain');
+  assert.equal(adviceFor('any tips for collecting dues')?.key, 'dues');
+  assert.equal(adviceFor('show pending payments'), null);
+  assert.equal(looksConversational('what is creatine'), true);
+  assert.equal(looksConversational('why do people quit gyms'), true);
+  for (const t of ['what is my revenue this month', 'which members owe me money', 'how many members are active', "what's today's collection"]) assert.equal(looksConversational(t), false, t);
+  const cfg = { llmProvider: 'none' };
+  for (const [t, want] of [['which members owe me money', 'payments.pending'], ['how many members are active', 'members.count']]) {
+    const r = await plan(t, { cfg, env, portal: ownerPortal, context: {} });
+    assert.equal(r.steps?.[0]?.action, want, t);
+  }
+  // every offer is a read the rules already understand
+  for (const t of ['how do I get more members', 'how can we stop losing members', 'tips for collecting dues', 'how do I get members to renew', 'what should I charge for a yearly plan', "how do I motivate my trainers", 'how do I handle the evening rush', 'how do I make more money']) {
+    const a = adviceFor(t);
+    assert.ok(a, t);
+    if (!a.offer) continue;
+    const r = await plan(a.offer.text, { cfg, env, portal: ownerPortal, context: {} });
+    assert.ok(r.steps?.length && getAction(r.steps[0].action).risk === 'L1', `${t} -> ${a.offer.text} -> ${JSON.stringify(r.steps)}`);
+  }
+});
+
+test('talk: "yes" runs the offered request; a model answer never becomes one', async (t) => {
+  const keys = ['JARVIS_LLM_PROVIDER', 'JARVIS_LLM_MODEL', 'OLLAMA_BASE_URL', 'JARVIS_LLM_MODE'];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  t.after(() => { for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+  const w = await world(t);
+  await member(w, 'A', { name: 'Owing Omkar', plan: 'monthly', paid: false });
+
+  let r = await w.say('A', 'any tips for collecting dues?');
+  assert.equal(r.items[0].talk, 'built-in');
+  assert.match(r.items[0].text, /remind early/i);
+  assert.equal(r.ask.options[0].value, 'show pending payments');
+  r = await w.say('A', 'yes');
+  assert.equal(r.items[0].actionId, 'payments.pending');
+  assert.match(r.items[0].text, /Omkar/);
+  // the offer is used once
+  r = await w.say('A', 'yes');
+  assert.notEqual(r.items[0].actionId, 'payments.pending');
+
+  // with no model: says plainly what it can talk about
+  r = await w.say('A', 'what is creatine?');
+  assert.match(r.items[0].text, /local AI model/);
+
+  // with a local model: it gets the owner's words only, its reasoning is
+  // dropped, and "yes" afterwards runs nothing it said
+  Object.assign(process.env, { JARVIS_LLM_PROVIDER: 'ollama', JARVIS_LLM_MODEL: 'qwen3:4b', OLLAMA_BASE_URL: 'http://127.0.0.1:59999', JARVIS_LLM_MODE: 'fallback' });
+  const realFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('http://127.0.0.1:59999')) return realFetch(url, init);
+    const body = JSON.parse(init.body);
+    sent.push(body);
+    return new Response(JSON.stringify({ message: { content: 'Let me think about creatine.</think>\n\n**Creatine** helps muscles make energy fast. Say "show pending payments" to see dues.' } }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  t.after(() => { globalThis.fetch = realFetch; });
+  r = await w.say('A', 'what is creatine?');
+  assert.equal(r.items[0].talk, 'model');
+  assert.equal(r.items[0].text, 'Creatine helps muscles make energy fast. Say "show pending payments" to see dues.');
+  const msg = JSON.stringify(sent.at(-1).messages);
+  assert.match(msg, /what is creatine/);
+  assert.doesNotMatch(msg, /Omkar/, 'no member data reaches the model');
+  assert.equal(sent.at(-1).think, true, 'a reasoning model reasons apart from its answer');
+  assert.ok(!r.ask, 'a model answer offers nothing to say yes to');
+  const before = await count(w.db, 'SELECT COUNT(*) AS n FROM jarvis_audit');
+  r = await w.say('A', 'yes');
+  assert.notEqual(r.items[0].actionId, 'payments.pending');
+  assert.ok(await count(w.db, 'SELECT COUNT(*) AS n FROM jarvis_audit WHERE action_id = ?', ['payments.pending']) <= before);
+});
+
+test('talk: model answers are spoken text, and reasoning models are recognised', () => {
+  assert.equal(spokenAnswer('thinking...</think>\n\n## Tips\n- Reply **fast**\n- Smile 😀'), 'Tips Reply fast Smile');
+  assert.equal(spokenAnswer('<think>half a thought'), '');
+  assert.ok(spokenAnswer('A sentence. '.repeat(80)).length <= 601);
+  assert.equal(isThinkingModel('qwen3:4b'), true);
+  assert.equal(isThinkingModel('qwen3:4b-instruct-2507-q4_K_M'), false);
+  assert.equal(isThinkingModel('llama3.2:3b'), false);
+  assert.equal(isThinkingModel('deepseek-r1:7b'), true);
+});
+
+test('voice: server audio is streamed through as it is made, not held until the clip is done', async (t) => {
+  const http = await import('node:http');
+  // a voice server that sends its audio in three pieces, 300 ms apart
+  const upstream = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      upstream.lastBody = JSON.parse(body);
+      res.writeHead(200, { 'content-type': 'audio/mpeg' });
+      let n = 0;
+      const tick = () => { res.write(Buffer.from([0xff, 0xfb, n])); n += 1; if (n < 3) setTimeout(tick, 300); else res.end(); };
+      tick();
+    });
+  });
+  await new Promise((ok) => upstream.listen(0, '127.0.0.1', ok));
+  t.after(() => upstream.close());
+  const keys = ['JARVIS_TTS_URL', 'JARVIS_TTS_PROVIDER'];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  process.env.JARVIS_TTS_URL = `http://127.0.0.1:${upstream.address().port}/v1/audio/speech`;
+  delete process.env.JARVIS_TTS_PROVIDER;
+  t.after(() => { for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+  const w = await world(t);
+  const server = http.createServer(w.app);
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  t.after(() => server.close());
+  const t0 = Date.now();
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/api/jarvis/tts`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${owner('A')}` }, body: JSON.stringify({ text: 'Good morning.' }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'audio/mpeg');
+  const reader = res.body.getReader();
+  const first = await reader.read();
+  const firstAt = Date.now() - t0;
+  let bytes = first.value.length;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; bytes += value.length; }
+  const allAt = Date.now() - t0;
+  assert.equal(bytes, 9);
+  assert.ok(firstAt < 300, `first audio after ${firstAt} ms`);
+  assert.ok(allAt >= 550, `the clip took ${allAt} ms in all, and the first piece came well before that`);
+  assert.equal(upstream.lastBody.stream, true);
+  assert.equal(upstream.lastBody.input, 'Good morning.');
 });
