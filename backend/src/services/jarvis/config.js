@@ -12,10 +12,24 @@ const num = (v, d, lo, hi) => {
 export const LLM_PROVIDERS = ['rules', 'ollama', 'openai_compat', 'groq', 'gemini', 'openrouter', 'openai'];
 
 /** ElevenLabs stock ("premade") voices: usable by any API key, never cloned. */
+// ElevenLabs' own stock ("premade") voices, which every plan may use over
+// the API. The first six are the ones ElevenLabs lists for conversation;
+// Eric, "perfect for agentic use cases", is the default. Never a cloned or
+// imitated voice.
 export const ELEVEN_VOICES = {
-  daniel: { id: 'onwK4e9ZLuTAKqWW03F9', label: 'Daniel · calm British' },
+  eric: { id: 'cjVigY5qzO86Huf0OWal', label: 'Eric · smooth, conversational' },
+  chris: { id: 'iP95p4xoKVk53GoZ742B', label: 'Chris · natural, down-to-earth' },
+  jessica: { id: 'cgSgspJ2msm6clMCkdW9', label: 'Jessica · warm, bright' },
+  will: { id: 'bIHbv24MWmeRgasZH58o', label: 'Will · relaxed' },
+  roger: { id: 'CwhRBWXzGAHq8TQ4Fs17', label: 'Roger · laid-back' },
+  river: { id: 'SAz9YHcvj6GT2YYXdXww', label: 'River · calm, neutral' },
   george: { id: 'JBFqnCBsd6RMkjVDRZzb', label: 'George · warm British' },
+  daniel: { id: 'onwK4e9ZLuTAKqWW03F9', label: 'Daniel · calm British' },
 };
+// Flash v2.5: ElevenLabs' real-time model (about 0.1 s), with Hindi. Any
+// other model the operator picks (eleven_v4_turbo, the most expressive)
+// falls back to it if ElevenLabs refuses that model for streaming.
+export const ELEVEN_FAST = 'eleven_flash_v2_5';
 
 export function jarvisConfig(env = process.env) {
   const provider = String(env.JARVIS_LLM_PROVIDER || 'rules').trim().toLowerCase();
@@ -52,8 +66,8 @@ export function jarvisConfig(env = process.env) {
     // ElevenLabs: only when the operator picks it AND gives a key. The key
     // stays on the server; the browser only ever gets the audio.
     elevenKey: String(env.JARVIS_TTS_PROVIDER || '').trim().toLowerCase() === 'elevenlabs' ? String(env.ELEVENLABS_API_KEY || '').trim() : '',
-    elevenVoice: String(env.ELEVENLABS_VOICE_ID || ELEVEN_VOICES.daniel.id).trim(),
-    elevenModel: String(env.ELEVENLABS_MODEL || 'eleven_flash_v2_5').trim(),
+    elevenVoice: String(env.ELEVENLABS_VOICE_ID || ELEVEN_VOICES.eric.id).trim(),
+    elevenModel: String(env.ELEVENLABS_MODEL || ELEVEN_FAST).trim(),
     // Characters one gym may have spoken by a hosted voice in a day, so a
     // stuck loop can't use up the account's credits.
     ttsDailyChars: num(env.JARVIS_TTS_DAILY_CHARS, 20_000, 500, 2_000_000),

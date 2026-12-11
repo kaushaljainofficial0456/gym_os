@@ -429,7 +429,7 @@ test('voice: ElevenLabs speaks with the server\'s key, never shows it, falls bac
   const st = await w.call('GET', '/jarvis/status', { token: owner('A') });
   assert.equal(st.body.voice.engine, 'elevenlabs');
   assert.equal(st.body.voice.tts, 'server');
-  assert.deepEqual(st.body.voice.voices.map((v) => v.id), ['daniel', 'george']);
+  assert.deepEqual(st.body.voice.voices.map((v) => v.id), ['eric', 'chris', 'jessica', 'will', 'roger', 'river', 'george', 'daniel']);
   assert.doesNotMatch(JSON.stringify(st.body), /sk_test_server_only/);
 
   let r = await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'Good morning.', voice: 'george', speed: 1.1 } });
@@ -440,9 +440,10 @@ test('voice: ElevenLabs speaks with the server\'s key, never shows it, falls bac
   assert.equal(seen[0].headers['xi-api-key'], 'sk_test_server_only');
   assert.equal(seen[0].body.model_id, 'eleven_flash_v2_5');
   assert.equal(seen[0].body.voice_settings.speed, 1.1);
-  // an unknown voice id from the browser is ignored: the configured one is used
+  assert.equal(seen[0].body.voice_settings.style, 0, 'no style boost: it adds latency');
+  // an unknown voice id from the browser is ignored: the configured one (Eric by default) is used
   await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'Hi.', voice: 'some-cloned-voice-id' } });
-  assert.match(seen[1].url, /onwK4e9ZLuTAKqWW03F9/);
+  assert.match(seen[1].url, /cjVigY5qzO86Huf0OWal/);
 
   answer = 401;
   r = await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'Hello again.' } });
@@ -791,4 +792,194 @@ test('voice: server audio is streamed through as it is made, not held until the 
   assert.ok(allAt >= 550, `the clip took ${allAt} ms in all, and the first piece came well before that`);
   assert.equal(upstream.lastBody.stream, true);
   assert.equal(upstream.lastBody.input, 'Good morning.');
+});
+
+/* ───────────────────────── the app guide ───────────────────────── */
+
+test('app guide: questions about using the app get an answer from the app, not an action', async () => {
+  const { guideFor, GUIDE, guideFacts } = await import('../src/services/jarvis/appGuide.js');
+  const cases = {
+    'how do I add a trainer': 'trainer_add',
+    'how do I add a new member': 'add_member',
+    'member kaise add kare': 'add_member',
+    'how do I renew a membership': 'renew',
+    'what is the today page': 'today_page',
+    'can members pay online': 'online_pay',
+    'how does check in work': 'checkin',
+    'how do I export reports': 'reports',
+    'how do you learn': 'jarvis_learning',
+    'where do I change my logo': 'branding',
+  };
+  for (const [q, key] of Object.entries(cases)) {
+    const p = await plan(q, { cfg: { llmProvider: 'rules', llmMode: 'fallback' }, env, portal: ownerPortal, context: {} });
+    assert.equal(p.talk, 'guide', q);
+    assert.equal(p.guide.key, key, q);
+  }
+  // business questions stay advice; real requests stay requests
+  assert.equal((await plan('how do I get members to renew', { cfg: { llmProvider: 'rules' }, env, portal: ownerPortal, context: {} })).talk, 'advice');
+  assert.equal((await plan('how can I get more members', { cfg: { llmProvider: 'rules' }, env, portal: ownerPortal, context: {} })).talk, 'advice');
+  for (const [q, action] of [['renew rahul for 3 months', 'memberships.renew'], ['how do I freeze rahul', 'memberships.freeze'], ['show pending payments', 'payments.pending'], ['what are my plans', 'plans.list']]) {
+    const p = await plan(q, { cfg: { llmProvider: 'rules' }, env, portal: ownerPortal, context: {} });
+    assert.equal(p.steps?.[0]?.action, action, q);
+  }
+  assert.equal(guideFor('what is creatine'), null, 'general knowledge is not about the app');
+  // every offer is a look-up or a page, so "yes" can never change anything
+  for (const g of GUIDE) {
+    assert.ok(g.text.split(/(?<=[.!?])\s+/).length <= 3, `${g.key}: at most three sentences`);
+    if (!g.offer) continue;
+    const p = await plan(g.offer.text, { cfg: { llmProvider: 'rules' }, env, portal: ownerPortal, context: {} });
+    assert.ok(p.steps?.length || p.chit, `${g.key}: "${g.offer.text}" plans`);
+    for (const st of p.steps || []) assert.equal(getAction(st.action).risk, 'L1', `${g.key}: ${st.action}`);
+  }
+  assert.ok(guideFacts('how do refunds work').some((f) => /never edited/.test(f)), 'facts for the model come from the guide');
+});
+
+test('app guide: "yes" opens what the answer offered', async (t) => {
+  const w = await world(t);
+  let r = await w.say('A', 'how do enquiries work?');
+  assert.equal(r.items[0].talk, 'built-in');
+  assert.match(r.items[0].text, /New to Contacted to Trial to Joined/);
+  assert.equal(r.ask.options[0].value, 'show open leads');
+  r = await w.say('A', 'yes');
+  assert.equal(r.items[0].actionId, 'leads.list');
+});
+
+/* ───────────────────────── learning from the owner ───────────────────────── */
+
+test('memory: phrases with names and numbers become templates, and fit only what they should', async () => {
+  const { template, fit, memoryCommand } = await import('../src/services/jarvis/memory.js');
+  const t = template('rahul ka 2000 aa gaya', 'record payment of 2000 from rahul');
+  assert.equal(t.phrase, '{1} ka {2} aa gaya');
+  assert.equal(t.meaning, 'record payment of {2} from {1}');
+  const e = { phrase: t.phrase, meaning: t.meaning, kinds: t.kinds };
+  assert.equal(fit(e, 'Amit ka 1500 aa gaya'), 'record payment of 1500 from amit');
+  assert.equal(fit(e, 'priya sharma ka 3000 aa gaya'), 'record payment of 3000 from priya sharma');
+  assert.equal(fit(e, 'amit ka paisa aa gaya'), null, 'a number slot needs a number');
+  assert.equal(fit(e, 'amit ka 1500 aa gaya kya'), null, 'every other word must match');
+  const plain = template('collection', 'show pending payments');
+  assert.equal(plain.phrase, 'collection');
+  assert.equal(fit(plain, 'Jarvis, collecton?'), 'show pending payments', 'one typo in a longer word is fine');
+  assert.equal(fit(plain, 'collection report'), null);
+  // what the owner says about memory
+  assert.deepEqual(memoryCommand('when I say collection, I mean pending payments'), { kind: 'teach', phrase: 'collection', meaning: 'pending payments' });
+  assert.deepEqual(memoryCommand('"hisaab" means this month\'s revenue'), { kind: 'teach', phrase: 'hisaab', meaning: "this month's revenue" });
+  assert.deepEqual(memoryCommand('jab main hisaab bolun to this month revenue'), { kind: 'teach', phrase: 'hisaab', meaning: 'this month revenue' });
+  assert.deepEqual(memoryCommand('remember that we open at 6 am'), { kind: 'note', text: 'we open at 6 am' });
+  assert.deepEqual(memoryCommand('no, I meant pending payments'), { kind: 'correct', meaning: 'pending payments' });
+  assert.equal(memoryCommand('what have you learned?').kind, 'list');
+  assert.equal(memoryCommand('forget that').kind, 'forget_last');
+  assert.equal(memoryCommand('forget everything').kind, 'forget_all');
+  assert.equal(memoryCommand('remind rahul to pay'), null);
+  assert.equal(memoryCommand('show pending payments'), null);
+});
+
+test('memory: taught, corrected and picked words are learned per owner, and only ever rewrite the words', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Owing Omkar', plan: 'monthly', paid: false });
+  await member(w, 'A', { name: 'Kabir Khan', plan: 'monthly' });
+
+  // taught
+  let r = await w.say('A', 'when I say collection, I mean show pending payments');
+  assert.match(r.items[0].text, /When you say “collection”, I'll take it as “show pending payments”/);
+  r = await w.say('A', 'collection');
+  assert.equal(r.items[0].actionId, 'payments.pending', 'the owner\'s meaning wins over the built-in one');
+  assert.match(r.text, /the way you taught me/);
+  // an impossible meaning is refused, not stored
+  r = await w.say('A', 'when I say party, I mean order pizza for everyone');
+  assert.match(r.items[0].text, /can't do/);
+
+  // corrected: "no, I meant" learns what the last words meant
+  r = await w.say('A', 'kitne log andar hain abhi');
+  r = await w.say('A', "no, I meant show today's attendance");
+  assert.equal(r.items[0].actionId, 'attendance.today');
+  assert.match(r.text, /I'll remember that “kitne log andar hain abhi” means this/);
+  r = await w.say('A', 'kitne log andar hain abhi');
+  assert.equal(r.items[0].actionId, 'attendance.today');
+
+  // a change reached through a learned phrase always waits for Confirm
+  r = await w.say('A', 'when I say hazri lagao kabir, I mean check in kabir');
+  r = await w.say('A', 'hazri lagao kabir');
+  assert.ok(r.pending?.runId, 'a learned check-in waits for Confirm');
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM jarvis_audit WHERE action_id = 'attendance.check_in' AND status = 'ok'"), 0, 'nothing written before Confirm');
+  await w.say('A', 'no');
+
+  // listed, and forgotten
+  r = await w.say('A', 'what have you learned?');
+  assert.match(r.items[0].text, /learned 3 phrases/);
+  assert.ok(r.items[0].display.items.some((x) => /collection/.test(x.title)));
+  r = await w.say('A', 'remember that we are closed on Sundays');
+  assert.match(r.items[0].text, /Noted/);
+  r = await w.say('A', 'forget that');
+  assert.match(r.items[0].text, /Forgotten/);
+
+  // the other gym's owner has learned nothing, and sees nothing
+  const other = await w.call('GET', '/jarvis/memory', { token: owner('B') });
+  assert.equal(other.status, 200);
+  assert.equal(other.body.items.length, 0);
+  r = await w.say('B', 'collection');
+  assert.notEqual(r.items[0].actionId, 'payments.pending');
+  const mine = await w.call('GET', '/jarvis/memory', { token: owner('A') });
+  assert.equal(mine.body.items.length, 3);
+  const del = await w.call('DELETE', `/jarvis/memory/${mine.body.items[0].id}`, { token: owner('B') });
+  assert.equal(del.status, 404, "one owner can't erase another's memory");
+
+  // forget everything asks first
+  r = await w.say('A', 'forget everything');
+  assert.ok(r.ask);
+  r = await w.say('A', 'yes');
+  assert.match(r.items[0].text, /forgotten all 3/);
+  assert.equal((await w.call('GET', '/jarvis/memory', { token: owner('A') })).body.items.length, 0);
+});
+
+test('memory: rephrasing after a miss offers to remember it, and "yes" does', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Owing Omkar', plan: 'monthly', paid: false });
+  let r = await w.say('A', 'paisa kaun dabake baitha hai');
+  assert.ok(['unsupported', 'unclear'].includes(r.items[0].status) || r.items[0].actionId, 'first try');
+  if (r.items[0].actionId === 'payments.pending') return; // the trained tier already knew it
+  r = await w.say('A', 'show pending payments');
+  assert.equal(r.items[0].actionId, 'payments.pending');
+  assert.match(r.ask?.question || '', /Should I remember that “paisa kaun dabake baitha hai” means this/);
+  r = await w.say('A', 'yes');
+  assert.match(r.items[0].text, /Next time you say/);
+  r = await w.say('A', 'paisa kaun dabake baitha hai');
+  assert.equal(r.items[0].actionId, 'payments.pending');
+});
+
+test('Jarvis mode: said without "Jarvis" after a reply, a change waits for Confirm, and a sentence not understood gets no spoken reply', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Kabir Khan', plan: 'monthly' });
+  let r = await w.say('A', 'check in kabir', { source: 'wake', addressed: false });
+  assert.ok(r.pending?.runId, 'waits for Confirm');
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM jarvis_audit WHERE action_id = 'attendance.check_in' AND status = 'ok'"), 0);
+  await w.say('A', 'no');
+  r = await w.say('A', 'arre usko bolo kal aana', { source: 'wake', addressed: false });
+  assert.equal(r.quiet, true);
+  r = await w.say('A', 'arre usko bolo kal aana', { source: 'wake' });
+  assert.notEqual(r.quiet, true, 'said to Jarvis by name: it answers');
+});
+
+test('voice: a newer ElevenLabs model the operator picks falls back to Flash if it is refused, once', async (t) => {
+  const keys = ['JARVIS_TTS_PROVIDER', 'ELEVENLABS_API_KEY', 'ELEVENLABS_MODEL'];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  Object.assign(process.env, { JARVIS_TTS_PROVIDER: 'elevenlabs', ELEVENLABS_API_KEY: 'sk_test_server_only', ELEVENLABS_MODEL: 'eleven_v4_turbo' });
+  t.after(() => { for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+  const realFetch = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('https://api.elevenlabs.io/')) return realFetch(url, init);
+    const body = JSON.parse(init.body);
+    seen.push(body);
+    if (body.model_id === 'eleven_v4_turbo') return new Response('{"detail":"model not supported for streaming"}', { status: 422 });
+    return new Response(new Uint8Array([0xff, 0xfb, 0x90, 0x44]), { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+  };
+  t.after(() => { globalThis.fetch = realFetch; });
+  const w = await world(t);
+  let r = await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'Good morning.' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(seen.map((b) => b.model_id), ['eleven_v4_turbo', 'eleven_flash_v2_5']);
+  assert.equal(seen[0].voice_settings.stability, 0.5, 'the v3/v4 family gets a stability it accepts');
+  r = await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'Again.' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(seen.map((b) => b.model_id), ['eleven_v4_turbo', 'eleven_flash_v2_5', 'eleven_flash_v2_5'], 'a refused model is not tried again');
 });

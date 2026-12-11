@@ -817,10 +817,12 @@ ALTER TABLE jarvis_runs          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE jarvis_runs          FORCE ROW LEVEL SECURITY;
 ALTER TABLE jarvis_audit         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE jarvis_audit         FORCE ROW LEVEL SECURITY;
+ALTER TABLE jarvis_memory        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE jarvis_memory        FORCE ROW LEVEL SECURITY;
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['jarvis_conversations','jarvis_messages','jarvis_runs','jarvis_audit'] LOOP
+  FOREACH t IN ARRAY ARRAY['jarvis_conversations','jarvis_messages','jarvis_runs','jarvis_audit','jarvis_memory'] LOOP
     EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
     EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (
       NULLIF(current_setting(''app.org_id'', true), '''') IS NULL

@@ -80,6 +80,13 @@ function osa(a, b, max) {
 }
 
 /** The gym word a misspelt word was meant to be, or null. */
+/** Is every word of this a word Jarvis knows ("check", "work"), so it can't be a person's name? */
+export function allVocab(name) {
+  const ws = String(name || '').toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  // the gym words and everyday English only -- not the names in the training text
+  return ws.length > 0 && ws.every((w) => vocab().has(w) || COMMON.has(w));
+}
+
 export function nearestWord(w) {
   const v = vocab();
   if (w.length < 4 || known().has(w) || COMMON.has(w) || Object.prototype.hasOwnProperty.call(HINGLISH, w) || /\d/.test(w)) return null;

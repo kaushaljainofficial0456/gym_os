@@ -26,6 +26,9 @@ import { getAction, catalogue, permitted } from './registry.js';
 import { parse, parseRange, parseDay, parseMethod, toInt } from './parser.js';
 import { NAV_IDS } from './nav.js';
 
+/** Reasoning models: Qwen3 without "instruct", DeepSeek-R1, anything named "thinking". */
+export const isThinkingModel = (m) => /deepseek-r1|thinking|qwq/i.test(m) || (/^qwen3(?::|$)/i.test(m) && !/instruct/i.test(m));
+
 const LOCAL_HOST = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|host\.docker\.internal|[\w-]+\.local)$/i;
 
 export function isLocalUrl(url) {
@@ -208,12 +211,14 @@ async function callOpenAICompat(cfg, system, user, schema) {
 
 async function callOllama(cfg, system, user, schema, env = process.env) {
   const base = String(env.OLLAMA_BASE_URL || 'http://localhost:11434').replace(/\/+$/, '');
-  const model = cfg.llmModel || env.OLLAMA_MODEL || 'qwen3:4b';
+  const model = cfg.llmModel || env.OLLAMA_MODEL || 'qwen3:4b-instruct-2507-q4_K_M';
   const res = await postJSON(`${base}/api/chat`, {
     model, stream: false, format: schema,
     // Thinking models answer far faster without a reasoning pass, and the
     // schema already fixes the shape. Other models are not sent the flag.
-    ...(/qwen3|deepseek-r1/i.test(model) ? { think: false } : {}),
+    // Instruct models ("qwen3:4b-instruct-2507") don't think and aren't sent it.
+    ...(isThinkingModel(model) ? { think: false } : {}),
+    keep_alive: '30m',
     // The catalogue is ~4k tokens; Ollama's default window (often 4096)
     // would silently cut the start of the prompt off.
     options: { temperature: 0, num_ctx: 8192 }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }],

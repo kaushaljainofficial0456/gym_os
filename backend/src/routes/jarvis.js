@@ -17,7 +17,7 @@ import { rateLimit } from '../rateLimit.js';
 import { validate } from '../validate.js';
 import { resolvePortalAccess } from '../services/manager/permissions.js';
 import { dayKey } from '../utils/time.js';
-import { jarvisConfig, ELEVEN_VOICES } from '../services/jarvis/config.js';
+import { jarvisConfig, ELEVEN_VOICES, ELEVEN_FAST } from '../services/jarvis/config.js';
 import { makeCaller, JARVIS_CALL_HEADER } from '../services/jarvis/inject.js';
 import * as store from '../services/jarvis/store.js';
 import { plan } from '../services/jarvis/planner.js';
@@ -28,6 +28,7 @@ import { llmAvailable } from '../services/jarvis/llm.js';
 import { ActionError } from '../services/jarvis/errors.js';
 import { isLocalUrl } from '../services/jarvis/llm.js';
 import { smallTalk, modelTalk, warmModel, NO_MODEL_TALK } from '../services/jarvis/talk.js';
+import * as memory from '../services/jarvis/memory.js';
 
 const AWAIT_TTL_MS = 15 * 60_000;
 const log = (...a) => console.warn('[jarvis]', ...a);
@@ -53,6 +54,8 @@ export const SUGGESTION_GROUPS = [
 
 const OFFER_TTL_MS = 3 * 60_000;
 const TALK_TTL_MS = 10 * 60_000;
+const LEARN_TTL_MS = 3 * 60_000;
+const quote = (t) => `“${String(t).slice(0, 120)}”`;
 const OUT_OF_SCOPE = "That's outside what I can do in Gym OS. I run the gym with you: members, renewals, payments, attendance, staff, enquiries and reports.";
 
 /** "Did you mean …?" options from the trained tier's closest intents: each sends a request the rules understand. */
@@ -125,6 +128,7 @@ export default function jarvisRoutes(db) {
 
   async function finish(req, res, conv, out, opts = {}) {
     const reply = compose(out, opts);
+    if (opts.quiet) reply.quiet = true;
     await store.saveContext(db, conv);
     await store.addMessage(db, conv, { role: 'assistant', text: reply.text, data: { items: reply.items, ask: reply.ask, pending: reply.pending, navigate: reply.navigate } });
     res.json({ conversationId: conv.id, reply, brain: opts.brain || 'rules' });
@@ -163,6 +167,10 @@ export default function jarvisRoutes(db) {
     source: z.enum(['text', 'voice', 'wake', 'suggestion', 'option']).optional().default('text'),
     // What else the speech recogniser thought was said (voice only).
     alts: z.array(z.string().trim().max(600)).max(5).optional(),
+    // Jarvis mode: false when said in the few seconds after a reply without
+    // "Jarvis" -- possibly not meant for Jarvis, so any change waits for
+    // Confirm and a sentence it doesn't understand gets no spoken reply.
+    addressed: z.boolean().optional(),
   })), async (req, res, next) => {
     try {
       const { conversationId } = req.body;
@@ -245,14 +253,83 @@ export default function jarvisRoutes(db) {
         delete c.offer;
       }
 
+      // 3a. Memory: "yes" to "should I remember that?", and what the owner
+      //     says about what Jarvis learns (teach, note, list, forget, "no, I meant").
+      const ids = { orgId: req.orgId, userId: req.user.sub };
+      let learnNote = null;
+      if (c.teach) {
+        const t = c.teach;
+        delete c.teach;
+        if (!out && isYes(text) && Date.now() - (t.at || 0) < LEARN_TTL_MS) {
+          const saved = await memory.learnPhrase(db, { ...ids, heard: t.heard, meaning: t.meaning, source: 'confirmed' });
+          if (saved) c.lastLearned = saved.id;
+          out = { items: [{ status: 'ok', actionId: null, title: 'Learned', text: `Got it. Next time you say ${quote(t.heard)}, I'll take it as ${quote(t.meaning)}.`, talk: 'built-in' }] };
+        }
+      }
+      if (c.forgetAllAsk) {
+        const f = c.forgetAllAsk;
+        delete c.forgetAllAsk;
+        if (!out && isYes(text) && Date.now() - (f.at || 0) < LEARN_TTL_MS) {
+          const n = await memory.forgetAll(db, ids);
+          delete c.lastLearned;
+          out = { items: [{ status: 'ok', actionId: null, title: 'Forgotten', text: n ? `Done. I've forgotten all ${n} things you taught me.` : 'There was nothing to forget.', talk: 'built-in' }] };
+        } else if (!out && isNo(text)) {
+          out = { items: [{ status: 'cancelled', actionId: null, title: 'Kept', text: 'Okay, I kept everything.' }] };
+        }
+      }
+      const mc = !out ? memory.memoryCommand(text) : null;
+      if (mc && mc.kind !== 'correct') out = await memoryReply(req, c, mc, penv);
+      if (mc?.kind === 'correct') {
+        const prev = c.lastHeard;
+        text = mc.meaning;
+        if (prev && Date.now() - (prev.at || 0) < LEARN_TTL_MS && prev.text !== mc.meaning) learnNote = { heard: prev.text, meaning: mc.meaning, source: 'corrected' };
+      }
+      // Picked from "did you mean…?": that is what the earlier words meant.
+      if (!out && req.body.source === 'option' && c.unclear && Date.now() - (c.unclear.at || 0) < LEARN_TTL_MS && c.unclear.text !== text) {
+        learnNote = { heard: c.unclear.text, meaning: text, source: 'picked' };
+      }
+
       // 4. A fresh request.
       let brain = 'rules';
+      let quiet = false;
+      const unaddressed = req.body.addressed === false;
       if (!out) {
         const alts = ['voice', 'wake'].includes(req.body.source) ? (req.body.alts || []) : [];
-        const p = await plan(text, { cfg: env.cfg, env: penv, portal: req.portal, context: c, log, alts });
+        const planOf = (t, a) => plan(t, { cfg: env.cfg, env: penv, portal: req.portal, context: c, log, alts: a });
+        // Words the owner taught Jarvis come first: their meaning wins over
+        // the built-in one. A learned phrase only rewrites the words; a
+        // change it leads to always waits for Confirm.
+        const mem = await memory.listMemory(db, ids).catch(() => []);
+        c.notes = mem.filter((m) => m.kind === 'note').map((m) => m.phrase).slice(0, 12);
+        let p = null;
+        const learned = !learnNote && !mc ? await memory.recall(db, ids, text, mem).catch(() => null) : null;
+        if (learned) {
+          const lp = await planOf(learned.meaning, []);
+          if (lp.steps?.length) {
+            p = { ...lp, heardAs: undefined };
+            for (const st of p.steps) if (getAction(st.action)?.risk !== 'L1') st.guessed = true;
+            extra.push(`I took that as ${quote(learned.meaning)}, the way you taught me.`);
+          }
+        }
+        if (!p) p = await planOf(text, alts);
+        // Said without "Jarvis" just after a reply: a change waits for Confirm.
+        if (unaddressed) for (const st of p.steps || []) if (getAction(st.action)?.risk !== 'L1') st.guessed = true;
         brain = p.brain;
         env.brain = brain;
         brainNote = p.brainNote;
+        const understood = !!(p.steps?.length || p.chit || p.talk);
+        const shaky = !understood || p.brain === 'trained' || !!p.heardAs;
+        if (understood && !p.chit && !p.talk && learnNote) {
+          const saved = await memory.learnPhrase(db, { ...ids, ...learnNote }).catch(() => null);
+          if (saved) { c.lastLearned = saved.id; extra.push(`I'll remember that ${quote(learnNote.heard)} means this. Say "forget that" if I shouldn't.`); }
+          delete c.unclear;
+        } else if (understood && p.steps?.length && !learned && c.unclear && req.body.source !== 'option'
+          && Date.now() - (c.unclear.at || 0) < 90_000 && c.unclear.text !== text) {
+          // Rephrased after "I didn't understand": offer to remember it.
+          c.teach = { heard: c.unclear.text, meaning: text, at: Date.now() };
+          delete c.unclear;
+        }
+        if (!p.chit && !p.talk) c.lastHeard = { text: String(text).slice(0, 200), at: Date.now(), shaky };
         if (p.chit || p.talk) {
           out = await talkReply(req, c, text, p);
         } else if (p.steps?.length) {
@@ -271,6 +348,9 @@ export default function jarvisRoutes(db) {
         } else {
           await store.writeAudit(db, { orgId: req.orgId, userId: req.user.sub, conversationId: conv.id, actionId: 'unknown', risk: 'L1', params: {}, status: 'unsupported', brain });
           const options = p.unsupported ? [] : suggestions(p.suggest, req.portal);
+          c.unclear = { text: String(text).slice(0, 200), at: Date.now() };
+          // Not addressed to Jarvis, and not understood: likely not for Jarvis at all.
+          if (unaddressed) quiet = true;
           const msg = p.unsupported ? (Array.isArray(p.unsupported) ? p.unsupported[0] : p.unsupported)
             : options.length ? `I'm not sure what you meant. Did you mean ${options.length > 1 ? 'one of these' : 'this'}?`
               : p.none ? OUT_OF_SCOPE : UNKNOWN;
@@ -278,8 +358,80 @@ export default function jarvisRoutes(db) {
           if (options.length) out.ask = { question: msg, options };
         }
       }
-      await finish(req, res, conv, out, { extra, brainNote, brain });
+      if (c.teach && out && !out.ask && !out.pending) {
+        out.ask = { question: `Should I remember that ${quote(c.teach.heard)} means this?`, options: [{ label: 'Yes, remember', value: 'yes' }] };
+      } else if (c.teach && (out?.ask || out?.pending)) delete c.teach;
+      await finish(req, res, conv, out, { extra, brainNote, brain, quiet });
     } catch (e) { next(e); }
+  });
+
+  /* What the owner says about Jarvis's memory. */
+  async function memoryReply(req, c, mc, penv) {
+    const ids = { orgId: req.orgId, userId: req.user.sub };
+    const say = (text, title = 'Memory') => ({ items: [{ status: 'ok', actionId: null, title, text, talk: 'built-in' }] });
+    if (mc.kind === 'teach') {
+      // Only a meaning Jarvis can act on today: it must plan to real steps.
+      const p = await plan(mc.meaning, { cfg: req.jarvisCfg, env: penv, portal: req.portal, context: {}, log, alts: [] });
+      if (!p.steps?.length) return say(`I can't do ${quote(mc.meaning)} yet, so I can't tie ${quote(mc.phrase)} to it. Say the meaning the way you'd ask me directly, like "show pending payments".`, 'Not learned');
+      const saved = await memory.learnPhrase(db, { ...ids, heard: mc.phrase, meaning: mc.meaning, source: 'taught' });
+      if (!saved) return say("Those mean the same thing already, so there's nothing to learn.", 'Not learned');
+      c.lastLearned = saved.id;
+      return say(`Got it. When you say ${quote(mc.phrase)}, I'll take it as ${quote(mc.meaning)}.`, 'Learned');
+    }
+    if (mc.kind === 'note') {
+      const saved = await memory.addNote(db, { ...ids, text: mc.text });
+      if (saved?.full) return say(`My notes are full (${memory.MAX_NOTES}). Say "what have you learned" and forget a few first.`, 'Not noted');
+      if (saved?.id) c.lastLearned = saved.id;
+      return say(`Noted: ${quote(mc.text)}. I'll keep it in mind when we talk.`, 'Noted');
+    }
+    if (mc.kind === 'list') {
+      const all = await memory.listMemory(db, ids);
+      const phrases = all.filter((m) => m.kind === 'phrase');
+      const notes = all.filter((m) => m.kind === 'note');
+      if (!all.length) return say('Nothing yet. Teach me with "when I say collection, I mean pending payments", or "remember that we open at 6".');
+      const shown = (s) => s.replace(/\{\d+\}/g, '…');
+      const lines = [
+        ...phrases.slice(0, 8).map((m) => `${quote(shown(m.phrase))} means ${quote(shown(m.meaning))}`),
+        ...notes.slice(0, 6).map((m) => `You told me: ${quote(m.phrase)}`),
+      ];
+      return { items: [{ status: 'ok', actionId: null, title: 'What I have learned', text: `I've learned ${phrases.length} phrase${phrases.length === 1 ? '' : 's'} and ${notes.length} note${notes.length === 1 ? '' : 's'} from you.`, talk: 'built-in', display: { type: 'list', label: 'Taught by you', items: lines.map((l) => ({ title: l })) }, speak: `I've learned ${phrases.length} phrase${phrases.length === 1 ? '' : 's'} and ${notes.length} note${notes.length === 1 ? '' : 's'} from you. They're on your screen.` }] };
+    }
+    if (mc.kind === 'forget_last') {
+      if (!c.lastLearned || !(await memory.forget(db, { ...ids, memoryId: c.lastLearned }))) return say('There\'s nothing I learned just now to forget. Say "what have you learned" to see everything.');
+      delete c.lastLearned;
+      return say('Forgotten.', 'Forgotten');
+    }
+    if (mc.kind === 'forget') {
+      const all = await memory.listMemory(db, ids);
+      const w = mc.what.toLowerCase();
+      const hit = all.find((m) => m.phrase.toLowerCase() === w) || all.find((m) => m.phrase.toLowerCase().includes(w) || String(m.meaning || '').toLowerCase().includes(w));
+      if (!hit) return say(`I don't have anything about ${quote(mc.what)}.`);
+      await memory.forget(db, { ...ids, memoryId: hit.id });
+      return say(`Forgotten: ${quote(hit.phrase.replace(/\{\d+\}/g, '…'))}.`, 'Forgotten');
+    }
+    if (mc.kind === 'forget_all') {
+      const all = await memory.listMemory(db, ids);
+      if (!all.length) return say("I haven't learned anything from you yet.");
+      c.forgetAllAsk = { at: Date.now() };
+      const q = `Forget all ${all.length} things you've taught me? That can't be undone.`;
+      return { items: [{ status: 'ask', actionId: null, title: 'Forget everything?', text: q }], ask: { question: q, options: [{ label: 'Yes, forget all', value: 'yes' }, { label: 'No, keep them', value: 'no' }] } };
+    }
+    return null;
+  }
+
+  /* What Jarvis has learned, for the settings screen: list and remove. */
+  r.get('/memory', async (req, res, next) => {
+    try { res.json({ items: await memory.listMemory(db, { orgId: req.orgId, userId: req.user.sub }), limits: { phrases: memory.MAX_PHRASES, notes: memory.MAX_NOTES } }); } catch (e) { next(e); }
+  });
+  r.delete('/memory/:id', async (req, res, next) => {
+    try {
+      const ok = await memory.forget(db, { orgId: req.orgId, userId: req.user.sub, memoryId: String(req.params.id).slice(0, 60) });
+      if (!ok) return res.status(404).json({ error: 'That was not found.', code: 'memory_not_found' });
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+  r.delete('/memory', async (req, res, next) => {
+    try { res.json({ ok: true, removed: await memory.forgetAll(db, { orgId: req.orgId, userId: req.user.sub }) }); } catch (e) { next(e); }
   });
 
   /* Talk: small talk, built-in advice with an offer, or the local model. */
@@ -291,9 +443,11 @@ export default function jarvisRoutes(db) {
     let r = null;
     if (p.chit) r = smallTalk(p.chit, { tz: req.tz, name: req.user?.name, said: text });
     else if (p.talk === 'advice') r = { text: p.advice.text, offer: p.advice.offer };
+    else if (p.talk === 'guide') r = { text: p.guide.text, offer: p.guide.offer };
     else if (p.talk === 'model') {
       try {
-        const answer = await modelTalk(cfg, text, { history });
+        const org = await db.q1('SELECT name FROM organizations WHERE id = ?', [req.orgId]).catch(() => null);
+        const answer = await modelTalk(cfg, text, { history, owner: req.user?.name, gym: org?.name, notes: c.notes || [] });
         if (answer) r = { text: answer, model: true };
       } catch (e) { log('jarvis_talk_failed', e.message); }
       if (!r) r = { text: "I couldn't reach the AI model just now, so I can't talk that through. Ask me about your members, money or attendance instead." };
@@ -468,8 +622,16 @@ export default function jarvisRoutes(db) {
 
   /* ElevenLabs: the operator's key, a stock voice, the low-latency model.
      Any failure (bad key, credits used up, timeout) is a 503 and the
-     browser speaks with its own voice instead. */
+     browser speaks with its own voice instead. A model ElevenLabs refuses
+     for streaming (400/404/422) is dropped for this server's life and the
+     fast model is used, so a newer model never costs a reply. */
   const spokenToday = new Map(); // `${orgId}:${day}` -> characters (per server instance)
+  const refusedModels = new Set();
+  const voiceSettings = (model, speed) => (/^eleven_v[3-9]/.test(model)
+    // the v3/v4 family: stability is one of 0, 0.5, 1 ("natural" is 0.5)
+    ? { stability: 0.5, similarity_boost: 0.8, speed }
+    // a little less stable than the default reads more like speech than narration; no style boost (it adds latency)
+    : { stability: 0.45, similarity_boost: 0.8, style: 0, use_speaker_boost: true, speed });
   async function elevenSpeak(req, res) {
     const cfg = req.jarvisCfg;
     const text = req.body.text;
@@ -481,17 +643,21 @@ export default function jarvisRoutes(db) {
     const pick = req.body.voice && ELEVEN_VOICES[req.body.voice] ? ELEVEN_VOICES[req.body.voice].id : cfg.elevenVoice;
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 20_000);
+    const speed = Math.min(1.2, Math.max(0.7, req.body.speed || 1));
+    const models = [cfg.elevenModel, ELEVEN_FAST].filter((m, i, a) => m && a.indexOf(m) === i && !refusedModels.has(m));
     try {
       // The streaming endpoint: the first audio arrives in a few hundred ms.
-      const out = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(pick)}/stream?output_format=mp3_44100_128`, {
-        method: 'POST', signal: ctl.signal,
-        headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg', 'xi-api-key': cfg.elevenKey },
-        body: JSON.stringify({
-          text,
-          model_id: cfg.elevenModel,
-          voice_settings: { stability: 0.5, similarity_boost: 0.8, style: 0.1, use_speaker_boost: true, speed: Math.min(1.2, Math.max(0.7, req.body.speed || 1)) },
-        }),
-      });
+      let out = null;
+      for (const model of models.length ? models : [ELEVEN_FAST]) {
+        out = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(pick)}/stream?output_format=mp3_44100_128`, {
+          method: 'POST', signal: ctl.signal,
+          headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg', 'xi-api-key': cfg.elevenKey },
+          body: JSON.stringify({ text, model_id: model, voice_settings: voiceSettings(model, speed) }),
+        });
+        if (out.ok || model === ELEVEN_FAST || ![400, 404, 422].includes(out.status)) break;
+        refusedModels.add(model);
+        log('elevenlabs_model_refused', model, out.status);
+      }
       if (!out.ok) {
         spokenToday.set(k, used);
         log('elevenlabs_failed', out.status);

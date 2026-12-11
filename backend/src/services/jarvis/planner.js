@@ -14,8 +14,9 @@ import { parse, parseRange, parseDay, parseWithin, cutName, toInt } from './pars
 import { llmAvailable, llmPlan } from './llm.js';
 import { getAction } from './registry.js';
 import { normalizeHinglish, looksHinglish } from './hinglish.js';
-import { correctTypos, keepNames, fixHeard } from './spell.js';
+import { correctTypos, keepNames, fixHeard, allVocab } from './spell.js';
 import { smallTalkKind, adviceFor, looksConversational } from './talk.js';
+import { guideFor } from './appGuide.js';
 import { trainedPlan, classify, ARBITRATE, ARBITRATE_GAP } from './intent.js';
 
 // "what about last month?", "and Asha?", "same for Neha", "now for 30 days"
@@ -134,8 +135,20 @@ export async function plan(text, { cfg, env, portal, context, log = () => {}, al
   if (rules.chit) return base;
   // "How do I get members to renew?" is a question about running the gym,
   // not "renew" with nobody named. Advice wins unless a person is named.
-  const advice = adviceFor(text);
   const named = (rules.steps || []).some((st) => st.params?.member?.name || st.params?.members?.names?.length || st.params?.name || st.params?.trainer?.name);
+  // "How do I add a trainer?", "where do I see revenue?": a question about
+  // using the app, answered from the app guide with an offer to go there.
+  // Only when nothing definite was understood, or the rules found just a
+  // page to open or an action with nobody named ("how do I renew" is not
+  // "renew"): a real request still runs.
+  // ("how does check in work" reads "check" as a member: a word Jarvis
+  // knows is never a name here)
+  const reallyNamed = (rules.steps || []).some((st) => [st.params?.member?.name, ...(st.params?.members?.names || []), st.params?.name, st.params?.trainer?.name].some((n) => n && !allVocab(n) && !/^(?:someone|somebody|anyone|anybody|a member|member|a client|client|a person|person|people|them|him|her|everyone|my members?)$/i.test(String(n).trim())));
+  const guide = !reallyNamed && guideFor(text);
+  if (guide && (rules.unknown || named || guide.strong || (rules.steps || []).every((st) => st.action === 'nav.open' || st.action === 'help.capabilities' || getAction(st.action)?.risk !== 'L1'))) {
+    return { talk: 'guide', guide, brain: 'talk' };
+  }
+  const advice = adviceFor(text);
   if (advice && !named) return { talk: 'advice', advice, brain: 'talk' };
   const primary = cfg.llmMode === 'primary' && llmAvailable(cfg);
   if (!primary && !rules.unknown && !rules.partial && !rules.vague) return arbitrate(text, rules, env) || base;

@@ -3781,3 +3781,22 @@ CREATE TABLE IF NOT EXISTS jarvis_audit (
   created_at       TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_jarvis_audit_org ON jarvis_audit(org_id, created_at);
+
+-- What Jarvis has learned from one owner: phrases ("when I say X, I mean
+-- Y", with names and numbers as slots) and notes ("remember that ..."). It
+-- only ever rewrites the owner's words into a request that is planned and
+-- permission-checked as usual; it never authorises anything. The owner can
+-- list and erase it.
+CREATE TABLE IF NOT EXISTS jarvis_memory (
+  id          TEXT PRIMARY KEY,
+  org_id      TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL CHECK (kind IN ('phrase','note')),
+  phrase      TEXT NOT NULL,
+  meaning     TEXT,
+  source      TEXT,
+  uses        INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jarvis_memory_user ON jarvis_memory(org_id, user_id, kind);
