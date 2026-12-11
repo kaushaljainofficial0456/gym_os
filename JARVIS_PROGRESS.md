@@ -2,6 +2,40 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for Jarvis 1's four tables (see JARVIS_SETUP.md §1). Jarvis 2.0 adds no tables.
 
+## Smarter, and hears better (2026-12-12)
+
+The owner: "its not good now also increase its hearing power also make it as smart as you can… train it on any data you want".
+
+Done (scores and how honest they are: JARVIS_TEST_REPORT.md, "The trained tier and better hearing"):
+- **A trained intent model inside the backend.** `intent.js` and `training.js`: 493 patterns, 9,183 generated sentences, 80 labels. It costs ₹0, runs on Vercel and needs no download. On wording nobody had tuned on (batch 4), it took Jarvis from 16/34 to 25/34.
+- **Hinglish and texting shorthand.** `hinglish.js` turns "iss mahine ki kamai kitni hai" into a request the rules know.
+- **Did you mean.** Close but unsure gets up to three look-up choices. Outside Gym OS gets a plain "that's outside what I do".
+- **Any change the trained tier guesses waits for Confirm.**
+- **Hearing:**
+  - the recogniser's other guesses are used, voice only;
+  - near misses of "Jarvis" wake it;
+  - names are matched by sound;
+  - an echo-cancelled microphone on desktop Chrome and Edge;
+  - hints for the gym's own words.
+- **Rule fixes from the new sets:**
+  - "help me …" and expense questions;
+  - signups;
+  - "who should I call back from the enquiries" (a list, not a phone call);
+  - "nudge" and plans that "finish" or "run out";
+  - "how many people came today" (visits, not members);
+  - trainers who are in or didn't come;
+  - "the defaulters list";
+  - "take her off hold" (was read as freeze);
+  - "keep X going for one more month";
+  - "add a week to X's membership";
+  - "pull up X's details";
+  - "note down 2000 cash from X";
+  - "X is back, take her off hold": a name in one clause fills "her" in the next.
+
+Not done:
+- Hearing was tested with a fake recogniser only, not a real microphone. The echo-cancelled track and the word hints are browser-dependent, and their benefit is unmeasured.
+- The next honest score needs requests written by real owners.
+
 ## Jarvis mode and the voice (2026-12-11)
 
 The owner's feedback: it felt like a plain chatbot, the voice was bad, and the screen was weak. Their add-member conversation went wrong:

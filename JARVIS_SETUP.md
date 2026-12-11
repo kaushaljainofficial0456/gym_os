@@ -156,8 +156,19 @@ After each change the result is read back from the database and marked "Verified
 
 `cd backend && npm run eval:jarvis` scores the built-in rules on 95 labelled owner requests in `src/services/jarvis/evalset.js` (currently 95/95). Only plans are made; nothing is run. Options:
 
-- `--brain rules|model|hybrid`: the rules alone (default), the model alone, or the rules with the model as fallback (what `JARVIS_LLM_MODE=fallback` does). `--model` is short for `--brain model`.
-- `--set core|unseen|all`: the 95 labelled requests (default), 51 unseen phrasings the rules were not tuned to, or both. Before fixing the rules against an unseen case, write a new batch of unseen cases and score it first, then move the fixed case to the labelled set, or the unseen set stops measuring anything.
+- `--brain rules|trained|model|hybrid`:
+  - `rules`: the rules alone (default);
+  - `trained`: the rules plus the trained tier, with no model (what production does with no model configured);
+  - `model`: the model alone;
+  - `hybrid`: the rules with the model as fallback (what `JARVIS_LLM_MODE=fallback` does).
+  - `--model` is short for `--brain model`.
+- `--set core|unseen|batch3|batch4|all`:
+  - `core`: the 95 labelled requests (default);
+  - `unseen`: batches 1–4 together;
+  - `batch3`, `batch4`: one batch each;
+  - `all`: everything.
+- Every set has now been used to fix misses. Before fixing anything against a new set, score it first and record that score: it is the only honest one.
+- The eval also reports each score without the cases that have a near-copy in the trained tier's data, so a set written by the same hand as the training data can't flatter it.
 - `--json` prints every result.
 
 Only the rules on the labelled set fail the command; model runs report.

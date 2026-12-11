@@ -26,6 +26,7 @@ Checked by reading the code and by tests that assert the database state (`backen
 | 16 | Voice and audio privacy | OK |
 | 17 | Paid AI and credentials | OK |
 | 18 | The followups overview endpoint writes on read | Open (not used by Jarvis) |
+| 19 | The trained tier, voice alternatives and sound-alike names | OK; **Added** "a guessed change always confirms" |
 
 ## Findings
 
@@ -170,6 +171,26 @@ The documented weakness was real, and it was wider than described.
 - **Data.**
   - ElevenLabs receives the text of Jarvis's replies, which can include member names and amounts. Voice settings says so.
   - Microphone audio is never sent to it.
+
+### 19. The trained tier, voice alternatives and sound-alike names — OK, one rule added
+- **It decides what was meant, never what is allowed.** The trained tier only picks an action and fills its details from the owner's words. Its plans go through the same executor as the rules: permission filter, the app's routes with the owner's token, the gym's own scope.
+- **Added: a guessed change always confirms.** Any write it plans is marked `guessed`. The executor asks first even for actions that normally run straight away, like a check-in. Test: a guessed check-in and a guessed payment both wait, with nothing written until Confirm (checked in the database).
+- **A weak guess is never a change.** A low-scoring write that took nothing from the sentence ("members stuff") becomes a "did you mean" choice, not a plan. "Did you mean" offers only look-ups, never one that needs a name.
+- **The trained tier can't override a rule's write.** It may replace a rule's single look-up when it is far more sure, never a write.
+- **Voice alternatives.**
+  - Accepted only when the source is voice or Jarvis mode: at most 5, each at most 600 characters.
+  - Each is planned like the owner's own words, with nothing extra trusted.
+  - Typed text ignores them (tested).
+  - When one is used, the reply says "I took that as …".
+- **Sound-alike names.**
+  - Tried only when the normal search finds nobody.
+  - Reads the gym's own members through `GET /manager/members` with the owner's token: at most 1,000, once per request, held only for that request.
+  - Another gym's members can't appear.
+  - A sound-alike match is a guess like any other: a change still shows the member's full name on the confirmation.
+- **Training data is generated text in the repository.** No owner, member or conversation data was used to train it, and nothing is learned while it runs.
+- **Hearing hints.**
+  - The words sent to the browser's speech service for contextual biasing are a fixed list of gym words. Member names are never sent.
+  - The echo-cancelled microphone track exists only while Jarvis mode is on and the page is visible. It is released on sleep, fault, turn-off and when the tab is hidden.
 
 ### 18. Followups overview writes on read — Open
 - `GET /followups/overview` has side effects. Jarvis does not call it; it reads `/followups/rules` instead.

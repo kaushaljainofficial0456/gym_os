@@ -2,7 +2,21 @@
 
 Rule for every test here: **a reply that says "done" proves nothing.** Writes are checked in the database (or by reading the record back through the app's own route), refusals are checked by asserting nothing was written, and isolation is checked from the other gym's side.
 
-## Results (2026-12-11, branch `claude/clever-franklin-e0a935`)
+## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
+
+Latest run, after the trained tier and the hearing work:
+
+| Suite | Result |
+|---|---|
+| Backend, full (`cd backend && node --test`) | 2,222 passed, 0 failed, 14 skipped (2,236) |
+| `jarvis.test.js` + `jarvis2.test.js` | 65/65 (33 + 32; 7 new) |
+| Planner eval, labelled core | rules 95/95; rules + trained tier 95/95 |
+| Frontend unit (`npx vitest run`) | 305/305 (31 files; 2 new) |
+| Build + bundle budgets | all met; initial JS 92.7/95 kB, initial CSS 20.8/21 kB (unchanged) |
+| `frontend/e2e/jarvis.spec.js` (desktop, Chrome) | 12/12 (57 s). The direct check-in test still runs straight away: the rules plan it, so it is not a guess |
+| In the browser (local test gym, typed) | "trainer stuff" → "Did you mean this?"; "tell me about reetika" → Ritika Jain; "iss mahine ki kamai kitni hai" → this month's revenue; "log a visit for gaurav" → waited for Confirm (cancelled, nothing changed) |
+
+Earlier runs (2026-12-11):
 
 | Suite | Result |
 |---|---|
@@ -16,6 +30,79 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 | `frontend/e2e/jarvis.spec.js` (desktop, Chrome) | 12/12, before and after Jarvis mode (the conversation-mode test became the Jarvis-mode test) |
 | After Jarvis mode: jarvis + a11y (WCAG 2.2 AA, owner and client screens) + layout width + responsive (320–1440 px, tap targets) + dialogs + error states | 115/115 (6.6 min) |
 | Full desktop e2e (`npx playwright test --project=desktop`, Chrome, ports 4310/4311) | 143/143 passed (5.6 min), before Jarvis mode; not re-run in full after it (the suites that touch the owner workspace's layout, dialogs and accessibility were, above) |
+
+## The trained tier and better hearing (2026-12-12)
+
+The owner said Jarvis still wasn't good, and asked for better hearing and a smarter Jarvis, trained on whatever data it takes. Production runs on Vercel and can't reach a model on a laptop, and the budget is ₹0. So the new brain is a small intent model trained inside the backend: no service, no key, no download. It sits between the rules and the optional local model:
+
+1. **Rules** (unchanged first pass). A clean plan from the rules still wins, unless the rules planned one look-up and the trained tier is sure of something else by a clear margin (score ≥ 0.6 and 0.15 ahead). A rule's write is never swapped this way.
+2. **Second readings through the same rules:** the sentence in plain English (Hinglish and texting shorthand, `hinglish.js`), and the recogniser's other guesses (voice only). A sentence that looks Hinglish is read in English first.
+3. **The trained tier** (`intent.js`, data in `training.js`). 493 patterns over 80 labels expand to 9,183 example sentences: every registry action, two common chains (find who owes and remind them; find who is expiring and remind them), and a "not something Jarvis does" class. The patterns include Hinglish, shorthand and spoken phrasing. Features are stemmed words, word pairs and letter triples, so typos still land. It fills names, amounts, methods, days, plans and reasons from the sentence, and a word it doesn't know becomes a name.
+4. **The optional local model** (unchanged), then **"did you mean"**: up to three close readings, only look-ups, never one that needs a name the owner didn't say. Otherwise a plain "that's outside what I do".
+
+Any change the trained tier proposes is marked as a guess and always waits for Confirm. That holds even for actions that normally run at once, like a check-in.
+
+### Scores (no model; `npm run eval:jarvis -- --brain rules|trained --set …`)
+
+The honest numbers are the **first runs**, before anything was fixed from them:
+
+| Set | Cases | Rules alone | Rules + trained tier, first run |
+|---|---|---|---|
+| Batch 3 (written before the training data) | 58 | 25 | 51 (87.9%) |
+| Batch 3, cases with no near-copy in the training data | 37 | 16 | 31 |
+| **Batch 4 (written after batch 3's scores, never tuned on before this run)** | **34** | **16** | **25 (73.5%)** |
+| Batch 4, cases with no near-copy in the training data | 26 | 9 | 16 |
+
+**What to expect on new wording: about 3 in 4 understood, against about 1 in 2 for the rules alone.** Batch 4 is the best guide. The rest get "did you mean" choices or a plain "I can't". The first run's 25 counts two batch-4 labels corrected after scoring, both my labelling mistakes, and the report says which. With the original labels it was 24.
+
+Batch 3 overstates the gain. I wrote the training patterns straight after batch 3, so 21 of its 58 cases have a near-copy in the training data. The eval now flags those itself: the nearest training sentence scores ≥ 0.8 and carries the same label. It reports the score with and without them. Batch 3 also exposed two rule bugs, both fixed:
+- "help me …" read as the help request;
+- "how much did we spend on electricity" read as revenue.
+
+After fixing every miss in every set (each fix a general rule or pattern, not a copy of the test sentence):
+
+| Set | Cases | Rules alone | Rules + trained tier |
+|---|---|---|---|
+| Labelled core | 95 | 95 | 95 |
+| Batches 1–2 | 51 | 37 | 51 |
+| Batch 3 | 58 | 33 | 58 |
+| Batch 4 | 34 | 25 | 34 |
+
+These are tuning scores now, not test scores: every set has been used to fix misses. The next honest number needs wording nobody here wrote. Real owners' requests are the best source.
+
+Speed: p50 4–5 ms, p95 8–20 ms per request on the development laptop. The model builds on the first request that needs it: about 0.3 s alone, about 1 s on a busy machine. That is once per server instance.
+
+What the trained tier is not: it is a classifier with a slot filler, not a language model. It can't follow a new multi-step instruction it has no label for. It plans one action, or one of the two chains, and leaves anything longer to the rules or the local model.
+
+### Hearing
+
+- **The recogniser's other guesses.** Jarvis mode and the mic button ask for 4 guesses instead of 1. If the best guess missed "Jarvis" and another caught it, Jarvis wakes. The other guesses go to the server, which uses the first one the rules understand and says "I took that as …". Typed text never uses them.
+- **Near misses of "Jarvis"** ("jarvus", "garvis", "jarvees"): one letter off, or two when it starts like "jar", and only at the start of what was said. "service", "travel" and "harvest" don't wake it.
+- **Names by sound.** "Raul" finds Rahul, and Preeya, Kabeer, Wikram, Bavna and Sreya work the same way; Asha and Usha stay apart. The server tries this only when the normal search finds nobody. It compares against the gym's own members, read once per request through the same members route. Checked in the browser: "tell me about reetika" opened Ritika Jain.
+- **A cleaner microphone where the browser allows it** (Chrome and Edge on a computer): an echo-cancelled, noise-suppressed track for Jarvis mode, so it hears the owner over music and not its own voice. Phones keep the plain microphone. If the browser refuses the track, Jarvis drops it for the session.
+- **Hints for the gym's own words** ("renew", "UPI", "PhonePe", "freeze"…) through the browser's contextual biasing, where supported. Only fixed words, never member names. If the browser refuses the hints, Jarvis drops them for the session.
+
+Not tested on a real microphone in this pass: the tests drive a fake recogniser. The cleaner track and the hints depend on the browser version. Both are detected and dropped when absent, so they can't break hearing, but their benefit is unmeasured.
+
+### Tests added
+
+- `backend/test/jarvis2.test.js` (7 new):
+  - the training data is deterministic and every label is a real action;
+  - the core set stays 95/95 with the trained tier on, with floors for batches 1–4;
+  - slots come from the sentence;
+  - out-of-scope requests get no plan;
+  - the Hinglish readings;
+  - sound-alike names, and different names kept apart;
+  - through the chat route:
+    - a guessed payment and a guessed check-in wait for Confirm, and nothing is written until then (checked in the database);
+    - the audit records the trained tier;
+    - a misheard name is found by sound;
+    - voice alternatives are used, typed ones ignored;
+    - "did you mean" offers only look-ups the rules understand;
+    - a vague write ("members stuff") is never planned.
+- `frontend/test/jarvisMode.test.jsx` (2 new):
+  - near misses of the wake word, and words that must not wake it;
+  - a second guess that heard "Jarvis" wakes it, and the other guesses reach the server.
 
 ## What the master prompt asked to be covered, and where
 

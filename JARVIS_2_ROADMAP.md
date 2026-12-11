@@ -35,8 +35,10 @@ What the master prompt asked for, phase by phase, what was built, and what is le
 
 ## Next, in order of value
 
-1. **Batch 3 of unseen phrasings, then the five batch-2 misses** (JARVIS_TEST_REPORT.md, "What still misses"). Best source: real owners' own wording, which neither the rules nor the sets have seen.
-2. **Hindi and Hinglish requests.** Phrases like "Rahul ka membership renew karo 3 mahine", in both the rules and the eval set.
+1. **Real owners' wording.** Batches 3 and 4, Hinglish and a trained tier are done (JARVIS_TEST_REPORT.md). Every set has now been used for tuning, so the next honest score needs requests nobody here wrote. Two ways to get them:
+   - ask a few owners to try Jarvis and note what it missed;
+   - with the owner's consent, keep the text of "not understood" and "did you mean" requests. Today the audit keeps only that one happened, not the words.
+2. **Hindi in Devanagari.** The Hinglish reader handles Latin letters ("kitne log aaye"). A recogniser set to Hindi writes Devanagari, which nothing reads yet.
 3. **Scheduled briefings.** Deliver the morning briefing at the gym's opening time, as an in-app notification. This uses the existing notification route and needs no new channel.
 4. **Manager accounts.** Open Jarvis to Manager Portal staff. The registry already checks per-permission, so this is mainly the route gate plus tests per role.
 5. **Bulk writes beyond reminders.** For example "extend everyone by 3 days because we were closed". This needs a confirmed L3 batch with per-member results and the same stop control as reminders.
