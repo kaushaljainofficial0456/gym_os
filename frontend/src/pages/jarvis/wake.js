@@ -6,8 +6,12 @@
  *   "Jarvis, who owes money?" -> awake (the request is caught as it's said)
  *   -> working (sent to the server) -> speaking (the summary) -> standby
  *
- * After a question or a confirmation, Jarvis listens for the answer for a
- * few seconds without needing its name again ("follow-up").
+ * After every reply the conversation stays open for a few seconds: the
+ * owner just carries on talking, without saying "Jarvis" again, the way
+ * people do ("follow-up"). What is said then is sent marked as not
+ * addressed: the server makes any change wait for Confirm, and a sentence
+ * it doesn't understand gets no spoken reply -- it was probably said to
+ * someone else -- and the conversation closes quietly.
  *
  * Privacy, said in the switch's own words: nothing listens until the owner
  * turns it on; it is off again after a reload until they tap, it pauses
@@ -26,7 +30,12 @@ import { speak, stopSpeaking, chime, unlockAudio, speechStore, setMuted, setRate
 // Looked up when needed, not at load: tests (and a fake mic) can stand in.
 const getSR = () => (typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null);
 export const MODE_KEY = 'jarvis-mode';
-const FOLLOW_UP_MS = 12_000;
+const FOLLOW_UP_MS = 12_000; // after a question: time to answer it
+const KEEP_OPEN_MS = 8_000; // after any other reply: time to carry on
+export const KEEP_KEY = 'jarvis-keep-listening';
+/** Keep the conversation open after a reply (on unless the owner turned it off). */
+export const keepListening = () => { try { return localStorage.getItem(KEEP_KEY) !== '0'; } catch { return true; } };
+export function setKeepListening(on) { try { localStorage.setItem(KEEP_KEY, on ? '1' : '0'); } catch { /* */ } set({ keepOpen: !!on }); }
 const AWAKE_EMPTY_MS = 7_000;
 // How long a pause ends the request. Short when the sentence sounds
 // finished ("show pending payments"), longer when it plainly isn't
@@ -46,7 +55,10 @@ export function soundsUnfinished(command) {
 const MAX_COMMAND_MS = 20_000;
 
 /* "Jarvis", and how speech services tend to mishear it. */
-const WAKE = /\b(?:(?:hey|hi|ok|okay|yo)\s+)?(?:jarvis|jarvi|jervis|jarvish|jarviss|javis|jarvas|jarves|jarwis|jaarvis|charvis|jar\s+vis|j\.?a\.?r\.?v\.?i\.?s)\b[\s,.!?:;-]*/gi;
+const WAKE = /\b(?:(?:hey|hi|hello|ok|okay|yo|oye|arre)\s+)?(?:jarvis(?:'s)?|jarvi|jervis|jarvish|jarviss|jarviz|jarbis|javis|jarvas|jarves|jarwis|jaarvis|jaavis|jahrvis|jarvees|charvis|jar\s+vis|jar\s+wis|j\.?a\.?r\.?v\.?i\.?s)\b[\s,.!?:;-]*/gi;
+/* What a recogniser makes of "Jarvis" when it starts a sentence -- real
+   words elsewhere, so only at the start, where a name calls someone. */
+const LEAD_ALIASES = new Set(['travis', 'davis']);
 const STOP = /^(?:(?:please\s+)?(?:stop|cancel|quiet|be quiet|enough|wait|hold on|pause|shut up|never ?mind|forget it|that'?s all|nothing))\b[\s.!?]*(?:it|that|now|please)?[\s.!?]*$/i;
 const SLEEP = /^(?:please\s+)?(?:go to sleep|sleep|turn (?:yourself )?off|switch off|stop listening|goodbye|good bye|bye(?: bye)?|log off|power down|shut down|turn off jarvis(?: mode)?)(?:\s+(?:now|please|for now|jarvis mode))*$/i;
 const REPEAT = /^(?:repeat(?: that)?|say (?:that|it) again|what did you say|come again|pardon)\b/i;
@@ -86,12 +98,22 @@ export function splitWake(text) {
   let m;
   let end = -1;
   while ((m = WAKE.exec(t))) end = m.index + m[0].length;
+  let start = -1;
+  WAKE.lastIndex = 0;
+  while ((m = WAKE.exec(t))) start = m.index;
   if (end < 0) {
-    const lead = t.match(/^\s*(?:(?:hey|hi|ok|okay|yo)\s+)?([A-Za-z.'-]+)[\s,.!?:;-]*/);
-    if (lead && nearJarvis(lead[1])) end = lead[0].length;
+    const lead = t.match(/^\s*(?:(?:hey|hi|hello|ok|okay|yo)\s+)?([A-Za-z.'-]+)[\s,.!?:;-]+/);
+    // "service" and "travis" only with "hey"/"ok" before them, or a pause after
+    const word = lead?.[1]?.toLowerCase().replace(/[^a-z]/g, '');
+    if (lead && (nearJarvis(lead[1]) || (LEAD_ALIASES.has(word) && /^(?:\s*(?:hey|hi|hello|ok|okay|yo)\s+)|[,.!?:;-]\s*$/i.test(lead[0])))) { end = lead[0].length; start = 0; }
   }
   if (end < 0) return { woke: false, command: '' };
-  const command = t.slice(end).replace(/^(?:please|can you|could you|would you)\s+/i, (x) => x).trim();
+  let command = t.slice(end).trim();
+  // "show pending payments, Jarvis": the name at the end of a short request
+  if (!command && start > 0) {
+    const before = t.slice(0, start).replace(/[\s,.!?:;-]+$/, '').trim();
+    if (before.split(/\s+/).length >= 2 && before.split(/\s+/).length <= 14) command = before;
+  }
   return { woke: true, command };
 }
 
@@ -108,7 +130,7 @@ export function isEcho(heard, spoken) {
 export function welcomeLine(now = new Date()) {
   const h = now.getHours();
   const part = h < 5 ? 'Working late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-  return `${part}. Jarvis is online and listening. Just say Jarvis, then tell me what to do.`;
+  return `${part}. Jarvis is online. Say Jarvis and what you need, and after I answer, just keep talking.`;
 }
 
 /* ── state ── */
@@ -121,6 +143,7 @@ let snap = {
   lastReply: null, // { reply, at }
   error: null,
   resumable: false, // turned on before a reload: one tap resumes
+  keepOpen: true, // the conversation stays open after a reply
 };
 const subs = new Set();
 const set = (patch) => {
@@ -131,6 +154,7 @@ const set = (patch) => {
 export const wakeStore = { subscribe: (f) => { subs.add(f); return () => subs.delete(f); }, get: () => snap };
 
 try { if (sessionStorage.getItem(MODE_KEY) === '1') snap = { ...snap, resumable: true, state: 'paused' }; } catch { /* */ }
+snap = { ...snap, keepOpen: keepListening() };
 
 let rec = null;
 let segStart = 0; // results before this index are already dealt with
@@ -144,6 +168,8 @@ let navigateFn = null;
 let recycling = false;
 let turn = 0; // a newer turn (barge-in, stop) wins over an older reply still being said
 let heardAlts = []; // the recogniser's other guesses at the request, for the server to choose from
+let addressed = true; // was the request being said started with "Jarvis" (or a tap)?
+let seenResults = 0; // how many results the recogniser has given in this session
 
 /* Hearing better, where the browser allows it (each is detected, and
    dropped for the session if the browser refuses it):
@@ -206,6 +232,7 @@ function startRec() {
   r.interimResults = true;
   r.maxAlternatives = 4;
   segStart = 0;
+  seenResults = 0;
   if (!noPhrases && typeof window !== 'undefined' && typeof window.SpeechRecognitionPhrase === 'function' && 'phrases' in r) {
     try { r.phrases = BIAS.map(([p, b]) => new window.SpeechRecognitionPhrase(p, b)); } catch { noPhrases = true; }
   }
@@ -245,7 +272,19 @@ function startRec() {
   if (snap.state === 'starting' || snap.state === 'paused') set({ state: 'standby', error: null });
 }
 
-/** Drop what was heard so far and listen fresh (after Jarvis speaks, so its own voice isn't taken as a request). */
+/**
+ * After Jarvis speaks: forget what was heard while it talked (its own voice
+ * through the speakers) WITHOUT restarting the recogniser, so the owner
+ * can answer straight away -- a restart left a deaf gap of up to a second
+ * and words said in it were lost. A restart happens only to switch to the
+ * echo-cancelled microphone once it is ready.
+ */
+function freshAfterSpeaking() {
+  if (rec && !(micStream && !usingTrack && !noTrack)) { segStart = seenResults; return; }
+  recycle();
+}
+
+/** Drop what was heard so far and listen fresh, restarting the recogniser. */
 function recycle() {
   const r = rec;
   if (!r) { startRec(); return; }
@@ -271,6 +310,7 @@ function fault(message) {
 
 /* ── hearing ── */
 function onResult(e) {
+  seenResults = e.results.length;
   let text = '';
   let final = true;
   const alts = ['', '', ''];
@@ -298,6 +338,15 @@ function onResult(e) {
   // in only if it isn't what Jarvis itself is saying.
   if (s === 'speaking' || s === 'working') {
     const { woke, command } = splitWake(text);
+    // "Stop" / "wait" alone cuts Jarvis off too -- unless it is Jarvis's own word coming back.
+    if (!woke && final && s === 'speaking' && STOP.test(text.replace(/[.!?]+$/, '').trim()) && !isEcho(text, speechStore.get().text)) {
+      turn += 1;
+      segStart = e.results.length;
+      stopSpeaking();
+      chime('off');
+      toStandby();
+      return;
+    }
     if (!woke) return;
     if (STOP.test(command || 'stop')) {
       turn += 1;
@@ -326,6 +375,7 @@ function onResult(e) {
     }
     chime('wake');
     commandSince = Date.now();
+    addressed = true;
     set({ state: 'awake', heard: command });
     schedule(e, final, command);
     return;
@@ -334,7 +384,8 @@ function onResult(e) {
   if (s === 'awake' || s === 'followup') {
     let { woke, command } = splitWake(text);
     if (!woke) command = text;
-    if (s === 'followup') { clearTimeout(followTimer); commandSince = Date.now(); set({ state: 'awake' }); }
+    if (s === 'followup') { clearTimeout(followTimer); commandSince = Date.now(); addressed = woke; set({ state: 'awake' }); }
+    else if (woke) addressed = true;
     set({ heard: command });
     schedule(e, final, command);
   }
@@ -368,7 +419,9 @@ function take(n, raw) {
   set({ state: 'working' });
   const alts = heardAlts.filter((a) => a && a !== command).slice(0, 4);
   heardAlts = [];
-  jarvis.send(command, 'wake', { origin: 'mode', alts }).then((ok) => { if (!ok) say("I'm still on the last one. Give me a moment."); });
+  const said = addressed;
+  addressed = true;
+  jarvis.send(command, 'wake', { origin: 'mode', alts, ...(said ? {} : { addressed: false }) }).then((ok) => { if (!ok) say("I'm still on the last one. Give me a moment."); });
 }
 
 /* Things Jarvis mode does itself, without the server. */
@@ -392,16 +445,16 @@ function toStandby() {
 }
 
 /** Speak, then carry on listening (fresh, so the echo is dropped). */
-async function say(text, { then = 'standby' } = {}) {
+async function say(text, { then = 'standby', window: open = FOLLOW_UP_MS } = {}) {
   const my = (turn += 1);
   set({ state: 'speaking' });
   await speak(text);
   if (!snap.on || my !== turn) return;
-  recycle();
+  freshAfterSpeaking();
   if (then === 'followup') {
     set({ state: 'followup' });
     clearTimeout(followTimer);
-    followTimer = setTimeout(() => { if (snap.state === 'followup') toStandby(); }, FOLLOW_UP_MS);
+    followTimer = setTimeout(() => { if (snap.state === 'followup') toStandby(); }, open);
   } else if (then === 'awake') {
     set({ state: 'awake' });
   } else toStandby();
@@ -414,11 +467,17 @@ jarvis.onReply((reply, meta) => {
   if (!snap.on) return;
   const nav = reply.navigate;
   if (nav?.now && navigateFn) navigateFn(nav);
+  // Said without "Jarvis" and not understood: probably not meant for Jarvis.
+  // No spoken reply; the conversation closes quietly (the card still shows).
+  if (reply.quiet) { chime('off'); toStandby(); return; }
   const failed = meta.kind === 'error' || (reply.items || []).some((i) => ['error', 'refused'].includes(i.status));
   chime(failed ? 'error' : 'done');
-  // A question, or a yes/no Jarvis may hear: listen for the answer.
+  // A question, or a yes/no Jarvis may hear: listen for the answer. Any
+  // other reply: the conversation stays open a few seconds, unless the
+  // owner turned that off.
   const waits = !!reply.ask || !!(reply.pending && reply.pending.voiceConfirm);
-  say(reply.speak || reply.text || 'Done.', { then: waits ? 'followup' : 'standby' });
+  const open = waits || keepListening();
+  say(reply.speak || reply.text || 'Done.', { then: open ? 'followup' : 'standby', window: waits ? FOLLOW_UP_MS : KEEP_OPEN_MS });
 });
 
 /* ── on and off ── */

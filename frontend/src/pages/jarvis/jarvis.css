@@ -434,6 +434,10 @@
 .jv-select { font: inherit; font-size: 16px; padding: 9px 10px; border-radius: 12px; border: 1px solid rgba(0,0,0,.15); background: transparent; color: inherit; min-width: 0; max-width: 100%; }
 .jv-range { width: 100%; accent-color: var(--accent, #6AA8FF); }
 .jv-test-voice { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
+.jv-memory { display: grid; gap: 14px; }
+.jv-memory-row { display: flex; align-items: center; gap: 10px; }
+.jv-memory-row .jv-li { flex: 1 1 auto; min-width: 0; }
+.jv-memory-x { flex: 0 0 auto; padding: 6px 12px; font-size: 13px; }
 .jv-set-note { font-size: 13px; line-height: 1.5; opacity: .85; display: grid; gap: 6px; }
 .jv-set-hint { margin: 0; padding: 10px 12px; border-radius: 12px; font-size: 13px; line-height: 1.5; background: rgb(var(--jv-accent-rgb, 124 196 255) / .12); border: 1px solid rgb(var(--jv-accent-rgb, 124 196 255) / .3); }
 .jv-set-note p { margin: 0; }

@@ -141,7 +141,7 @@ function fail(e, meta) {
 }
 
 /** Say something to Jarvis (typed, spoken, a suggestion or an option). */
-export async function send(raw, source = 'text', { origin = 'page', alts } = {}) {
+export async function send(raw, source = 'text', { origin = 'page', alts, addressed } = {}) {
   const text = String(raw || '').trim().slice(0, 600);
   if (!text || busy) return false;
   busy = true;
@@ -151,7 +151,8 @@ export async function send(raw, source = 'text', { origin = 'page', alts } = {})
   abort = ctrl;
   const meta = { kind: 'chat', origin, source };
   // Spoken to: if the answer takes a moment, Jarvis says so rather than going quiet.
-  const answered = source === 'voice' || source === 'wake' ? holdOn() : () => {};
+  // (Not for words said without "Jarvis": they may not be for Jarvis at all.)
+  const answered = (source === 'voice' || source === 'wake') && addressed !== false ? holdOn() : () => {};
   try {
     const res = await api('/jarvis/chat', {
       method: 'POST', signal: ctrl.signal, timeoutMs: CHAT_TIMEOUT_MS,
@@ -159,6 +160,7 @@ export async function send(raw, source = 'text', { origin = 'page', alts } = {})
         text, conversationId: state.conversationId, source,
         // what else the recogniser thought was said: the server picks the reading it understands
         ...(Array.isArray(alts) && alts.length ? { alts: alts.map((a) => String(a).slice(0, 600)).filter((a) => a && a !== text).slice(0, 5) } : {}),
+        ...(addressed === false ? { addressed: false } : {}),
       }),
     });
     handleReply(res, meta);

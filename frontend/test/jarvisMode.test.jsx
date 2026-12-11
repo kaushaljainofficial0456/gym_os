@@ -120,8 +120,76 @@ describe('Jarvis mode', () => {
     await settle(1000);
     expect(chats).toEqual([{ text: 'show pending payments', conversationId: null, source: 'wake' }]);
     await settle(500);
-    expect(wake.wakeStore.get().state).toBe('standby');
+    // after the reply, the conversation stays open for a few seconds...
+    expect(wake.wakeStore.get().state).toBe('followup');
     expect(wake.wakeStore.get().lastReply.reply.text).toBe('Done: show pending payments');
+    // ...then goes back to waiting for "Jarvis"
+    await settle(8000);
+    expect(wake.wakeStore.get().state).toBe('standby');
+  });
+
+  it('after a reply, the owner just carries on talking: no "Jarvis" needed, and it is sent as not addressed', async () => {
+    await wake.turnOn({ welcome: false });
+    await settle(100);
+    live().hear('Jarvis show pending payments');
+    await settle(1500);
+    expect(wake.wakeStore.get().state).toBe('followup');
+    live().hear('and who checked in today');
+    await settle(1500);
+    expect(chats.map((c) => c.text)).toEqual(['show pending payments', 'and who checked in today']);
+    expect(chats[1].addressed).toBe(false);
+    expect(chats[0].addressed).toBeUndefined();
+    // said with the name in the open window: addressed
+    await settle(500);
+    live().hear('Jarvis show plans');
+    await settle(1500);
+    expect(chats[2]).toMatchObject({ text: 'show plans' });
+    expect(chats[2].addressed).toBeUndefined();
+  });
+
+  it('a sentence not meant for Jarvis gets no spoken reply, and the conversation closes quietly', async () => {
+    await wake.turnOn({ welcome: false });
+    await settle(100);
+    live().hear('Jarvis show pending payments');
+    await settle(1500);
+    const spoken = [];
+    const realSpeak = synth.speak.bind(synth);
+    synth.speak = (u) => { spoken.push(u.text); realSpeak(u); };
+    nextReply = { text: "I didn't catch an action in that.", speak: "I didn't catch an action in that.", items: [{ status: 'unsupported' }], quiet: true };
+    live().hear('arre usko bolo kal aana');
+    await settle(1500);
+    expect(chats.at(-1).addressed).toBe(false);
+    expect(spoken.join(' ')).not.toMatch(/didn't catch/);
+    expect(wake.wakeStore.get().state).toBe('standby');
+    synth.speak = realSpeak;
+  });
+
+  it('the owner can turn the open conversation off', async () => {
+    wake.setKeepListening(false);
+    await wake.turnOn({ welcome: false });
+    await settle(100);
+    live().hear('Jarvis show pending payments');
+    await settle(1500);
+    expect(wake.wakeStore.get().state).toBe('standby');
+    wake.setKeepListening(true);
+  });
+
+  it('"…, Jarvis" at the end of a request works, and "stop" alone cuts Jarvis off', async () => {
+    expect(wake.splitWake('show pending payments, Jarvis')).toEqual({ woke: true, command: 'show pending payments' });
+    expect(wake.splitWake('Travis, who owes money')).toEqual({ woke: true, command: 'who owes money' });
+    expect(wake.splitWake('travis came in today').woke).toBe(false);
+    expect(wake.splitWake('hello jarvis open plans')).toEqual({ woke: true, command: 'open plans' });
+    await wake.turnOn({ welcome: false });
+    await settle(100);
+    synth.auto = false;
+    live().hear('Jarvis show pending payments');
+    await settle(1000);
+    expect(wake.wakeStore.get().state).toBe('speaking');
+    live().hear('stop');
+    await settle(100);
+    expect(synth.queue).toHaveLength(0);
+    expect(wake.wakeStore.get().state).toBe('standby');
+    synth.auto = true;
   });
 
   it('"Jarvis" alone waits for the request; a question waits for the answer without "Jarvis"', async () => {
@@ -181,7 +249,7 @@ describe('Jarvis mode', () => {
     await settle(1000);
     expect(chats.map((c) => c.text)).toEqual(['show pending payments', 'who checked in today']);
     await settle(500);
-    expect(wake.wakeStore.get().state).toBe('standby');
+    expect(wake.wakeStore.get().state).toBe('followup');
   });
 
   it('"Jarvis, go to sleep" turns the mode off without asking the server', async () => {

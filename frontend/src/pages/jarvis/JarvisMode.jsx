@@ -8,13 +8,13 @@
  * of the app; if Jarvis is switched off or unreachable, this page says so
  * and the rest of the app carries on.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Sheet } from '../../components/UI.jsx';
 import Icon from '../../components/Icon.jsx';
 import useJarvis, { onReply } from './useJarvis.js';
 import useVoice, { audioRoute } from './useVoice.js';
-import { wakeStore, toggle as toggleMode, turnOn, setNavigator } from './wake.js';
+import { wakeStore, toggle as toggleMode, turnOn, setNavigator, setKeepListening } from './wake.js';
 import { speechStore } from './speech.js';
 import Orb, { STATE_LABEL } from './Orb.jsx';
 import { ResultCard } from './Results.jsx';
@@ -23,6 +23,8 @@ import Activity from './Activity.jsx';
 import JIcon from './icons.jsx';
 import { hrefFor } from './navRegistry.js';
 import './jarvis.css';
+
+const Memory = lazy(() => import('./Memory.jsx'));
 
 /** One-tap follow-ups after a list of members. */
 const FOLLOW_UPS = {
@@ -96,6 +98,7 @@ export default function JarvisMode() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const [announce, setAnnounce] = useState('');
   const inputRef = useRef(null);
   const endRef = useRef(null);
@@ -456,9 +459,16 @@ export default function JarvisMode() {
           <label className="jv-set-row">
             <span className="jv-set-text">
               <span className="jv-set-title">Jarvis mode</span>
-              <span className="jv-set-sub">Always listening on every page while it's on, but it only acts when you say “Jarvis”. It pauses when you leave the tab and stays off after a reload until you tap. {mode.supported ? '' : 'Needs Chrome, Edge or Safari.'}</span>
+              <span className="jv-set-sub">Always listening on every page while it's on, but it only acts when you say “Jarvis”, and in the few seconds after it answers. It pauses when you leave the tab and stays off after a reload until you tap. {mode.supported ? '' : 'Needs Chrome, Edge or Safari.'}</span>
             </span>
             <input type="checkbox" className="jv-switch" checked={mode.on} disabled={!mode.supported || j.disabled} onChange={() => toggleMode()} />
+          </label>
+          <label className="jv-set-row">
+            <span className="jv-set-text">
+              <span className="jv-set-title">Keep listening after I answer</span>
+              <span className="jv-set-sub">For about eight seconds after a reply, just keep talking: no need to say “Jarvis” again. Anything said then that would change something waits for your Confirm.</span>
+            </span>
+            <input type="checkbox" className="jv-switch" checked={mode.keepOpen !== false} onChange={(e) => setKeepListening(e.target.checked)} />
           </label>
           <label className="jv-set-row">
             <span className="jv-set-text"><span className="jv-set-title">Spoken replies</span><span className="jv-set-sub">Jarvis reads its answers aloud.</span></span>
@@ -496,12 +506,19 @@ export default function JarvisMode() {
           <button type="button" className="btn-secondary jv-test-voice" onClick={() => voice.speak("Hello. I'm Jarvis. This is how I sound.")} disabled={voice.muted}>
             <JIcon name="volume" size={15} /> Test voice
           </button>
+          <button type="button" className="btn-secondary jv-test-voice" onClick={() => { setVoiceOpen(false); setMemoryOpen(true); }}>
+            What Jarvis has learned
+          </button>
           <div className="jv-set-note">
             <p><strong>Where your voice goes.</strong> {audioRoute(voice.provider === 'server')} Tap to talk hears nothing before you tap. Jarvis mode hears the room while it's on (your browser's speech service turns it into text), and acts only on what follows “Jarvis”.</p>
             {voice.engine === 'elevenlabs' && <p>Jarvis's replies are spoken by ElevenLabs: the reply text goes to them through this gym's server. Your microphone audio never does.</p>}
             <p>Microphone: {voice.permission === 'granted' ? 'allowed' : voice.permission === 'denied' ? 'blocked in this browser -- allow it in the site settings to speak' : 'the browser will ask the first time you tap the mic'}.</p>
           </div>
         </div>
+      </Sheet>
+
+      <Sheet open={memoryOpen} onClose={() => setMemoryOpen(false)} title="What Jarvis has learned" sub="Kept on this gym's server, for you only.">
+        {memoryOpen && <Suspense fallback={<p className="jv-set-sub">Loading…</p>}><Memory /></Suspense>}
       </Sheet>
 
       <Sheet open={activityOpen} onClose={() => setActivityOpen(false)} title="Activity">
