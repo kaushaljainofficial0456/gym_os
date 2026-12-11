@@ -457,3 +457,13 @@ test('voice: ElevenLabs speaks with the server\'s key, never shows it, falls bac
   r = await w.call('POST', '/jarvis/tts', { token: owner('B'), body: { text: 'y'.repeat(100) } });
   assert.equal(r.status, 200);
 });
+
+test('starter commands: every suggestion on the Jarvis screen plans with the rules alone', async () => {
+  const { SUGGESTION_GROUPS, SUGGESTIONS } = await import('../src/routes/jarvis.js');
+  const all = [...SUGGESTIONS, ...SUGGESTION_GROUPS.flatMap((g) => g.items)];
+  assert.ok(all.includes('Show pending payments'));
+  for (const s of all) {
+    const r = parse(s, env);
+    assert.ok(r.steps.length > 0 && !r.unsupported, `${s} -> ${JSON.stringify(r)}`);
+  }
+});

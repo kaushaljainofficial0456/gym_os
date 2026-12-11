@@ -40,6 +40,16 @@ export const SUGGESTIONS = [
   'Compare this month with last month',
 ];
 
+/** The Jarvis screen's starter commands, grouped. Each one is planned by
+ *  the built-in rules alone (tested), so a tap never lands on "I didn't
+ *  catch that", with or without a model. */
+export const SUGGESTION_GROUPS = [
+  { id: 'today', title: 'Today', items: ['Give me a complete overview of my gym today', 'Who checked in today?', 'Show pending payments'] },
+  { id: 'members', title: 'Members', items: ['Who expires this week? Separate the ones who owe money', 'Which members are at risk of leaving?', 'Add a new member'] },
+  { id: 'money', title: 'Money', items: ["What's this month's revenue?", 'Compare this month with last month', 'Show the collections desk'] },
+  { id: 'team', title: 'Team & enquiries', items: ['Which trainers are absent today?', 'Show the leads we haven\'t called back yet', 'Why has attendance fallen this month?'] },
+];
+
 const CHIT = {
   greeting: 'Hi! Ask me about members, money or attendance, or tell me what to do -- like "renew Rahul for 3 months, paid by UPI".',
   thanks: 'Anytime.',
@@ -120,6 +130,7 @@ export default function jarvisRoutes(db) {
       limits: { maxTextChars: cfg.maxTextChars, maxSteps: cfg.maxSteps, confirmTtlMin: cfg.confirmTtlMin, undoWindowMin: cfg.undoWindowMin },
       capabilities: groups,
       suggestions: SUGGESTIONS,
+      suggestionGroups: SUGGESTION_GROUPS,
     });
   });
 
@@ -127,7 +138,8 @@ export default function jarvisRoutes(db) {
   r.post('/chat', live, chatLimit, gymDayLimit, validate(z.object({
     text: z.string().trim().min(1, 'Say something').max(600, 'Keep it under 600 characters'),
     conversationId: z.string().max(60).optional().nullable(),
-    source: z.enum(['text', 'voice', 'suggestion', 'option']).optional().default('text'),
+    // wake: said after "Jarvis" with Jarvis mode on
+    source: z.enum(['text', 'voice', 'wake', 'suggestion', 'option']).optional().default('text'),
   })), async (req, res, next) => {
     try {
       const { text, conversationId } = req.body;
