@@ -100,7 +100,7 @@ function hindiAmount(m, pre, n, mult, n2) {
 
 const METHOD_W = '(?:cash|nakad|nakd|naqad|upi|gpay|google pay|phonepe|phone pe|paytm|card|online|bank transfer|cheque)';
 const PAID_V = '(?:diye|diya|de diye|de diya|dediye|dediya|jama kiye|jama kiya|jama kar diye|jama kar diya|bhare|bhara|pay kiye|pay kiya|pay kar diye|pay kar diya)';
-const GOT_V = '(?:mila|mile|mil gaye|mil gaya|liye|liya|le liye|le liya|aaye|aaya|aa gaye)';
+const GOT_V = '(?:mila|mile|mil gaye|mil gaya|mil gayi|liye|liya|le liye|le liya|aaye|aaya|aa gaye|aa gaya|aa gayi|aaya hai|aa chuka)';
 const methodOf = (s) => { const m = String(s || '').match(new RegExp(`\\b${METHOD_W}\\b`)); return m ? m[0].replace(/^(nakad|nakd|naqad)$/, 'cash') : ''; };
 const amountOf = (s) => { const m = String(s || '').match(/\b\d[\d,]*(?:\.\d+)?\b/); return m ? m[0] : ''; };
 const NAMEW = "([a-z][a-z'-]*(?:\\s+[a-z][a-z'-]*)?)";
@@ -108,6 +108,8 @@ const NOT_NAME = /^(?:aaj|kal|maine|mujhe|humne|hum|main|unhone|usne|sab|sabhi|k
 
 // Phrases first (order matters: longer before shorter).
 const PHRASES = [
+  // "trainers kholo", "payments page khol do" -> "open trainers"
+  [/^(.{2,40}?)\s+(?:kholo|khol do|kholdo|kholiye|khol)[?.!]*$/g, (m, what) => `open ${what}`],
   // "rahul ne 2000 cash diye" -> "rahul paid 2000 cash"
   [new RegExp(`\\b${NAMEW}\\s+ne\\s+(.{1,40}?)\\s+${PAID_V}\\b`, 'g'), (m, who, mid) => (NOT_NAME.test(who) || !amountOf(mid) ? m : `${who} paid ${amountOf(mid)} ${methodOf(mid)}`.trim())],
   // "priya se 1500 upi mein mila" / "1500 cash priya se mila" -> "received 1500 upi from priya"
@@ -160,10 +162,10 @@ export const WORDS = {
   dikhao: 'show', dikha: 'show', dikhado: 'show', batao: 'tell me', bata: 'tell me', bhejo: 'send', bhej: 'send', bhejdo: 'send',
   jama: 'paid', diya: 'paid', diye: 'paid', aaye: 'came', aaya: 'came', aayi: 'came', aate: 'come', gaye: 'went', gaya: 'went',
   khatam: 'ending', khtm: 'ending', roko: 'freeze', rok: 'freeze', chalu: 'resume', shuru: 'start', wapas: 'back', vapas: 'back',
-  hatao: 'remove', jodo: 'add', daalo: 'add', dalo: 'add', badhao: 'extend', badha: 'extend', badlo: 'change',
+  hatao: 'remove', kholo: 'open', jodo: 'add', daalo: 'add', dalo: 'add', badhao: 'extend', badha: 'extend', badlo: 'change',
   // fillers: dropped
   hai: '', hain: '', ho: '', tha: '', thi: '', ka: '', ki: '', ke: '', ko: 'to', mein: 'in', mai: '', main: null, ne: '', se: '', aur: 'and', liye: 'for', chahiye: '', hu: '', hoon: '',
-  karo: '', kardo: '', hoga: '', hogi: '', honge: '', hua: '', hui: '', raha: '', rahe: '', rahi: '', iss: 'this', pichle: 'last', agle: 'next', kijiye: '', kariye: '', karna: '', karni: '', karne: '', zara: '', jara: '', bhai: '', ji: '', yaar: '', na: '', toh: '',
+  karo: '', kardo: '', karte: '', karta: '', karti: '', hota: '', hote: '', hoga: '', hogi: '', honge: '', hua: '', hui: '', raha: '', rahe: '', rahi: '', iss: 'this', pichle: 'last', agle: 'next', kijiye: '', kariye: '', karna: '', karni: '', karne: '', zara: '', jara: '', bhai: '', ji: '', yaar: '', na: '', toh: '',
   wala: '', wale: '', wali: '',
   // numbers
   ek: '1', teen: '3', char: '4', chaar: '4', paanch: '5', panch: '5', chhe: '6', saat: '7', aath: '8', nau: '9', das: '10', pandrah: '15', bees: '20', tees: '30',

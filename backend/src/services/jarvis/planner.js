@@ -17,7 +17,7 @@ import { normalizeHinglish, looksHinglish } from './hinglish.js';
 import { correctTypos, keepNames, fixHeard, allVocab } from './spell.js';
 import { smallTalkKind, adviceFor, looksConversational } from './talk.js';
 import { guideFor } from './appGuide.js';
-import { trainedPlan, classify, ARBITRATE, ARBITRATE_GAP } from './intent.js';
+import { trainedPlan, classify, ARBITRATE, ARBITRATE_GAP, COMMON } from './intent.js';
 
 // "what about last month?", "and Asha?", "same for Neha", "now for 30 days"
 const FOLLOW = /^(?:(?:and|ok|okay|so|now|then)\s+)?(?:what about|how about|and for|same for|same thing for|do the same for|same but for|now for|and)\s+(.+?)[?.!]*$/i;
@@ -107,7 +107,41 @@ function arbitrate(text, ruled, env) {
  *  | { chit } | { unknown, suggest?, none? } | { unsupported }
  * `alts`: the speech recogniser's other guesses at what was said.
  */
-export async function plan(text, { cfg, env, portal, context, log = () => {}, alts = [] }) {
+// Words that start or end a spoken request and mean nothing in it: never
+// part of a name ("umm Lakshmi ka profile", "renew Deepika, jarvis").
+const JARVIS = 'j[ae]r?v[ie]?[sz]|jarvi[sz]|jarbis|jaavis';
+const FILLER_HEAD = new RegExp(`^(?:(?:um+|uh+|hmm+|erm|ok(?:ay)?(?: so)?|so|arre|are yaar|listen|please|pls|(?:hey |ok )?(?:${JARVIS})|hey|yaar|bhai|actually)[,.!]?\\s+)+`, 'i');
+const FILLER_TAIL = new RegExp(`(?:[,.]?\\s+(?:please|pls|${JARVIS}|yaar|quickly|for me))+[.!?]*$`, 'i');
+export function tidyRequest(text) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  const out = t.replace(FILLER_HEAD, '').replace(FILLER_TAIL, (m) => (/[?]$/.test(m) ? '?' : '')).trim();
+  return out || t;
+}
+
+// "Sneha is travelling, pause her plan", "Imran wants to cancel his plan":
+// the person the sentence is about, said first, is who "her" or "his" means.
+const SUBJECT = /^([a-z][a-z'-]+)(?: ([a-z][a-z'-]+))?\s+(?:is|has|was|wants|wanna|will|just|came|got|had|needs|left|quit|rejoined|asked)\b/i;
+const NOT_A_NAME = /^(?:he|she|they|it|this|that|everyone|everybody|someone|somebody|nobody|anyone|the|my|our|who|what|which|there|here|i|we|you|today|now|gym|attendance|revenue|collection)$/i;
+function subjectNamed(text, r) {
+  if (r?.steps?.length !== 1) return r;
+  const st = r.steps[0];
+  const slot = getAction(st.action)?.slots?.member;
+  if (!slot || slot.type !== 'member' || (st.params?.member && !st.params.member.ref)) return r;
+  const m = String(text).match(SUBJECT);
+  if (!m) return r;
+  const name = [m[1], m[2]].filter(Boolean).join(' ');
+  if (name.split(' ').some((w) => NOT_A_NAME.test(w)) || allVocab(name) || name.split(' ').every((w) => COMMON.has(w.toLowerCase()))) return r;
+  // a second word that is a word, not a surname ("Sneha back"): just the first
+  const two = m[2] && !COMMON.has(m[2].toLowerCase()) && !allVocab(m[2]) ? name : m[1];
+  return { ...r, steps: [{ ...st, params: { ...st.params, member: { name: two } } }] };
+}
+
+export async function plan(text, opts) {
+  const said = tidyRequest(text);
+  return subjectNamed(said, await planCore(said, opts));
+}
+
+async function planCore(text, { cfg, env, portal, context, log = () => {}, alts = [] }) {
   // Hinglish is read in English first: the raw words can trip an English
   // rule on the one English word in them ("aaj kitne trainers aaye").
   // A phrase a recogniser mishears ("chicken priya", "spending payments")
@@ -143,8 +177,12 @@ export async function plan(text, { cfg, env, portal, context, log = () => {}, al
   // "renew"): a real request still runs.
   // ("how does check in work" reads "check" as a member: a word Jarvis
   // knows is never a name here)
-  const reallyNamed = (rules.steps || []).some((st) => [st.params?.member?.name, ...(st.params?.members?.names || []), st.params?.name, st.params?.trainer?.name].some((n) => n && !allVocab(n) && !/^(?:someone|somebody|anyone|anybody|a member|member|a client|client|a person|person|people|them|him|her|everyone|my members?)$/i.test(String(n).trim())));
-  const guide = !reallyNamed && guideFor(text);
+  const reallyNamed = (rules.steps || []).some((st) => [st.params?.member?.name, ...(st.params?.members?.names || []), st.params?.name, st.params?.trainer?.name].some((n) => n && !allVocab(n) && !/^(?:someone|somebody|anyone|anybody|a member|member|a client|client|a person|person|people|them|him|her|everyone|my members?)$/i.test(String(n).trim()) && !/\b(?:kaise|kahan|kaha|kya|kyun|karte|karna|hota|hai|hain|how|what|where)\b/i.test(n)));
+  // "how do i add a new mmber": the question read with its typos fixed too
+  const guide = !reallyNamed && (guideFor(text) || (() => { try { const f = correctTypos(text); return f.changes.length ? guideFor(f.text) : null; } catch { return null; } })());
+  // "how should I price my plans?" is business advice that mentions a page: advice, unless it asks how to use the app
+  const advised = adviceFor(text);
+  if (guide && advised && !guide.strong && !named) return { talk: 'advice', advice: advised, brain: 'talk' };
   if (guide && (rules.unknown || named || guide.strong || (rules.steps || []).every((st) => st.action === 'nav.open' || st.action === 'help.capabilities' || getAction(st.action)?.risk !== 'L1'))) {
     return { talk: 'guide', guide, brain: 'talk' };
   }

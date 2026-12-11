@@ -20,6 +20,7 @@
 // shown for confirmation first (executor: step.guessed).
 // ============================================================
 import { TRAINING, FILLERS } from './training.js';
+import { benchTraining } from './bench.js';
 import { normalizeHinglish } from './hinglish.js';
 import { getAction } from './registry.js';
 import {
@@ -96,14 +97,19 @@ function sample(items, rand) {
   return out;
 }
 
+// The benchmark's dev patterns teach the shapes training.js lacks; fewer
+// examples each, so they add to what training.js teaches and never drown it.
+const BENCH_PER = Number(process.env.JARVIS_BENCH_PER || 8);
+
 /** Every pattern of every intent, expanded into example requests. */
 export function expandTraining({ perPattern = PER_PATTERN, seed = 1234 } = {}) {
   const rand = rng(seed);
   const out = [];
-  for (const [label, patterns] of Object.entries(TRAINING)) {
+  const sets = [[TRAINING, perPattern], [benchTraining(), Math.min(perPattern, BENCH_PER)]];
+  for (const [set, per] of sets) for (const [label, patterns] of Object.entries(set)) {
     for (const p of patterns) {
       const items = parsePattern(p);
-      const n = Math.min(perPattern, Math.max(4, count(items)));
+      const n = Math.min(per, Math.max(4, count(items)));
       const seen = new Set();
       for (let k = 0; k < n * 3 && seen.size < n; k += 1) {
         const s = sample(items, rand).replace(/\s+/g, ' ').replace(/\s+([,.?!])/g, '$1').trim();
@@ -271,12 +277,18 @@ export function classify(text) {
 }
 
 /* ── slots: what the request says, for the action the model picked ── */
-const KNOWN_EXTRA = /^(?:a|an|the|to|for|of|on|in|at|by|with|from|and|or|but|is|are|was|were|be|been|it|its|this|that|these|those|he|she|they|him|her|them|his|their|i|me|my|we|us|our|you|your|please|pls|now|just|also|then|so|ok|okay|hey|jarvis|can|could|would|will|should|do|does|did|has|have|had|not|no|yes|all|any|some|who|what|which|when|where|why|how|whose|again|today|tomorrow|yesterday|mr|mrs|ms|sir|madam|ji|bhai|ka|ki|ke|ko|ne|se|hai|hain|karo|kar|do|de|dedo|mein|aur|wala|wali|wale|abhi|na|toh|ek|naya|nayi|naye|member|members|client|clients|trainer|coach|lead|enquiry)$/i;
+const KNOWN_EXTRA = /^(?:re-up|reup|a|an|the|to|for|of|on|in|at|by|with|from|and|or|but|is|are|was|were|be|been|it|its|this|that|these|those|he|she|they|him|her|them|his|their|i|me|my|we|us|our|you|your|please|pls|now|just|also|then|so|ok|okay|hey|jarvis|can|could|would|will|should|do|does|did|has|have|had|not|no|yes|all|any|some|who|what|which|when|where|why|how|whose|again|today|tomorrow|yesterday|mr|mrs|ms|sir|madam|ji|bhai|ka|ki|ke|ko|ne|se|hai|hain|karo|kar|do|de|dedo|mein|aur|wala|wali|wale|abhi|na|toh|ek|naya|nayi|naye|member|members|client|clients|trainer|coach|lead|enquiry)$/i;
 const PRONOUN = /\b(him|her|them|this member|that member|this person|that person|the member|this client|that client)\b/i;
 const MANY = /\b(them|those|these|everyone|everybody|all of them|all members|the list|that list)\b/i;
 
 function near1(a, b) {
   if (Math.abs(a.length - b.length) > 1) return false;
+  // two letters swapped ("compnesate", "recieved") is one slip too
+  if (a.length === b.length && a !== b) {
+    let k = 0;
+    while (a[k] === b[k]) k += 1;
+    if (a[k] === b[k + 1] && a[k + 1] === b[k] && a.slice(k + 2) === b.slice(k + 2)) return true;
+  }
   let i = 0; let j = 0; let edits = 0;
   while (i < a.length && j < b.length) {
     if (a[i] === b[j]) { i += 1; j += 1; continue; }
@@ -302,7 +314,8 @@ export function nameRuns(original) {
     const s = stem(w);
     const norm = normalizeHinglish(w);
     const known = KNOWN_EXTRA.test(w) || COMMON.has(w) || COMMON.has(s) || m.vocab.has(s) || (norm !== w && norm.split(' ').every((x) => !x || m.vocab.has(stem(x))))
-      || (w.length >= 5 && [...m.vocab].some((v) => v.length >= 4 && near1(s, v)));
+      // a slip of a known word is not a name -- of a word of five letters or more ("Khans" is not a slip of "than")
+      || (w.length >= 5 && [...m.vocab].some((v) => v.length >= 5 && near1(s, v)));
     if (known) { end(); continue; }
     cur.push(tok.replace(/['’]s$/, '').replace(/[^A-Za-z'-]/g, ''));
   }
@@ -358,7 +371,7 @@ export function fillSlots(actionId, original, env) {
         v = k === 'name' && actionId === 'plans.create' ? planNameOf(o) || undefined : runs[0];
         break;
       case 'amount':
-        v = parseAmount(t, { bare: true }) ?? (() => { const n = o.match(/\b(\d{3,6})\b(?!\s*(?:days?|weeks?|months?|years?))/); return n && !parsePhone(o) ? Number(n[1]) : undefined; })();
+        v = parseAmount(t, { bare: true }) ?? (() => { const n = o.match(/(?<![\d,])(\d{1,3}(?:,\d{2,3})+|\d{3,6})(?![\d,])(?!\s*(?:days?|weeks?|months?|years?))/); return n && !parsePhone(o) ? Number(n[1].replace(/,/g, '')) : undefined; })();
         break;
       case 'method': v = parseMethod(t) || undefined; break;
       case 'plan':

@@ -45,7 +45,8 @@ freeze frozen unfreeze trainer trainers enquiry enquiries inquiry revenue collec
 reminders remind expiring expired expiry received record today todays yesterday tomorrow quarterly monthly annual
 yearly active inactive report reports leads cancel extend deactivate reactivate balance balances outstanding overdue
 check show list profile details assign message messages notify invoice receipt receipts plan plans price prices
-summary briefing performance compare monthly weekly signups joined joining dashboard settings capabilities`.split(/\s+/);
+summary briefing performance compare monthly weekly signups joined joining dashboard settings capabilities
+review status financial finance admissions coach coaches warnings alerts turnout roster discontinue absent campaign campaigns`.split(/\s+/);
 let VOCAB = null;
 function vocab() {
   if (VOCAB) return VOCAB;
@@ -96,14 +97,18 @@ export function nearestWord(w) {
   // one slip ("pendng", "memebr", "shw"), two only in a long word
   const max = w.length <= 8 ? 1 : 2;
   let best = null;
+  let tie = false;
   for (const [cand] of v) {
     const dist = osa(w, cand, max);
     if (dist > max) continue;
     // a word is more likely the one it starts like
     const score = dist - (cand[0] === w[0] ? 0.5 : 0);
-    if (!best || score < best.score) best = { word: cand, score, dist };
+    if (best && score === best.score && cand !== best.word) tie = true;
+    if (!best || score < best.score) { best = { word: cand, score, dist }; tie = false; }
   }
-  return best ? best.word : null;
+  // "revew" is one slip from "renew" and from "review": no guess -- one of
+  // them changes memberships
+  return best && !tie ? best.word : null;
 }
 
 /**

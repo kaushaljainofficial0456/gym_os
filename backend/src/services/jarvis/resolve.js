@@ -141,6 +141,14 @@ export async function resolveMember(ctx, raw, { purpose = 'that' } = {}) {
   const name = String(raw?.name || '').trim();
   if (!name) return { ask: { question: 'Which member?', options: [] } };
   let found = await search(ctx, name);
+  // "Manojs membership", typed without the apostrophe: nobody is called
+  // "Manojs", so try "Manoj" -- only when the name as said found no one.
+  if (!found.length && /[a-z]{3}s$/i.test(name) && !/ss$/i.test(name)) {
+    const bare = name.replace(/s$/i, '');
+    const again = await search(ctx, bare);
+    const hit = pick(bare, again);
+    if (hit.one && hit.score >= 0.9) return { member: { id: hit.one.id, name: hit.one.name, status: hit.one.status, planName: hit.one.planName, endDate: hit.one.endDate, outstanding: hit.one.outstanding } };
+  }
   if (!found.length) {
     const tokens = norm(name).split(' ').filter((t) => t.length >= 3);
     const seen = new Map();
