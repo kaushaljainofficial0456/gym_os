@@ -17,7 +17,7 @@ import { normalizeHinglish, looksHinglish } from './hinglish.js';
 import { correctTypos, keepNames, fixHeard, allVocab } from './spell.js';
 import { smallTalkKind, adviceFor, looksConversational, isCompose } from './talk.js';
 import { guideFor } from './appGuide.js';
-import { trainedPlan, classify, ARBITRATE, ARBITRATE_GAP, COMMON } from './intent.js';
+import { trainedPlan, classify, asksQuestion, ARBITRATE, ARBITRATE_GAP, COMMON } from './intent.js';
 
 // "what about last month?", "and Asha?", "same for Neha", "now for 30 days"
 const FOLLOW = /^(?:(?:and|ok|okay|so|now|then)\s+)?(?:what about|how about|and for|same for|same thing for|do the same for|same but for|now for|and)\s+(.+?)[?.!]*$/i;
@@ -88,7 +88,8 @@ function gapsFilled(rules, env, log) {
  * A rule can fire on the wrong words ("how many people showed up" is not
  * a member count). When the rules planned one read and the trained tier is
  * sure of something else, by a clear gap, the trained tier wins. Never the
- * other way round for writes: a rule's write is never swapped for a read.
+ * other way round for writes: a rule's write is never swapped for a read,
+ * and a question's read is never swapped for a write.
  */
 function arbitrate(text, ruled, env) {
   if (ruled.steps?.length !== 1 || getAction(ruled.steps[0].action)?.risk !== 'L1') return null;
@@ -102,6 +103,9 @@ function arbitrate(text, ruled, env) {
   const mine = k.ranked.find((x) => x.label === ruled.steps[0].action);
   if (!top || top.label === ruled.steps[0].action || top.score < ARBITRATE || top.score - (mine?.score || 0) < ARBITRATE_GAP) return null;
   if (top.label === 'none') return { unknown: true, none: true, brain: 'trained' };
+  // nor is a question's read swapped for a change ("do memberships activate
+  // only after full payment?" asks about the setting, it doesn't set it)
+  if (asksQuestion(text) && top.label.split('>').some((id) => getAction(id) && getAction(id).risk !== 'L1')) return null;
   const t = trainedPlan(text, env, { read: 0, write: 0, margin: 0 });
   return t?.steps ? { steps: t.steps, brain: 'trained', overruled: ruled.steps[0].action } : null;
 }
@@ -116,8 +120,15 @@ function arbitrate(text, ruled, env) {
 const JARVIS = 'j[ae]r?v[ie]?[sz]|jarvi[sz]|jarbis|jaavis';
 const FILLER_HEAD = new RegExp(`^(?:(?:um+|uh+|hmm+|erm|ok(?:ay)?(?: so)?|so|arre|are yaar|listen|please|pls|(?:hey |ok )?(?:${JARVIS})|hey|yaar|bhai|actually)[,.!]?\\s+)+`, 'i');
 const FILLER_TAIL = new RegExp(`(?:[,.]?\\s+(?:please|pls|${JARVIS}|yaar|quickly|for me))+[.!?]*$`, 'i');
+// Typed and spoken without the apostrophe: "who hasnt paid" is "who hasn't
+// paid", not an unknown word (which the trained tier would take for a name).
+const CONTRACTED = /\b(has|have|had|did|does|do|is|are|was|were|could|would|should|must|need)nt\b/gi;
+const CONTRACTED_ODD = { cant: "can't", wont: "won't", aint: "ain't", shouldve: "should've" };
+
 export function tidyRequest(text) {
-  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  const t = String(text || '').replace(/\s+/g, ' ').trim()
+    .replace(CONTRACTED, (m, w) => `${w}n't`)
+    .replace(/\b(cant|wont|shouldve)\b/gi, (m) => CONTRACTED_ODD[m.toLowerCase()] || m);
   const out = t.replace(FILLER_HEAD, '').replace(FILLER_TAIL, (m) => (/[?]$/.test(m) ? '?' : '')).trim();
   return out || t;
 }

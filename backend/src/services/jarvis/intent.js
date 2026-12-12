@@ -21,6 +21,7 @@
 // ============================================================
 import { TRAINING, FILLERS } from './training.js';
 import { benchTraining } from './bench.js';
+import { LEARNED } from './learned.js';
 import { normalizeHinglish } from './hinglish.js';
 import { getAction } from './registry.js';
 import {
@@ -101,6 +102,12 @@ function sample(items, rand) {
 // examples each, so they add to what training.js teaches and never drown it.
 const BENCH_PER = Number(process.env.JARVIS_BENCH_PER || 8);
 
+// Starts like a question ("do memberships…", "kya…"), or ends like a Hinglish
+// one ("…hai kya?"). A bare "?" doesn't count: "Kunal asked about joining,
+// add it?" is a request. Nor do "can you…", "could you…": polite requests.
+const QUESTION = /^(?:(?:ok(?:ay)?|so|hey|umm?|acha|achha|bhai|bhaiya|jarvis)[,\s]+)*(?:do|does|did|is|are|was|were|has|have|should|what|which|who|whom|whose|when|where|why|how|kya|kab|kaun|kon|kitne|kitna|kitni|kaise|kahan)\b|\b(?:hai|he|h|tha|hain|hua|hui) kya\s*\??\s*$/i;
+export const asksQuestion = (text) => QUESTION.test(String(text).trim());
+
 /** Every pattern of every intent, expanded into example requests. */
 export function expandTraining({ perPattern = PER_PATTERN, seed = 1234 } = {}) {
   const rand = rng(seed);
@@ -116,6 +123,17 @@ export function expandTraining({ perPattern = PER_PATTERN, seed = 1234 } = {}) {
         if (s) seen.add(s);
       }
       for (const s of seen) out.push({ text: s, label });
+    }
+  }
+  // Whole sentences from used held-out sets (learned.js): wording nobody on
+  // Jarvis wrote, each once. JARVIS_LEARNED=0 leaves them out, to compare.
+  // A question is never a change: a sentence written for a change that asks
+  // something ("do memberships activate only after payment?") would teach a
+  // write to answer a question, so it is left out.
+  if (process.env.JARVIS_LEARNED !== '0') {
+    for (const [label, texts] of Object.entries(LEARNED)) {
+      const write = label.split('>').some((id) => getAction(id) && getAction(id).risk !== 'L1');
+      for (const text of texts) if (!(write && asksQuestion(text))) out.push({ text, label, learned: true });
     }
   }
   return out;
@@ -193,14 +211,22 @@ let MODEL = null;
 function build() {
   const t0 = Date.now();
   const examples = expandTraining();
-  const docs = examples.map((e) => ({ label: e.label, tokens: words(e.text) }));
+  const docs = examples.map((e) => ({ label: e.label, tokens: words(e.text), learned: !!e.learned }));
+  // Learned sentences (learned.js) are matched as nearest examples only.
+  // Their words are known words, so "nahi" or "kiya" is not taken for a
+  // name, but they weigh nothing of their own (idf comes from training.js
+  // and the benchmark), they don't move an intent's centre, and a name is
+  // still found against the hand-written training alone. Chosen by
+  // learning from one used held-out set and testing on the other.
   const vocab = new Set();
-  for (const d of docs) for (const w of d.tokens) vocab.add(stem(w));
+  const nameVocab = new Set();
+  for (const d of docs) for (const w of d.tokens) { vocab.add(stem(w)); if (!d.learned) nameVocab.add(stem(w)); }
   vocab.delete(NAME);
+  nameVocab.delete(NAME);
   const feats = docs.map((d) => rawFeatures(d.tokens, null));
   const df = new Map();
-  for (const f of feats) for (const k of f.keys()) df.set(k, (df.get(k) || 0) + 1);
-  const N = feats.length;
+  feats.forEach((f, i) => { if (!docs[i].learned) for (const k of f.keys()) df.set(k, (df.get(k) || 0) + 1); });
+  const N = docs.filter((d) => !d.learned).length;
   const idf = new Map();
   for (const [k, n] of df) idf.set(k, Math.log((N + 1) / (n + 1)) + 1);
   const vec = (f) => {
@@ -221,6 +247,7 @@ function build() {
   const sums = new Map();
   const counts = new Map();
   vecs.forEach((v, i) => {
+    if (docs[i].learned) return;
     const l = docs[i].label;
     if (!sums.has(l)) { sums.set(l, new Map()); counts.set(l, 0); }
     const s = sums.get(l);
@@ -239,7 +266,7 @@ function build() {
   // inverted index for nearest examples
   const index = new Map();
   vecs.forEach((v, i) => { for (const [k, w] of v) { if (!index.has(k)) index.set(k, []); index.get(k).push([i, w]); } });
-  MODEL = { vocab, idf, vec, centroids, index, labels: docs.map((d) => d.label), texts: examples.map((e) => e.text), size: N, ms: Date.now() - t0 };
+  MODEL = { vocab, nameVocab, idf, vec, centroids, index, labels: docs.map((d) => d.label), texts: examples.map((e) => e.text), size: N, ms: Date.now() - t0 };
   return MODEL;
 }
 
@@ -313,9 +340,9 @@ export function nameRuns(original) {
     if (!w) { end(); continue; }
     const s = stem(w);
     const norm = normalizeHinglish(w);
-    const known = KNOWN_EXTRA.test(w) || COMMON.has(w) || COMMON.has(s) || m.vocab.has(s) || (norm !== w && norm.split(' ').every((x) => !x || m.vocab.has(stem(x))))
+    const known = KNOWN_EXTRA.test(w) || COMMON.has(w) || COMMON.has(s) || m.nameVocab.has(s) || (norm !== w && norm.split(' ').every((x) => !x || m.nameVocab.has(stem(x))))
       // a slip of a known word is not a name -- of a word of five letters or more ("Khans" is not a slip of "than")
-      || (w.length >= 5 && [...m.vocab].some((v) => v.length >= 5 && near1(s, v)));
+      || (w.length >= 5 && [...m.nameVocab].some((v) => v.length >= 5 && near1(s, v)));
     if (known) { end(); continue; }
     cur.push(tok.replace(/['’]s$/, '').replace(/[^A-Za-z'-]/g, ''));
   }
@@ -457,6 +484,12 @@ export function trainedPlan(text, env, { read = ACCEPT_READ, write = ACCEPT_WRIT
   const top = c.ranked[0];
   if (top.label !== 'none') {
     const isWrite = top.label.split('>').some((id) => getAction(id) && getAction(id).risk !== 'L1');
+    // A question is never guessed into a change ("who hasn't paid?" is not
+    // "remind them"); it can still be offered as a "did you mean".
+    if (isWrite && asksQuestion(text)) {
+      const pool = c.ranked.filter((r) => r.label !== 'none' && r.score >= SUGGEST && offerable(r.label) && !r.label.split('>').some((id) => getAction(id)?.risk !== 'L1'));
+      return pool.length ? { suggest: pool.slice(0, 3).map((r) => r.label), score: top.score } : null;
+    }
     const need = isWrite ? write : read;
     if (top.score >= need && c.margin >= margin) {
       const steps = stepsFor(top.label, text, env).map((s) => (getAction(s.action)?.risk === 'L1' ? s : { ...s, guessed: true }));
