@@ -396,6 +396,7 @@ export function fillSlots(actionId, original, env) {
         else if (k === 'decision') v = /\b(reject|decline|deny|refuse)\b/.test(t) ? 'reject' : /\b(approve|accept|allow|ok|okay)\b/.test(t) ? 'approve' : undefined;
         else if (k === 'stage') v = /\blost\b/.test(t) ? 'LOST' : /\btrial\b/.test(t) ? 'TRIAL' : /\b(contacted|called|spoke|reached)\b/.test(t) ? 'CONTACTED' : undefined;
         else if (k === 'field') v = parseEmail(spokenEmail(o)) || /\bemail\b/.test(t) ? 'email' : parsePhone(spokenDigits(o)) || /\b(phone|number|mobile)\b/.test(t) ? 'phone' : undefined;
+        else if (k === 'rank') v = /\b(least|fewest|lowest|min(?:imum)?|smallest|free(?:st)?|kam)\b/.test(t) ? 'least' : /\b(most|busiest|highest|max(?:imum)?|biggest|zyada|jyada)\b/.test(t) ? 'most' : undefined;
         else if (k === 'policy') v = /\b(partial|part)\b/.test(t) ? 'partial' : /\b(full|fully|in full)\b/.test(t) ? 'full' : undefined;
         else if (k === 'criterion' || k === 'mode') { const f = refinement(t, o, env.today); if (f) Object.assign(p, f); }
         if (s.values && v !== undefined && !s.values.includes(v)) v = undefined;

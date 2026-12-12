@@ -117,6 +117,19 @@ const PHRASES = [
   [new RegExp(`\\b(\\d[\\d,]*(?:\\.\\d+)?)\\s+((?:${METHOD_W}\\s+(?:mein\\s+|me\\s+)?)?)${NAMEW}\\s+se\\s+${GOT_V}\\b`, 'g'), (m, amt, meth, who) => (NOT_NAME.test(who) ? m : `received ${amt} ${methodOf(meth)} from ${who}`.replace(/\s+/g, ' '))],
   // "kabir ko 500 wapas karo" -> "refund 500 to kabir"
   [new RegExp(`\\b${NAMEW}\\s+ko\\s+(.{1,30}?)\\s+(?:wapas|vapas|vaapas|refund)\\s+(?:karo|kar do|kardo|kar dijiye|do|de do|dedo|kar)\\b`, 'g'), (m, who, mid) => (NOT_NAME.test(who) || !amountOf(mid) ? m : `refund ${amountOf(mid)} to ${who}`)],
+  // A question about one member. "rahul ka number kya hai", "priya ka plan
+  // batao" -> "what is rahul's number"; "rahul ka plan kab khatam hoga" ->
+  // "when does rahul's membership end"; "aman ne pay kiya?" -> "did aman pay";
+  // "rahul ke kitne baaki hai" -> "how much does rahul owe"; "kabir kab aaya
+  // tha" -> "when did kabir last come"; "rahul ka trainer kaun hai".
+  [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+(?:ka|ki|ke)\\s+(?:plan|membership|package)\\s+kab\\s+(?:khatam|khtm|khatm|end|expire|over)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `when does ${who}'s membership end`)],
+  [new RegExp(`^${NAMEW}\\s+(?:ka|ki|ke)\\s+(trainer|coach)\\s+(?:kaun|kon)\\b.*$`), (m, who, f) => (NOT_NAME.test(who) ? m : `who is ${who}'s ${f}`)],
+  [new RegExp(`^${NAMEW}\\s+(?:ka|ki|ke)\\s+(phone number|phone|number|mobile number|mobile|contact number|email id|email|e-mail|plan|trainer|coach|address|birthday|dues|balance|attendance|joining date|expiry date|expiry)\\s*(?:kya hai|kya he|kya h|kya|batao|bata do|bata|bataiye|dikhao|dikha do|do|dena|bhejo|send karo|chahiye)?[?.!]*$`), (m, who, f) => (NOT_NAME.test(who) ? m : `what is ${who}'s ${f}`)],
+  [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+ne\\s+(?:pay|payment|fees?|fee|paise|paisa)\\s+(?:kiya|kiye|kar diya|kar diye|de diya|de diye|diya|diye|bhara|bhari|bhar diya|jama kiya|jama kar diya)((?:\\s+(?:kya|hai|ki nahi|ya nahi))*)((?:\\s+(?:is|iss|es)\\s+(?:mahine|month))?)(?:\\s+(?:kya|hai|ki nahi|ya nahi))*[?.!]*$`), (m, who, q, mo) => (NOT_NAME.test(who) ? m : `did ${who} pay${mo ? ' this month' : ''}`)],
+  [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+ne\\s+(?:is|iss|es)\\s+(?:mahine|month)\\s+(?:pay|payment|fees?|fee|paise|paisa)\\s+(?:kiya|kiye|kar diya|de diya|diya|diye|bhara|bhari|bhar diya|jama kiya)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `did ${who} pay this month`)],
+  [new RegExp(`^${NAMEW}\\s+(?:ka|ki|ke)\\s+(?:kitna|kitne|kitni)\\s+(?:paise\\s+|paisa\\s+|rupaye\\s+)?(?:baaki|baki|pending|bacha|bache|due|udhaar|udhar)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `how much does ${who} owe`)],
+  [new RegExp(`^${NAMEW}\\s+(?:last\\s+)?kab\\s+(?:last\\s+)?(?:aaya|aayi|aaye|aya|ayi|aye)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `when did ${who} last come`)],
+  [new RegExp(`^${NAMEW}\\s+(?:ne\\s+)?kab\\s+(?:join|joined)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `when did ${who} join`)],
   // "priya ka phone number badal ke 98765... kar do" -> "change priya phone number to 98765..."
   [/\b(.+?)\s+(?:badal|badlo|change)\s*(?:ke|kar|karke|kar ke|karkе)\s+(\S+)\s+(?:kar do|karo|kardo|kar dijiye|kar)\b/g, (m, what, to) => `change ${what} to ${to}`],
   [/\b(?:aaj|aj)\s+(?:ka|ke)\s+(?:kaam|kam|kaam kaaj|tasks?)\b/g, () => "today's tasks"],
@@ -130,6 +143,15 @@ const PHRASES = [
   [/\b(?:pichle|pichhle|picchle|last)\s+(?:mahine|mahina)\b/g, () => 'last month'],
   [/\b(?:pichle|pichhle|picchle|last)\s+(?:hafte|hafta)\b/g, () => 'last week'],
   [/\b(?:agle|next)\s+(?:hafte|hafta)\b/g, () => 'next week'],
+  // "paise kitne atke hue hain", "kitna paisa fansa hai": money stuck in dues
+  [/^.*\b(?:paise?|paisa|paison|fees?|payment)\b.*\b(?:atk\w*|fans\w*|phans\w*|ruk[ae]? hu[ae]|baaki pad\w*)\b.*$/g, () => 'how much money is stuck in dues'],
+  // "kaun log aana kam kar rahe hain", "kaun kam aa raha hai"
+  [/^.*\bkaun\b.*\b(?:aana kam|kam aa (?:raha|rahe|rahi)|kam aate|aana band|aana chhod)\w*\b.*$/g, () => 'which members are coming less than before'],
+  // "aaj ka pura haal batao", "aaj ki report do"
+  [/^(?:jarvis\s+)?aaj\s+(?:ka|ki)\s+(?:pura\s+|poora\s+|sara\s+|saara\s+)?(?:haal|hal|report|update|status|scene)\b.*$/g, () => 'give me a full rundown of today'],
+  // "kis trainer ke paas sabse zyada clients hain" -> "... the most clients"
+  [/\bsabse\s+(?:zyada|jyada|zyaada|jada|zada|adhik|jaada)\b/g, () => 'the most'],
+  [/\bsabse\s+(?:kam|kum)\b/g, () => 'the fewest'],
   [/\b(?:kitne|kitni|kitna)\s+log\b/g, () => 'how many people'],
   [/\bsab\s+log\b/g, () => 'everyone'],
   [/\b(?:kitna|kitni|kitne)\s+(?:paisa|paise|kamai|kamaai|collection|revenue)\b/g, () => 'how much revenue'],

@@ -2,11 +2,12 @@
 // Registration goes through POST /manager/members -- the same duplicate
 // checks, payment rules, receipt and invite as the front-desk form.
 import { ActionError } from '../errors.js';
-import { resolvePlan } from '../resolve.js';
+import { resolvePlan, loadTrainers } from '../resolve.js';
 import { inr, plural, dayText, relDay, nameList, firstName, daysBetween } from '../text.js';
 import { shiftDayKey } from '../../../utils/time.js';
-import { get, send, needMember, memberDetail, targetMembership, allMembers, listItems, STATUS_WORDS, METHOD_WORDS } from './_util.js';
+import { get, send, needMember, memberDetail, targetMembership, allMembers, listItems, trainerOf, STATUS_WORDS, METHOD_WORDS } from './_util.js';
 import { indianMobileDigits } from '../parser.js';
+import { MEMBER_FOCI, focusAnswer } from './memberAnswers.js';
 
 const PHONE_RE = /^[+\d][\d\s-]{6,19}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -189,16 +190,34 @@ export default [
     id: 'members.profile',
     module: 'members',
     title: 'Look up a member',
-    description: "A member's status, plan, end date, money due and last visit.",
+    description: "A member's status, plan, end date, money due and last visit -- or one thing about them: phone, email, plan, end date, dues, whether they paid, last visit, how often they come, trainer, joining date, birthday, address, emergency contact or latest note.",
     risk: 'L1',
     permissions: ['members.view'],
-    slots: { member: { type: 'member', required: true, ask: 'Which member?' } },
-    examples: ['tell me about Rahul Sharma', "what's Asha's status", 'when does Priya expire'],
+    slots: {
+      member: { type: 'member', required: true, ask: 'Which member?' },
+      // what the owner asked about, answered first ("what's Rahul's number")
+      focus: { type: 'enum', values: MEMBER_FOCI },
+      // "did Aman pay last month": the period a payment question is about
+      range: { type: 'range' },
+    },
+    examples: ['tell me about Rahul Sharma', "what's Asha's status", 'when does Priya expire', "what's Rahul's phone number", 'did Aman pay this month', "who is Vikram's trainer"],
     async prepare(ctx, p) {
       const ask = await needMember(ctx, p, 'that');
       return ask ? { ask } : {};
     },
-    async run(ctx, p) { return memberDetail(ctx, p.member.id); },
+    async run(ctx, p) {
+      const d = await memberDetail(ctx, p.member.id);
+      if (p.focus === 'trainer') {
+        // The member page has no trainer; the assignment lives on the
+        // member row, the names on the trainer roster.
+        try {
+          const [coach, trainers] = await Promise.all([trainerOf(ctx), loadTrainers(ctx)]);
+          const id = coach.get(d.member.id);
+          d.trainer = id ? { id, name: trainers.find((x) => x.id === id)?.name || null } : null;
+        } catch { d.trainer = undefined; }
+      }
+      return d;
+    },
     summarize(ctx, p, d) {
       const m = d.member;
       const cur = targetMembership(d);
@@ -207,11 +226,14 @@ export default [
       if (d.outstanding > 0) parts.push(`${firstName(m.name)} owes ${inr(d.outstanding)}`);
       const last = Array.isArray(d.attendance) && d.attendance.length ? d.attendance[0] : null;
       if (d.attendance) parts.push(last ? `Last visit ${relDay(last, ctx.today)}` : 'No visits recorded');
+      const answer = focusAnswer(ctx, p.focus, d, p.range);
+      const contact = { phone: m.phone ? { label: 'Phone', value: m.phone } : null, email: m.email ? { label: 'Email', value: m.email } : null, trainer: d.trainer?.name ? { label: 'Trainer', value: d.trainer.name } : null }[p.focus] || null;
       return {
-        text: `${parts.join('. ')}.`,
+        text: answer || `${parts.join('. ')}.`,
         display: {
           type: 'metrics', label: m.name,
           items: [
+            contact,
             { label: 'Status', value: STATUS_WORDS[m.status] || m.status },
             cur ? { label: 'Plan', value: cur.planName, sub: `${dayText(cur.startDate, ctx.today)} – ${dayText(cur.endDate, ctx.today)}` } : null,
             { label: 'Due', value: inr(d.outstanding || 0) },

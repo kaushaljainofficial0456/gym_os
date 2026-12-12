@@ -27,19 +27,33 @@ export default [
     id: 'trainers.list',
     module: 'trainers',
     title: 'Trainers',
-    description: 'Your trainers with how many clients each has and spare capacity.',
+    description: 'Your trainers with how many clients each has and spare capacity -- or which trainer has the most or the fewest clients.',
     risk: 'L1',
     permissions: ['staff.manage'],
-    slots: {},
-    examples: ['list my trainers', 'who has spare capacity'],
+    // "which trainer has the most clients": the answer leads with that one
+    slots: { rank: { type: 'enum', values: ['most', 'least'] } },
+    examples: ['list my trainers', 'who has spare capacity', 'which trainer has the most clients'],
     async run(ctx) {
       const trainers = await loadTrainers(ctx);
       return { trainers };
     },
     summarize(ctx, p, r) {
       const list = r.trainers.filter((t) => t.active !== false);
+      let text = list.length ? `${plural(list.length, 'trainer')}: ${nameList(list.map((t) => `${t.name} (${t.activeClientCount})`), 6)}.` : 'No trainers yet. Invite one from Front desk → Join QR codes.';
+      if (list.length > 1 && p.rank) {
+        const by = [...list].sort((a, b) => (p.rank === 'least' ? (a.activeClientCount || 0) - (b.activeClientCount || 0) : (b.activeClientCount || 0) - (a.activeClientCount || 0)));
+        const [top, next] = by;
+        const n = top.activeClientCount || 0;
+        const tied = by.filter((t) => (t.activeClientCount || 0) === n);
+        const load = top.maxClients ? `, ${top.loadPct}% of the ${top.maxClients} limit` : '';
+        text = tied.length > 1
+          ? `${nameList(tied.map((t) => t.name), 4)} are level, with ${plural(n, 'active client')} each.`
+          : p.rank === 'least'
+            ? `${top.name} has the fewest: ${plural(n, 'active client')}${load}${top.maxClients && n < top.maxClients ? ', so room for more' : ''}. Next is ${next.name} with ${next.activeClientCount || 0}.`
+            : `${top.name} has the most: ${plural(n, 'active client')}${load}. Next is ${next.name} with ${next.activeClientCount || 0}.`;
+      }
       return {
-        text: list.length ? `${plural(list.length, 'trainer')}: ${nameList(list.map((t) => `${t.name} (${t.activeClientCount})`), 6)}.` : 'No trainers yet. Invite one from Front desk → Join QR codes.',
+        text,
         display: { type: 'list', label: 'Trainers', items: list.map((t) => ({ title: t.name, sub: [`${plural(t.activeClientCount, 'active client')}`, t.maxClients ? `${t.loadPct}% of ${t.maxClients}` : 'no limit set', t.specialization].filter(Boolean).join(' · ') })) },
         navigate: { page: 'trainers' },
       };

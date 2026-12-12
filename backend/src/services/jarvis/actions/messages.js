@@ -75,6 +75,9 @@ export default [
       members: { type: 'members', required: true, ask: 'Who should get the reminder?' },
       kind: { type: 'enum', values: KINDS },
       text: { type: 'text' },
+      // "message them about the new batch timings": what it is about. Jarvis
+      // asks for the words; it never makes up an announcement.
+      topic: { type: 'text' },
     },
     examples: ['send them a renewal reminder', 'remind Rahul about his payment', 'message everyone who owes money'],
     describe: (p) => `Send ${p.kind ? `${p.kind} ` : ''}reminders${p.members?.names ? ` to ${nameList(p.members.names)}` : ' to them'}`,
@@ -93,6 +96,10 @@ export default [
           : `Jarvis has reached today's limit of ${cap} reminders for this gym. Try again tomorrow, or message members from the Messages page.`, { status: 422, code: 'daily_cap' });
       }
       const kind = kindFrom(p, r.label);
+      if (!p.text && p.topic && kind === 'general') {
+        const about = String(p.topic).trim().slice(0, 100);
+        return { ask: { slot: 'text', question: `What should the message about ${about} say? I'll send your words as they are.` } };
+      }
       const details = await mapLimit(unique, 5, async (m) => {
         const d = await memberDetail(ctx, m.id);
         const cur = targetMembership(d);

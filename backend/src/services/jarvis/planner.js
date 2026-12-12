@@ -10,12 +10,12 @@
 //      whose plan is used only if it validates;
 //   5. otherwise "did you mean …?" with the closest things Jarvis can do.
 // Any model failure falls back to what the rules and the trained tier had.
-import { parse, parseRange, parseDay, parseWithin, cutName, toInt } from './parser.js';
+import { parse, parseRange, parseDay, parseWithin, cutName, toInt, memberFocus } from './parser.js';
 import { llmAvailable, llmPlan } from './llm.js';
 import { getAction } from './registry.js';
 import { normalizeHinglish, looksHinglish } from './hinglish.js';
 import { correctTypos, keepNames, fixHeard, allVocab } from './spell.js';
-import { smallTalkKind, adviceFor, looksConversational } from './talk.js';
+import { smallTalkKind, adviceFor, looksConversational, isCompose } from './talk.js';
 import { guideFor } from './appGuide.js';
 import { trainedPlan, classify, ARBITRATE, ARBITRATE_GAP, COMMON } from './intent.js';
 
@@ -92,6 +92,10 @@ function gapsFilled(rules, env, log) {
  */
 function arbitrate(text, ruled, env) {
   if (ruled.steps?.length !== 1 || getAction(ruled.steps[0].action)?.risk !== 'L1') return null;
+  // The rules read something specific out of the sentence -- what was
+  // asked about a member, which end of a ranking: a closer reading than
+  // the classifier's, which only knows the topic.
+  if (ruled.steps[0].params?.focus || ruled.steps[0].params?.rank) return null;
   let k;
   try { k = classify(text); } catch { return null; }
   const top = k.ranked[0];
@@ -138,7 +142,22 @@ function subjectNamed(text, r) {
 
 export async function plan(text, opts) {
   const said = tidyRequest(text);
-  return subjectNamed(said, await planCore(said, opts));
+  return focused(said, subjectNamed(said, await planCore(said, opts)), opts?.env);
+}
+
+// "How much does Rahul owe?" read by the trained tier or a model is a
+// member lookup like any other; the question it asked (`focus`) is what
+// the answer leads with, whoever read the request.
+function focused(text, r, env) {
+  if (r?.steps?.length !== 1 || r.steps[0].action !== 'members.profile' || r.steps[0].params?.focus) return r;
+  const st = r.steps[0];
+  const name = String(st.params?.member?.name || '').toLowerCase();
+  const t = String(looksHinglish(text) ? normalizeHinglish(text) : text).toLowerCase();
+  const focus = memberFocus(name ? t.replace(name, ' ') : t);
+  if (!focus) return r;
+  const params = { ...st.params, focus };
+  if (focus === 'paid' && !params.range && env?.today) { const rg = parseRange(t, env.today); if (rg) params.range = rg; }
+  return { ...r, steps: [{ ...st, params }] };
 }
 
 async function planCore(text, { cfg, env, portal, context, log = () => {}, alts = [] }) {
@@ -188,6 +207,9 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
   }
   const advice = adviceFor(text);
   if (advice && !named) return { talk: 'advice', advice, brain: 'talk' };
+  // "Write a pep talk for my staff meeting": writing, for the model -- not
+  // the staff list because the sentence says "staff".
+  if (isCompose(text) && !reallyNamed) return { talk: llmAvailable(cfg) ? 'model' : 'none', brain: 'talk' };
   const primary = cfg.llmMode === 'primary' && llmAvailable(cfg);
   if (!primary && !rules.unknown && !rules.partial && !rules.vague) return arbitrate(text, rules, env) || base;
 

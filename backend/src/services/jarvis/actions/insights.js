@@ -1,7 +1,7 @@
 // Business insight: inactive members, retention and churn, today's
 // worklist, and a one-line "how is the gym doing". Every number is either
 // read from an existing report or computed by a rule stated in `basis`.
-import { inr, plural, nameList, dayText, daysBetween } from '../text.js';
+import { inr, plural, nameList, dayText, daysBetween, firstName, pct } from '../text.js';
 import { dayKey, shiftDayKey } from '../../../utils/time.js';
 import { get, allMembers, listItems, scopedRead } from './_util.js';
 
@@ -115,15 +115,28 @@ export default [
       const dues = r.dues || [];
       const owed = dues.reduce((s, m) => s + Number(m.outstanding || 0), 0);
       const bdays = (r.birthdays || []).filter((b) => b.today);
-      const parts = [
-        `${plural(r.renewals.length, 'renewal')} to chase`,
-        r.dues ? `${plural(dues.length, 'member')} owing ${inr(owed)}` : null,
-        r.leads ? `${plural(r.leads.length, 'enquiry', 'enquiries')} to follow up` : null,
-        bdays.length ? `${plural(bdays.length, 'birthday')} today (${nameList(bdays.map((b) => b.name))})` : null,
-        `${plural(r.checkinsToday, 'check-in')} so far`,
-      ].filter(Boolean);
+      // What to do first, said like a person: money in hand, then renewals,
+      // then enquiries. Nothing is listed that is zero.
+      const jobs = [];
+      if (owed > 0) jobs.push({ v: owed, say: `collect ${inr(owed)} from ${plural(dues.length, 'member')}${dues.length > 1 ? `; ${firstName(dues[0].name)} owes the most, ${inr(dues[0].outstanding)}` : ` (${dues[0].name})`}` });
+      if (r.renewals.length) {
+        // the ones about to end first (soonest first), then the most recently lapsed
+        const ahead = r.renewals.filter((m) => m.endDate && m.endDate >= ctx.today);
+        const lapsed = r.renewals.filter((m) => !m.endDate || m.endDate < ctx.today).sort((a, b) => String(b.endDate || '').localeCompare(String(a.endDate || '')));
+        const soon = [...ahead, ...lapsed].slice(0, 2).map((m) => `${firstName(m.name)}${m.endDate ? (m.endDate < ctx.today ? ` (ended ${dayText(m.endDate, ctx.today)})` : m.endDate === ctx.today ? ' (ends today)' : ` (ends ${dayText(m.endDate, ctx.today)})`) : ''}`);
+        jobs.push({ v: 1, say: `chase ${plural(r.renewals.length, 'renewal')}, starting with ${nameList(soon)}` });
+      }
+      if (r.leads?.length) jobs.push({ v: 0, say: `call back ${plural(r.leads.length, 'enquiry', 'enquiries')}` });
+      const order = ['First', 'Then', 'And'];
+      const said = jobs.map((j, i) => `${order[Math.min(i, 2)]}, ${j.say}.`);
+      const lead = jobs.length === 0 ? 'A clear day: nothing owed, no renewals to chase and no enquiries waiting.'
+        : jobs.length === 1 ? `One thing today: ${jobs[0].say}.` : `${jobs.length === 2 ? 'Two' : 'Three'} things today. ${said.join(' ')}`;
+      const extra = [
+        bdays.length ? `It's ${nameList(bdays.map((b) => firstName(b.name)))}'s birthday.` : null,
+        r.checkinsToday ? `${plural(r.checkinsToday, 'check-in')} so far.` : null,
+      ].filter(Boolean).join(' ');
       return {
-        text: `Today: ${parts.join(', ')}.`,
+        text: `${lead}${extra ? ` ${extra}` : ''}`,
         display: {
           type: 'metrics', label: 'Today',
           items: [
@@ -153,11 +166,27 @@ export default [
     summarize(ctx, p, r) {
       const m = r.membership || {};
       const f = r.finance || null;
-      const parts = [`${plural(m.active || 0, 'active member')}`, `${m.expiringSoon || 0} expiring this week`];
-      if (f) parts.push(`${inr(f.collectedInRange ?? 0)} collected this month`, `${inr(f.pendingAmount ?? 0)} due`);
-      if (r.checkinsToday != null) parts.push(`${plural(r.checkinsToday, 'check-in')} today`);
+      // A verdict first, from money against the same number of days just
+      // before, and visits this week against last week. Then the numbers.
+      const days = r.range ? daysBetween(r.range.from, r.range.to) + 1 : 0;
+      const dMoney = f && days >= 5 && r.previous?.collectedInRange != null ? pct(f.collectedInRange ?? 0, r.previous.collectedInRange) : null;
+      const v = Array.isArray(r.visits) && r.visits.length >= 14 ? r.visits : null;
+      const thisWeek = v ? v.slice(7).reduce((a, x) => a + x.count, 0) : null;
+      const lastWeek = v ? v.slice(0, 7).reduce((a, x) => a + x.count, 0) : null;
+      const dVisits = v && lastWeek ? pct(thisWeek, lastWeek) : null;
+      const moves = [dMoney, dVisits].filter((x) => x != null);
+      const up = moves.filter((x) => x >= 5).length;
+      const down = moves.filter((x) => x <= -5).length;
+      const verdict = !moves.length ? '' : up && down ? 'Mixed. ' : up ? 'Looking good. ' : down ? 'Slower than usual. ' : 'Steady. ';
+      const change = (d) => (d == null ? '' : Math.round(d) > 0 ? `, up ${Math.round(d)}%` : Math.round(d) < 0 ? `, down ${Math.abs(Math.round(d))}%` : ', level');
+      const bits = [];
+      if (f) bits.push(`${inr(f.collectedInRange ?? 0)} collected this month${dMoney != null ? `${change(dMoney)} on the ${days} days before` : ''}`);
+      bits.push(`${plural(m.active || 0, 'active member')}${m.expiringSoon ? `, ${m.expiringSoon} ending this week` : ''}`);
+      if (f && f.pendingAmount > 0) bits.push(`${inr(f.pendingAmount)} owed`);
+      if (v) bits.push(`${plural(thisWeek, 'visit')} in the last 7 days${change(dVisits)}`);
+      if (r.checkinsToday) bits.push(`${plural(r.checkinsToday, 'check-in')} today`);
       return {
-        text: `${parts.join(', ')}.`,
+        text: `${verdict}${bits.map((b, i) => (i ? b : b.replace(/^./, (c) => c.toUpperCase()))).join('. ')}.`,
         display: {
           type: 'metrics', label: 'Gym at a glance',
           items: [

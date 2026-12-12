@@ -33,7 +33,13 @@ export default [
     async run(ctx, p) {
       const range = { from: p.range?.from || ctx.today, to: p.range?.to || ctx.today, label: p.range?.label };
       const rep = await get(ctx, '/manager/reports', { from: range.from, to: range.to });
-      return { range, finance: rep.finance, members: rep.members };
+      // "how are collections?" early in the day: nothing yet today says
+      // little, so the month so far comes with it
+      let month = null;
+      if (!p.range && !rep.finance?.payments && ctx.today.slice(8) !== '01') {
+        month = (await get(ctx, '/manager/reports', { from: monthStart(ctx.today), to: ctx.today })).finance;
+      }
+      return { range, finance: rep.finance, members: rep.members, month };
     },
     summarize(ctx, p, r) {
       const f = r.finance;
@@ -41,7 +47,8 @@ export default [
       const refunds = f.refunds > 0 ? ` That is after ${inr(f.refunds)} in refunds.` : '';
       const top = (f.byMethod || []).slice().sort((a, b) => b.amount - a.amount)[0];
       return {
-        text: f.payments ? `You collected ${inr(f.collected)} ${label} from ${plural(f.payments, 'payment')}.${refunds}` : `No money collected ${label} yet.`,
+        text: f.payments ? `You collected ${inr(f.collected)} ${label} from ${plural(f.payments, 'payment')}.${refunds}`
+          : `No money collected ${label} yet.${r.month?.payments ? ` This month so far: ${inr(r.month.collected)} from ${plural(r.month.payments, 'payment')}.` : ''}`,
         speak: f.payments ? `${inr(f.collected).replace('₹', '')} rupees collected ${label}, from ${plural(f.payments, 'payment')}.` : undefined,
         display: {
           type: 'metric', label: `Collected ${label}`, value: inr(f.collected), sub: [`${plural(f.payments || 0, 'payment')}`, top ? `mostly ${METHOD_WORDS[top.key] || top.key}` : null, f.refunds ? `${inr(f.refunds)} refunded` : null].filter(Boolean).join(' · '), basis: BASIS,

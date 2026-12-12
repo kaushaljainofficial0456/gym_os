@@ -27,7 +27,8 @@ import { catalogue, getAction } from '../services/jarvis/registry.js';
 import { llmAvailable } from '../services/jarvis/llm.js';
 import { ActionError } from '../services/jarvis/errors.js';
 import { isLocalUrl } from '../services/jarvis/llm.js';
-import { smallTalk, modelTalk, warmModel, NO_MODEL_TALK } from '../services/jarvis/talk.js';
+import { smallTalk, modelTalk, warmModel, figuresFor, NO_MODEL_TALK } from '../services/jarvis/talk.js';
+import { gymFigures } from '../services/jarvis/figures.js';
 import * as memory from '../services/jarvis/memory.js';
 
 const AWAIT_TTL_MS = 15 * 60_000;
@@ -108,6 +109,7 @@ export default function jarvisRoutes(db) {
     ? next()
     : res.status(503).json({ error: 'Jarvis is turned off for now. Everything else works as usual.', code: 'jarvis_disabled' }));
 
+  const COMMAND_START = /^(?:show|open|list|go to|how many|how much|who|which|what|cancel|stop|never ?mind|forget it|renew|record|add|remind|check in|freeze|refund)\b/i;
   const byUser = (req) => req.user?.sub || 'anon';
   const chatLimit = rateLimit({ windowMs: 60_000, max: 30, keyFn: byUser });
   const gymDayLimit = rateLimit({ windowMs: 24 * 60 * 60_000, max: 600, keyFn: (req) => `jarvis-gym:${req.orgId || 'none'}` });
@@ -222,7 +224,10 @@ export default function jarvisRoutes(db) {
         if (isNo(text)) {
           delete c.awaiting;
           out = { items: [{ status: 'cancelled', actionId: aw.step?.action || null, title: 'Dropped', text: 'Okay, I dropped that.' }] };
-        } else if (Date.now() - (aw.at || 0) > AWAIT_TTL_MS || looksLikeCommand(text, penv)) {
+        } else if (Date.now() - (aw.at || 0) > AWAIT_TTL_MS || (looksLikeCommand(text, penv)
+          // the words of a message are taken as they are, unless they are
+          // plainly a new request ("show pending payments")
+          && (getAction(aw.step?.action)?.slots?.[aw.slot]?.type !== 'text' || COMMAND_START.test(text.trim())))) {
           delete c.awaiting;
         } else {
           const action = getAction(aw.step?.action);
@@ -331,7 +336,7 @@ export default function jarvisRoutes(db) {
         }
         if (!p.chit && !p.talk) c.lastHeard = { text: String(text).slice(0, 200), at: Date.now(), shaky };
         if (p.chit || p.talk) {
-          out = await talkReply(req, c, text, p);
+          out = await talkReply(req, c, text, p, env);
         } else if (p.steps?.length) {
           // "Exclude those who already paid" while a reminder to that list
           // was waiting: narrow the list, then prepare the reminder again
@@ -435,7 +440,7 @@ export default function jarvisRoutes(db) {
   });
 
   /* Talk: small talk, built-in advice with an offer, or the local model. */
-  async function talkReply(req, c, text, p) {
+  async function talkReply(req, c, text, p, env) {
     const cfg = req.jarvisCfg;
     const said = String(text).slice(0, 300);
     const history = (c.talkLog || []).filter((h) => Date.now() - (h.at || 0) < TALK_TTL_MS).map((h) => h.text);
@@ -447,12 +452,14 @@ export default function jarvisRoutes(db) {
     else if (p.talk === 'model') {
       try {
         const org = await db.q1('SELECT name FROM organizations WHERE id = ?', [req.orgId]).catch(() => null);
-        const answer = await modelTalk(cfg, text, { history, owner: req.user?.name, gym: org?.name, notes: c.notes || [] });
-        if (answer) r = { text: answer, model: true };
+        // the gym's totals, so "should I run a discount?" is answered for this gym
+        const figures = env?.ctx ? await gymFigures(env.ctx, cfg).catch(() => []) : [];
+        const answer = await modelTalk(cfg, text, { history, owner: req.user?.name, gym: org?.name, notes: c.notes || [], figures });
+        if (answer) r = { text: answer, model: true, saw: figuresFor(text, figures).length ? 'totals' : undefined };
       } catch (e) { log('jarvis_talk_failed', e.message); }
       if (!r) r = { text: "I couldn't reach the AI model just now, so I can't talk that through. Ask me about your members, money or attendance instead." };
     } else r = { text: NO_MODEL_TALK };
-    const item = { status: 'ok', actionId: null, title: 'Jarvis', text: r.text, talk: r.model ? 'model' : 'built-in' };
+    const item = { status: 'ok', actionId: null, title: 'Jarvis', text: r.text, talk: r.model ? 'model' : 'built-in', ...(r.saw ? { saw: r.saw } : {}) };
     const out = { items: [item] };
     if (r.offer) {
       c.offer = { text: r.offer.text, at: Date.now() };
