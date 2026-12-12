@@ -78,6 +78,14 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
         run: node --test backend/test/groupByParamsPg.test.js
+      # Waivers and contracts: the documents suite on Postgres, including the
+      # race that only a real server can run (ten taps on Sign record one
+      # signature), the immutability triggers, and RLS under a role that
+      # cannot bypass it.
+      - name: gym documents on PostgreSQL (triggers, concurrency, RLS)
+        env:
+          TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
+        run: node --test backend/test/gymDocuments.test.js
       # AI Communication: the whole follow-ups suite on Postgres, plus the
       # concurrency (duplicate webhooks, racing balances, overlapping ticks)
       # and RLS tests that only a real server can run. Every test builds its

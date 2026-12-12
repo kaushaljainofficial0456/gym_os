@@ -433,7 +433,8 @@ Existing `checkin.record` / `attendance.view` / `plans.manage` / `dashboard.view
 
 - **Super Admin** gets no access through these routes. That matches the Manager Portal; the platform console is unchanged.
 - **Independent members** (`orgKind`) are refused with `no_gym`.
-- **Implementation:** one reusable middleware, `staffGate(...keys)`, built on the existing `resolvePortalAccess` and exported from `services/manager/permissions.js`. Trainer access is checked in the service (trainer = session instructor). `manager.js` itself is not refactored.
+- **Implementation:** two reusable middlewares in `backend/src/permissions.js`, built on the existing `resolvePortalAccess`: `requirePortalAccess(db)` (owner or manager of this gym, same 403 as the Manager Portal) and `requirePortalPermission(...keys)` (any one key). Feature 1 uses them; later features reuse them. Trainer access is checked in the service (trainer = session instructor). `manager.js` itself is not refactored.
+- **Defaults (D7):** only `documents.view` is added to the default manager set. It reaches managers whose permissions were never customised (stored as NULL). Managers with a stored list keep exactly that list until the owner changes it.
 
 ---
 
@@ -549,7 +550,7 @@ Each gets an OLD/NEW/WHY/IMPACT block when implemented. All are **additive**; no
 3. `PERMISSION_CATALOGUE` gets 6 new keys (D7 defaults).
 4. `gym_presence_sessions.expected_exit_at` changes occupancy counting for entry-only sources. Hardware sessions are unaffected (NULL).
 5. A `qr` adapter is added to the access provider registry. It appears in the owner's Access Control provider list once QR is enabled.
-6. New route prefixes: `/api/classes`, `/api/documents`, `/api/checkins`, `/api/branches` (`admin.js` branch endpoints stay as they are).
+6. New route prefixes: `/api/classes`, `/api/documents` (done, Feature 1: TEAM-CONTRACT §5.2), `/api/checkins`, `/api/branches` (`admin.js` branch endpoints stay as they are).
 
 ---
 
@@ -558,3 +559,36 @@ Each gets an OLD/NEW/WHY/IMPACT block when implemented. All are **additive**; no
 ## 13. Implementation record
 
 Filled in as each feature is completed. Each entry lists files, migrations, APIs and screens, tests and results, and known limitations.
+
+### Feature 1: digital waivers and contracts (completed 2026-12-12)
+
+**Model.** A document (waiver, contract or policy) has numbered versions. A version is a draft until published; once published its content is frozen, and publishing the next one marks it superseded. Members sign the current version. A signature stores the typed name, the exact consent sentence, the SHA-256 of the content, an optional drawn signature (PNG), the time, IP and device, the expiry (fixed at signing from the renewal period), and a SHA-256 over all of that (`evidence_sha256`). Database triggers refuse any change to that evidence and any status move other than VALID → SUPERSEDED/REVOKED. A partial unique index allows one VALID signature per member and document, so concurrent taps record one signature.
+
+**Member status** is computed, never stored: PENDING (never signed), OUTDATED (a version that asks for re-signing was published, or the gym requested renewal), EXPIRED (past `expires_at`), SIGNED. A new version published as a "minor correction" (`requires_resign = false`) keeps existing signatures valid. Who it applies to: every active member, or only assigned members.
+
+**Migrations.** Additive only: five tables (`gym_documents`, `gym_document_versions`, `gym_document_assignments`, `gym_document_signatures`, `gym_document_renewals`), their indexes, two guard triggers per dialect, and RLS `tenant_isolation` policies. Applied by `init-db.js` through `backend/scripts/lib/gymOperationsSchema.js`; idempotent; rollback SQL is exported from the same module and tested. `db-check` requires the new tables.
+
+**APIs.** `/api/documents`; the route list is in `docs/TEAM-CONTRACT.md` §5.2. Staff routes need Manager Portal access plus `documents.view` (read) or `documents.manage` (write). Member routes need a CLIENT account on the gym's member list. Independent members get `{ enabled: false, reason: 'no_gym' }`. PDFs (originals and records) are served with `Cache-Control: no-store`; `/uploads/documents/*` always answers 404.
+
+**Screens.**
+- Manager Portal: Documents (list, create with draft or publish), a document's page (members by status with search, assign, remove, ask to sign again; versions with edit, publish with or without re-signing, delete draft; settings, archive, restore), the acceptance record dialog (evidence, integrity check, record PDF, revoke with reason), and a Documents card on each member's page.
+- Member app: Documents (to sign, signed, full history with downloadable copies) and Read and sign. Text documents must be scrolled to the end and PDFs downloaded before the form unlocks. The member types their full name, ticks the exact consent sentence, and can optionally draw a signature. If the gym publishes a new version mid-signing, the server refuses with 409 `version_changed` and the new version loads.
+
+**Tests.**
+- `backend/test/gymDocuments.test.js` (25 tests: unit, schema and triggers, migration twice, rollback, routes, permissions, tenant isolation, PDFs; plus PostgreSQL concurrency and RLS).
+- `frontend/test/gymDocuments.test.jsx` (20).
+- `frontend/e2e/documents.spec.js`: the full journey in a real browser, with axe WCAG 2.2 AA scans of four screens.
+
+**Deploy notes.**
+- Run `npm run db:init` against the production database before deploying, or `db-check` blocks the build.
+- Uploading PDF documents needs S3 (`storage.js`); local disk is refused in production. Text documents and signature records need no storage.
+
+**Known limitations.**
+- The record PDF uses pdfkit's built-in fonts (WinAnsi). Characters outside it (for example Devanagari) print as "?" and the PDF says so; the on-screen text and stored record are unaffected.
+- The branch on a document is a label until multi-location memberships (Feature 4) give branches rules.
+- `required_for_booking` and `required_for_checkin` exist in the schema and API but have no screen yet: nothing reads them until booking (Feature 2) and QR check-in (Feature 3). `pendingGates()` is ready for them.
+- `expires_at` is fixed at signing. Changing a document's renewal period later does not move existing expiries.
+- Deleting a member deletes their signatures with them (`ON DELETE CASCADE`, as for the rest of their data); deactivating keeps everything.
+- The integrity check proves the stored record is unchanged since signing. It cannot prove an uploaded PDF in S3 is unchanged without re-reading it; the stored hash is what is compared.
+- Assigning members uses the member search, which needs `members.view`.
+- PENDING_PAYMENT inconsistency (D4) is documented in §3 and unchanged.

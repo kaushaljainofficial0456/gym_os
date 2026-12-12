@@ -176,6 +176,59 @@ IMPACT — Manavi: existing calls are unchanged (all fields are additive and
       optional). The checkout UI lives in components/billing/CouponCheckout.jsx.
 ```
 
+### 5.2 Gym documents: waivers, contracts, policies (NEW, additive)
+
+Design and decisions: `docs/GYM_OPERATIONS.md` (Feature 1).
+
+```
+OLD — no documents feature. /uploads/<first segment>/... was served to any
+      signed-in member of the org that owned the file.
+NEW — API under /api/documents (routes/documents.js):
+        member  GET  /mine, /mine/:documentId, /mine/:documentId/file,
+                     /mine/signatures/:sid/record.pdf, /mine/signatures/:sid/file
+                POST /mine/:documentId/sign
+        staff   GET  /, /:id, /:id/members, /clients/:clientId, /versions/:vid(/file),
+                     /signatures/:sid, /signatures/:sid/record.pdf
+                POST /, /:id/versions, /versions/:vid/publish, /:id/archive,
+                     /:id/restore, /:id/assignments, /:id/renewal-requests,
+                     /signatures/:sid/revoke
+                PATCH /:id, /versions/:vid    DELETE /versions/:vid, /:id/assignments/:clientId
+      Errors keep the { error } shape and add a machine `code`
+      (e.g. 409 version_changed, 409 draft_exists, 503 storage_unavailable).
+      Tables: gym_documents, gym_document_versions, gym_document_assignments,
+      gym_document_signatures, gym_document_renewals (database/schema.sql,
+      backend/scripts/lib/gymOperationsSchema.js, RLS in database/rls.sql).
+      Signed evidence and published versions are protected by triggers: an
+      UPDATE that would change them fails on SQLite and PostgreSQL.
+      Manager Portal permissions gain documents.view and documents.manage.
+      Managers whose permissions were never customised (permissions_json NULL)
+      get documents.view by default; stored permission lists are unchanged.
+      /uploads/documents/... now always answers 404: documents are only served
+      through the permission-checked routes above.
+      backend/src/permissions.js gains requirePortalAccess(db) and
+      requirePortalPermission(...keys) (same rules and 403 message as
+      routes/manager.js, which is unchanged).
+      services/enterprise/notifications.js gains notifyMany() (batched insert;
+      notify() is unchanged). New notification types: document_signature_needed,
+      document_renewal_requested, document_signature_revoked; data.link points
+      at /app/client/documents/:id.
+      storage.js gains PDF_MAX_BYTES (3 MB), parsePdfDataUrl(), savePdf(),
+      readObjectBuffer(). PDFs go to S3 when configured; local disk is refused
+      in production.
+      The demo reset also deletes the demo tenant's gym_documents rows.
+      db-check (the deploy gate) now requires the five new tables.
+WHY — Person 3, Feature 1: digital waivers and contracts with a traceable,
+      tamper-evident acceptance record per version.
+IMPACT — Deploy: run `npm run db:init` against the production database before
+      deploying, or db-check blocks the build. Uploading PDF documents needs S3
+      in production; text documents and signature records work without it.
+      Manavi: new screens under pages/manager/Documents*.jsx,
+      pages/client/Documents.jsx, pages/client/DocumentSign.jsx and
+      components/documents/*; nav items added to ManagerLayout (Documents) and
+      the member profile menu (Documents, gym members only). No existing API
+      changed shape.
+```
+
 ## 6. Change log
 
 | Date | Change | Owner |
@@ -193,3 +246,4 @@ IMPACT — Manavi: existing calls are unchanged (all fields are additive and
 | 2026-08-16 | Phase 3B Step 2: training-data export gained an optional `--org <org_id>` scope (parameterized filter, unknown-org fails fast, bare `--org` fails fast); default cross-org behavior unchanged. Contract: `docs/training-data-contract.md` §1.2 | Kaushal |
 | 2026-08-16 | Phase 3B Step 3: `ml` provider implemented — Sambhav's `skos-cal-v1` artifact ported (ESM, `mlModels/skosCalV1.js` + `skosCalV1.model.json`, coefficients unchanged) and wired via `calorieModel.js`; exercise-ID canonicalization (6 confirmed global `animation_key` mappings only, custom exercises never trusted) and gross→net-of-resting conversion added at the integration boundary. `ml` remains opt-in and dev/staging-only; `baseline` stays the production default. Contract: `docs/calorie-model-contract.md` §7/§8 | Kaushal |
 | 2026-11-05 | Coupons: optional `couponCodes` on `/enterprise/billing/quote`, `pricing` in its response, `billing_quotes.discount_amount`/`coupons_json`, new `coupons`/`coupon_redemptions` tables, `/api/console/coupons/*` (SUPER_ADMIN) (§5.1, docs/COUPONS.md) | Kaushal |
+| 2026-12-12 | Gym documents (waivers, contracts, policies): `/api/documents`, five `gym_document_*` tables, `documents.view`/`documents.manage` permissions, `/uploads/documents` closed, `notifyMany`, PDF storage helpers (§5.2, docs/GYM_OPERATIONS.md) | Person 3 |

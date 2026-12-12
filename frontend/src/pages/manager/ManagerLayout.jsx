@@ -31,6 +31,7 @@ const SECTIONS = [
       { to: '/manager/checkin', label: 'Check-in', icon: 'qr', perm: ['checkin.record', 'attendance.view'] },
       { to: '/manager/members', label: 'Members', icon: 'users', perm: ['members.view'] },
       { to: '/manager/leads', label: 'Enquiries', icon: 'inbox', perm: ['leads.manage'], badge: 'leads' },
+      { to: '/manager/documents', label: 'Documents', icon: 'clipboard', perm: ['documents.view', 'documents.manage'] },
     ],
   },
   {

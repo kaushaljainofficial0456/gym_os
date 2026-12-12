@@ -12,6 +12,7 @@ import { api, downloadFile } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { Card, PageHeader, PageSkeleton, ErrorState, Toast, Button, Modal, Avatar } from '../../components/UI.jsx';
 import { EditMemberModal, ReasonModal, SellModal, PayModal, AdjustModal } from './MemberActions.jsx';
+import MemberDocumentsCard from '../../components/documents/MemberDocumentsCard.jsx';
 import {
   usePortal, inr, fmtDate, fmtDateTime, MemberStatus, PayStatus, Chip, Table, Notice, Forbidden,
   METHOD_LABEL, GENDER_LABEL, KIND_LABEL, actionText, errText, inviteNotice, ContactButtons, messages,
@@ -198,6 +199,10 @@ export default function MemberDetail() {
           </div>
         </Card>
       </div>
+
+      {portal.can('documents.view', 'documents.manage') && (
+        <MemberDocumentsCard clientId={m.id} canManage={portal.can('documents.manage')} onChanged={setToast} />
+      )}
 
       <Card>
         <div className="mp-section-title">Payments</div>
