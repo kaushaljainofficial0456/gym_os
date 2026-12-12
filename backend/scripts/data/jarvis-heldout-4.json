@@ -1,0 +1,3689 @@
+{
+ "written": "2026-12-12T16:19:02.747Z",
+ "model": "qwen3:4b-instruct-2507-q4_K_M",
+ "per": 12,
+ "style": "chat",
+ "note": "Written by a local model from each action's title, description and one example. Labels are the action it was asked to write for. 3 requests also in an earlier set were removed.",
+ "cases": [
+  {
+   "action": "members.count",
+   "text": "pls count active mems"
+  },
+  {
+   "action": "members.count",
+   "text": "u have 1500 rs w/o, how many r still on books?"
+  },
+  {
+   "action": "members.count",
+   "text": "rahul paid 1500 cash, how many active?"
+  },
+  {
+   "action": "members.count",
+   "text": "mems who r expiring in 30 days?"
+  },
+  {
+   "action": "members.count",
+   "text": "how many r frozen?"
+  },
+  {
+   "action": "members.count",
+   "text": "kiran rao said he w/o 800, how many owe?"
+  },
+  {
+   "action": "members.count",
+   "text": "how many active? pls thx"
+  },
+  {
+   "action": "members.count",
+   "text": "pooja left, how many active r left?"
+  },
+  {
+   "action": "members.count",
+   "text": "rohit just paid 2000, how many active?"
+  },
+  {
+   "action": "members.count",
+   "text": "how many r expired?"
+  },
+  {
+   "action": "members.count",
+   "text": "neha said 3 mems r frozen, how many?"
+  },
+  {
+   "action": "members.count",
+   "text": "rohan told me 150 or 800 w/o, how many mems r active?"
+  },
+  {
+   "action": "members.list",
+   "text": "pls show members w/o dues"
+  },
+  {
+   "action": "members.list",
+   "text": "show all mems who r expiring soon"
+  },
+  {
+   "action": "members.list",
+   "text": "list mems like farhan nisha rohan"
+  },
+  {
+   "action": "members.list",
+   "text": "show members who owe rs 1500"
+  },
+  {
+   "action": "members.list",
+   "text": "mems who r active plz"
+  },
+  {
+   "action": "members.list",
+   "text": "show mems with neha as trainer"
+  },
+  {
+   "action": "members.list",
+   "text": "rahul paid 1500 cash thx"
+  },
+  {
+   "action": "members.list",
+   "text": "show mems who r overdue"
+  },
+  {
+   "action": "members.list",
+   "text": "w/o 2000 rs mems"
+  },
+  {
+   "action": "members.list",
+   "text": "show all mems r u know"
+  },
+  {
+   "action": "members.list",
+   "text": "nisha forgot to pay 800 plz list"
+  },
+  {
+   "action": "members.list",
+   "text": "show mems like sneha who r dues"
+  },
+  {
+   "action": "members.joined",
+   "text": "plz show new mems this week"
+  },
+  {
+   "action": "members.joined",
+   "text": "how many new mems today r u abt to add?"
+  },
+  {
+   "action": "members.joined",
+   "text": "new mems this month? pls"
+  },
+  {
+   "action": "members.joined",
+   "text": "mems jo aaj register kiye hain"
+  },
+  {
+   "action": "members.joined",
+   "text": "simran ne 1500 rs paid, new mem hai ya nahi?"
+  },
+  {
+   "action": "members.joined",
+   "text": "pooja joined today, w/o name, just tell me if new mem"
+  },
+  {
+   "action": "members.joined",
+   "text": "rohit registered, show me the data"
+  },
+  {
+   "action": "members.joined",
+   "text": "how many new mems this month? thx"
+  },
+  {
+   "action": "members.joined",
+   "text": "rohan said a new mem came in, show me"
+  },
+  {
+   "action": "members.joined",
+   "text": "new mems in last 3 days, pls"
+  },
+  {
+   "action": "members.joined",
+   "text": "aman joined, show me in list"
+  },
+  {
+   "action": "members.joined",
+   "text": "new mems, any? rohan, check"
+  },
+  {
+   "action": "members.joined",
+   "text": "mems this week, 800 rs paid, show me"
+  },
+  {
+   "action": "members.expiring",
+   "text": "who pays today"
+  },
+  {
+   "action": "members.expiring",
+   "text": "plz tell me who has mem expiring tomorrow"
+  },
+  {
+   "action": "members.expiring",
+   "text": "rahul paid 1500 cash today, w/o receipt"
+  },
+  {
+   "action": "members.expiring",
+   "text": "anjali's mem ends tomorrow, plz chk"
+  },
+  {
+   "action": "members.expiring",
+   "text": "mem end tomorrow? who r they?"
+  },
+  {
+   "action": "members.expiring",
+   "text": "nisha gup ta mem exp in 2 days, pls check"
+  },
+  {
+   "action": "members.expiring",
+   "text": "farhan's mem expires today, plz add 2000 rs"
+  },
+  {
+   "action": "members.expiring",
+   "text": "who has mem end in 3 days? rohan check"
+  },
+  {
+   "action": "members.expiring",
+   "text": "mem ends today, nisha, u update plz"
+  },
+  {
+   "action": "members.expiring",
+   "text": "sameer, who r the ones with mem expiring soon?"
+  },
+  {
+   "action": "members.expiring",
+   "text": "rohan, chk who has mem end tomorrow or today"
+  },
+  {
+   "action": "members.expiring",
+   "text": "plz find mems expiring in 4 days, thx"
+  },
+  {
+   "action": "members.profile",
+   "text": "pls tell me abt Meera"
+  },
+  {
+   "action": "members.profile",
+   "text": "u know Deepak? tell me his plan"
+  },
+  {
+   "action": "members.profile",
+   "text": "rahul paid 1500 cash, what abt him?"
+  },
+  {
+   "action": "members.profile",
+   "text": "simran last visit? w/o mem info?"
+  },
+  {
+   "action": "members.profile",
+   "text": "meera plan end date?"
+  },
+  {
+   "action": "members.profile",
+   "text": "deepak paid 2000? thx"
+  },
+  {
+   "action": "members.profile",
+   "text": "plz check Aman, phone and dues"
+  },
+  {
+   "action": "members.profile",
+   "text": "rohan trainer for simran?"
+  },
+  {
+   "action": "members.profile",
+   "text": "meera last visit and amt due"
+  },
+  {
+   "action": "members.profile",
+   "text": "deepak, how often does he come?"
+  },
+  {
+   "action": "members.profile",
+   "text": "neha, who is her mem?"
+  },
+  {
+   "action": "members.profile",
+   "text": "plz show me mem with rs 800 dues"
+  },
+  {
+   "action": "members.add",
+   "text": "plz add mem Arjun, 9876543210, arjun@email.com, quarterly, paid 1500 via UPI"
+  },
+  {
+   "action": "members.add",
+   "text": "u add priya nair, 9875432109, priya@example.com, monthly plan, 2000 rs w/o card"
+  },
+  {
+   "action": "members.add",
+   "text": "new mem Imran Khan, 9988776655, imran@domain.com, 3-month plan, 800 rs cash"
+  },
+  {
+   "action": "members.add",
+   "text": "add Anjali, 8765432109, anjali@gmail.com, annual, paid by UPI 1500"
+  },
+  {
+   "action": "members.add",
+   "text": "rahul just paid 1500 cash, add him, 9876543210, rahul@example.com, quarterly plan"
+  },
+  {
+   "action": "members.add",
+   "text": "plz register new member, 9876543211, priya.nair@outlook.com, 3-month, 2000 rs"
+  },
+  {
+   "action": "members.add",
+   "text": "new mem, name: Rohan, phone: 9876543212, email: rohan@fit.com, plan: monthly, 800 rs"
+  },
+  {
+   "action": "members.add",
+   "text": "add mem, Anjali, 8765432100, anjali2000@gmail.com, 6-month, paid 1500 rs"
+  },
+  {
+   "action": "members.add",
+   "text": "add new guy, Imran, 9876543213, imran.khan@gmail.com, quarterly, 2000 via UPI"
+  },
+  {
+   "action": "members.add",
+   "text": "mem added? add Arjun, 9876543214, arjun@fit.com, plan: 3-month, paid 800 rs"
+  },
+  {
+   "action": "members.add",
+   "text": "new sign-up: Priya Nair, 9875432108, priya.nair@outlook.com, monthly, 1500 rs"
+  },
+  {
+   "action": "members.add",
+   "text": "plz register, 9988776655, imran.khan@outlook.com, 3-month plan, 2000 rs w/o card"
+  },
+  {
+   "action": "members.note",
+   "text": "pls add note to meera: paid 1500 rs w/o card"
+  },
+  {
+   "action": "members.note",
+   "text": "rahul said he wants morning slots so add note to him"
+  },
+  {
+   "action": "members.note",
+   "text": "u add note to sneha: she said she'll join only on tuesdays"
+  },
+  {
+   "action": "members.note",
+   "text": "deepak paid 2000 rs cash, add note to him"
+  },
+  {
+   "action": "members.note",
+   "text": "w/o saying anything, just add note to vikas yadav: he is coming late"
+  },
+  {
+   "action": "members.note",
+   "text": "thx for help, add note to rohan: member is not responding to calls"
+  },
+  {
+   "action": "members.note",
+   "text": "sneha asked for private session, add note to her"
+  },
+  {
+   "action": "members.note",
+   "text": "plz add note to sameer: member left early today"
+  },
+  {
+   "action": "members.note",
+   "text": "mem vikram said he can't do class, add note to him"
+  },
+  {
+   "action": "members.note",
+   "text": "add note to neha: member was late by 30 mins"
+  },
+  {
+   "action": "members.note",
+   "text": "u add note to meera: she wants to skip next class"
+  },
+  {
+   "action": "members.note",
+   "text": "add note to deepak: he said he’ll come only if there's free slot"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "pls deactivate rohit — he left for delhi"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "deactivate kiran rao, plz w/o sayin’ anything"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "rahul paid 1500 cash, now he gone, deactivate him"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "arjun no more gym, mem w/o rply, deactivate"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "priya nair left, no more visits, pls deactivate"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "rohan said he quit, deactivate that one"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "kiran rao came in, paid 2000, now out, deactivate"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "neha said she’s moving, deactivate her"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "rohit paid 800, now not coming, deactivate"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "deactivate arjun, he moved to mumbai"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "plz deactivate priya nair, she left"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "w/o tellin’ me, rohit left, deactivate him"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "plz reactivate nisha gupta"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "u know that rahul just came in, reactivat him"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "reactivate sneha plz, she w/o login"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "rahul paid 1500 rs, reactivat him"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "nisha is back, pls reactivat her"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "sneha signed in, reactivate her"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "rohan said vikas is here, reactivate vikas yadav"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "w/o any mem, reactivat rahul"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "pls reactivat mem with 800 rs"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "neha said sneha came, reactivate her"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "reactivate vikas, he was deact"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "thx for help, reactivat nisha gupta"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "renew aman for 3 months, cash"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "plz renew pooja, 2000 rs, w/o card"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "renew rohit, 1500 rs, cash, thx"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "renew kiran rao for 3 mo, paid rs 800"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "u renew rohan for 2 months, plz"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "renew pooja, 2000, cash, no card"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "renew aman, 3 months, paid 150 in cash"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "renew rohit, 2000, cash, thx"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "renew kiran rao, 3 months, rs 1500"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "renew pooja, 2 months, cash, u know"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "renew aman, 3 mo, 800 rs, cash"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "renew rohit, 3 months, paid 2000, cash, thx"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "plz extend rahaan by 5 days"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "extend mem nisha gaut by 3 days w/o charges"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "rahul paid 1500 cash, extend by 7 days thx"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "anjali injur, extend by 10 days pls"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "farhan done gym, give 5 free days r u sure"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "rahul just paid 2000, extend by 14 days"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "rohan needs 3 days free, pls add"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "nisha gaut w/o payment, extend by 8 days"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "plz extend neha by 2 days for injury"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "sameer just left, give 4 days free"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "extend vikram by 6 days, mem closed"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "rahul paid 800, extend by 3 days thx"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "pls freeze Deepak's mem, he is going to kashmir"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "freeze Simran's mem, she is on vacation w/o contact"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "u know that Pooja, she just left for 3 weeks, freeze it"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "rahul paid 1500 rs today, freeze mem plz"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "thx, need to freeze Aman's, he is in another city"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "freeze Neha's mem, she’s not coming back for 10 days"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "rohan’s mem is on hold, pls freeze it"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "plz freeze Vikram, he’s in sri lanka, no updates"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "mem of Sameer is frozen, but i want to freeze it again"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "deepak paid 800 rs, but now he’s out, freeze"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "pooja says she won’t come, freeze mem ryt"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "freeze mem of rohan, he’s overseas, w/o call"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "unfreeze priya"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "plz unfreeze imran"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "u know rahi, her mem is frozen"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "w/o payin, unfreeze anjali"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "rahul just paid 1500 cash, unfreeze him"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "plz unfreeze farhan, he paid 2000 rs"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "unfreeze mem of rohan, he missed 3 days"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "neha told me priya's mem froze, unfreeze it"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "sameer said anjali's mem stuck, unblock it"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "thx, unfreeze mem of imran, he paid 800"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "unfreeze mem of vikram, no pay, just let it run"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "unfreeze mem of rohan, he paid rs 1500 last week"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "plz cancel vikas yadav's mem, moving to delhi"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "cancel meera's mem, she left the gym"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "u know deepak, he said he's not coming back, cancel mem"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "rahul paid 1500 cash, but he left, cancel mem"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "cancel simran's mem, she stopped coming w/o notice"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "plz cancel rohan's mem, he quit training"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "meera said she won't come again, cancel her mem"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "deepak left, no more classes, cancel mem"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "sameer stopped coming, cancel his mem"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "cancel neha's mem, she’s not coming back, thx"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "vishal paid 2000 rs, but now says he's gone, cancel mem"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "plz cancel viq's mem, he’s not coming, rs 800 paid earlier"
+  },
+  {
+   "action": "payments.record",
+   "text": "kiran paid 1500 rs cash"
+  },
+  {
+   "action": "payments.record",
+   "text": "arjun paid 2000 w/o by upi plz"
+  },
+  {
+   "action": "payments.record",
+   "text": "priya paid 800 rs cash thx"
+  },
+  {
+   "action": "payments.record",
+   "text": "imran paid 1500 rs by card pls"
+  },
+  {
+   "action": "payments.record",
+   "text": "rohan charged 2000 rs to priya w/o"
+  },
+  {
+   "action": "payments.record",
+   "text": "neha got 80 in cash from kiran"
+  },
+  {
+   "action": "payments.record",
+   "text": "vikram took 1500 from arjun thx"
+  },
+  {
+   "action": "payments.record",
+   "text": "sameer collected 2000 rs from kiran"
+  },
+  {
+   "action": "payments.record",
+   "text": "kiran paid 800 rs to rohan for class"
+  },
+  {
+   "action": "payments.record",
+   "text": "arjun paid 1500 rs to neha thx"
+  },
+  {
+   "action": "payments.record",
+   "text": "plz record 2000 rs from imran via upi"
+  },
+  {
+   "action": "payments.record",
+   "text": "kiran rao paid 1500 rs in cash mem dues"
+  },
+  {
+   "action": "payments.pending",
+   "text": "plz show pending payments"
+  },
+  {
+   "action": "payments.pending",
+   "text": "rahul paid 1500 cash, show who still owes"
+  },
+  {
+   "action": "payments.pending",
+   "text": "sneha didn't pay, show all dues"
+  },
+  {
+   "action": "payments.pending",
+   "text": "w/o 2000, show pending mems with high amt"
+  },
+  {
+   "action": "payments.pending",
+   "text": "mems with balance over 1 month, show total & list"
+  },
+  {
+   "action": "payments.pending",
+   "text": "show collection report, plz"
+  },
+  {
+   "action": "payments.pending",
+   "text": "rohan has 800 due, show all pending w/o name"
+  },
+  {
+   "action": "payments.pending",
+   "text": "meera's bill not paid, show all over 30 days"
+  },
+  {
+   "action": "payments.pending",
+   "text": "pls list who owes, show top dues first"
+  },
+  {
+   "action": "payments.pending",
+   "text": "thx, show who still owes, w/o 2000 rs"
+  },
+  {
+   "action": "payments.pending",
+   "text": "v Vikas Yadav paid 1500, show rest"
+  },
+  {
+   "action": "payments.pending",
+   "text": "show chase list for mems with amt >1000"
+  },
+  {
+   "action": "payments.list",
+   "text": "plz show today's payments"
+  },
+  {
+   "action": "payments.list",
+   "text": "show me all payments from today"
+  },
+  {
+   "action": "payments.list",
+   "text": "rahul paid 1500 cash, show it"
+  },
+  {
+   "action": "payments.list",
+   "text": "w/o mem pooja, 2000 rs, thx"
+  },
+  {
+   "action": "payments.list",
+   "text": "mem arjun paid 800, show it"
+  },
+  {
+   "action": "payments.list",
+   "text": "show me payments today, new ones first"
+  },
+  {
+   "action": "payments.list",
+   "text": "neha got 2000 from rohit, show it"
+  },
+  {
+   "action": "payments.list",
+   "text": "kiran rao paid 1500, show me"
+  },
+  {
+   "action": "payments.list",
+   "text": "plz show payments from today, only"
+  },
+  {
+   "action": "payments.list",
+   "text": "sameer collected 800, show it"
+  },
+  {
+   "action": "payments.list",
+   "text": "pooja paid 2000, show me"
+  },
+  {
+   "action": "payments.list",
+   "text": "rohan took 1500 from kiran, show it"
+  },
+  {
+   "action": "payments.refund",
+   "text": "plz refund 800 to Farhan, paid 2000 w/o extra"
+  },
+  {
+   "action": "payments.refund",
+   "text": "refund 500 rs to Nisha Gupta, she paid 1500 thx"
+  },
+  {
+   "action": "payments.refund",
+   "text": "rahul paid 2000, but got double charged, refund 1000 pls"
+  },
+  {
+   "action": "payments.refund",
+   "text": "refund 200 to Sneha, she paid 800 ryt?"
+  },
+  {
+   "action": "payments.refund",
+   "text": "u know, rohan charged 1500 to me, refund 500 w/o"
+  },
+  {
+   "action": "payments.refund",
+   "text": "neha made mistake, gave 2000 to sameer, refund 1000"
+  },
+  {
+   "action": "payments.refund",
+   "text": "pls refund 1500 to Rahul, double charged again"
+  },
+  {
+   "action": "payments.refund",
+   "text": "rahul paid 2000, now refund 1000, mem is confused"
+  },
+  {
+   "action": "payments.refund",
+   "text": "refund 800 to Farhan, he paid 2000, double charged"
+  },
+  {
+   "action": "payments.refund",
+   "text": "plz do refund 500 to Nisha, paid 1500, ryt?"
+  },
+  {
+   "action": "payments.refund",
+   "text": "refund 200 to Sneha, she said she paid 800, w/o"
+  },
+  {
+   "action": "payments.refund",
+   "text": "refund 1500 to Rohan, charged twice, plz"
+  },
+  {
+   "action": "payments.refund",
+   "text": "refund 500 rs to Neha, paid 2000, double charged, thx"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "plz show me today's rev"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "rahul paid 1500 cash w/o card thx"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "am i correct if i say mem simran paid 800 today?"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "rev for today pls"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "what's the total collected in rs"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "show me this week's revenue"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "r u able to tell me how much money we got today?"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "pooja did 2000 rupees in class, add that"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "rohit paid 1500 cash, log it"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "show me revenue from this week"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "neha collected 800, record it"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "plz add 2000 rs from rohan’s session"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "how much did we get today in total?"
+  },
+  {
+   "action": "finance.report",
+   "text": "plz give monthly fin rep"
+  },
+  {
+   "action": "finance.report",
+   "text": "rahul paid 1500 cash thx"
+  },
+  {
+   "action": "finance.report",
+   "text": "mem imran khan paid 2000 cash w/o card"
+  },
+  {
+   "action": "finance.report",
+   "text": "anjali's dues r 800 plz show"
+  },
+  {
+   "action": "finance.report",
+   "text": "farhan renewed plan for 12 mths plz"
+  },
+  {
+   "action": "finance.report",
+   "text": "nisha gupta paid 1500 via upi"
+  },
+  {
+   "action": "finance.report",
+   "text": "rohan got 2000 from new mem plz update"
+  },
+  {
+   "action": "finance.report",
+   "text": "neha collected 800 from imran khan"
+  },
+  {
+   "action": "finance.report",
+   "text": "give me fin report for june pls"
+  },
+  {
+   "action": "finance.report",
+   "text": "mem farhan paid 1500 cash rly quick"
+  },
+  {
+   "action": "finance.report",
+   "text": "show me new mems & dues for july"
+  },
+  {
+   "action": "finance.report",
+   "text": "plz list all renewals & cash paid"
+  },
+  {
+   "action": "finance.compare",
+   "text": "pls compare this month to last month"
+  },
+  {
+   "action": "finance.compare",
+   "text": "u know wat, meera paid 1500 today, compare with last month"
+  },
+  {
+   "action": "finance.compare",
+   "text": "rahul just paid 2000 cash, show diff from last month"
+  },
+  {
+   "action": "finance.compare",
+   "text": "thx, simran joined today, show this month vs last month"
+  },
+  {
+   "action": "finance.compare",
+   "text": "deepak paid 800, compare w/o last month"
+  },
+  {
+   "action": "finance.compare",
+   "text": "w/o, mem rohan paid 150 in cash, show diff"
+  },
+  {
+   "action": "finance.compare",
+   "text": "plz show this month vs last month for new members"
+  },
+  {
+   "action": "finance.compare",
+   "text": "new mem aman today, compare to last month"
+  },
+  {
+   "action": "finance.compare",
+   "text": "last month full data, this month vs that"
+  },
+  {
+   "action": "finance.compare",
+   "text": "rohan collected 2000, show against last month"
+  },
+  {
+   "action": "finance.compare",
+   "text": "neha got 1500 from deepak, compare this to last month"
+  },
+  {
+   "action": "finance.compare",
+   "text": "meera paid 800, show this month vs last month full data"
+  },
+  {
+   "action": "finance.trend",
+   "text": "pls show revenue trend"
+  },
+  {
+   "action": "finance.trend",
+   "text": "show me money flow last 6 mos"
+  },
+  {
+   "action": "finance.trend",
+   "text": "rev trend w/o details"
+  },
+  {
+   "action": "finance.trend",
+   "text": "u know mem arjun paid 1500 cash last mon? show trend"
+  },
+  {
+   "action": "finance.trend",
+   "text": "rahul just paid 2000 rs cash, show trend"
+  },
+  {
+   "action": "finance.trend",
+   "text": "plz show revenue graph last 6 months"
+  },
+  {
+   "action": "finance.trend",
+   "text": "mem imran paid 800 rs, show trend"
+  },
+  {
+   "action": "finance.trend",
+   "text": "neha trainin paid 1500, show rev trend"
+  },
+  {
+   "action": "finance.trend",
+   "text": "thx for help, show money collected each month"
+  },
+  {
+   "action": "finance.trend",
+   "text": "rohan said mem priya nair paid 2000, show trend"
+  },
+  {
+   "action": "finance.trend",
+   "text": "show me how much we got each month last 6 months"
+  },
+  {
+   "action": "finance.trend",
+   "text": "w/o data, show rev trend for 6 months pls"
+  },
+  {
+   "action": "trainers.list",
+   "text": "plz list trainers w/ clients"
+  },
+  {
+   "action": "trainers.list",
+   "text": "r u havin mems? list trainers"
+  },
+  {
+   "action": "trainers.list",
+   "text": "trains with most clients pls"
+  },
+  {
+   "action": "trainers.list",
+   "text": "who has least clients rohan?"
+  },
+  {
+   "action": "trainers.list",
+   "text": "rohan r u free? list mems"
+  },
+  {
+   "action": "trainers.list",
+   "text": "neha plz show who has spare cap"
+  },
+  {
+   "action": "trainers.list",
+   "text": "sneha paid 1500 cash, list trainers"
+  },
+  {
+   "action": "trainers.list",
+   "text": "vikas yadav, show who has max mems"
+  },
+  {
+   "action": "trainers.list",
+   "text": "plz show which trainer has 2000 rs spare"
+  },
+  {
+   "action": "trainers.list",
+   "text": "mems w/o trainers? show who has clients"
+  },
+  {
+   "action": "trainers.list",
+   "text": "sameer, who has fewest clients?"
+  },
+  {
+   "action": "trainers.list",
+   "text": "thx, list trainers w/ capcity"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "plz show me how my trainers r doing"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "how r my trainers doing in this week"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "rohan kya kya kr rha hai"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "neha ka performance kya hai"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "rohit paid 1500 w/o card, pls update"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "kiran rao has 2000 rs from priya nair, show stats"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "sameer wala mem is not active, pls chk"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "plz rank trainers by client progress"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "rahul just paid 800 cash, record it"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "mem arjun not coming, pls tell if trainer is still active"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "thx for help, show trainer performance"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "viki did good, pls show report w/o delay"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "pls assign nisha to rohan"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "u hv to give sneha to vikram"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "rahul paid 1500 cash so give him to sameer"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "nisha needs trainer plz give to nehya"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "r u gonna assign vikas to rohan?"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "sneha w/o training plz send to vikram"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "rahul just paid 2000, assign to rohan"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "plz give vikas to neha"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "thx for assignin nisha to rohan"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "sneha r not trained, pls give to sameer"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "rahul paid 800, assign to vikram"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "plz assign rohan to nisha"
+  },
+  {
+   "action": "attendance.today",
+   "text": "plz show today's attendance"
+  },
+  {
+   "action": "attendance.today",
+   "text": "show me who came today"
+  },
+  {
+   "action": "attendance.today",
+   "text": "w/o mems who r in gym today"
+  },
+  {
+   "action": "attendance.today",
+   "text": "rahul paid 1500 cash today plz log it"
+  },
+  {
+   "action": "attendance.today",
+   "text": "pooja checked in yesterday, show today’s list plz"
+  },
+  {
+   "action": "attendance.today",
+   "text": "rohit was here, show who’s in today"
+  },
+  {
+   "action": "attendance.today",
+   "text": "show today’s mems who checked in"
+  },
+  {
+   "action": "attendance.today",
+   "text": "mem aman was here, show today’s list"
+  },
+  {
+   "action": "attendance.today",
+   "text": "neha did training today, who else in?"
+  },
+  {
+   "action": "attendance.today",
+   "text": "rohan saw kiran rao, show today’s attendance"
+  },
+  {
+   "action": "attendance.today",
+   "text": "pls show who came in today w/o typos"
+  },
+  {
+   "action": "attendance.today",
+   "text": "show today’s check-in list thx"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "plz check in Anjali"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "check in rahaan"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "u check in nisha gupta thx"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "rahul just paid 1500 cash w/o card"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "check in farhan plz"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "check in rohan w/o mem"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "anji is here today pls"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "check in nisha 2000 rs"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "plz check in rahul"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "check in vikram"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "thx for check in neha"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "check in mem anjali w/o money"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "attendance trend"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "plz show me attendance trend"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "u know deepak checked in today, show trend"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "rahul paid 1500 cash today, show attendance trend"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "mem simran missed 3 days, show trend"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "w/o 2000 rs, show attendance trend"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "thx, show me daily attendance over last 14 days"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "deepak in, simran out, show trend"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "rohan train mem, show attendance trend"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "pooja not in for 3 days, show me trend"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "sameer said 800 rs, show attendance trend"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "neha saw mems check in, show trend"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "rohan paid 2000, show me attendance trend"
+  },
+  {
+   "action": "messages.remind",
+   "text": "pls send reminder to priya nair thx"
+  },
+  {
+   "action": "messages.remind",
+   "text": "rahul paid 1500 cash plz send rem to him w/o delay"
+  },
+  {
+   "action": "messages.remind",
+   "text": "mem imran khan r due for renewal pls send msg"
+  },
+  {
+   "action": "messages.remind",
+   "text": "anjali forgot her renewal plz remind her"
+  },
+  {
+   "action": "messages.remind",
+   "text": "send rem to farhan for 2000 rs payment thx"
+  },
+  {
+   "action": "messages.remind",
+   "text": "rohan has 3 days left on membership pls remind him"
+  },
+  {
+   "action": "messages.remind",
+   "text": "neha forgot to renew plz send a msg to her"
+  },
+  {
+   "action": "messages.remind",
+   "text": "plz send reminder to priya nair & anjali for renewal"
+  },
+  {
+   "action": "messages.remind",
+   "text": "sameer missed his payment of 80 or 1000 rs pls rem"
+  },
+  {
+   "action": "messages.remind",
+   "text": "u know rohan r due for renewal pls send to him"
+  },
+  {
+   "action": "messages.remind",
+   "text": "send rem to imran khan 1500 rs w/o delay"
+  },
+  {
+   "action": "messages.remind",
+   "text": "plz remind farhan he has 2 days left thx"
+  },
+  {
+   "action": "followups.status",
+   "text": "plz check if my call campaigns r running"
+  },
+  {
+   "action": "followups.status",
+   "text": "r call campaigns on?"
+  },
+  {
+   "action": "followups.status",
+   "text": "w/o sms, r u runnng any ai calls?"
+  },
+  {
+   "action": "followups.status",
+   "text": "thx for help, is my whatsapp follow-up on?"
+  },
+  {
+   "action": "followups.status",
+   "text": "mem meera paid 800, record it pls"
+  },
+  {
+   "action": "followups.status",
+   "text": "deepak just did 2000, any ai msg for him?"
+  },
+  {
+   "action": "followups.status",
+   "text": "rohan training end, send a call to him plz"
+  },
+  {
+   "action": "followups.status",
+   "text": "is there any ai msg for simran?"
+  },
+  {
+   "action": "followups.status",
+   "text": "call for vikas yadav r running?"
+  },
+  {
+   "action": "followups.status",
+   "text": "sms to mems when they pay?"
+  },
+  {
+   "action": "followups.status",
+   "text": "pls check if any ai calls for neha or sameer"
+  },
+  {
+   "action": "followups.status",
+   "text": "r u pausing any campaigns?"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "plz pause renewal calls r u abhi koi call k rha h"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "pause campaign for renewal calls thx"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "w/o mem kiran rao, pause renewal calls"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "pause the mem update calls plz"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "rahul just paid 1500 cash, pause that call campaign"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "u know that call to arjun about membership? pause it"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "mem priya nair said she wants no calls, pause renewal campaign"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "rohan said the calls r annoying, pause them"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "pause calls for imran khan thx"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "plz stop the 800 rs payment reminder calls"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "pause renewal messages for neha's group"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "kiran rao said no more calls, pause it now"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "rahul ni aaya 15 days se pls check"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "sneha w/o visit 15 days, plz show"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "mem raha nai aaya, 1500 rs w/o, thx"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "plz show me members who r not come in 15 days"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "vikas yadav ni aaya, 2000 rs w/o, pls"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "meera last visit 15 days back, what now"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "rohan, who has not visited in 15 days?"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "neha, check who stopped coming after 15 days"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "sameer, which mems stopped coming?"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "pls list members who not come in 15 days"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "rahul paid 1500 cash but not come since 15 days"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "sneha not in gym for 15 days, plz find"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "mems who stopped visit for 15 days, pls show me"
+  },
+  {
+   "action": "insights.retention",
+   "text": "plz show me churn rate"
+  },
+  {
+   "action": "insights.retention",
+   "text": "w/o mem pooja, she left last month"
+  },
+  {
+   "action": "insights.retention",
+   "text": "rahul paid 1500 cash today, add it"
+  },
+  {
+   "action": "insights.retention",
+   "text": "mem rohit left, pls update"
+  },
+  {
+   "action": "insights.retention",
+   "text": "kiran rao left, what’s the churn?"
+  },
+  {
+   "action": "insights.retention",
+   "text": "neha trained arjun last week, pls record"
+  },
+  {
+   "action": "insights.retention",
+   "text": "sameer didn’t come for 30 days, mark as churn"
+  },
+  {
+   "action": "insights.retention",
+   "text": "thx for showing me retention, last 90 days"
+  },
+  {
+   "action": "insights.retention",
+   "text": "plz tell me how many mems left in last 6 months"
+  },
+  {
+   "action": "insights.retention",
+   "text": "pooja paid 800, but didn’t renew, mark churn"
+  },
+  {
+   "action": "insights.retention",
+   "text": "rohan said he’s quitting, pls flag"
+  },
+  {
+   "action": "insights.retention",
+   "text": "kiran rao joined 1500, but left, what’s the rate?"
+  },
+  {
+   "action": "insights.retention",
+   "text": "mem arjun not coming, pls update churn"
+  },
+  {
+   "action": "insights.today",
+   "text": "pls do today's worklist"
+  },
+  {
+   "action": "insights.today",
+   "text": "u help me with today's task thx"
+  },
+  {
+   "action": "insights.today",
+   "text": "rahul just paid 1500 cash w/o card"
+  },
+  {
+   "action": "insights.today",
+   "text": "mem farhan paid 2000 rs today, need to record"
+  },
+  {
+   "action": "insights.today",
+   "text": "w/o mem nisha gupta, her renewal is due"
+  },
+  {
+   "action": "insights.today",
+   "text": "plz chk who has birthday today"
+  },
+  {
+   "action": "insights.today",
+   "text": "sameer said he’ll train nisha, need to confirm"
+  },
+  {
+   "action": "insights.today",
+   "text": "rohan has to call farhan, plz add that"
+  },
+  {
+   "action": "insights.today",
+   "text": "amt 80 in cash from sneha, not recorded yet"
+  },
+  {
+   "action": "insights.today",
+   "text": "thx for help, what’s today’s list"
+  },
+  {
+   "action": "insights.today",
+   "text": "neha needs to call 2 people, plz add"
+  },
+  {
+   "action": "insights.today",
+   "text": "rahul paid 1500, pls update in system"
+  },
+  {
+   "action": "insights.summary",
+   "text": "how is gym doing"
+  },
+  {
+   "action": "insights.summary",
+   "text": "rahul paid 1500 cash plz update"
+  },
+  {
+   "action": "insights.summary",
+   "text": "u know simran just done her 3rd visit, hows gym doing?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "plz check mems ending soon thx"
+  },
+  {
+   "action": "insights.summary",
+   "text": "pooja said she’ll pay 2000 w/o card, how is gym doing?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "rohit visited twice last week, what’s gym status?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "amit says he’s leaving, how is gym doing?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "rohan needs 800 for training, hows gym?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "mems ending soon, pls check"
+  },
+  {
+   "action": "insights.summary",
+   "text": "neha says she’ll stop, how is gym doing?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "pls show me how gym is doing, w/o full report"
+  },
+  {
+   "action": "insights.summary",
+   "text": "sameer wants 1000, hows gym?"
+  },
+  {
+   "action": "plans.list",
+   "text": "pls tell me wat plans we have"
+  },
+  {
+   "action": "plans.list",
+   "text": "w/o mem plans r u shw me"
+  },
+  {
+   "action": "plans.list",
+   "text": "mem plans kya hain"
+  },
+  {
+   "action": "plans.list",
+   "text": "rahul paid 1500 cash plz show"
+  },
+  {
+   "action": "plans.list",
+   "text": "imran khan wants mem for 2000 rs"
+  },
+  {
+   "action": "plans.list",
+   "text": "anjali said she wants plan for 800 rs"
+  },
+  {
+   "action": "plans.list",
+   "text": "farhan wants to join, show plans"
+  },
+  {
+   "action": "plans.list",
+   "text": "nisha gupta, show me mem options"
+  },
+  {
+   "action": "plans.list",
+   "text": "rohan needs a plan for 1500"
+  },
+  {
+   "action": "plans.list",
+   "text": "neha said plz show mem plans"
+  },
+  {
+   "action": "plans.list",
+   "text": "sameer wants plan, 2000 rs w/o"
+  },
+  {
+   "action": "plans.list",
+   "text": "thx for mem plans, show me 2000 rs one"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "plz change quarterly plan to 4500"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "r u abhi changing plan price? change it to 3000"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "meera paid 1500 cash, change plan price to 2000"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "deepak said new price is 2500, change quarterly to 250 in rupees"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "simran wants plan at 800, update price to 800"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "plz update plan cost to 1500 w/o changing old mems"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "rohan said quarterly should be 3500, update it"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "neha wants quarterly at 2000, change price to 2000"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "sameer told me new price is 2200, make it 2200"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "amt 2000 for quarterly, pls update"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "plz change price for mems, deepak said 1500"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "rohan said new price is 3000, change it to 3000"
+  },
+  {
+   "action": "settings.read",
+   "text": "pls show me activation policy"
+  },
+  {
+   "action": "settings.read",
+   "text": "w/o mem activation rules"
+  },
+  {
+   "action": "settings.read",
+   "text": "r u showin me how mems start?"
+  },
+  {
+   "action": "settings.read",
+   "text": "mem start when?"
+  },
+  {
+   "action": "settings.read",
+   "text": "rahul paid 1500 cash plz add it"
+  },
+  {
+   "action": "settings.read",
+   "text": "priya nair joined, activate mem"
+  },
+  {
+   "action": "settings.read",
+   "text": "arjun paid 2000, make it active"
+  },
+  {
+   "action": "settings.read",
+   "text": "neha trainin started, mem active now"
+  },
+  {
+   "action": "settings.read",
+   "text": "imran khan new mem, 800 rs, activate"
+  },
+  {
+   "action": "settings.read",
+   "text": "anjali new, set activation"
+  },
+  {
+   "action": "settings.read",
+   "text": "rohan new, w/o mem, make it go live"
+  },
+  {
+   "action": "settings.read",
+   "text": "thx for help, mem on, done"
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "pls make mems active only when full paid"
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "rahul paid 1500 cash, w/o activation till full pay"
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "sneha said mems should activate only after full payment"
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "u know mems r not active till full pay, plz set that"
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "meera paid 2000, but mem not active yet, pls fix"
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "deepak told rohan, mems activate only after full pay"
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "plz set so mems activate only when full amt paid"
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "w/o full pay, mems shudnt be active, pls do"
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "neha said for vikas, mems only active after full pay"
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "rohan said mems shud activate after full 800 paid"
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "pls make it so mems r active only after full payment"
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "thx for fixing, mems now active only after full rs 1500 paid"
+  },
+  {
+   "action": "staff.list",
+   "text": "pls tell me who r the managers"
+  },
+  {
+   "action": "staff.list",
+   "text": "w/o managers? mem r u?"
+  },
+  {
+   "action": "staff.list",
+   "text": "mem rohit, plz add rohan to portal"
+  },
+  {
+   "action": "staff.list",
+   "text": "who is in charge of front desk?"
+  },
+  {
+   "action": "staff.list",
+   "text": "r u the one who handles staff?"
+  },
+  {
+   "action": "staff.list",
+   "text": "thx, pls show me who’s in portal"
+  },
+  {
+   "action": "staff.list",
+   "text": "rahul just paid 1500 cash, who should i add?"
+  },
+  {
+   "action": "staff.list",
+   "text": "kiran rao is front desk, add to portal"
+  },
+  {
+   "action": "staff.list",
+   "text": "priya nair is there, pls check if she has access"
+  },
+  {
+   "action": "staff.list",
+   "text": "rohan is trainer, who is manager?"
+  },
+  {
+   "action": "staff.list",
+   "text": "800 rs w/o, who’s in charge?"
+  },
+  {
+   "action": "staff.list",
+   "text": "plz tell me if my staff has portal access"
+  },
+  {
+   "action": "leads.due",
+   "text": "pls call nisha gauta on 9876543210"
+  },
+  {
+   "action": "leads.due",
+   "text": "rahul paid 1500 cash, w/o receipt, plz check"
+  },
+  {
+   "action": "leads.due",
+   "text": "thx for notign, which leads r due today?"
+  },
+  {
+   "action": "leads.due",
+   "text": "mem rohan said he wants to join, plz follow up"
+  },
+  {
+   "action": "leads.due",
+   "text": "sneha book a slot for mon, plz"
+  },
+  {
+   "action": "leads.due",
+   "text": "vicky paid 800, no receipt, call him"
+  },
+  {
+   "action": "leads.due",
+   "text": "which leads need call today?"
+  },
+  {
+   "action": "leads.due",
+   "text": "rohan said he wants to try free trial, u know what to do"
+  },
+  {
+   "action": "leads.due",
+   "text": "w/o mem, 2000 rs paid, no slip, need to confirm"
+  },
+  {
+   "action": "leads.due",
+   "text": "pls check if any leads r overdue"
+  },
+  {
+   "action": "leads.due",
+   "text": "nisha wants to join, call her now"
+  },
+  {
+   "action": "leads.due",
+   "text": "vika said he wants to cancel, plz check with him"
+  },
+  {
+   "action": "leads.add",
+   "text": "plz add enq for Aman 9876543210 wants boot camp"
+  },
+  {
+   "action": "leads.add",
+   "text": "rahul paid 2000 rs w/o card plz log it"
+  },
+  {
+   "action": "leads.add",
+   "text": "new mem Pooja 9998887776 interested in swimming"
+  },
+  {
+   "action": "leads.add",
+   "text": "enq from Rohan 9876543210 wants personal training"
+  },
+  {
+   "action": "leads.add",
+   "text": "me want to add enq for Kiran Rao 98765 5000 rs for fitness"
+  },
+  {
+   "action": "leads.add",
+   "text": "plz save enq for Sameer 9876543210 wants 1500 rs for classes"
+  },
+  {
+   "action": "leads.add",
+   "text": "w/o name but 800 rs paid by Pooja 9876543210 plz add"
+  },
+  {
+   "action": "leads.add",
+   "text": "mem Rohit 9999998888 called, wants yoga session"
+  },
+  {
+   "action": "leads.add",
+   "text": "enq from 9876543210 wants to join gym, plz save"
+  },
+  {
+   "action": "leads.add",
+   "text": "new call from Vikram 9876543210 wants 2000 rs for membership"
+  },
+  {
+   "action": "leads.add",
+   "text": "me enq: Aman 9876543210 wants boot camp thx"
+  },
+  {
+   "action": "leads.add",
+   "text": "enq: 9876543210 wants to pay 1500 rs for trial class"
+  },
+  {
+   "action": "nav.open",
+   "text": "pls open payments"
+  },
+  {
+   "action": "nav.open",
+   "text": "u open dashboard"
+  },
+  {
+   "action": "nav.open",
+   "text": "open mem page"
+  },
+  {
+   "action": "nav.open",
+   "text": "rahul paid 1500 rs w/o card thx"
+  },
+  {
+   "action": "nav.open",
+   "text": "open amts page plz"
+  },
+  {
+   "action": "nav.open",
+   "text": "open rahaan's mem page"
+  },
+  {
+   "action": "nav.open",
+   "text": "w/o u open manager portal"
+  },
+  {
+   "action": "nav.open",
+   "text": "open nisha gupta's page"
+  },
+  {
+   "action": "nav.open",
+   "text": "plz open payments tab"
+  },
+  {
+   "action": "nav.open",
+   "text": "rahul just paid 2000 cash open it"
+  },
+  {
+   "action": "nav.open",
+   "text": "open rohan's training page"
+  },
+  {
+   "action": "nav.open",
+   "text": "open mem list w/o delay"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "pls help me with deepak's dues"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "u know rohan, he charged 1500 for that class, log it"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "w/o mem, add 2000 rs to simran's balance"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "rahul paid 1500 cash, record it"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "thx, pls update pooja's workout log"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "i need to add 800 rs to aman's account"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "rohan did a session, mark it in system"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "mem simran paid 2000, w/o any receipt"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "plz add 1500 to deepak's amt"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "neha gave a class, log it"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "plz add 80 or so to sameer's balance"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "rohan worked with pooja, record it"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "pls show mems who r not coming"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "rahul paid 1500 cash plz record"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "anjali not in 3 weeks thx"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "mems w/o visits in 2 months"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "priya nair not in gym for 4 weeks"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "farhan stopped coming since july"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "which mems r leaving?"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "neha should check imran’s dues"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "rohan u see who r at risk"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "2000 rs due for priya nair"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "sameer help find mems with low visits"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "mems with no renewals coming up"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "who has dues and not visited in 30 days"
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "plz tell me why members r dropping off"
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "u know vikas stopped coming, why?"
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "meera not here today, what happened?"
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "rahul paid 1500 cash, why no entry?"
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "w/o mem update, thx"
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "new member simran joined, why not in record?"
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "rohan said deepak left, is that true?"
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "why did attendance go down on wednesday?"
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "mem ended for vikram, how to know?"
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "pls check why thx attendance fell"
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "neha said simran left, is that right?"
+  },
+  {
+   "action": "insights.declining",
+   "text": "plz find mems w/o visits for last 2 wks"
+  },
+  {
+   "action": "insights.declining",
+   "text": "rahul just paid 1500 cash"
+  },
+  {
+   "action": "insights.declining",
+   "text": "u know who r going less?"
+  },
+  {
+   "action": "insights.declining",
+   "text": "kiran rao stop comin?"
+  },
+  {
+   "action": "insights.declining",
+   "text": "priya nair r not coming much"
+  },
+  {
+   "action": "insights.declining",
+   "text": "mems w/o 2 wks visits?"
+  },
+  {
+   "action": "insights.declining",
+   "text": "arjun not in gym much thx"
+  },
+  {
+   "action": "insights.declining",
+   "text": "w/o attendance drop in last 2 wks"
+  },
+  {
+   "action": "insights.declining",
+   "text": "rohan help me find mems with low visits"
+  },
+  {
+   "action": "insights.declining",
+   "text": "neha check who has less visits"
+  },
+  {
+   "action": "insights.declining",
+   "text": "imran khan plz find mems with half visits"
+  },
+  {
+   "action": "insights.declining",
+   "text": "pls list mems with less than half visits"
+  },
+  {
+   "action": "insights.declining",
+   "text": "800 rs paid by mem w/o visits last week"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "plz show who has most clients fallin in visits"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "ravi, which trainer has clients w/o visiting for 14 days"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "meera, find trainer with max clients drop in visits"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "neha, clients r going down, which u?"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "plz check rohan's clients, thx"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "rahul paid 1500 cash, record it"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "sneha, show clients who haven't come in 14 days"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "vishal, which trainer has clients with less visits?"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "sameer, who has clients dropin visits?"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "vicky, rohan, which clients r decreasing?"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "plz tell me who has most clients with low visits"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "vika, show me trainers with clients fallin in visits"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "pls show me top earning plan"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "r u tell me which plan brings max money"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "kiran paid 800 cash today"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "pooja joined plan 2000 rs w/o card"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "rohit just paid 1500 cash thx"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "rahul paid 2000 rs for plan b"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "mem w/o card paid 80 in jan"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "which plan has most revenue"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "arjun paid 1500 rs today"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "rohan taught pooja new moves"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "neha done training for kiran"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "sameer helped rohit with plan"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "thx for showing me plan revenue"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "plz show me which plan has most money with members count"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "pls show me rev from renewals"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "r u sure abt renewal rev?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "mem farhan paid 1500 cash, w/o card, thx"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "rahul just paid 2000, was renewing, r u got that?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "nisha gupta renew 800, show me that rev"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "rohan said nisha paid 150 in renewal, confirm"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "how much rev from renewals last week?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "sneha’s renewal, 2000 rs, record it"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "plz show rev from renewals, not new mems"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "u got 1500 from rahul, is that renewal?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "sameer said 800 from farhan, is it renewal?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "rev from renewals, mems only, not upgrades"
+  },
+  {
+   "action": "insights.collection",
+   "text": "plz chk if mems r paying full dues"
+  },
+  {
+   "action": "insights.collection",
+   "text": "rahul paid 1500 cash plz log it"
+  },
+  {
+   "action": "insights.collection",
+   "text": "simran not paying, w/o last 3 months dues"
+  },
+  {
+   "action": "insights.collection",
+   "text": "am i missin mems? rohit still owes 2000"
+  },
+  {
+   "action": "insights.collection",
+   "text": "rohan said pooja forgot to pay, plz chk"
+  },
+  {
+   "action": "insights.collection",
+   "text": "neha told me vikram not paying, 80 in arrears"
+  },
+  {
+   "action": "insights.collection",
+   "text": "pls see if any dues r over 30 days"
+  },
+  {
+   "action": "insights.collection",
+   "text": "thx for help, mems r not paying full"
+  },
+  {
+   "action": "insights.collection",
+   "text": "w/o 1500 from aman, plz update"
+  },
+  {
+   "action": "insights.collection",
+   "text": "mems r not paying, rohan has 2000 due"
+  },
+  {
+   "action": "insights.collection",
+   "text": "pooja says she paid but not in rec, pls verify"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "pls show me expiry trend"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "r u sure mems end in next 4 wks?"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "rahul paid 1500 cash thx"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "imran khan mems expiring soon"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "anjali w/o 2000 rs in 3 wks"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "farhan said nisha gauta has 800 dues"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "mem expiry next 4 wks plz"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "rohan told me 150 in 2 wks"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "neha said farhan owes 800"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "sameer need mem list endin next 4 wks"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "w/o 2000 rs by farhan in next 4 wks"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "plz chk mems expiring in next 4 wks"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "mems expiring in 4 wks r u kno?"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "how r enq convertin"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "pls chk how enq turn to mem"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "u know mems from enq? thx"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "rahul paid 1500 cash plz log it"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "meera joined enq? w/o namin"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "enq to mem? plz show data"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "deepak said 2000 rs w/o confirm"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "rohan trainin gat 150 when enq?"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "simran got enq but no join yet"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "neha said enq not movin plz chk"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "am i missin mems fr enq?"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "enq to join? or stuck? thx"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "rahul just paid 1500 cash"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "plz show me the busiest days w/o names"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "u know that guy arjun, he came every day at 5 pm, what time is that?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "mem priya nair came 3x in a week, when was that?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "w/o the hours, just days, thx"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "what time most mems enter?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "rohan said arjun came 3x in one week, when?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "imran khan came at 7, is that the busiest hour?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "show me which days have most entries, pls"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "anjalii came at 6, is that peak time?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "busiest hours in the last 4 weeks, thx"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "plz check when mems come most, like priya nair or rohan's shift"
+  },
+  {
+   "action": "insights.attention",
+   "text": "pls check who r slipping on plans"
+  },
+  {
+   "action": "insights.attention",
+   "text": "which clients need coaching now"
+  },
+  {
+   "action": "insights.attention",
+   "text": "rahul paid 1500 cash w/o app"
+  },
+  {
+   "action": "insights.attention",
+   "text": "meera not doing her workouts thx"
+  },
+  {
+   "action": "insights.attention",
+   "text": "sneha forgot her routine plz fix"
+  },
+  {
+   "action": "insights.attention",
+   "text": "deepak miss 3 sessions r u abhi?"
+  },
+  {
+   "action": "insights.attention",
+   "text": "rohan not replying to mems"
+  },
+  {
+   "action": "insights.attention",
+   "text": "vika is not doing plan pls help"
+  },
+  {
+   "action": "insights.attention",
+   "text": "neha needs to talk to mems"
+  },
+  {
+   "action": "insights.attention",
+   "text": "800 rs paid by vikas w/o note"
+  },
+  {
+   "action": "insights.attention",
+   "text": "sneha skip 2 days u know?"
+  },
+  {
+   "action": "insights.attention",
+   "text": "rohan missed 3 sessions plz act"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "show staff att today"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "plz show me staff in today"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "rohan kya hai?"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "neha wala att btao"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "rohit kya kia?"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "plz check att of all trainers"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "kiran rao missing?"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "show who is in, late, absent today"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "sameer wala not checked yet"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "priya nair no att?"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "plz update att for today"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "viki not in today?"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "att of rohan & neha pls"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "any att corrections waitin"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "plz check att corrs for rahul nisha"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "rohan said nisha chked in 10 min too early plz fix"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "att corrs for sneha w/o 2000 rs thx"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "u know that 1500 rs paid by vikas but att shows 800 plz update"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "sneha checkin time wrong pls fix it rohan"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "any mem att fix reqs?"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "rohan sent mem att fix for rahul plz look"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "vika said sneha checkd out late, 2k rs paid, pls corr"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "att correction waitin for vikas mem?"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "pls check if any att corr for vikram & neha"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "thx for fixin att time for nisha, 1500 rs w/o"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "att fix for rahul, 2000 rs, plz do it rohan"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "plz approve rohan's attndance fix"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "approve vikram's attndance corr"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "rahul paid 1500 cash w/o card thx"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "u know rohan missed class so approve it"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "mem aman said he was late so pls fix it"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "sameer corrected his time pls approve"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "pooja says she was in gym till 7 so approve"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "neha rly late so corr and approve"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "rohit was in gym but system showd wrong so fix and approve"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "800 rs paid by kiran rao plz approve"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "w/o saying anything rohan came so approve"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "thx for fixing nehahs attndance pls go ahead"
+  },
+  {
+   "action": "leads.list",
+   "text": "show me open enq's"
+  },
+  {
+   "action": "leads.list",
+   "text": "plz show all enq's w/o closing"
+  },
+  {
+   "action": "leads.list",
+   "text": "rahul just paid 1500 cash, show enq"
+  },
+  {
+   "action": "leads.list",
+   "text": "anjali said she wants to join, show enq"
+  },
+  {
+   "action": "leads.list",
+   "text": "mem rohan wants trial, show open enq"
+  },
+  {
+   "action": "leads.list",
+   "text": "enq for nisha gupta, show it"
+  },
+  {
+   "action": "leads.list",
+   "text": "show enq for farhan, thx"
+  },
+  {
+   "action": "leads.list",
+   "text": "u know that enq from rahul, show it"
+  },
+  {
+   "action": "leads.list",
+   "text": "plz show on trial enq's"
+  },
+  {
+   "action": "leads.list",
+   "text": "enq w/o reply, show me"
+  },
+  {
+   "action": "leads.list",
+   "text": "sameer said he can train, show enq"
+  },
+  {
+   "action": "leads.list",
+   "text": "rohan wants to join, show open enq's"
+  },
+  {
+   "action": "leads.update",
+   "text": "pls mark Deepak's enq as contacted"
+  },
+  {
+   "action": "leads.update",
+   "text": "rahul paid 1500 cash so mark it as contacted"
+  },
+  {
+   "action": "leads.update",
+   "text": "u know that simran's enq, w/o any reply, mark as lost thx"
+  },
+  {
+   "action": "leads.update",
+   "text": "mem rohan's enq, no reply, mark as lost plz"
+  },
+  {
+   "action": "leads.update",
+   "text": "pooja enq, i spoke to her, mark as contacted"
+  },
+  {
+   "action": "leads.update",
+   "text": "enq of aman, i called, mark as contacted"
+  },
+  {
+   "action": "leads.update",
+   "text": "neha's enq, i spoke, now mark as contacted"
+  },
+  {
+   "action": "leads.update",
+   "text": "2000 rs paid by sameer, mark as contacted"
+  },
+  {
+   "action": "leads.update",
+   "text": "enq with deepak, i called, mark it as contacted"
+  },
+  {
+   "action": "leads.update",
+   "text": "plz mark rohan's enq as lost, no response"
+  },
+  {
+   "action": "leads.update",
+   "text": "enq of pooja, i spoke, mark as contacted, thx"
+  },
+  {
+   "action": "leads.update",
+   "text": "raja enq, no reply, mark as lost, rs 800 paid, w/o follow-up"
+  },
+  {
+   "action": "plans.create",
+   "text": "plz create a 6 mon plan named Half Year for 7000"
+  },
+  {
+   "action": "plans.create",
+   "text": "make a plan for 3 months called Tri Month at 2000"
+  },
+  {
+   "action": "plans.create",
+   "text": "create a 12 mon plan called Yearly for 8000"
+  },
+  {
+   "action": "plans.create",
+   "text": "new plan: 3 month, 2000 rs, called Short Term"
+  },
+  {
+   "action": "plans.create",
+   "text": "add mem plan: 6 mon, 7000, named Half Year"
+  },
+  {
+   "action": "plans.create",
+   "text": "plz add plan: 3 mon, 1500, called Mini Plan"
+  },
+  {
+   "action": "plans.create",
+   "text": "create a 90 day plan called Quick Start for 2000"
+  },
+  {
+   "action": "plans.create",
+   "text": "add 3 month plan for 1500 rs, name it Fast Start"
+  },
+  {
+   "action": "plans.create",
+   "text": "plan: 6 months, 7000, call it Half Year"
+  },
+  {
+   "action": "plans.create",
+   "text": "create mem plan for 3 months at 1500"
+  },
+  {
+   "action": "plans.create",
+   "text": "add 6 mon plan, 7000, name it Half Year"
+  },
+  {
+   "action": "plans.create",
+   "text": "banao ek plan 3 mon 2000 rs, naam \"Quick Start\""
+  },
+  {
+   "action": "plans.create",
+   "text": "add 6 mon plan 7000 rs, naam Half Year"
+  },
+  {
+   "action": "plans.create",
+   "text": "plz make a 3 mon plan for 1500 rs, call it Mini"
+  },
+  {
+   "action": "plans.create",
+   "text": "create 3 mon plan 2000 rs, name it Fast Start"
+  },
+  {
+   "action": "plans.create",
+   "text": "plz add plan for 6 mon, 7000 rs, name Half Year"
+  },
+  {
+   "action": "plans.create",
+   "text": "add 3 month plan 1500 rs, named Mini Plan"
+  },
+  {
+   "action": "plans.create",
+   "text": "banao 3 mon plan 2000 rs, naam Fast Start"
+  },
+  {
+   "action": "plans.create",
+   "text": "plz add a 6 mon plan 7000 rs, call it Half Year"
+  },
+  {
+   "action": "plans.create",
+   "text": "make a 3 month plan 1500 rs, name it Mini"
+  },
+  {
+   "action": "plans.create",
+   "text": "add 3 mon plan 2000 rs, named Quick Start"
+  },
+  {
+   "action": "plans.archive",
+   "text": "plz archive quarterly plan"
+  },
+  {
+   "action": "plans.archive",
+   "text": "u know that vikas yadav paid 1500 rs for quarterly plan, w/o changing it"
+  },
+  {
+   "action": "plans.archive",
+   "text": "archive mem plan for meera – she’s on it now"
+  },
+  {
+   "action": "plans.archive",
+   "text": "rahul just paid 2000 cash for quarterly, plz make it stop selling"
+  },
+  {
+   "action": "plans.archive",
+   "text": "archive the 800 rs monthly plan – mems keep it tho"
+  },
+  {
+   "action": "plans.archive",
+   "text": "thx for help, rohan said we should stop selling the quarterly"
+  },
+  {
+   "action": "plans.archive",
+   "text": "plz remove quarterly plan from sale, simran is still on it"
+  },
+  {
+   "action": "plans.archive",
+   "text": "mem plan w/o price, rohan said it’s too much, plz stop"
+  },
+  {
+   "action": "plans.archive",
+   "text": "archive quarterly plan, deepak said it’s not working"
+  },
+  {
+   "action": "plans.archive",
+   "text": "pls stop selling the quarterly plan, meera’s still using it"
+  },
+  {
+   "action": "plans.archive",
+   "text": "w/o changing anything, just hide the quarterly plan – neha said it’s messy"
+  },
+  {
+   "action": "plans.archive",
+   "text": "archive quarterly plan, vikram said we have to stop it, vikas yadav paid 150 in advance"
+  },
+  {
+   "action": "members.update",
+   "text": "plz change kirans phone to 9876543210"
+  },
+  {
+   "action": "members.update",
+   "text": "u know arjun paid 2000 rs w/o card, update his details"
+  },
+  {
+   "action": "members.update",
+   "text": "kiran rao's num changed to 9998887776, pls do that"
+  },
+  {
+   "action": "members.update",
+   "text": "priya nair's email is wrong, make it priya.nair@gmail.com"
+  },
+  {
+   "action": "members.update",
+   "text": "rahul just paid 1500 cash, update his name to rahul sharma"
+  },
+  {
+   "action": "members.update",
+   "text": "change imran khan's phone to 9876543210, thx"
+  },
+  {
+   "action": "members.update",
+   "text": "neha said arjun's details r wrong, fix it"
+  },
+  {
+   "action": "members.update",
+   "text": "plz update rohan's email to rohan@fitgym.in"
+  },
+  {
+   "action": "members.update",
+   "text": "sameer told me kirans phone is 9876543210, change it"
+  },
+  {
+   "action": "members.update",
+   "text": "w/o typing, just update priya nair's name to priya nair kumari"
+  },
+  {
+   "action": "members.update",
+   "text": "kiran rao needs new num, 9876543210, pls fix"
+  },
+  {
+   "action": "members.update",
+   "text": "arjun's email is mistyped, update to arjun@fitindia.com"
+  },
+  {
+   "action": "members.invite",
+   "text": "plz resend app link to rahul"
+  },
+  {
+   "action": "members.invite",
+   "text": "resend sneha’s app invite w/o sayin"
+  },
+  {
+   "action": "members.invite",
+   "text": "rahul paid 1500 cash plz send app link"
+  },
+  {
+   "action": "members.invite",
+   "text": "sneha just joined plz send her app invite"
+  },
+  {
+   "action": "members.invite",
+   "text": "meera wants app plz send link to her"
+  },
+  {
+   "action": "members.invite",
+   "text": "rohan said he forgot password pls send app invite"
+  },
+  {
+   "action": "members.invite",
+   "text": "vicky paid 2000 plz send app invite to vikas yadav"
+  },
+  {
+   "action": "members.invite",
+   "text": "neha said she didn’t get app invite pls send"
+  },
+  {
+   "action": "members.invite",
+   "text": "plz send app link to meera – she didn’t get it"
+  },
+  {
+   "action": "members.invite",
+   "text": "vicky said he didns’t get app invite plz resend"
+  },
+  {
+   "action": "members.invite",
+   "text": "send app invite to sneha – she said she didn’t see it"
+  },
+  {
+   "action": "members.invite",
+   "text": "plz send app invite to rohan – he just joined"
+  },
+  {
+   "action": "members.search",
+   "text": "plz find pooja w/o phone"
+  },
+  {
+   "action": "members.search",
+   "text": "r u got kiran rao? i need his num"
+  },
+  {
+   "action": "members.search",
+   "text": "rohit paid 1500 rs cash, find him"
+  },
+  {
+   "action": "members.search",
+   "text": "who has 98765? pls"
+  },
+  {
+   "action": "members.search",
+   "text": "pooja bhai, find her num quick"
+  },
+  {
+   "action": "members.search",
+   "text": "r u got arjun? he paid 2000"
+  },
+  {
+   "action": "members.search",
+   "text": "thx, find rohan with email"
+  },
+  {
+   "action": "members.search",
+   "text": "kiran rao paid 800, find him"
+  },
+  {
+   "action": "members.search",
+   "text": "w/o 98765, find rohit"
+  },
+  {
+   "action": "members.search",
+   "text": "find mem with 987 or pooja"
+  },
+  {
+   "action": "members.search",
+   "text": "neha has 2000, find her"
+  },
+  {
+   "action": "members.search",
+   "text": "sameer, pls find u if u have mem with 98765"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "show rohan's clients"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "pls show neha's members"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "u know who paid 1500 to vikram?"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "rahul just paid 2000 w/o card, show him"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "mems under sameer plz"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "show clients of rohan with status"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "neha's list thx"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "farhan's clients, show me"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "rahul paid 800 to sneha, show that"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "plz show mems of vikram with amt"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "show nisha gupta's assigned ones"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "rohan's mems, show w/o details"
+  },
+  {
+   "action": "messages.unread",
+   "text": "pls check unread mem msgs"
+  },
+  {
+   "action": "messages.unread",
+   "text": "u have any new msgs from members?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "any unread from simran or rohit?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "mems w/o replies?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "thx rohan, any new chats?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "rahul paid 1500 cash, any unread?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "any new msgs from pooja?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "w/o mems, any unread?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "neha, any new mem chats?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "2000 rs paid, any unread msgs?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "rohit just sent msg, any unread?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "any unread from aman?"
+  },
+  {
+   "action": "alerts.list",
+   "text": "plz open alerts"
+  },
+  {
+   "action": "alerts.list",
+   "text": "any alerts for me"
+  },
+  {
+   "action": "alerts.list",
+   "text": "alerts show me pls"
+  },
+  {
+   "action": "alerts.list",
+   "text": "rahul paid 1500 cash w/o receipt"
+  },
+  {
+   "action": "alerts.list",
+   "text": "mem imran khan missed workout thx"
+  },
+  {
+   "action": "alerts.list",
+   "text": "any alerts for nisha gauta"
+  },
+  {
+   "action": "alerts.list",
+   "text": "rohan missed coaching alert w/o update"
+  },
+  {
+   "action": "alerts.list",
+   "text": "low adherence in farhan’s plan pls"
+  },
+  {
+   "action": "alerts.list",
+   "text": "pls check alerts for anjali"
+  },
+  {
+   "action": "alerts.list",
+   "text": "sameer forgot to coach today"
+  },
+  {
+   "action": "alerts.list",
+   "text": "800 rs paid by nisha gauta no receipt"
+  },
+  {
+   "action": "lists.filter",
+   "text": "pls remove meera if she paid 1500 already"
+  },
+  {
+   "action": "lists.filter",
+   "text": "exclude deepak if ron has already taken his plan"
+  },
+  {
+   "action": "lists.filter",
+   "text": "w/o simran if she has no trainer and amt is 800"
+  },
+  {
+   "action": "lists.filter",
+   "text": "thx to remove those who r frozen and not visiting"
+  },
+  {
+   "action": "lists.filter",
+   "text": "exclude all who have paid 2000 cash already"
+  },
+  {
+   "action": "lists.filter",
+   "text": "remove aman if he is on expired plan"
+  },
+  {
+   "action": "lists.filter",
+   "text": "keep only those who are new and not paying yet"
+  },
+  {
+   "action": "lists.filter",
+   "text": "remove rohan if mem has no plan and is over"
+  },
+  {
+   "action": "lists.filter",
+   "text": "exclude neha if she has no member and is ending soon"
+  },
+  {
+   "action": "lists.filter",
+   "text": "pls filter out those who r on plan but not visiting"
+  },
+  {
+   "action": "lists.filter",
+   "text": "remove vikram if mem is not paying and w/o trainer"
+  },
+  {
+   "action": "lists.filter",
+   "text": "exclude sameer if he has paid 800 and is not active"
+  },
+  {
+   "action": "lists.show",
+   "text": "plz show that list again"
+  },
+  {
+   "action": "lists.show",
+   "text": "show me the list thx"
+  },
+  {
+   "action": "lists.show",
+   "text": "w/o mem arjun, show list"
+  },
+  {
+   "action": "lists.show",
+   "text": "show last list pls"
+  },
+  {
+   "action": "lists.show",
+   "text": "rahul paid 1500 cash, show list"
+  },
+  {
+   "action": "lists.show",
+   "text": "mem priya nair done, show list"
+  },
+  {
+   "action": "lists.show",
+   "text": "show list of members w/o payment"
+  },
+  {
+   "action": "lists.show",
+   "text": "rohan trained imran, show list"
+  },
+  {
+   "action": "lists.show",
+   "text": "show list again u know what i mean"
+  },
+  {
+   "action": "lists.show",
+   "text": "anjali paid 800, show list"
+  },
+  {
+   "action": "lists.show",
+   "text": "thx show list of all mems"
+  },
+  {
+   "action": "lists.show",
+   "text": "show list for rohan’s session"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "pls give me morning report"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "rahul just paid 1500 cash and meera joined today"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "w/o mems expiring this week, thx"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "u know who r the ones leaving this week?"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "give me full brief today, plz"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "mems ending soon? list them"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "sneha checked in, rohan not here, 800 rs paid"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "deepak paid 2000, need to confirm dues"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "neha has 2 clients today, pls update"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "plz show me all dues and check-ins"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "viktay has 3 members due, pls note"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "meera said she'll pay 150 in cash, no receipt"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "this week’s mems end, who r they?"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "plz find mems expiring this week w/o payin w/o r u r dues"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "rahul paid 1500 cash today, show me who still owe"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "mems endin soon, split into paid and not paid"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "u know rohit, his mem ends tomorrow, check who owe"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "kiran rao’s mem ends in 3 days, pls list who still owe"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "priya nair’s renewl due, show only ones w/o payment"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "rohan says arjun missed payment, find those who owe"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "thx, show me mems expiring this week and who r behind"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "mems end in 4 days, separate ones who paid vs who didn’t"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "neha says 800 dues for priya, find all such cases"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "sameer told me 2000 due, find mems with that amt"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "w/o money, find mems with dues and who paid already"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "plz show me rohan's workload and nisha's clients thx"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "u know neha's clients r getting low engagement, pls compare w/o data"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "rahul just paid 2000 rs cash, need to check if rohan's work is ok"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "sneha has 3 clients at risk, need report on all trainers workloads"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "mem rohan is overbooked, pls make report on all trainers and client engg"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "plz compare vikram and sameer — which one has more clients at risk"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "vika’s clients r not coming, need full review of all trainers"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "rohan done 1500 in 3 days, need to see if others are working same"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "sneha has 2 clients on low engagement, show full trainer review"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "pls check if vikas yadav is overloaded, compare with rohan and neh a"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "rahul paid 800 rs, need to see who has high workload and low client care"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "rohan r doing too much, pls show all trainers with client risk and engg"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "plz gen monthly report"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "thx for help, show me how much we made this month vs last month"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "rahul paid 1500 cash, make report with that"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "mem aman joined, show me revenue, collections, and attendance"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "pooja left, pls show business summary for this month"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "rohit paid 2000, update and give full report"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "kiran rao joined, need monthly review of income and members"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "show me money in, by plan, renewals, and collections"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "rohan got 100 new enquiries, pls make report"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "neha trained 30 members, need business stats this month"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "sameer had 800 cash, generate full monthly review"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "plz show actual revenue, members join/leave, and attendance vs last month"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "rahul just paid 1500 cash plz update"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "anjali not coming for 3 days w/o notice"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "farhan miss 2 days in a row pls check"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "nisha gupta not show up since mon plz see"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "mem r gone 2 weeks w/o msg thx"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "rohan says 3 members stop coming daily"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "neha need to know who r missing"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "plz find mem who fall off after 10 days"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "busiest day was 20th, quietest was 5th"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "rahul paid 800 cash today no record"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "sameer says 2 mems not come for 3 days"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "pls list mems who r dropping out"
+  }
+ ]
+}
