@@ -196,7 +196,7 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
   const heard = fixHeard(text);
   if (heard.changes.length) {
     const p = parse(heard.text, env);
-    if (clean(p)) { rules = keepNames(p.steps, heard.changes) && p; heardFirst = heard.text; ruledOn = heard.text; }
+    if (clean(p)) { rules = keepNames(p.steps, heard.changes, text) && p; heardFirst = heard.text; ruledOn = heard.text; }
   }
   if (!rules && looksHinglish(text)) {
     const en = parse(normalizeHinglish(text), env);
@@ -275,15 +275,15 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
     const readings = [];
     const add = (r, extra = {}) => { if (r && !seen.has(r)) { seen.add(r); readings.push({ text: r, ...extra }); } };
     add(hing(text));
-    if (fixed) add(fixed.text, { changes: fixed.changes, shown: true });
+    if (fixed) add(fixed.text, { changes: fixed.changes, shown: true, said: text });
     for (const o of others) add(o, { shown: true });
     for (const o of others) add(hing(o), { shown: true });
-    for (const o of others) { const f = typo(o); if (f) add(f.text, { changes: f.changes, shown: true }); }
+    for (const o of others) { const f = typo(o); if (f) add(f.text, { changes: f.changes, shown: true, said: o }); }
     for (const r of readings) {
       const p = parse(r.text, env);
       if (asked && p.steps?.every((st) => isChange(st.action))) continue;
       if (clean(p)) {
-        keepNames(p.steps, r.changes);
+        keepNames(p.steps, r.changes, r.said);
         return arbitrate(r.text, p, env) || { ...p, brain: 'rules', heardAs: r.shown ? r.text : undefined };
       }
       if (rules.unknown && p.unsupported && !p.steps) { rules = p; base = { ...p, brain: 'rules' }; break; }
@@ -304,7 +304,7 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
       try { t = trainedPlan(r, env); } catch (e) { log('jarvis_trained_failed', e.message); }
       if (asked && t?.steps?.some((st) => isChange(st.action))) t = null;
       if (!t) continue;
-      if (t.steps && fixed && r === fixed.text) keepNames(t.steps, fixed.changes);
+      if (t.steps && fixed && r === fixed.text) keepNames(t.steps, fixed.changes, text);
       if (t.steps && (!trained?.steps || t.score > trained.score)) trained = { ...t, heard: r };
       else if (!trained) trained = { ...t, heard: r };
     }

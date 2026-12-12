@@ -636,6 +636,24 @@ test('typos and mishearings: read as meant, said back, and names are never "corr
   assert.equal(r2.heardAs, 'check in priya');
 });
 
+test("what Chrome's speech service really heard (the hearing check): read as meant, names keep their capitals", async () => {
+  const cfg = { llmProvider: 'none' };
+  const said = async (t) => (await plan(t, { cfg, env, portal: ownerPortal, context: {} })).steps?.map((x) => x.action) || [];
+  // each heard by Chrome in place of the request in brackets
+  assert.deepEqual(await said("show me today's chickens"), ['attendance.today']); // check-ins
+  for (const t of ['who was money', 'whose money', 'close Money']) assert.deepEqual(await said(t), ['payments.pending'], t); // who owes money
+  const add = await plan('at a new member name Priya Sharma', { cfg, env, portal: ownerPortal, context: {} }); // add a new member named …
+  assert.deepEqual(add.steps.map((x) => [x.action, x.params.name]), [['members.add', 'Priya Sharma']]);
+  const remind = await plan('remind Rahul about his plan express', { cfg, env, portal: ownerPortal, context: {} }); // plan expiry
+  assert.deepEqual(remind.steps.map((x) => [x.action, x.params.members]), [['messages.remind', { names: ['Rahul'] }]]);
+  const typo = await plan('chek in Amit', { cfg, env, portal: ownerPortal, context: {} });
+  assert.equal(typo.steps[0].params.member.name, 'Amit');
+  // only the mishearing: the same words meant as said stay as said
+  assert.equal(fixHeard('when does his plan expire').text, 'when does his plan expire');
+  assert.equal(fixHeard('send rahul the money he is owed').text, 'send rahul the money he is owed');
+  assert.equal(fixHeard('name the new member file').text, 'name the new member file');
+});
+
 test('Hindi: numbers, payment sentences, and Devanagari', async () => {
   assert.equal(normalizeHinglish('rahul ne do hazaar cash diye'), 'rahul paid 2000 cash');
   assert.equal(normalizeHinglish('priya se dedh hazaar upi mein mila'), 'received 1500 upi from priya');

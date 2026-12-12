@@ -33,6 +33,13 @@ const HEARD = [
   [/\bfrees\b(?=\s+[a-z])/g, 'freeze'],
   [/\bun freeze\b/g, 'unfreeze'],
   [/\brevenues?\b/g, 'revenue'],
+  // heard by Chrome's speech service in the hearing check (scripts/jarvis-hearing)
+  [/\bchickens\b/g, 'check ins'],
+  [/^(?:who (?:was|is)|whose|close|closed) money\b/g, 'who owes money'],
+  [/\bplan (?:express|x-ray|xray)\b/g, 'plan expiry'],
+  [/^(?:at|and) (?=a new (?:member|client)\b)/g, 'add '],
+  [/\bnew member name (?=[a-z])/g, 'new member named '],
+  [/\bnew client name (?=[a-z])/g, 'new client named '],
 ];
 
 /*
@@ -143,11 +150,15 @@ export function correctTypos(text) {
 /**
  * A name in a plan made from the corrected reading keeps the words as
  * said: "chek in amit" is read as "check in admit", and the member is Amit.
+ * With the sentence as said, a name keeps its capitals too ("Priya Sharma",
+ * not the corrected reading's "priya sharma").
  */
-export function keepNames(steps, changes) {
+export function keepNames(steps, changes, said = '') {
   if (!changes?.length) return steps;
   const back = new Map(changes.map(([from, to]) => [to, from]));
-  const fix = (name) => (typeof name === 'string' ? name.split(/\s+/).map((w) => back.get(w.toLowerCase()) || w).join(' ') : name);
+  const cased = new Map(String(said).split(/[^\p{L}\p{N}'-]+/u).filter((w) => /\p{Lu}/u.test(w)).map((w) => [w.toLowerCase(), w]));
+  const one = (w) => { const b = back.get(w.toLowerCase()) || w; return cased.get(b.toLowerCase()) || b; };
+  const fix = (name) => (typeof name === 'string' ? name.split(/\s+/).map(one).join(' ') : name);
   for (const st of steps || []) {
     const p = st.params || {};
     if (p.member?.name) p.member = { ...p.member, name: fix(p.member.name) };
