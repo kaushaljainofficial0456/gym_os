@@ -8,7 +8,7 @@
  * from nothing but each action's title, description and one example, and
  * scores Jarvis on it.
  *
- *   node scripts/jarvis-heldout.js gen [--per 12] [--seed 4242] [--style typed|spoken|chat] [--out file]   # needs Ollama
+ *   node scripts/jarvis-heldout.js gen [--per 12] [--seed 4242] [--style typed|spoken|chat|hindi|situation|staff|ramble] [--out file]   # needs Ollama
  *   node scripts/jarvis-heldout.js score [--in file] [--hybrid] [--show 0]
  *
  * Rules for an honest number: generate, score once, and do not read the
@@ -41,6 +41,12 @@ const STYLES = {
   typed: 'The gym owner speaks to it in everyday words, the way people really talk: short or long, casual, sometimes with a typo, sometimes in Hinglish (Hindi written in English letters, mixed with English).',
   spoken: 'The gym owner talks to it out loud, busy at the front desk, and a speech recogniser writes down what was said: all lowercase, no punctuation, sometimes starting with a filler ("okay", "so", "hey", "umm", "acha"), sometimes a half sentence, sometimes rambling with extra words, sometimes in Hinglish (Hindi written in English letters, mixed with English).',
   chat: 'The gym owner types to it on a phone in a hurry, the way people text: lowercase, short forms (pls, plz, u, r, mem, amt, rs, w/o, thx), missing words, typos, sometimes in Hinglish (Hindi written in English letters, mixed with English). Often the owner does not name the task at all but says the situation that calls for it (for example "rahul just paid 1500 cash" rather than "record a payment").',
+  // Practice styles: written to read the failures of and learn from, not to
+  // score. No example sentences here: a small model copies them into every task.
+  hindi: 'The gym owner speaks mostly Hindi, written in English letters, keeping only the gym words in English (payment, renewal, plan, trainer, member, reminder, attendance). Hindi word order: the person first, the verb last. Every request is about the task below and says it in its own words.',
+  situation: 'The gym owner never names the task. They only say what happened, what they noticed or what is worrying them, and expect the assistant to work out what to do. Everyday English, sometimes Hinglish. Every request is about the task below and says it in its own words.',
+  staff: 'The front desk manager speaks to it on the owner\'s behalf, busy, passing on what the owner or a member said or asked. Everyday English, sometimes Hinglish, sometimes long. Every request is about the task below and says it in its own words.',
+  ramble: 'The gym owner is tired and stressed and talks a lot: a long sentence with background, a complaint or a worry, and the one request buried in the middle or at the end. Everyday English, sometimes Hinglish. Every request is about the task below and says it in its own words.',
 };
 
 async function generate() {

@@ -1,0 +1,3701 @@
+{
+ "written": "2026-12-12T18:22:45.620Z",
+ "model": "qwen3:4b-instruct-2507-q4_K_M",
+ "per": 12,
+ "style": "staff",
+ "note": "Written by a local model from each action's title, description and one example. Labels are the action it was asked to write for.",
+ "cases": [
+  {
+   "action": "members.count",
+   "text": "How many members are currently active in the gym?"
+  },
+  {
+   "action": "members.count",
+   "text": "Kiran Rao said, \"I want to know how many members are still using the gym right now.\""
+  },
+  {
+   "action": "members.count",
+   "text": "Pooja asked, \"Can you tell me how many members are active and not expired?\""
+  },
+  {
+   "action": "members.count",
+   "text": "Rohan said, \"I need to know how many members are still on the books and paying their dues.\""
+  },
+  {
+   "action": "members.count",
+   "text": "Neha asked, \"What's the count of members who are still active and not about to expire?\""
+  },
+  {
+   "action": "members.count",
+   "text": "Rohit wants to know how many members are still paying and not frozen."
+  },
+  {
+   "action": "members.count",
+   "text": "Arjun asked, \"How many members are actually using the gym and not just on the list?\""
+  },
+  {
+   "action": "members.count",
+   "text": "We need to know how many members have dues of 1500 rupees or more and haven't paid yet."
+  },
+  {
+   "action": "members.count",
+   "text": "How many members are currently frozen and not active?"
+  },
+  {
+   "action": "members.count",
+   "text": "Can you give me the number of members who are expiring next month?"
+  },
+  {
+   "action": "members.count",
+   "text": "What's the total count of members who owe money, especially those with 2000 rupees due?"
+  },
+  {
+   "action": "members.count",
+   "text": "I want to know how many members are still on the books but not paying anything."
+  },
+  {
+   "action": "members.count",
+   "text": "Kiran Rao says, \"Tell me how many members are active, how many are expiring, and how many are just sitting on the books."
+  },
+  {
+   "action": "members.list",
+   "text": "Show me all members who haven't paid their dues yet"
+  },
+  {
+   "action": "members.list",
+   "text": "List all members with expired plans"
+  },
+  {
+   "action": "members.list",
+   "text": "Can you show me the members who have expired memberships?"
+  },
+  {
+   "action": "members.list",
+   "text": "I want the list of everyone who still owes — like Farhan and Nisha Gupta — who hasn’t paid their 2000 rupees"
+  },
+  {
+   "action": "members.list",
+   "text": "Show me all members who are on free trial and have expired"
+  },
+  {
+   "action": "members.list",
+   "text": "Give me a list of members with active plans, like Rahul and Sneha"
+  },
+  {
+   "action": "members.list",
+   "text": "Who’s the one who hasn’t paid 150 or 800 yet? Show me the names"
+  },
+  {
+   "action": "members.list",
+   "text": "I need the members who are past due — like Farhan owes 800 and Sneha hasn’t paid at all"
+  },
+  {
+   "action": "members.list",
+   "text": "Show me all members who have no active plan, including Rohan and Neha"
+  },
+  {
+   "action": "members.list",
+   "text": "List members who have paid, and who still owe, like Farhan with 1500 due"
+  },
+  {
+   "action": "members.list",
+   "text": "Can you show me the members who have expired plans, especially Nisha Gupta and Rahul?"
+  },
+  {
+   "action": "members.list",
+   "text": "Show me who still owes — I need names of people who haven’t paid their dues, like Vikram with 2000 due"
+  },
+  {
+   "action": "members.joined",
+   "text": "Kya aaj ke din ke naye member ki sankhya hai?"
+  },
+  {
+   "action": "members.joined",
+   "text": "Aman ne bola ki kya yeh gym mein koi naya member aaya hai?"
+  },
+  {
+   "action": "members.joined",
+   "text": "Pooja ne puchha, kitni new members aaye hai ek hafte mein?"
+  },
+  {
+   "action": "members.joined",
+   "text": "Rohan ne kaha, kya humne koi new member ko welcome kiya hai?"
+  },
+  {
+   "action": "members.joined",
+   "text": "Neha ne bataya, last week ke new members ka data kya hai?"
+  },
+  {
+   "action": "members.joined",
+   "text": "Rohit ne kaha, is month ke new members ke list banao."
+  },
+  {
+   "action": "members.joined",
+   "text": "Kitni new members aaye hai 1500 rupee ke saath?"
+  },
+  {
+   "action": "members.joined",
+   "text": "Simran ne puchha, kya koi naya member jo 2000 rupee ka subscription le gaya hai?"
+  },
+  {
+   "action": "members.joined",
+   "text": "Humein pata hai koi naya member aaya hai ya nahi?"
+  },
+  {
+   "action": "members.joined",
+   "text": "Batao, aaj ke day ke new members ki sankhya kya hai?"
+  },
+  {
+   "action": "members.joined",
+   "text": "Sameer ne kaha, ek range mein new members ka report bana do."
+  },
+  {
+   "action": "members.joined",
+   "text": "Kya koi naya member 800 rupee ke saath aaya hai?"
+  },
+  {
+   "action": "members.expiring",
+   "text": "Who has membership expiring tomorrow?"
+  },
+  {
+   "action": "members.expiring",
+   "text": "Kya aaj ke baad koi membership khata hai?"
+  },
+  {
+   "action": "members.expiring",
+   "text": "Anjali ke paas membership khatam hui hai, koi aaj ke baad ka?"
+  },
+  {
+   "action": "members.expiring",
+   "text": "Farhan ne bataya tha ki unka membership 2 days ke baad khata hai, kya woh khata hai?"
+  },
+  {
+   "action": "members.expiring",
+   "text": "Rohan, tumne dekha hai ki koi member ke membership kaha se khata hai?"
+  },
+  {
+   "action": "members.expiring",
+   "text": "Nisha Gupta ke membership ko kya hua hai, kya wo ek din baad khata hai?"
+  },
+  {
+   "action": "members.expiring",
+   "text": "Tum batao, 800 ke liye koi member ka membership kya khata hai?"
+  },
+  {
+   "action": "members.expiring",
+   "text": "Agla din koi member ka membership khatam hoga, kya woh already renew kiya hai?"
+  },
+  {
+   "action": "members.expiring",
+   "text": "Sameer ne kehaya tha ki koi member ke membership next 3 days mein khata hai, kya woh kisi ko bata sakte hain?"
+  },
+  {
+   "action": "members.expiring",
+   "text": "Kya Imran Khan ke membership ke baad koi membership khata hai?"
+  },
+  {
+   "action": "members.expiring",
+   "text": "Do din ke baad koi membership khatam ho rahi hai, kya woh aaj ke baad renew kiya hai?"
+  },
+  {
+   "action": "members.expiring",
+   "text": "Kya koi member ke membership 1500 ke liye khatam hoga, aur woh renew nahi kiya hai?"
+  },
+  {
+   "action": "members.profile",
+   "text": "Look up Meera"
+  },
+  {
+   "action": "members.profile",
+   "text": "Tell me about Deepak's membership status"
+  },
+  {
+   "action": "members.profile",
+   "text": "Check Simran's dues and last visit"
+  },
+  {
+   "action": "members.profile",
+   "text": "What's Rohan's training schedule for Aman?"
+  },
+  {
+   "action": "members.profile",
+   "text": "Meera ki last visit kya hai?"
+  },
+  {
+   "action": "members.profile",
+   "text": "Deepak ne kya amount khaali hai?"
+  },
+  {
+   "action": "members.profile",
+   "text": "Neha ka kya plan hai?"
+  },
+  {
+   "action": "members.profile",
+   "text": "Aman ka joining date and birthday bataye"
+  },
+  {
+   "action": "members.profile",
+   "text": "Simran ke phone number ya email de"
+  },
+  {
+   "action": "members.profile",
+   "text": "Rohan ke saath kisne training ki hai?"
+  },
+  {
+   "action": "members.profile",
+   "text": "Kya 2000 ke baad koi payment hai?"
+  },
+  {
+   "action": "members.profile",
+   "text": "Sameer ne kis member ki last visit de di hai?"
+  },
+  {
+   "action": "members.add",
+   "text": "Add new member Arjun Kumar, 9876543210, arjun@example.com, monthly plan, paid by card"
+  },
+  {
+   "action": "members.add",
+   "text": "New member Priya Nair, 9123456789, priya@example.com, quarterly plan, paid 2000 via UPI"
+  },
+  {
+   "action": "members.add",
+   "text": "Member Imran Khan, 8765432109, imran@example.com, annual plan, already paid 800 in cash"
+  },
+  {
+   "action": "members.add",
+   "text": "Register Anjali Singh, 9988776655, anjali@example.com, monthly plan, paid by Google Pay"
+  },
+  {
+   "action": "members.add",
+   "text": "Add Rohan to the training list, new member, name: Imran Khan, number: 8765432109, email: imran@example.com, plan: quarterly, paid 1500 via UPI"
+  },
+  {
+   "action": "members.add",
+   "text": "New member registration: Priya Nair, phone 9123456789, email priya@example.com, plan is quarterly, and she paid 2000 in cash"
+  },
+  {
+   "action": "members.add",
+   "text": "Add Arjun, 9876543210, arjun@example.com, with monthly plan, and payment of 1500 done by bank transfer"
+  },
+  {
+   "action": "members.add",
+   "text": "Member entry for Anjali, 9998887776, anjali@example.com, annual plan, paid 2000 via UPI"
+  },
+  {
+   "action": "members.add",
+   "text": "New member: Imran Khan, phone 8765432109, email imran@example.com, quarterly plan, paid 1500 in cash"
+  },
+  {
+   "action": "members.add",
+   "text": "Rohan will register a new member – Priya Nair, 9123456789, email priya@example.com, monthly plan, paid 800 by UPI"
+  },
+  {
+   "action": "members.add",
+   "text": "Anjali wants to join, her number is 9998887776, email anjali@example.com, wants monthly plan, paid 1500 by card"
+  },
+  {
+   "action": "members.add",
+   "text": "New member entry: Arjun, 9876543210, arjun@example.com, quarterly plan, paid 2000 via UPI, and will be trained by Neha"
+  },
+  {
+   "action": "members.note",
+   "text": "Add a note to Sneha: she wants to book a session with Rohan after 5 PM"
+  },
+  {
+   "action": "members.note",
+   "text": "Add a note to Vikas Yadav: he asked for a 10-minute break during his morning workout"
+  },
+  {
+   "action": "members.note",
+   "text": "Add a note to Meera: she said she’ll join the group class only if Neha is there"
+  },
+  {
+   "action": "members.note",
+   "text": "Add a note to Deepak: he mentioned he's not feeling well today, needs a medical check"
+  },
+  {
+   "action": "members.note",
+   "text": "Add a note to Vikram: he wants to adjust his training schedule to include yoga twice a week"
+  },
+  {
+   "action": "members.note",
+   "text": "Add a note to Sameer: he’s been struggling with his form, needs feedback from the trainer"
+  },
+  {
+   "action": "members.note",
+   "text": "Add a note to Sneha: she wants to pay 1500 for a personal session next week"
+  },
+  {
+   "action": "members.note",
+   "text": "Add a note to Vikas Yadav: he said he can’t come on Thursday, need to reschedule for 8 PM"
+  },
+  {
+   "action": "members.note",
+   "text": "Add a note to Meera: she’s been late twice, needs a reminder about the class time"
+  },
+  {
+   "action": "members.note",
+   "text": "Add a note to Deepak: he’s been skipping sessions, need to talk to him about motivation"
+  },
+  {
+   "action": "members.note",
+   "text": "Add a note to Rohan: he asked for a 2000 rupee refund for the last session"
+  },
+  {
+   "action": "members.note",
+   "text": "Add a note to Neha: she wants to know if there’s a discount for 800 rupees for new members"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "deactivate Rohit, he's gone to Delhi"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "deactivate Kiran Rao, he said he's not coming back"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "deactivate Priya Nair, she left the gym, no more visits"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "deactivate Arjun, he’s not showing up, I heard he moved to Mumbai"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "deactivate Rohan, he’s not training anymore, just hanging around"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "deactivate Neha, she stopped coming after last week"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "deactivate Sameer, he said he’s on vacation and won’t be back"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "deactivate Vikram, he's not paying 2000 now, no more dues"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "deactivate Rohit, he's not in the city anymore, no need to keep him in system"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "deactivate Kiran Rao, he's working in another state now"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "deactivate Arjun, I saw him on WhatsApp, he's not coming to sessions"
+  },
+  {
+   "action": "members.deactivate",
+   "text": "deactivate Priya Nair, she said she's not coming back, not even for a visit, just left"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "reactivate Nisha Gupta"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "bhai, Nisha Gupta ko dekhiye, usne 3 mahine se log in nahi kiya, usko reactivate karo"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "maine Rohan ko pucha tha, Nisha Gupta ko reactivate karo, usne kaha tha usne 2000 ka payment nahi kiya"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "Sneha ne bola, maine uske phone pe reply nahi kiya, usko reactivate karo"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "Rahul ne phone pe likha, \"maine 1500 pay kiya tha, par log in nahi hua, usko reactivate karo\""
+  },
+  {
+   "action": "members.reactivate",
+   "text": "Vikas Yadav ne kaha, \"maine 800 paid kiya tha, abhi tak login nahi kiya, isko reactivate karo\""
+  },
+  {
+   "action": "members.reactivate",
+   "text": "neha ne bol di, Rahul ko reactivate karo, usne ek baar aisa kaha tha jaise woh nahi chal raha"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "maine Sameer ko pucha, Sneha ko reactivate karo, usne kaha usne ek baar aisa kaha tha"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "Vikram ne bataaya, Nisha Gupta ko reactivate karo, usne payment kar di thi, par ab login nahi hua"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "maine Rohan ko kaha, Vikas Yadav ko reactivate karo, usne kaha tha wo ek baar login kiya tha"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "bhai, 2000 ka payment kar diya tha, par abhi tak usko reactivate karo"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "abhi tak Rahul ko reactivate karo, usne kaha tha woh khud login karne laga tha"
+  },
+  {
+   "action": "members.reactivate",
+   "text": "Sneha ne kaha, \"maine 1500 kiya, abhi tak login nahi hua, isko reactivate karo"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "Renew Aman for 3 months, cash 1500"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "Pooja ka membership extend karo 6 months, paid in cash 2000"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "Rohit ke liye membership extend karo, 3 months, 800 cash"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "Kiran Rao ko next membership dijiye, 2 months, paid by cash"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "Aman ke membership ko 1 year tak bana dena, full payment 1500"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "Rohan ke liye membership renew karo, 3 months, 2000 rupees, cash"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "Neha ko next membership dene hai, 6 months, 1500 rupees, paid in hand"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "Sameer ke liye 2 months ka renewal, 800, cash only"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "Renew Pooja for 3 months, 1500, all in cash"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "Rohit ka membership 6 months tak extend karo, 2000, cash"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "Kiran Rao ke liye 1 month renewal, 800, paid in cash"
+  },
+  {
+   "action": "memberships.renew",
+   "text": "Rohan ke liye membership extend karo, 3 months, 1500, cash"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "Extend Anjali's membership by 5 days because she got hurt and can't come for a while"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "Farhan needs 3 extra days — he's on injury leave and can't train till next week"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "Nisha Gupta asked for 10 more days — she’s recovering from surgery and won’t be in for a month"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "Rahul wants to extend his membership by 7 days, he’s in pain and can’t do workouts"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "Give Rohan 1500 rupees for a membership extension since he missed a few sessions"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "Neha said she needs 2000 rupees to cover her training gap — extend her membership by 10 days"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "Sameer wants to add 8 days to his plan — he’s on vacation and won’t be back for a week"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "I heard from Farhan that he needs 3 days added — he’s dealing with an injury"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "Rohan said he can’t come for the next 7 days — extend his membership by 7 days"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "Nisha Gupta needs 15 days added — she’s been busy with her family and can’t come regularly"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "Give Farhan 5 free days — he’s been injured and can’t train for a few weeks"
+  },
+  {
+   "action": "memberships.extend",
+   "text": "Extend Rahul by 8 days — he’s been under stress and needs a break from the gym"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "Freeze Deepak's membership, he's on a trip to Mumbai"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "Aman's membership is on hold, he's in the US for work"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "Simran wants her membership frozen, she’s at her brother's place in Delhi"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "Pooja says she's moving to another city, freeze her membership for now"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "Rohan is sick, can we freeze his training access till he's back?"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "Neha is on leave, pause her membership until she returns"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "Sameer says he’s not coming to the gym this week, freeze his membership"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "I need to freeze Pooja’s membership, she’s visiting her family in Jaipur"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "Deepak is out of town, freeze his membership till he comes back"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "Can we freeze Aman's membership, he’s working in a remote office in Pune"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "Freeze Neha’s membership, she’s got a medical appointment in Hyderabad"
+  },
+  {
+   "action": "memberships.freeze",
+   "text": "Rohan’s membership should be frozen, he’s in a different state and won’t be back for a week"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "unfreeze Priya Nair membership"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "unfreeze Imran Khan's plan, it's been on hold for weeks"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "kya karne wala hai, Priya ka membership thaw do"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "unfreeze Anjali's, she's been waiting for her session since last week"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "Rohan says he forgot to pay last month, let's unfreeze his membership"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "unfreeze Farhan, he needs to come back for his training"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "Neha told me the membership of Imran got frozen, can we unblock it?"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "unfreeze the one for Vikram, he said he was going to come back next week"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "sameer wants his membership back, it froze after he missed two sessions"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "unfreeze for 800 rupees, it's for Anjali's account"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "unfreeze the one linked to Priya, she paid 1500 but it got stuck"
+  },
+  {
+   "action": "memberships.unfreeze",
+   "text": "can we unfreeze Imran's membership and add the days to the end date?"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "cancel Vikas Yadav's membership, he's moving to another city"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "cancel Meera's membership, she won't be coming back to the gym"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "Rohan said he's leaving the gym, can we cancel his membership?"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "Neha wants to stop using the gym, cancel her membership please"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "Deepak said he's not coming anymore, cancel his membership"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "Simran is quitting, please cancel her membership"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "cancel membership of Vikram, he's got a new job and no time for gym"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "Sameer is no longer coming, cancel his membership"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "can we cancel Deepak's membership, he's not coming back and I told him to stop using it"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "Meera asked to cancel her membership, I need to pass that on"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "cancel membership of Vikas Yadav, he's going abroad and won't come back"
+  },
+  {
+   "action": "memberships.cancel",
+   "text": "cancel membership for 1500 rupees, it's for Deepak, he left the gym last week"
+  },
+  {
+   "action": "payments.record",
+   "text": "Kiran Rao paid 1500 via UPI for his membership dues"
+  },
+  {
+   "action": "payments.record",
+   "text": "Arjun came and gave me 2000 cash for the balance, I need to record that"
+  },
+  {
+   "action": "payments.record",
+   "text": "Priya Nair settled her dues of 800 today, paid in cash at the front desk"
+  },
+  {
+   "action": "payments.record",
+   "text": "Imran Khan said he paid 1000 in installments, last one was today, record it"
+  },
+  {
+   "action": "payments.record",
+   "text": "Rohan said he's done with his 2000 dues, paid fully today, need to log it"
+  },
+  {
+   "action": "payments.record",
+   "text": "Neha asked me to record that 1200 was paid by Priya, I took it from her"
+  },
+  {
+   "action": "payments.record",
+   "text": "Sameer told me Kiran owes 2000 and he paid 1500 today, record it"
+  },
+  {
+   "action": "payments.record",
+   "text": "I just got a call from Arjun, he paid 800 in cash, need to update the system"
+  },
+  {
+   "action": "payments.record",
+   "text": "Rohan said he paid 2000 for a session, but it was not recorded, fix it"
+  },
+  {
+   "action": "payments.record",
+   "text": "Neha said Imran paid 1000 to me at the gym, I need to log it properly"
+  },
+  {
+   "action": "payments.record",
+   "text": "2000 paid by Kiran via UPI, need to record in system as member dues"
+  },
+  {
+   "action": "payments.record",
+   "text": "Rohan says he paid 800 for a class, but it's not showing, record that payment"
+  },
+  {
+   "action": "payments.pending",
+   "text": "Show me all the pending payments, sorted by highest amount first"
+  },
+  {
+   "action": "payments.pending",
+   "text": "Chase the dues for members who haven’t paid in over a month"
+  },
+  {
+   "action": "payments.pending",
+   "text": "Give me the collection report with names and balances, top priority"
+  },
+  {
+   "action": "payments.pending",
+   "text": "I need to know who still owes money — start with the biggest amounts"
+  },
+  {
+   "action": "payments.pending",
+   "text": "List all the unpaid balances, show me who owes and how much, especially the ones over 30 days"
+  },
+  {
+   "action": "payments.pending",
+   "text": "Pending payments — pull up the list with the oldest dues first"
+  },
+  {
+   "action": "payments.pending",
+   "text": "Show me the members with outstanding balances, sorted by highest, and tell me how many are past a month"
+  },
+  {
+   "action": "payments.pending",
+   "text": "Rohan, check the pending payments and tell me who owes and how much, especially the big ones"
+  },
+  {
+   "action": "payments.pending",
+   "text": "Sneha, can you fetch the pending dues and highlight those over 30 days?"
+  },
+  {
+   "action": "payments.pending",
+   "text": "Meera, give me the full list of unpaid balances and say how many are over a month old"
+  },
+  {
+   "action": "payments.pending",
+   "text": "Vikas Yadav, I want the pending payments, sorted by amount, and the total sum of all dues"
+  },
+  {
+   "action": "payments.pending",
+   "text": "Neha, show me the collection list with names, amounts, and which ones are past a month"
+  },
+  {
+   "action": "payments.list",
+   "text": "Show me all the payments from today"
+  },
+  {
+   "action": "payments.list",
+   "text": "Kiran Rao said the payment of 2000 was made today, can you show that?"
+  },
+  {
+   "action": "payments.list",
+   "text": "Pooja mentioned she paid 1500 for her membership, show that in today's record"
+  },
+  {
+   "action": "payments.list",
+   "text": "Rohan told me that 800 was collected from Arjun for the session, update the log"
+  },
+  {
+   "action": "payments.list",
+   "text": "Neha said she got 2000 from a member yesterday, show the latest payments"
+  },
+  {
+   "action": "payments.list",
+   "text": "Sameer said the last two payments were 1500 and 80 when we did the drop-in class, show those"
+  },
+  {
+   "action": "payments.list",
+   "text": "Show me the payments from last 3 days, latest first"
+  },
+  {
+   "action": "payments.list",
+   "text": "We got 2000 from Rohit, can you show that in today’s list?"
+  },
+  {
+   "action": "payments.list",
+   "text": "Can you show me the payments that came in this week?"
+  },
+  {
+   "action": "payments.list",
+   "text": "Arjun paid 1500 today, show it on the system"
+  },
+  {
+   "action": "payments.list",
+   "text": "I think I missed the 800 payment from Pooja, can you pull it up?"
+  },
+  {
+   "action": "payments.list",
+   "text": "Show me the payments for today, only the ones with receipts attached"
+  },
+  {
+   "action": "payments.refund",
+   "text": "Refund 800 to Farhan, we double charged his last month fee"
+  },
+  {
+   "action": "payments.refund",
+   "text": "Nisha Gupta paid 2000 but got charged twice, give her 1000 back"
+  },
+  {
+   "action": "payments.refund",
+   "text": "Rahul said he only wanted to pay 1500, not 2000, refund 500"
+  },
+  {
+   "action": "payments.refund",
+   "text": "Sneha booked a session but it was cancelled, refund 80 when she called"
+  },
+  {
+   "action": "payments.refund",
+   "text": "Refund 1500 to Rahul, he didn't use the gym last week and said so"
+  },
+  {
+   "action": "payments.refund",
+   "text": "Rohan said he didn’t want to pay for the weekend classes, give him 1000 back"
+  },
+  {
+   "action": "payments.refund",
+   "text": "Neha told me she overpaid by 300, refund that to her"
+  },
+  {
+   "action": "payments.refund",
+   "text": "Sameer didn’t show up for two sessions, refund 1500 to him"
+  },
+  {
+   "action": "payments.refund",
+   "text": "Farhan asked me to take back 800 from his last payment, it was wrong"
+  },
+  {
+   "action": "payments.refund",
+   "text": "Give 2000 back to Nisha Gupta, we messed up the billing"
+  },
+  {
+   "action": "payments.refund",
+   "text": "Refund 800 to Sneha, she said she didn’t need the full package"
+  },
+  {
+   "action": "payments.refund",
+   "text": "Give back 1500 to Rohan, he didn’t show up and said he won’t come back"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "Kya aaj ke din ke revenue kitna hai?"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "Aman ne bola ki kya 1500 ke revenue ki taqdeer hai?"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "Rohit ne pucha ki kya ye din ke revenue 2000 hai?"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "Pooja ne ek baar puchha, kya week ke revenue 800 tha?"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "Dekho, kya ek baar revenue ki dikhani hai?"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "Neha ne bola, kya aaj ke saath revenue kya hai?"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "Rohan ke paas 1500 ka revenue hai, kya woh sahi hai?"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "Simran ne kaha, kya ek din ke revenue 2000 hai?"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "Kya ye month ke total revenue 1500 hai?"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "Mere paas ek puchh hai, kya aaj ke revenue 800 hai?"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "Sameer ne pucha, kya week ke revenue kam hai?"
+  },
+  {
+   "action": "finance.revenue",
+   "text": "Kya ek din me revenue 2000 tak pahuncha hai?"
+  },
+  {
+   "action": "finance.report",
+   "text": "Bhaiya, kya hume ek monthly finance report chahiye?"
+  },
+  {
+   "action": "finance.report",
+   "text": "Agar koi member ne payment delay kiya toh batao, maine Farhan ko 1500 ke liye call kiya tha."
+  },
+  {
+   "action": "finance.report",
+   "text": "Rohan ne bola ki Imran Khan ne 2000 ke liye dues pay kiye hai, ab report banao."
+  },
+  {
+   "action": "finance.report",
+   "text": "Nisha Gupta ne kehli thi ki usne 800 ki fee nahi dekhi, so report mein isko include karo."
+  },
+  {
+   "action": "finance.report",
+   "text": "Give me the finance report for June, only with new members and renewals by plan."
+  },
+  {
+   "action": "finance.report",
+   "text": "Chal, Anjali ne pucha ki kya koi refund hai, agar hai toh uske details bhi dalo."
+  },
+  {
+   "action": "finance.report",
+   "text": "Maine Neha ko pucha ki kya koi member ne plan change kiya hai, uske baad report banao."
+  },
+  {
+   "action": "finance.report",
+   "text": "Ek aisa report banao jisme sabhi plans ke under dues aur refunds clear ho."
+  },
+  {
+   "action": "finance.report",
+   "text": "Sameer ne kehli thi ki Farhan ne 2000 ki membership renew ki thi, so include that in report."
+  },
+  {
+   "action": "finance.report",
+   "text": "Kya koi member ne payment kaha hai, aur kya koi refund kiya hai? Report banao."
+  },
+  {
+   "action": "finance.report",
+   "text": "Give me full finance report for last 30 days, include new members and by payment method."
+  },
+  {
+   "action": "finance.report",
+   "text": "Neha ne bola ki koi member ne 80 inr ka payment kaha tha, report mein isko bhi dikhao."
+  },
+  {
+   "action": "finance.compare",
+   "text": "Compare this month with last month for collections and new members"
+  },
+  {
+   "action": "finance.compare",
+   "text": "Kya aaj ke saal ke 1500 rupee ke collection ka data last month ke saath compare hoga?"
+  },
+  {
+   "action": "finance.compare",
+   "text": "Maine Deepak ko ek new member diya hai, ab uski data last month ke saath compare karo"
+  },
+  {
+   "action": "finance.compare",
+   "text": "Rohan ne bola ki mehse ka collection last month me 2000 tha, ab uska data kya hai?"
+  },
+  {
+   "action": "finance.compare",
+   "text": "Aman ne kaha tha ki 800 ka collection kuch nahi hua, last month me kya tha?"
+  },
+  {
+   "action": "finance.compare",
+   "text": "Neha ne bata di hai ki mehse ke new members last month me 5 the, ab kya hai?"
+  },
+  {
+   "action": "finance.compare",
+   "text": "Meera ne pucha ki kya pichle mahine ka full data hai, is month ke saath compare karo"
+  },
+  {
+   "action": "finance.compare",
+   "text": "Simran ne kaha hai ki humne last month me 1500 ka collection kiya tha, ab kya hai?"
+  },
+  {
+   "action": "finance.compare",
+   "text": "Abhi tak 2000 ka collection hai, last month ke saath compare karo"
+  },
+  {
+   "action": "finance.compare",
+   "text": "Last month me full data hai ya nahi, agar hai to is month ke saath match karo"
+  },
+  {
+   "action": "finance.compare",
+   "text": "Vikram ne kaha tha ki humne 80 in mehse ka collection kiya tha, last month ke saath compare karo"
+  },
+  {
+   "action": "finance.compare",
+   "text": "Sameer ne pucha ki kya pichle mahine ke saare new members ke data hai?"
+  },
+  {
+   "action": "finance.compare",
+   "text": "Pichle mahine ke saare collections aur new members ko dekho, is month ke saath compare karo"
+  },
+  {
+   "action": "finance.trend",
+   "text": "Show me the revenue trend for the last six months"
+  },
+  {
+   "action": "finance.trend",
+   "text": "Kya aaj ki revenue trend hai? Last 6 months ke data dikhao"
+  },
+  {
+   "action": "finance.trend",
+   "text": "Rohan ne bola, \"last 6 months ki revenue ka graph dikhao\""
+  },
+  {
+   "action": "finance.trend",
+   "text": "Priya Nair ne pucha, \"last 6 months mein kitni paisa collect kiya?\""
+  },
+  {
+   "action": "finance.trend",
+   "text": "Anjali ne kaha, \"2000 ka revenue last month tha, ab kya trend hai?\""
+  },
+  {
+   "action": "finance.trend",
+   "text": "Imran Khan ne bataya, \"last 6 months mein har month ka paisa kya tha?\""
+  },
+  {
+   "action": "finance.trend",
+   "text": "Show me how much we collected each month last 6 months"
+  },
+  {
+   "action": "finance.trend",
+   "text": "Dekho, last 6 months mein total 1500, 2000, 800, 1800, 2200, 2500 collected tha"
+  },
+  {
+   "action": "finance.trend",
+   "text": "Neha ne pucha, \"kya last month 2000 tha? Agla month kya hoga?\""
+  },
+  {
+   "action": "finance.trend",
+   "text": "Aur batao, last 6 months mein revenue ka pattern kya hai"
+  },
+  {
+   "action": "finance.trend",
+   "text": "Rohan ne kaha, \"last 6 months ki revenue trend dikhao, main report chahiye\""
+  },
+  {
+   "action": "finance.trend",
+   "text": "800 ka revenue tha, ab kya trend hai? Last 6 months ke data de"
+  },
+  {
+   "action": "finance.trend",
+   "text": "Imran ne pucha, \"last 6 months mein har month ka paisa kya tha?\""
+  },
+  {
+   "action": "finance.trend",
+   "text": "Show me the revenue trend, last 6 months ke monthly collection ke data"
+  },
+  {
+   "action": "trainers.list",
+   "text": "List all my trainers and how many clients each has"
+  },
+  {
+   "action": "trainers.list",
+   "text": "Kya maine apne trainers ko koi list karwa liya hai?"
+  },
+  {
+   "action": "trainers.list",
+   "text": "Rohan ka kya capacity hai, ek baar check karo"
+  },
+  {
+   "action": "trainers.list",
+   "text": "Neha ke saath kitne clients hai, aur uske baad kya left hai?"
+  },
+  {
+   "action": "trainers.list",
+   "text": "Sneha ne bola, \"Maine Vikram ko puch liya hai, uska schedule kya hai?\""
+  },
+  {
+   "action": "trainers.list",
+   "text": "Meera ne kaha, \"Deepak ka koi client nahi hai, wo kya kar raha hai?\""
+  },
+  {
+   "action": "trainers.list",
+   "text": "Sameer ko puchna hai, kya wo kisi ne call kiya hai ya nahi?"
+  },
+  {
+   "action": "trainers.list",
+   "text": "Vikram ke saath 1500 ka payment karna hai, wo kya kaam kar raha hai?"
+  },
+  {
+   "action": "trainers.list",
+   "text": "Pata chala hai, Rohan ka 3 clients hai, aur 2 baaki hai, kya woh kisi ko de sakta hai?"
+  },
+  {
+   "action": "trainers.list",
+   "text": "2000 ka kaam kisi trainer ke liye, koi aise jo kam kar raha ho?"
+  },
+  {
+   "action": "trainers.list",
+   "text": "Aaj ke baad me, koi trainer jo 800 ka kaam kar sakta ho?"
+  },
+  {
+   "action": "trainers.list",
+   "text": "Bhai, koi trainer jo kisi ne kaha hai, uske baad kya karna hai?"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "Kya sabse acche trainer ka performance hai?"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "Rohan ne kya kya kiya, aaj tak kya clients ka progress hai?"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "Bhaiya, aaj ke week me sabhi trainers ki client ke performance ka report bana do, koi bhi nahi chhota."
+  },
+  {
+   "action": "trainers.performance",
+   "text": "Neha ke saath kitne clients hain, unki progress kya hai?"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "Mere member Kiran Rao ne bola ki training me improvement nahi hai, kya ye koi trainer ka fault hai?"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "Arjun ne pucha ki Sameer ka session kya hai, kya clients improve ho rahi hain?"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "Rohan ke saath 1500 ke saath kya karein, agar client progress nahi ho raha toh kya karein?"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "Aaj tak koi trainer kisi client ke liye kisi bhi session mein nahi tha, kya report chahiye?"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "Priya Nair ne puchha ki Vikram ne kya kiya, unka last session kya tha?"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "Mere client ke liye trainer performance ka weekly report chahiye, koi bhi nahi chhota."
+  },
+  {
+   "action": "trainers.performance",
+   "text": "Kya koi trainer ko 2000 ke saath payment karein, agar progress nahi ho raha toh?"
+  },
+  {
+   "action": "trainers.performance",
+   "text": "Bhaiya, sabhi trainers ke liye performance report bana do, kya koi client ka progress badh gaya hai?"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "Assign Nisha Gupta to trainer Neha"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "Rohan, can you take care of Sneha? She's new and needs someone to guide her"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "I want Vikram to work with Rahul — he's been doing great workouts lately"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "Sameer, please assign Vikas Yadav to you — he's been asking for a spot"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "Nisha Gupta is ready to start, assign her to Rohan"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "Sneha wants to join, can you pair her with Vikram?"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "Rohan, you're on, take Rahul from now on"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "We need to assign Vikas Yadav to Neha — he’s been struggling to find time"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "Let's give Sneha to Sameer, she’s eager and needs guidance"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "I heard Rahul said he wants to work with Vikram — can you connect them?"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "Nisha wants to train with Neha, so assign her to her"
+  },
+  {
+   "action": "trainers.assign",
+   "text": "Vikas Yadav is coming in, can you assign him to Rohan for today’s session?"
+  },
+  {
+   "action": "attendance.today",
+   "text": "Show me today's attendance"
+  },
+  {
+   "action": "attendance.today",
+   "text": "Kya aaj ke din ke attendance dikha sakte hain?"
+  },
+  {
+   "action": "attendance.today",
+   "text": "Aman ne kaha tha, \"dikha do aaj ke attendance\""
+  },
+  {
+   "action": "attendance.today",
+   "text": "Pooja ne bola, \"kya aaj ke din ke logon ne check-in kiya?\""
+  },
+  {
+   "action": "attendance.today",
+   "text": "Rohan ne pucha, \"aaj ke attendance kya hai?\""
+  },
+  {
+   "action": "attendance.today",
+   "text": "Neha ne keh di, \"batao koi bhi aaj ke din check-in kiya?\""
+  },
+  {
+   "action": "attendance.today",
+   "text": "Kirat Rao ne bola, \"dikhao aaj ke sabhi ke attendance\""
+  },
+  {
+   "action": "attendance.today",
+   "text": "2000 ke saath koi khaali kar raha hai, batao kya log aaj check-in kiye?"
+  },
+  {
+   "action": "attendance.today",
+   "text": "Sameer ne pucha, \"aaj ke din ke attendance kya hai?\""
+  },
+  {
+   "action": "attendance.today",
+   "text": "Kya aaj ke din ke sabhi members ne check-in kiya hai?"
+  },
+  {
+   "action": "attendance.today",
+   "text": "Rohit ne kehna tha, \"dikha do aaj ke attendance\""
+  },
+  {
+   "action": "attendance.today",
+   "text": "Humein aaj ke attendance ka data chahiye, koi bhi check-in kiya hai ya nahi?"
+  },
+  {
+   "action": "attendance.today",
+   "text": "Aaj ke attendance mein koi bhi aadmi check-in kiya hai?"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "Check in Anjali"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "Check in Farhan please"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "Rahul aayega, check him in"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "Nisha Gupta ke liye check in karo"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "Maine bola, check in Farhan"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "Rohan ne kaha, check in Nisha Gupta"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "Kya karne wala hai, check in Rahul"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "Sameer ne bataya, Anjali check in karo"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "1500 ke liye check in karo, Farhan"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "2000 pe check in karo, Neha"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "Check in, aaj koi naya aaya, Vikram"
+  },
+  {
+   "action": "attendance.check_in",
+   "text": "Aaj ke liye, check in Nisha Gupta"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "Bata koi report bana do attendance ke liye last 14 din ka"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "Pooja ne bola ki last 14 din ka attendance kaise hai, maine usko ek chart dekhana chahiye"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "Rohan ne pucha ki kya koi trend hai daily attendance mein, aaj ke data ke saath"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "Aman ne bataya ki humare 14 din ke data mein koi pattern nahi hai, kya koi report hai?"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "Neha ne kaha ki sabhi members ne ek din ke baad kisi nahi check-in kiya, kya koi analysis hai?"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "Simran ne pucha ki kya humne 1500 rupee ke liye ek report banaya hai, agar nahi to banao"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "Sameer ne kaha ki last 14 din mein sabki attendance nahi hai, kya maine koi data miss kiya hai?"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "Maine Deepak ko pucha tha ki kya koi trend hai, agar hai to de do chart"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "Kya humne 2000 rupee ke liye attendance report banaya hai?"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "Agar koi member kisi din check-in nahi kiya to uska reason bhi batana chahiye"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "Mere paas 800 rupee ke liye report hai, usmein attendance trend dikhao"
+  },
+  {
+   "action": "attendance.trend",
+   "text": "Maine pucha tha ki kya koi trend hai, par report nahi aaya, to banao aur mujhe ek email bhejo"
+  },
+  {
+   "action": "messages.remind",
+   "text": "Send a renewal reminder to Priya Nair and Imran Khan"
+  },
+  {
+   "action": "messages.remind",
+   "text": "Kya karega, bhai, send payment reminder for 2000 to Farhan and Anjali"
+  },
+  {
+   "action": "messages.remind",
+   "text": "Rohan ne bola ki uski subscription expire hui hai, so send renewal reminder to him"
+  },
+  {
+   "action": "messages.remind",
+   "text": "Neha ne kaha ki uski membership ka payment hai, send a reminder to her"
+  },
+  {
+   "action": "messages.remind",
+   "text": "Send a general reminder to Imran Khan and Farhan about their next session"
+  },
+  {
+   "action": "messages.remind",
+   "text": "Bhai, 1500 ke liye payment reminder bhej do Anjali ke liye"
+  },
+  {
+   "action": "messages.remind",
+   "text": "Sameer ne pucha ki kya payment karna hai, bhej do reminder to him"
+  },
+  {
+   "action": "messages.remind",
+   "text": "Aur bhi koi nahi, bas send renewal reminder to Priya Nair"
+  },
+  {
+   "action": "messages.remind",
+   "text": "Maine pucha ki kya payment karna hai, so send reminder to Rohan for 800"
+  },
+  {
+   "action": "messages.remind",
+   "text": "Humein koi nahi pata, but send a reminder to Farhan about renewal"
+  },
+  {
+   "action": "messages.remind",
+   "text": "Batao, kya karega, bhai, payment reminder bhej do 2000 ke liye Vikram ke liye"
+  },
+  {
+   "action": "messages.remind",
+   "text": "Send a reminder to all members, but only confirm with Imran and Neha"
+  },
+  {
+   "action": "messages.whatsapp",
+   "text": "Rohan ke liye batao ki uska membership 15th April tak hai, WhatsApp par chala do"
+  },
+  {
+   "action": "messages.whatsapp",
+   "text": "Meera ko bolo ki uska membership expire ho gaya hai, 2000 ka payment karna hai, WhatsApp par bhej do"
+  },
+  {
+   "action": "messages.whatsapp",
+   "text": "Deepak ne kaha hai ki woh 10th February ke baad gym mein na aaya hai, usko ek message bhej do"
+  },
+  {
+   "action": "messages.whatsapp",
+   "text": "Simran ko ek welcome message bhej do, koi baat nahi, bas usko gym ke baare mein pata chala jaye"
+  },
+  {
+   "action": "messages.whatsapp",
+   "text": "Vikas Yadav ne kaha hai ki woh 2000 ka payment karte hai, uski taraf se bhej do"
+  },
+  {
+   "action": "messages.whatsapp",
+   "text": "Rohan ko batao ki woh uss week ka training miss kiya hai, usko reminder bhej do"
+  },
+  {
+   "action": "messages.whatsapp",
+   "text": "Neha ko bolo ki uska membership expiry hai, 80 or 300 ka payment karna hai, WhatsApp par bhej do"
+  },
+  {
+   "action": "messages.whatsapp",
+   "text": "Sameer ne kaha hai ki woh gym mein na aaya hai, usko ek message bhej do"
+  },
+  {
+   "action": "messages.whatsapp",
+   "text": "2000 ka payment karna hai, Deepak ke liye bhej do"
+  },
+  {
+   "action": "messages.whatsapp",
+   "text": "Vikram ko bolo ki woh kaam karna hai, 1500 ka payment karna hai, usko WhatsApp par bhej do"
+  },
+  {
+   "action": "messages.whatsapp",
+   "text": "Meera ko bolo ki woh 3rd March ke baad gym mein na aaya hai, usko ek reminder bhej do"
+  },
+  {
+   "action": "messages.whatsapp",
+   "text": "Rohan ko batao ki uska membership 10th May tak hai, usko WhatsApp par bhej do"
+  },
+  {
+   "action": "followups.status",
+   "text": "Are my call campaigns running right now?"
+  },
+  {
+   "action": "followups.status",
+   "text": "Kiran Rao said he wants to know if the WhatsApp follow-ups are live or paused."
+  },
+  {
+   "action": "followups.status",
+   "text": "Priya Nair asked if the SMS campaigns are still going or if we stopped them."
+  },
+  {
+   "action": "followups.status",
+   "text": "Can you check if the call campaigns are running or not? I need to know before the next session."
+  },
+  {
+   "action": "followups.status",
+   "text": "Rohan told me to verify if the AI SMS campaigns are active — we had a big group yesterday."
+  },
+  {
+   "action": "followups.status",
+   "text": "Imran Khan wants to know if the WhatsApp follow-up is still active after the member drop."
+  },
+  {
+   "action": "followups.status",
+   "text": "Is the 2000 rupee campaign still running or did we pause it?"
+  },
+  {
+   "action": "followups.status",
+   "text": "We need to confirm if the calls to members are being made — especially for the 1500 rupee plan."
+  },
+  {
+   "action": "followups.status",
+   "text": "Neha said she saw the campaign paused and wants to know if it’s back on."
+  },
+  {
+   "action": "followups.status",
+   "text": "Sameer asked if the SMS to new members is active or if we should restart it."
+  },
+  {
+   "action": "followups.status",
+   "text": "How much did we spend on the last AI campaign? Was it 800 or more?"
+  },
+  {
+   "action": "followups.status",
+   "text": "Are the calls to Arjun and Kiran Rao still going?"
+  },
+  {
+   "action": "followups.status",
+   "text": "Hinglish: Kya call ya SMS campaign chal raha hai? Maine neeche se dekha tha ki pause ho gaya tha."
+  },
+  {
+   "action": "followups.campaign",
+   "text": "Pause the membership renewal calls for now"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "Bhai, pause the campaign for new member onboarding, please"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "Rohan, can you pause the morning workout reminder calls?"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "Sneha said the weekly call campaign is getting too much, stop it for a week"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "Meera wants the kids' yoga promotion messages paused until next month"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "We need to pause the 2000 rupee membership upgrade campaign until next week"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "Vikas Yadav said he doesn't want to hear the daily motivation voice calls anymore"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "Pause the 1500 rupee package launch campaign, I want to rework the script first"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "Sameer told me to stop the trainer feedback message campaign, it's not working"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "Neha said the evening session reminders are annoying, pause them"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "I need to pause the campaign for 800 rupee drop-in classes for 3 days"
+  },
+  {
+   "action": "followups.campaign",
+   "text": "Can you pause the campaign for the new VIP membership launch?"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "Pooja ne 15 din se koi visit nahi kiya, kya karun?"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "Rohit ko dekho, last time 15 din pehle visit kiya tha, kya unhe call karna chahiye?"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "Arjun ne 15 din se koi workout nahi kiya, kya hamesha baad me call karein?"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "Kiran Rao ne last 15 din me koi entry nahi, unhe aisa lagta hai ki woh chhod gaye hain."
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "Rohan, Pooja ke liye ek message bana do, wo 15 din se nahi aaya hai."
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "Neha, Rohit ke baare me ek call kiya jaye jo 15 din se nahi aaya hai."
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "Kya aap bata sakte hain ki konsa member 15 din se nahi aaya hai?"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "Sameer, agar Pooja 15 din se nahi aaya hai toh unhe ek special offer de diya jaye."
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "2000 ke liye ek new member ko call karein jo 15 din se nahi aaya hai."
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "Kya aap bata sakte hain 15 din se nahi aaye hue members ki list?"
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "Arjun ne 15 din se nahi aaya, unhe ek 800 ke offer diya jaye."
+  },
+  {
+   "action": "insights.inactive_members",
+   "text": "Rohan, agar koi member 15 din se nahi aaya toh uski aagahi karein."
+  },
+  {
+   "action": "insights.retention",
+   "text": "Kya maine 6 mahine ke andar kitne saare log join kiye hain aur kitne nikale hain?"
+  },
+  {
+   "action": "insights.retention",
+   "text": "Maine Farhan ne phone pe bataaya tha ki woh 3000 ke baad nikal gaya hai, kya maine unhe properly track kiya hai?"
+  },
+  {
+   "action": "insights.retention",
+   "text": "Nisha Gupta ne bola hai ki usne 2000 mein membership ki thi, lekin ab koi bhi nahi bhej rahi, kya maine uski data dikhayi hai?"
+  },
+  {
+   "action": "insights.retention",
+   "text": "Rahul ne puchha hai ki kya humne koi member ko 800 ke baad nahi cancel kiya hai?"
+  },
+  {
+   "action": "insights.retention",
+   "text": "Maine ek training session me bataaya tha ki Sneha ne 3000 ke liye join ki thi, par ab koi nahi hai, kya humne unki data check ki hai?"
+  },
+  {
+   "action": "insights.retention",
+   "text": "Kya humne 90 din ke andar koi membership renewal nahi kiya hai?"
+  },
+  {
+   "action": "insights.retention",
+   "text": "Maine Rohan ko bataaya tha ki woh 2000 ke liye aaya tha, lekin ab koi bhi nahi hai, kya humne unhe track kiya hai?"
+  },
+  {
+   "action": "insights.retention",
+   "text": "Sameer ne kehna hai ki woh ek member ko 1500 ke liye pahuchaya tha, lekin ab woh nahi hai, kya humne unki kahani dekhi hai?"
+  },
+  {
+   "action": "insights.retention",
+   "text": "Kya humne kisi bhi member ke liye 3000 ke bad bhi kisi ko kuch nahi bheja hai?"
+  },
+  {
+   "action": "insights.retention",
+   "text": "Kya Farhan ne bataaya tha ki woh 1500 ke liye join kiya tha, lekin ab koi bhi nahi hai?"
+  },
+  {
+   "action": "insights.retention",
+   "text": "Kya humne kisi bhi member ke liye 90 din ke andar renewal nahi kiya hai?"
+  },
+  {
+   "action": "insights.retention",
+   "text": "Neha ne bola hai ki woh ek member ko 2000 mein aaya tha, lekin ab usne koi bhi nahi bheja, kya humne unki data check ki hai?"
+  },
+  {
+   "action": "insights.today",
+   "text": "Kya main aaj ke liye kya karna chahiye?"
+  },
+  {
+   "action": "insights.today",
+   "text": "Aaj main kya karun, koi bhi baat nahi, sirf worklist chahiye."
+  },
+  {
+   "action": "insights.today",
+   "text": "Rohan ke saath 1500 ke cheez ko collect karo, aur Simran ka birthday hai, usko call karo."
+  },
+  {
+   "action": "insights.today",
+   "text": "Aman ne keh liya ki unka membership expire hua hai, uski renewal chahiye."
+  },
+  {
+   "action": "insights.today",
+   "text": "Pooja ne ek baar call ki thi, ab uski enquiry ko call karo."
+  },
+  {
+   "action": "insights.today",
+   "text": "Abhi toh main kisi bhi ko bhi nahi pata, kya aaj kya karna hai?"
+  },
+  {
+   "action": "insights.today",
+   "text": "Neha ke saath 2000 ke saath kuch karo, aur Sameer ke liye ek call karo."
+  },
+  {
+   "action": "insights.today",
+   "text": "Kya aaj main kya karu? Money collect, renewals, birthdays, calls — sab kuch."
+  },
+  {
+   "action": "insights.today",
+   "text": "Rohit ne bata liya ki unka membership bhi chala gaya hai, uski renewal chahiye."
+  },
+  {
+   "action": "insights.today",
+   "text": "800 ke liye kuch collection karo, aur Vikram ke birthday hai, usko message karo."
+  },
+  {
+   "action": "insights.today",
+   "text": "Aaj kya karna hai? Main busy hoon, koi bhi ke liye nahi."
+  },
+  {
+   "action": "insights.today",
+   "text": "Chalo, aaj ke worklist batao, koi bhi nahi, sirf kya karna hai."
+  },
+  {
+   "action": "insights.summary",
+   "text": "How's the gym doing today?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "Kya gym ka performance accha hai?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "Rohan, batao kya gym ka status hai, active members, membership ke khatam hone wale, aaj ke paise aur visits last week ke hisab se?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "Anjali ne bola ki gym ko ek bar check karo, kya aaj ke monthly sales bhi acche hain?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "Farhan ne pucha, kya hume aaj ke month mein 2000 ke approach me paise collect huye hain?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "Nisha Gupta ne kaha, last week ke 120 visits thee, ab kya status hai?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "Imran Khan ne puchha, kya koi membership end ho rahi hai aur kitni active members hain?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "Aaj ke din 1500 paise collect huye, kya gym kya kar raha hai?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "Neha ne kaha, last week ke 100 visits thee, ab kya hua hai?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "Sameer ne pucha, aaj ke month mein koi khaali membership nahi hai ya kya?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "Kya gym ki revenue 800 se zyada hai aur kya koi member chhod raha hai?"
+  },
+  {
+   "action": "insights.summary",
+   "text": "Batao kya gym active members me 30 hai, kya membership khatam hone wali hai aur kya aaj ke paise collect huye hain?"
+  },
+  {
+   "action": "plans.list",
+   "text": "Kya hume koi new membership plan chahiye jo 2000 mein 6 months ke liye?"
+  },
+  {
+   "action": "plans.list",
+   "text": "Meera ne bola ki hume ek plan chahiye jisme 1500 mein 3 months ke liye aadmi ka access hai."
+  },
+  {
+   "action": "plans.list",
+   "text": "Deepak ne pucha ki hume 800 mein ek plan do jo 1 month ke liye ho, aur woh ek bar hi use kar sakta hai."
+  },
+  {
+   "action": "plans.list",
+   "text": "Aman ne kaha ki maine ek plan dekha hai jisme 2000 mein 1 year hai, kya maine woh sahi chun liya?"
+  },
+  {
+   "action": "plans.list",
+   "text": "Rohan ne pucha ki hume ek plan chahiye jisme 1500 mein 3 months hai, aur woh free access do kisi trainer ke liye."
+  },
+  {
+   "action": "plans.list",
+   "text": "Neha ne bola ki hume ek plan chahiye jisme 2000 mein 6 months hai, aur woh ek member ke liye hai."
+  },
+  {
+   "action": "plans.list",
+   "text": "Simran ne kaha ki hume ek plan chahiye jisme 80 1500 mein 3 months hai, lekin woh ek bar hi use kar sakta hai."
+  },
+  {
+   "action": "plans.list",
+   "text": "Kya hume ek plan chahiye jisme 2000 mein 1 year hai, aur woh free access do trainer ke liye?"
+  },
+  {
+   "action": "plans.list",
+   "text": "Sameer ne pucha ki kya hume ek plan chahiye jisme 1500 mein 1 month hai, aur woh ek bar hi use kar sakta hai?"
+  },
+  {
+   "action": "plans.list",
+   "text": "Hume 2000 mein 6 months ke liye ek plan chahiye, lekin woh mehfil ke baad hi use kare, kya possible hai?"
+  },
+  {
+   "action": "plans.list",
+   "text": "Meera ne kehna hai ki hume 800 mein ek plan chahiye jisme 1 month hai, aur woh ek bar hi use kar sakta hai."
+  },
+  {
+   "action": "plans.list",
+   "text": "Deepak ne pucha ki kya hume ek plan chahiye jisme 1500 mein 3 months hai, aur woh free access do trainer ke liye?"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "Change the monthly plan price to 2000 so all new members get it"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "Rohan says the quarterly plan should now be 4500, that's what the members are asking for"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "Priya Nair wants the annual plan updated to 8000, she told me it's too high now"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "Anjali said if the 3-month plan goes up, it should be 1500, she's a regular member"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "Imran Khan wants to increase the plan price to 3000 for new people only, not the ones already signed up"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "Neha said the half-year plan should be changed to 2500, that's what the members are saying"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "I need to update the plan price to 1500 for the weekly plan, the members are asking for it"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "Sameer said the new plan price should be 2000, it's fair and matches the gym's new rates"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "We should raise the price of the quarterly plan to 4000, that’s what Arjun mentioned in the meeting"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "Make the monthly plan cost 1800 from now, the trainer said it's time to adjust"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "Change the price of the annual plan to 8500, it's been too low for a while"
+  },
+  {
+   "action": "plans.set_price",
+   "text": "Update the half-year plan to 2800, that's what Priya Nair and Imran Khan both said"
+  },
+  {
+   "action": "settings.read",
+   "text": "Kya maine ek naye membership ke liye koi specific activation policy set kiya hai?"
+  },
+  {
+   "action": "settings.read",
+   "text": "Maine Sneha ne bol di thi, \"kya maine membership active hone par koi extra charge nahi lagaya?\""
+  },
+  {
+   "action": "settings.read",
+   "text": "Vikas Yadav ne kehla ki, \"membership start hone par kya membership ke saath koi auto renewal ho raha hai?\""
+  },
+  {
+   "action": "settings.read",
+   "text": "Meera ne puchha, \"agar maine 2000 ka membership buy kiya hai toh kya wo active ho jayega?\""
+  },
+  {
+   "action": "settings.read",
+   "text": "Deepak ne kaha, \"maine 1500 mein membership kiyi hai, par kya wo sirf ek din ke liye active hai?\""
+  },
+  {
+   "action": "settings.read",
+   "text": "Rohan ne pucha, \"membership ke baad kya training ke liye koi special access milta hai?\""
+  },
+  {
+   "action": "settings.read",
+   "text": "Neha ne keh di, \"kya membership active hone par training ke liye koi extra permission dena padta hai?\""
+  },
+  {
+   "action": "settings.read",
+   "text": "Maine Sameer se pucha, \"membership active hone par kya wo member ke profile mein automatically reflect hota hai?\""
+  },
+  {
+   "action": "settings.read",
+   "text": "Kya maine 800 ka membership bana liya hai, aur wo automatically active hua hai?"
+  },
+  {
+   "action": "settings.read",
+   "text": "Mere member Vikas Yadav ne kaha, \"maine 2000 mein membership kya laga tha, par kya wo directly active ho gaya?\""
+  },
+  {
+   "action": "settings.read",
+   "text": "Kya membership create hone par koi SMS ya email bhejta hai?"
+  },
+  {
+   "action": "settings.read",
+   "text": "Agar me 1500 mein membership karta hoon toh kya wo sirf 3 din ke liye active ho jata hai?"
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "Change the activation rule so that memberships start only after full payment is done."
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "Mainly, we want new memberships to be active only when the entire amount is paid, not just after first payment."
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "Rohan says, \"Set it so that when someone pays 2000, the membership only kicks in once the full amount is confirmed.\""
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "Priya Nair asked, \"Can we make it so that even if someone pays 1500, the membership doesn't activate until the full 2000 is paid?\""
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "Kiran Rao said, \"We should only activate memberships when the member pays the full amount — no early activation.\""
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "I need to change the setting so that new memberships don as active until all dues are settled."
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "Rohit said, \"Don't let the membership start until the full payment is done — like for 800, only after 800 is paid.\""
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "Sameer told me, \"Make it so that if a member pays 2000, the membership only activates after the full 2000 is processed, not after 1000.\""
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "Neha wants the system to activate memberships only after the last installment is paid."
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "We need the rule changed so that a new membership doesn't go live until the entire amount is paid — like 1500 or 2000."
+  },
+  {
+   "action": "settings.activation_policy",
+   "text": "A member named Arjun said, \"I paid 1500, but the membership was active after 800 — can we fix that so it only activates after full payment?"
+  },
+  {
+   "action": "staff.list",
+   "text": "Kya maine apni manager ka list dekhi hai?"
+  },
+  {
+   "action": "staff.list",
+   "text": "Maine apne manager ke details chahiye, koi bhi manager ka naam batao."
+  },
+  {
+   "action": "staff.list",
+   "text": "Rohan ke liye koi manager hai? Uska account kya hai?"
+  },
+  {
+   "action": "staff.list",
+   "text": "Sneha ne bola hai ki uski team ke manager ko dekhiye, kya unka account hai?"
+  },
+  {
+   "action": "staff.list",
+   "text": "Nisha Gupta ne kehli hai, \"kya maine manager ko add kiya hai?\""
+  },
+  {
+   "action": "staff.list",
+   "text": "Rahul ne bola hai, \"manager ka portal account kaise setup karein?\""
+  },
+  {
+   "action": "staff.list",
+   "text": "Vikas Yadav ne puchha, \"maine manager ka portal nahi banaya, kya maine koi mistake ki?\""
+  },
+  {
+   "action": "staff.list",
+   "text": "Kya 2000 rupee ke liye manager ka account banaya gaya hai?"
+  },
+  {
+   "action": "staff.list",
+   "text": "Maine 800 rupee diya tha, kya unka manager ka account bana diya?"
+  },
+  {
+   "action": "staff.list",
+   "text": "Sameer ne kehli hai, \"maine manager ko dekha hai, par unki account nahi hai, kya karna chahiye?\""
+  },
+  {
+   "action": "staff.list",
+   "text": "Kya Neha ke liye manager ki account setup ki gayi hai?"
+  },
+  {
+   "action": "staff.list",
+   "text": "Mera manager ka portal account nahi hai, kya karo iska?"
+  },
+  {
+   "action": "leads.due",
+   "text": "Kya aaj ke din ke baad ka koi call karna hai?"
+  },
+  {
+   "action": "leads.due",
+   "text": "Aman ne bola ki usne ek new member ko dekha hai, uski call karo."
+  },
+  {
+   "action": "leads.due",
+   "text": "Pooja ne ek lead di hai, 2000 ke liye, woh call karne wala koi hai?"
+  },
+  {
+   "action": "leads.due",
+   "text": "Rohan ne bataya ki ek member ne 800 ka payment kaha tha, uski follow-up karo."
+  },
+  {
+   "action": "leads.due",
+   "text": "Kiran Rao ne kaha hai ki ek lead hai jo aaj tak call nahi kiya gaya, usse call karo."
+  },
+  {
+   "action": "leads.due",
+   "text": "Neha ne ek enquiry kiya hai, woh sirf 1500 ke liye hai, call karo."
+  },
+  {
+   "action": "leads.due",
+   "text": "Iske baad koi lead hai jo aaj ke din mein follow-up chahiye?"
+  },
+  {
+   "action": "leads.due",
+   "text": "Sameer ne kaha hai ki ek new member ne aaj tak kuch nahi kiya hai, usko call karo."
+  },
+  {
+   "action": "leads.due",
+   "text": "2000 ka lead hai, jo aaj tak call nahi kiya gaya, usko koi trainer call kar sake?"
+  },
+  {
+   "action": "leads.due",
+   "text": "Aman ne bata diya ki ek member ne 150 in saal ke baad pahli baar aaya hai, woh kisi ke saath bhi nahi hua hai."
+  },
+  {
+   "action": "leads.due",
+   "text": "Rohan ne kaha hai ki ek enquiry hai jo 3 din pehle tha, ab bhi koi call nahi kiya gaya."
+  },
+  {
+   "action": "leads.due",
+   "text": "Humein batao koi lead hai jo aaj ke din ke liye follow-up chahiye ya phir koi overdue hai?"
+  },
+  {
+   "action": "leads.add",
+   "text": "Anjali ne bola ki wo yoga karte hain, phone pe call kiya hai 9876543210, 2000 mein karein"
+  },
+  {
+   "action": "leads.add",
+   "text": "Farhan ne kaha ki maine 800 mein membership karein, trainer Rohan ko batao"
+  },
+  {
+   "action": "leads.add",
+   "text": "Nisha Gupta ne puchha ki kya yoga class hai, phone 9998877665 pe call kiya hai"
+  },
+  {
+   "action": "leads.add",
+   "text": "Rahul ne kaha ki maine 1500 ke liye membership dekhni hai, Neha ko batao"
+  },
+  {
+   "action": "leads.add",
+   "text": "Mein apni sister ko batao, unhone yoga ki class me interest rakhi hai, phone 9876543210"
+  },
+  {
+   "action": "leads.add",
+   "text": "New member hai, Farhan, 9876543210 ne pucha ki weekend classes kahan hain"
+  },
+  {
+   "action": "leads.add",
+   "text": "Rohan ne kaha ki 2000 mein personal training chahiye, maine unhe call kiya hai"
+  },
+  {
+   "action": "leads.add",
+   "text": "Maine aaj raat ko kisi ne pucha ki gym mein weight training hai, unhone 9876500000 pe call kiya"
+  },
+  {
+   "action": "leads.add",
+   "text": "Neha ne bola ki koi 1500 ke liye trial class dekhi hai, unhone bhi pucha hai"
+  },
+  {
+   "action": "leads.add",
+   "text": "Vikram ne kaha ki maine 800 mein 30 days ki membership dekhi hai, call kiya hai 9876543210"
+  },
+  {
+   "action": "leads.add",
+   "text": "Sameer ne puchha ki kya personal training hai, maine unhe 9998877665 pe call kiya hai"
+  },
+  {
+   "action": "leads.add",
+   "text": "Aaj tak ke sabse zyada puchhaya gaya hai, kisi ne pucha ki yoga class kaha hai, phone 9876543210"
+  },
+  {
+   "action": "nav.open",
+   "text": "Open the payments page please"
+  },
+  {
+   "action": "nav.open",
+   "text": "Batao kya payment page open kare, maine Deepak se pucha tha"
+  },
+  {
+   "action": "nav.open",
+   "text": "Aman ne kehla ki ek 2000 ke payment karna hai, open karo payment page"
+  },
+  {
+   "action": "nav.open",
+   "text": "Rohan ne bola ki training fees kaise dikhayenge, open the payments tab"
+  },
+  {
+   "action": "nav.open",
+   "text": "Pooja ne puchha, kya maine 1500 ka membership fee daal diya, open payments page"
+  },
+  {
+   "action": "nav.open",
+   "text": "Maine Simran se pucha, kya aaj ka training ki fee dikhayi gayi, open the dashboard payments"
+  },
+  {
+   "action": "nav.open",
+   "text": "Sameer ne kehna tha, 800 ka payment kaha hai, show me the payments page"
+  },
+  {
+   "action": "nav.open",
+   "text": "Neha ne bol di, maine ek new member ka fee daal di hai, open payments"
+  },
+  {
+   "action": "nav.open",
+   "text": "Dekho, Deepak ne kehna tha ki ek payment kaha hai, open the page"
+  },
+  {
+   "action": "nav.open",
+   "text": "Kya maine 2000 ka training fee de diya, batao, open payments"
+  },
+  {
+   "action": "nav.open",
+   "text": "Mera 150 or training ka payment kaha hai, show me the payments page"
+  },
+  {
+   "action": "nav.open",
+   "text": "Rohan ne pucha, kya aaj ke training ki fee dikhayi gayi, open the payments page"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "Can you tell me what all the things you can do in the gym system?"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "What exactly can you handle for me, Jarvis?"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "I need to know what commands you understand so I can manage things better."
+  },
+  {
+   "action": "help.capabilities",
+   "text": "Tell me what you can do, like update member records or book classes."
+  },
+  {
+   "action": "help.capabilities",
+   "text": "Bhaiya, kya tumhara system mein koi bhi task kar sakte hain?"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "Jab koi member ka data update karna hai, toh tum kaise karoge?"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "Rohan, agar koi new member add karna hai, toh tum uske liye kya kar sakte ho?"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "Anjali ne bola ki uski membership extend karni hai, kya tum usse handle kar sakte ho?"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "Imran Khan ne kehla ki uska class cancel karna hai, kya tum unhe dekhega?"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "Maine Farhan ko bola tha ki uska workout log book update karna hai, kya tum unhe help kar sakte ho?"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "Neha ne puchha ki 1500 rupees ke liye koi payment kaise kare, kya tum isko process kar sakte ho?"
+  },
+  {
+   "action": "help.capabilities",
+   "text": "Sameer ne bola ki 2000 rupees ka payment karne wala hai, tum isko gym ke system mein daal sakte ho?"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "Which members are showing signs of leaving?"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "Aapne bata diya, konservapati members ka list chahiye jo nahi aaye hai."
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "Maine Rohan ko bola, koi member hai jo last month mein nahi aaya hai, uski details chahiye."
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "Meera ne bola ki Deepak ne last 3 months mein gym nahi aaya, uski status kya hai?"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "Batao koi member hai jo membership end kar raha hai, aur next month tak renewal nahi karega."
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "Rohan ne puchha, kya koi member ka bill 1500 hai aur wo aage nahi aaya hai?"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "Neha ne kaha, Simran ne 2000 ka bill hai, lekin wo aaye nahi, kya karein?"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "Kya koi member hai jismein visits kam ho raha hai, aur wo abhi bhi aane wala nahi hai?"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "Maine Sameer ko puchha, kya koi member 800 ka money hai aur visit nahi karega?"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "Abhi tak koi member nahi aaya hai, aap kya kar sakte hain?"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "Aap batao, kya koi member jo 3 months se gym nahi aaya hai, uski membership kya hai?"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "Deepak ne kehna tha, agar koi member nahi aaya toh main usse batao, kya karein?"
+  },
+  {
+   "action": "insights.at_risk",
+   "text": "Us member ko batao jo money owe kar raha hai aur gym nahi aaya hai."
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "Attendance ne khamosh hua hai, kya koi regulars ne exit kiya hai?"
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "Kiran Rao ne keh liya tha, \"Last week ke sabhi din ke attendance kam hua, kya problem hai?\""
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "Arjun ne bol diya, \"Why is the number of members dropping in the first week? Is koi member khatam kiya hai?\""
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "Priya Nair ke phone pe aaya, \"Last month ke same days par humne 30+ visits ki thi, ab sirf 15, kya galti hai?\""
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "Imran Khan ne pucha, \"Kya koi regular member ne membership cancel ki hai ya koi naya member join nahi kiya?\""
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "Rohan ne saal ke start par kehaya, \"Attendance pehle kuch aise hi tha, ab kaunse din par kya change hua hai?\""
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "Neha ne office mein kehna chahiye, \"Last month ke 10th, 15th, 20th ke din ke attendance ne kam hua, kya koi reason hai?\""
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "2000 ke bhi koi new member aaya hai, par attendance kam hai, kya koi data galti hai?"
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "Ek din pehle 50 members the, ab sirf 30, kya koi member left ya new join nahi hua?"
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "Why is the attendance dropped on weekdays? It's not on weekends."
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "Mere pas 800 ki fee hai, par koi naya member nahi aaya, kya pata hai?"
+  },
+  {
+   "action": "insights.attendance_drop",
+   "text": "Kya koi regular member ne membership cancel ki hai ya koi new member jo join nahi kiya hai?"
+  },
+  {
+   "action": "insights.declining",
+   "text": "Rahul is coming less these days, only 2 visits in last two weeks, was 6 before. Need to check why."
+  },
+  {
+   "action": "insights.declining",
+   "text": "Sneha hasn't stepped in for past 10 days, only 3 visits now, used to go weekly. Can we talk to her or maybe give her a discount?"
+  },
+  {
+   "action": "insights.declining",
+   "text": "Vikas Yadav is dropping off, only 4 visits in last two weeks, was 8 before. I think he's not enjoying it, need to talk to Rohan or Neha."
+  },
+  {
+   "action": "insights.declining",
+   "text": "Meera has cut down her visits to just 2 in two weeks, was doing 6 last time. She said she's busy with her work, can we get her to come back?"
+  },
+  {
+   "action": "insights.declining",
+   "text": "Rohan says some members are skipping sessions now, especially after 10 AM, and attendance is half. Need a report of those."
+  },
+  {
+   "action": "insights.declining",
+   "text": "Neha mentioned that Vikas and Meera are not showing up much. Is there a list of members with attendance below 50% in last two weeks?"
+  },
+  {
+   "action": "insights.declining",
+   "text": "I saw that Sneha only came twice in last two weeks, used to come 6 times. Need to find out what's wrong and talk to her directly."
+  },
+  {
+   "action": "insights.declining",
+   "text": "Vikram said that Rahul has stopped coming after 3 sessions, only 1 now. Can we run a check on members with less than half visits?"
+  },
+  {
+   "action": "insights.declining",
+   "text": "Sameer noticed that a few members like Meera and Vikas are not coming, their visits are half or less. Need a list for the next meeting."
+  },
+  {
+   "action": "insights.declining",
+   "text": "Member visits are falling, especially after 5 PM, and we have only 3 visits in last two weeks instead of 6. Need to flag those names."
+  },
+  {
+   "action": "insights.declining",
+   "text": "We need to find members whose visits in last two weeks are 50% or less of the prior two weeks — like Rahul, Sneha, Vikas — so we can talk to them or offer incentives."
+  },
+  {
+   "action": "insights.declining",
+   "text": "Sneha, Rahul and Vikas Yadav are not coming much — only 2 to 3 visits now. I want a list of all such members with attendance below 50% over last two weeks."
+  },
+  {
+   "action": "insights.declining",
+   "text": "Can we get a list of members who have less than half visits in last two or so weeks? Like Meera, Vikas, or Sneha — we need to act fast."
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "Rohan, can you tell me which clients are dropping off the most so we can reach out to them?"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "Pooja, I need to know who among the trainers is losing the most clients weekly — like, which one is not keeping their clients engaged?"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "Kiran Rao, which trainer has the most clients who haven’t come for 14 days? I want to see if we need to send a reminder or something."
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "Arjun, what's the weekly visit count for each trainer? I want to see if any trainer is getting less visits than others."
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "Rohan, who has the highest number of clients with decreasing attendance? I think we need to fix that."
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "Neha, can you check if any of your clients have stopped coming for over a week? And who’s losing the most?"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "Vikram, I want a list of clients who are not showing up — especially the ones who haven’t visited in 14 days — and who among you has the most of those?"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "Sameer, can you give me the breakdown of how many clients each trainer has, and which ones are falling off?"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "Hai, is there a trainer whose clients are dropping off faster than others? I need to know so I can talk to them."
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "Pooja, what’s the weekly visit trend for each trainer? I need to see if anyone’s losing traction with their clients."
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "Rohan, which trainer has the most clients with decreasing attendance — and can you also tell me if any client has missed visits for over a week?"
+  },
+  {
+   "action": "insights.trainer_engagement",
+   "text": "Kiran Rao, I need to know who among the trainers has the most clients who haven't visited in 14 days — and what’s the average visits per client per week for them?"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "Kya hume bata sakte hain konsa plan sabse zyada paisa kama raha hai?"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "Maine Farhan ne bola ki kya hume pata hai konsa membership plan zyada kama raha hai?"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "Rahul ne pucha ki last month mein konsa plan sabse jyada paise kama raha tha?"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "Nisha Gupta ne keh di thi ki hume pata chahiye konsa plan sabse zyada revenue deta hai?"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "Kya aap bata sakte hain konsa plan 2000 rupee ka membership pe sabse zyada paise kamata hai?"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "Aaj ke din ke liye konsa membership plan sabse zyada paisa kama raha hai?"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "Sneha ne kaha ki hume pata chahiye konsa plan zyada members ko lagata hai aur kitna paisa kama raha hai?"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "Maine dekha hai kya 1500 rupee ka plan sabse zyada paisa kamata hai?"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "Rohan ne pucha ki hume pata hai konsa plan sabse jyada revenue deta hai aur kitne members hai?"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "Kya koi plan 800 rupee mein bhi zyada paisa kama raha hai?"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "Neha ne keh di thi ki hume pata hai konsa plan sabse jyada kama raha hai aur kitne members?"
+  },
+  {
+   "action": "insights.plan_revenue",
+   "text": "Vikram ne keh di thi ki hume pata chahiye konsia plan sabse zyada paisa kama raha hai aur kya amount hai?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "Kya humne last month mein renewal se kitni paise kaam kiye?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "Aman ne keh liya ki humne last week mein 1500 ke saath renewal ke liye paise ghol liye, kya woh number sahi hai?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "Rohan ne bola ki Pooja ne ek membership renew ki thi, uske liye kya paise aaye?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "How much money we got from renewals in April?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "Simran ne pucha ki humne ek month mein 2000 ke saath renewal kahaan se kaise kare the?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "Maine ek member ko bola tha ki humne last month mein 800 paisa revenue se kya karte hain?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "Neha ne keh liya ki koi new member nahi aaya, toh kya humne renewal se koi paise paise kiye?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "Ek baar pata chala ki humne 3 members ko renewal diya tha, unke liye kitni paise aaye?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "Kya humne ek month mein 1500 ke saath renewal se paise paise kiye?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "Rohit ne pucha ki humne ek baar upgrade kiya tha, uske liye kya paise aaye?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "Maine Sameer ko keh diya ki humne 2000 ke saath renewal kya kar rahe hain?"
+  },
+  {
+   "action": "insights.renewal_revenue",
+   "text": "Kya humne ek baar 800 ke saath renewal ke liye paise ghol liye?"
+  },
+  {
+   "action": "insights.collection",
+   "text": "Collection kaise ho raha hai?"
+  },
+  {
+   "action": "insights.collection",
+   "text": "Kya humne abhi tak 2000 ka ghar ke hisse ka payment khaali hai?"
+  },
+  {
+   "action": "insights.collection",
+   "text": "Imran Khan ne bola tha, \"kya humne aaj tak koi bhi member ke liye dues collect kiye?\""
+  },
+  {
+   "action": "insights.collection",
+   "text": "Anjali ne pucha, \"kya pichle 3 mahine ke liye koi payment nahi hai?\""
+  },
+  {
+   "action": "insights.collection",
+   "text": "Farhan ne kaha, \"kya humne last month ke 1500 ka dues pehle se hi collect kiye?\""
+  },
+  {
+   "action": "insights.collection",
+   "text": "Nisha Gupta ne bola, \"kya humne kisi member ke liye 800 ka dues delay kiya hai?\""
+  },
+  {
+   "action": "insights.collection",
+   "text": "Rohan ne pucha, \"kya running membership ka 70% sahi se paid hai?\""
+  },
+  {
+   "action": "insights.collection",
+   "text": "Neha ne kaha, \"kya 2000 ka dues 30 days se pehle nahi hai?\""
+  },
+  {
+   "action": "insights.collection",
+   "text": "Vikram ne pucha, \"kya kisi member ne 2000 ka dues 45 days se nahi pay kiya?\""
+  },
+  {
+   "action": "insights.collection",
+   "text": "Sameer ne kaha, \"kya humne aaj tak kisi member ke dues ko collect kiya hai?\""
+  },
+  {
+   "action": "insights.collection",
+   "text": "Kya 1500 ka dues kaun sa member ke saath hai jo 30 days se pehle nahi?"
+  },
+  {
+   "action": "insights.collection",
+   "text": "Is month me kitni money collect ki gayi hai aur kitni still pending hai?"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "Kya aaj ke din ke baad chalne wale membership ke kitne aaye hain, aur unme se kitne baad paisa nahi dale?"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "Aman ne bola ki uska membership 10th April tak hai, kya uska payment kaha chal raha hai?"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "Meera ne puchha hai ki agar koi membership 25th April ke baad khata hai toh unka account kya hai?"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "Rohan ke trainer ke liye membership expiry ke baad kya hoga?"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "Neha ne bataya ki unki last membership 3rd May tak thi, woh kya kare?"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "Abhi tak kisi ke membership ke expiry ke baad koi payment nahi kiya hai, kya koi alert chala dena chahiye?"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "Simran ne puchha hai ki 5th May ke baad ke membership ke liye kya karna padega?"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "Deepak ne bola ki unka membership 12th May tak hai, kya wo 2000 rupees ka payment karega?"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "Kya kisi ke membership 18th May tak hai aur unka payment kuch nahi hai?"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "Agar koi member 28th May ke baad ke membership ke liye payment nahi karega toh kya hum unhe call kar sakte hain?"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "Maine dekha hai ki 20th April ke baad ke membership ke baad koi payment nahi hai, kya koi action lena chahiye?"
+  },
+  {
+   "action": "insights.expiry_outlook",
+   "text": "Tumhari system mein 800 rupees ka payment karte hain toh kya membership ke expiry ke baad unke name list mein aate hain?"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "Kya hume pata hai kitni inquiries actually membership me aayi hain aur kitni baar follow-up lag gaye hai?"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "Batao kya conversion hai, kya hume 1500 ke saath ek new trainer banane ki zaroorat hai?"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "Arjun ne bola ki hume 2000 ke saath ek new class launch karne ki zaroorat hai, kya conversion dikh raha hai?"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "Priya Nair ne pucha ki hume kya karna hai jaise follow-up overdue ho raha hai?"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "Imran Khan ne kaha ke hume 800 ke saath ek new member ke liye promotion karni hai, kya conversion good hai?"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "Anjali ne puchha ke hume kya karna hai jab 150s ke saath new member aaye hain?"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "Rohan ne bola ke hume pata chale ki kitni inquiries actual me join kar gayi hain?"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "Neha ne kaha ke hume pata chale ki kya conversion hai aur kya follow-up pending hai?"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "Vikram ne puchha ke agar hum 2000 ke saath new training start karenge to kya conversion aayegi?"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "Sameer ne kehna tha ke hume pata chale ki kitni inquiries conversion me aayi hain?"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "Kya hume pata hai ke 800 ke saath jo new member aaye hain, unme conversion kya hai?"
+  },
+  {
+   "action": "insights.lead_funnel",
+   "text": "Batao conversion kya hai, agar hume 1500 ke saath ek new trainer ki zaroorat hai to kya pending follow-ups hain?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "Kya aaj kal ka sabse zyada entry hua ho ya koi ek din ka data dikhaye?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "Batao kya raat ko ya shiyan ke baad zyada log aate hain?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "Sneha ne bola ki kya sabse zyada log dono bade din me aate hain?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "Rohan ne poocha ki kya din pehle se zyada entry hui hai?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "Neha ne kaha tha, kya pehle ka data de diya tha?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "Maine ek din me 2000 rupee ka khaali space banana hai, kya koi din pehle se zyada entry hui hai?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "Meera ke saath bhi koi din zyada aaya hai ya nahi?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "Deepak ne kaha tha, kya sabse zyada log 10 baje se 11 baje tak aate hain?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "Vikas Yadav ne pucha ki kya 3 din me sabse zyada log entry kiya?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "Kya kisi din ko 800 rupee ka bhi entry hua hai?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "Sameer ne bola, kya kisi din ka data nahi hai ya bas 12 baje ke baad?"
+  },
+  {
+   "action": "insights.attendance_patterns",
+   "text": "Kya ek din me 1500 rupee ka bhi koi entry hua hai?"
+  },
+  {
+   "action": "insights.attention",
+   "text": "Rohan, check who's missing their workouts — Rohit and Kiran Rao haven’t done their sessions in three days."
+  },
+  {
+   "action": "insights.attention",
+   "text": "Priya Nair is skipping her sessions again, needs a call or a quick chat to get her back on track."
+  },
+  {
+   "action": "insights.attention",
+   "text": "Which clients are not doing their training plan? I want to see who’s falling behind."
+  },
+  {
+   "action": "insights.attention",
+   "text": "Kiran Rao is not showing up for the morning session — can you reach out to him and see what’s going on?"
+  },
+  {
+   "action": "insights.attention",
+   "text": "Arjun has missed two workouts straight — let’s talk to him and figure out what’s wrong."
+  },
+  {
+   "action": "insights.attention",
+   "text": "Neha said she forgot her plan, but I think she’s just not motivated. Need to check with her."
+  },
+  {
+   "action": "insights.attention",
+   "text": "Rohan, find out who’s not sticking to their goals — especially those who have skipped workouts for a week."
+  },
+  {
+   "action": "insights.attention",
+   "text": "Sameer is doing half the training — can you talk to him and make sure he knows how important it is?"
+  },
+  {
+   "action": "insights.attention",
+   "text": "I saw Rohit’s name on the dashboard — he’s not doing his routine. Can you message him and remind him?"
+  },
+  {
+   "action": "insights.attention",
+   "text": "Priya Nair hasn or done her plan for three days now — need to get her back in the game."
+  },
+  {
+   "action": "insights.attention",
+   "text": "Call up Kiran Rao and ask him why he’s skipping — maybe he’s busy or just not feeling it."
+  },
+  {
+   "action": "insights.attention",
+   "text": "Can you find out who’s slipping — I need to know who to talk to before the owner sees it."
+  },
+  {
+   "action": "insights.attention",
+   "text": "Aye bhai, Priya and Arjun both haven’t done their sessions — 2000 rupees for coaching session, send it to them and follow up."
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "Show me today's staff attendance"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "Kya aaj ke din ke trainer ka attendance dikha sakte hain?"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "Nisha Gupta ne bola ki Rohan ko pata chala ki woh 3:30 badi time tak nahi aa raha, isko confirm karo"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "Rahul ne pucha ki Neha ki attendance kaise hai, bas ek bar dikhao"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "Sneha ne bola ki Vikram ko checkout karte wala nahi, woh missing hai, check karo"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "Vikas Yadav ne kehna tha ki Sameer ko 2000 rupee ka payment karna hai, iske liye attendance confirm karo"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "Aaj ke din ka attendance show karo, koi bhi missing ya late nahi chahiye"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "Rohan ka attendance aaj 11 baje tak nahi aaya, yeh correct karo"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "Neha ne pucha ki kya maine koi checkout kaha hai, isko show karo"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "Batao aaj koi trainer missing hai ya leave le raha hai"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "Kya Sameer ka attendance aaj approve ho chuka hai?"
+  },
+  {
+   "action": "staff.attendance_today",
+   "text": "Vikram ne kehna tha ki woh 800 rupee ka fee ka receipt nahi diya hai, isliye attendance block hai, unhe release karo"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "Attendance corrections lag rah hai, koi update nahi hai"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "Aman ne bola ki Rohan ne Pooja ke check-in time ko 10 minutes delay kar diya hai, approval chahiye"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "Rohan ne kaha ki Sameer ne Rohit ke check-out ko 15 minutes khatam kar diya hai, thoda sa delay hai"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "Pooja ne kaha ki Kiran Rao ne check-in ko 800 rupee ke liye adjust kiya hai, confirm karo"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "Neha ne bataya ki Aman ke check-out time 1500 ke liye adjust kiya hai, maine approve kiya tha lekin ab bhi nahi hua"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "Vikram ne kaha ki Pooja ke check-in ko 2000 ke liye change kiya hai, owner ko pata chale"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "Rohan ne bola ki Neha ne kisi member ke check-in ko 5 minutes khatam kar diya hai, approval chahiye"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "Kiran Rao ne kaha ki Aman ne check-out ko 3 minutes ke liye delay kiya hai, approve karo"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "Sameer ne kaha ki Pooja ke check-in ko 10 minutes khatam kiya hai, maine yaad rakh liya tha"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "Aman ne kaha ki Rohit ke check-out ko 2,000 ke liye adjust kiya hai, ab approve karo"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "Rohan ne kaha ki Vikram ne check-in ko 800 ke liye change kiya hai, maine nahi reject kiya"
+  },
+  {
+   "action": "staff.corrections",
+   "text": "Abhi tak koi correction na hua hai, toh sab kuch check karo aur approve karo"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "Approve Rohan's attendance correction for today"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "Reject Neha's attendance correction — she's been late again"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "Vikram's attendance correction is fine, go ahead and approve it"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "Anjali said she saw Rohan at 5:30 PM, approve that correction"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "Farhan wants his attendance corrected, say yes to it"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "Nisha Gupta said she saw Sameer at 7 AM, approve that entry"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "Rahul mentioned he was late but actually came in time, correct it and approve"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "I told Neha to show up early, she did — approve the correction"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "800 is what I said to adjust for Rohan, so make that change"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "Go ahead and reject Vikram’s correction — it’s not accurate"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "Sameer didn’t show up, so don’t approve his correction request"
+  },
+  {
+   "action": "staff.correction_decide",
+   "text": "Rohan’s correction is valid, approve it in Hinglish — ek baar bhi chala gaya tha, approve karo"
+  },
+  {
+   "action": "leads.list",
+   "text": "Show me all the open enquiries"
+  },
+  {
+   "action": "leads.list",
+   "text": "Kya haal hai new enquiries ke?"
+  },
+  {
+   "action": "leads.list",
+   "text": "Batao, konsa new enquiry hai jo ab tak nahi kaha gaya hai"
+  },
+  {
+   "action": "leads.list",
+   "text": "Mere pas ek new enquiry hai, Deepak ne bhi bola hai, usko contact karo"
+  },
+  {
+   "action": "leads.list",
+   "text": "Aman ne bola hai, woh trial karne wala hai, usko pata laga do"
+  },
+  {
+   "action": "leads.list",
+   "text": "Pooja ne ek new enquiry ki hai, uski details de do"
+  },
+  {
+   "action": "leads.list",
+   "text": "Rohan ne kaha hai, ek member ne trial kiya hai, uski status check karo"
+  },
+  {
+   "action": "leads.list",
+   "text": "2000 ka payment karna hai, uski enquiry ko confirm karo"
+  },
+  {
+   "action": "leads.list",
+   "text": "Sameer ne kaha hai, ek enquiry lost hai, usko delete karo"
+  },
+  {
+   "action": "leads.list",
+   "text": "Neha ne bola hai, ek member ne join kar liya hai, usko update karo"
+  },
+  {
+   "action": "leads.list",
+   "text": "Deepak ne kaha hai, usne 1500 ke liye enquiry ki hai, isko show karo"
+  },
+  {
+   "action": "leads.list",
+   "text": "Ek enquiry hai jo 800 ke liye hai, usko on trial status mein daalo"
+  },
+  {
+   "action": "leads.update",
+   "text": "Mark Priya Nair's enquiry as contacted"
+  },
+  {
+   "action": "leads.update",
+   "text": "We need to update Imran Khan's enquiry — mark it as lost because he didn't respond after two calls"
+  },
+  {
+   "action": "leads.update",
+   "text": "Anjali said she’s not coming back, so mark her enquiry as contacted and set reason as \"no interest\""
+  },
+  {
+   "action": "leads.update",
+   "text": "Farhan wants to join, but we haven’t spoken to him yet — mark his enquiry as contacted"
+  },
+  {
+   "action": "leads.update",
+   "text": "Rohan is not responding to the WhatsApp, so mark his enquiry as lost with reason \"no reply\""
+  },
+  {
+   "action": "leads.update",
+   "text": "Neha said she’s interested in the 2000 rupee package, but we haven’t followed up — mark her enquiry as contacted"
+  },
+  {
+   "action": "leads.update",
+   "text": "We need to set Farhan’s next follow-up date to tomorrow at 4 PM — update his enquiry accordingly"
+  },
+  {
+   "action": "leads.update",
+   "text": "Imran Khan said he’d like to try the 1500 rupee plan, but hasn’t confirmed — mark his enquiry as contacted"
+  },
+  {
+   "action": "leads.update",
+   "text": "Priya Nair is still waiting, so mark her enquiry as contacted and note that we spoke on Monday"
+  },
+  {
+   "action": "leads.update",
+   "text": "Sameer said he’s not available for a session, so mark his enquiry as lost — reason: \"no availability\""
+  },
+  {
+   "action": "leads.update",
+   "text": "We should follow up with Anjali on Thursday — set her enquiry’s next follow-up to Thursday"
+  },
+  {
+   "action": "leads.update",
+   "text": "Mark the 800 rupee package enquiry as contacted — it was from Farhan, and we spoke yesterday"
+  },
+  {
+   "action": "plans.create",
+   "text": "Bhai, create a 3 month plan named Quick Start for 2000 so that new members can join fast."
+  },
+  {
+   "action": "plans.create",
+   "text": "Mera plan hai – ek 90 day plan, naam \"Gym Buddy\" hai, 800 mein, koi bhi member jo aaj se start kare, usko de dena."
+  },
+  {
+   "action": "plans.create",
+   "text": "Rohan ne kehla ki hume ek 12 month plan chahiye jisme 1500 ka fee hai, naam \"Lifetime Access\" hona chahiye."
+  },
+  {
+   "action": "plans.create",
+   "text": "Meera ne pucha ki kya hume ek 3 month plan bana sakte hain jo 1800 mein ho, naam \"Flexi Fit\" hai, isse sabhi members ko de dena."
+  },
+  {
+   "action": "plans.create",
+   "text": "Create a membership called \"Morning Rush\" for 3000 for 4 months, so that Vikas Yadav can join early in the week."
+  },
+  {
+   "action": "plans.create",
+   "text": "Neha ne batai hai ki hume ek 6 month plan banana hai, 5000 mein, naam \"Power Pack\", isse Deepak ko bhi de dena."
+  },
+  {
+   "action": "plans.create",
+   "text": "Ek 2 month plan bana do, 1200 mein, naam \"Mini Boost\", jo Simran ko 15th ke baad use karne ke liye chahiye."
+  },
+  {
+   "action": "plans.create",
+   "text": "Isme 1000 ka plan banao, 5 months ke liye, naam \"Basic Fit\", taki sabhi naye members ko samajh aaye."
+  },
+  {
+   "action": "plans.create",
+   "text": "Sameer ne kehla ki ek 8 month plan banana hai, 3500 mein, naam \"Long Run\", isme sabhi trainers ko include karein."
+  },
+  {
+   "action": "plans.create",
+   "text": "Humein ek 1 month plan bana sakte hain, 2000 mein, naam \"Quick Start\", jisme bhi mehnat kiya jaye."
+  },
+  {
+   "action": "plans.create",
+   "text": "Dosto, ek 5 month plan banana hai, 300 in mein, naam \"Fit Fresh\", isse Meera ko de dena."
+  },
+  {
+   "action": "plans.create",
+   "text": "Bhai, bana do ek 1 month plan named \"Daily Dose\" for 1500, jisme har member ko daily access milta hai."
+  },
+  {
+   "action": "plans.archive",
+   "text": "Archive the quarterly plan so we don't sell it anymore, but Kiran Rao’s membership stays active."
+  },
+  {
+   "action": "plans.archive",
+   "text": "We need to stop offering the monthly plan — just pause it, don’t cancel, and keep Arjun’s membership running."
+  },
+  {
+   "action": "plans.archive",
+   "text": "Bhai, archive the 800-rupee plan, it’s not working, and Priya Nair is still on it."
+  },
+  {
+   "action": "plans.archive",
+   "text": "Rohan says we should archive the half-year plan — members like Imran Khan should not be charged extra."
+  },
+  {
+   "action": "plans.archive",
+   "text": "Can we archive the 2000-rupee plan? It’s outdated and we don’t want to sell it to new members."
+  },
+  {
+   "action": "plans.archive",
+   "text": "Sameer asked us to archive the 1500 plan — it’s not bringing in good numbers, but members like Arjun still have it."
+  },
+  {
+   "action": "plans.archive",
+   "text": "We need to archive the 3-month plan — no new sales, only keep existing members like Priya Nair."
+  },
+  {
+   "action": "plans.archive",
+   "text": "Neha said we should stop selling the 2000 plan, so archive it, and make sure no one else gets it."
+  },
+  {
+   "action": "plans.archive",
+   "text": "Archiving the 80 or 1000 plan — it’s not worth it, and we need to stop pushing it to new members."
+  },
+  {
+   "action": "plans.archive",
+   "text": "Let’s remove the quarterly plan from the front desk — it’s old, and Kiran Rao is still paying."
+  },
+  {
+   "action": "plans.archive",
+   "text": "Aaj Rohan told me to archive the 2000 plan — just stop showing it, don’t cancel anyone’s existing membership."
+  },
+  {
+   "action": "plans.archive",
+   "text": "Hinglish: Doston, 1500 plan ko archive kardo, ab koi naya member nahi le sakta, lekin Imran Khan ke liye khud ke membership ko chhodna nahi."
+  },
+  {
+   "action": "members.update",
+   "text": "Change Sneha's email to sneha.gym@gmail.com"
+  },
+  {
+   "action": "members.update",
+   "text": "Rohan says update Vikas Yadav's phone to 9998887766"
+  },
+  {
+   "action": "members.update",
+   "text": "I need to change Meera's name to Meera Singh"
+  },
+  {
+   "action": "members.update",
+   "text": "Update Rahul's number to 9876543210 because he moved to a new city"
+  },
+  {
+   "action": "members.update",
+   "text": "Hinglish: Sneha ke number ko 9876543210 mein change karo"
+  },
+  {
+   "action": "members.update",
+   "text": "Hinglish: Vikas Yadav ke email ko neeche diya hai, update karo"
+  },
+  {
+   "action": "members.update",
+   "text": "Owner ke bhi kaha tha, Meera ka naam change karo, ab Meera Devi hai"
+  },
+  {
+   "action": "members.update",
+   "text": "Change Vikram's phone to 9876500000, he’s new in the city"
+  },
+  {
+   "action": "members.update",
+   "text": "Sneha ke email ko 7890123456 par shift karo, usne kaha tha"
+  },
+  {
+   "action": "members.update",
+   "text": "Rohan ke contact number ko 9912345678 mein update karo"
+  },
+  {
+   "action": "members.update",
+   "text": "800 rupees ka payment karne ke baad, Meera ka number change karo"
+  },
+  {
+   "action": "members.update",
+   "text": "Change Neha's name to Neha Sharma, she's married now"
+  },
+  {
+   "action": "members.invite",
+   "text": "resend Pooja's app invite"
+  },
+  {
+   "action": "members.invite",
+   "text": "bhaiya, bheje Pooja ka app link woh baar se nahi dekh rahi hai"
+  },
+  {
+   "action": "members.invite",
+   "text": "again send Kiran Rao the gym os app invite"
+  },
+  {
+   "action": "members.invite",
+   "text": "can you please resend Rohit's app invite? he didn't get it last time"
+  },
+  {
+   "action": "members.invite",
+   "text": "neha, please resend the app invite to Arjun so he can log in"
+  },
+  {
+   "action": "members.invite",
+   "text": "rohan, bheje ek baar fir se Vikram ke liye app invite"
+  },
+  {
+   "action": "members.invite",
+   "text": "send app invite to Pooja again, she said she didn't see it in her inbox"
+  },
+  {
+   "action": "members.invite",
+   "text": "2000 rupee ke liye bheje app invite, sameer ke liye"
+  },
+  {
+   "action": "members.invite",
+   "text": "send app invite to Rohan, he needs to set up his account for the new session"
+  },
+  {
+   "action": "members.invite",
+   "text": "kya koi baar baad me bheje, 800 ke liye arjun ke app invite"
+  },
+  {
+   "action": "members.invite",
+   "text": "resend app link to Kiran Rao, he's been trying to join the gym os"
+  },
+  {
+   "action": "members.invite",
+   "text": "can you send the app invite to Pooja? she said she missed it in the mail"
+  },
+  {
+   "action": "members.search",
+   "text": "Member with number 98765 ya koi bhi number jisme 98765 hai, dhund lo"
+  },
+  {
+   "action": "members.search",
+   "text": "Kya Nisha Gupta ne kisi number pe call kiya tha, phone number batao"
+  },
+  {
+   "action": "members.search",
+   "text": "Farhan ka number kya hai, maine uske number pe call kiya tha"
+  },
+  {
+   "action": "members.search",
+   "text": "Sneha ke naam me koi baat hai, kya woh kisi number par register ki hai"
+  },
+  {
+   "action": "members.search",
+   "text": "Rahul ne kehna tha ki woh apne number ko batao, 9876543210 me hai"
+  },
+  {
+   "action": "members.search",
+   "text": "Who has the number 98756, maine usse gym me call kiya tha"
+  },
+  {
+   "action": "members.search",
+   "text": "Neha ko kisi member ki number batao jo 800 ke neeche hai"
+  },
+  {
+   "action": "members.search",
+   "text": "Rohan, kya tu kisi member ki email ya number janta hai?"
+  },
+  {
+   "action": "members.search",
+   "text": "Maine batao, koi member hai jo 2000 ke neeche hai, 1500 pe koi payment ki hai"
+  },
+  {
+   "action": "members.search",
+   "text": "Kya Vikram ne kisi member ke naam me \"Sneha\" ke baare me kaha tha?"
+  },
+  {
+   "action": "members.search",
+   "text": "Find someone with name part \"Rahul\" or \"Nisha\" in it, any one"
+  },
+  {
+   "action": "members.search",
+   "text": "Maine Sameer se pucha tha, kya koi member hai jo 98765 me hai ya kisi naam me hai"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "Show Rohan's clients with their membership status"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "Pooja ne bola ki kya Aman ka client list hai?"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "Rohan ka kya sabhi client list hai, 1500 ke saath?"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "Neha ke clients ko dikhao, unka membership status bhi"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "Kya Sameer ke clients hain, aur unme se koi 2000 ke saath ka?"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "Show Simran ke clients, unme se koi active hai ya na?"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "Aman ne pucha ki kya Rohan ke clients mein koi 800 ke saath hai?"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "Pooja ne bola ki kya Vikram ke clients hai, unme se koi active?"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "Rohit ke clients dikhao, membership status bhi, koi bhi nahi hai?"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "Show Neha ke saare clients, unme se koi 2000 ke saath ka?"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "Kya Vikram ke clients mein koi hai jo active hai?"
+  },
+  {
+   "action": "members.by_trainer",
+   "text": "Sameer ke clients dikhao, unme se koi 1500 ke saath ka?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "Do I have any unread messages from members?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "Kya koi naya message hai jo paas nahi hai?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "Is there any new message from Imran Khan or Farhan?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "Any new messages from Nisha Gupta or Rohan?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "Has anyone sent a message about membership fee or workout plans?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "Rohan ne kya kaha tha last time?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "Neha ke saath koi naya request hai ya nahi?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "Bhai, kya 2000 ke liye koi message hai?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "Anjali ne kaha tha kisi ko 800 ki fee de dena, kya reply aaya hai?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "Maine Farhan se 1500 ke liye kuch pucha tha, kya wo ne reply kiya hai?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "Sameer ne kya kaha tha, kya wo ne kisi ke liye message bheja hai?"
+  },
+  {
+   "action": "messages.unread",
+   "text": "Kya koi naya message hai jo maine dekha nahi?"
+  },
+  {
+   "action": "alerts.list",
+   "text": "Bhai, koi alert nahi hai ya koi new alert chahiye?"
+  },
+  {
+   "action": "alerts.list",
+   "text": "Kya koi coaching alert hai, jaise Meera ne workout miss kiya hai?"
+  },
+  {
+   "action": "alerts.list",
+   "text": "Rohan ne baar baar bola tha, yeh alert koi nahi?"
+  },
+  {
+   "action": "alerts.list",
+   "text": "Neha ko batao, kya koi member ne workout nahi kiya?"
+  },
+  {
+   "action": "alerts.list",
+   "text": "Aman ne kaha tha, usne last week 3 days miss kiye hai, alert de do."
+  },
+  {
+   "action": "alerts.list",
+   "text": "Simran ke liye koi alert hai? Usne last week 5 days nahi kiya."
+  },
+  {
+   "action": "alerts.list",
+   "text": "Dekho, Deepak ne kaha tha, usne 3 workouts miss kiye hai, kya alert hai?"
+  },
+  {
+   "action": "alerts.list",
+   "text": "Bilkul, koi alert nahi chahiye?"
+  },
+  {
+   "action": "alerts.list",
+   "text": "2000 rupees ka koi payment delay hai, kya koi alert hai?"
+  },
+  {
+   "action": "alerts.list",
+   "text": "Kya koi serious alert hai jisme member ne workout nahi kiya?"
+  },
+  {
+   "action": "alerts.list",
+   "text": "Mera koi alert nahi dekha, toh kya koi issue hai?"
+  },
+  {
+   "action": "alerts.list",
+   "text": "Chalo, open karo coaching alerts, jaise Aman ne 4 days miss kiye hai."
+  },
+  {
+   "action": "lists.filter",
+   "text": "Remove anyone who has already paid their dues"
+  },
+  {
+   "action": "lists.filter",
+   "text": "Exclude members who are still owing money like Arjun and Priya Nair"
+  },
+  {
+   "action": "lists.filter",
+   "text": "Cut out the ones who are on expired plans, especially Imran Khan and Anjali"
+  },
+  {
+   "action": "lists.filter",
+   "text": "Don’t keep anyone who’s frozen or not showing up for sessions"
+  },
+  {
+   "action": "lists.filter",
+   "text": "Remove those who are ending their membership in the next 30 days"
+  },
+  {
+   "action": "lists.filter",
+   "text": "Take out the new members who haven’t even started using the gym"
+  },
+  {
+   "action": "lists.filter",
+   "text": "Keep only those who are on active plans with a trainer, like Rohan or Neha"
+  },
+  {
+   "action": "lists.filter",
+   "text": "Filter out the ones who don’t have a trainer assigned, like Vikram or Sameer"
+  },
+  {
+   "action": "lists.filter",
+   "text": "Remove members who haven’t visited in over a month, especially Anjali and Imran"
+  },
+  {
+   "action": "lists.filter",
+   "text": "Keep only those who are currently paying, like 2000 rupees monthly, not 800"
+  },
+  {
+   "action": "lists.filter",
+   "text": "Exclude anyone who has paid more than 1500 but hasn’t completed their session"
+  },
+  {
+   "action": "lists.filter",
+   "text": "Remove members who have already paid for full year, like Priya Nair and Rohan"
+  },
+  {
+   "action": "lists.show",
+   "text": "Show the list again please"
+  },
+  {
+   "action": "lists.show",
+   "text": "Yaar, batao, previous list ko dikhao"
+  },
+  {
+   "action": "lists.show",
+   "text": "Batao, last list kya tha, ek baar dikhao"
+  },
+  {
+   "action": "lists.show",
+   "text": "Rohan ne keh liya tha, list show kar do"
+  },
+  {
+   "action": "lists.show",
+   "text": "Meera ne poocha tha, list ko dekho aur baad mein batao"
+  },
+  {
+   "action": "lists.show",
+   "text": "Sneha ne keh di thi, list ko ek baar dekho"
+  },
+  {
+   "action": "lists.show",
+   "text": "2000 ke liye payment karne wala list dikhao"
+  },
+  {
+   "action": "lists.show",
+   "text": "Vikas Yadav ne kehna tha, us list ko repeat karo"
+  },
+  {
+   "action": "lists.show",
+   "text": "Sameer ne bola tha, previous workout list dikhao"
+  },
+  {
+   "action": "lists.show",
+   "text": "800 ka bill ka list banao aur wahi dikhao"
+  },
+  {
+   "action": "lists.show",
+   "text": "Neha ne keh liya, last training list ko baar baar dikhao"
+  },
+  {
+   "action": "lists.show",
+   "text": "Vikram ne poocha tha, 1500 ka list show kar do"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "Bata, kya aaj ke din ka full report chahiye?"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "Rohan, batao kya check-ins hain aur kisne membership khali kar di?"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "Aaj ka sara din ka summary do, maine ek baar se nahi pata kya hua."
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "Kiran Rao ne bola ki wo ek baar check-in kar raha hai, batao kya hai yeh?"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "Arjun ne phone pe kaha tha, \"maine 1500 rupee ke liye payment nahi kiya\" – isse kya karne wala hai?"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "Priya Nair ne kehna tha ki uski membership ek hafte ke baad khali hoga, kya karna padega?"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "Maine Sameer se pucha tha ki kya koi new member aaya, batao kya hua?"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "Mere paas 800 rupee ka money hai, koi payment nahi kiya, kya karna hai?"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "Dusre din ke liye bhi report banao, maine toh ek baar se nahi dekha."
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "Neha ne bola ki usne 2000 rupee ki dues khali ki, kya action lena chahiye?"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "Rohan, kya aaj ke staff ka attendance properly record kiya gaya?"
+  },
+  {
+   "action": "workflows.briefing",
+   "text": "Maine ek member ko pucha tha, \"kya koi enquiry hai?\" – usne bola hai, kya karna hai?"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "Find all memberships expiring in next 7 days and tag those who haven’t paid their dues yet"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "Kya karte hain, Nisha Gupta ke membership ko dekho, uski expiry date kya hai, aur agar unhone 1500 pay nahi kiya toh alert do"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "Rahul ne kehla hai, \"Is week ke andar koi membership expire ho raha hai, unme se jinhe payment nahi ho gaya, unko ek message bhej do\""
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "Sneha ka membership kya hai, uska expiry kahan hai, aur agar 2000 ka payment nahi kiya toh renewal desk pe daal do"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "Vikas Yadav ne bola ki uski membership ek din ke andar expire ho rahi hai, aur woh 800 ke liye kuch nahi pay kar paaya, usko reminder chahiye"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "Maine Rohan ko puchha, kya koi member aaj ke liye expiry ho raha hai, aur unme se koi bhi payment nahi kiya ho, usko dekho"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "Neha ke team ne bataya ki ek member ka membership 5 days ke andar expire ho raha hai, aur woh 1500 ka payment nahi kiya, usko abhi hi renewal ke liye alert dena chahiye"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "Sameer ne kehna tha, \"Koi member jisme payment nahi hai, uske membership ko renewal desk pe daal do\""
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "Ek member ke liye, jisme 2000 ka bill hai, aur wo payment nahi kiya, woh ka membership expiry kar raha hai, usko abhi dekho"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "Maine bata diya, koi bhi membership jo 3 days ke andar expire ho raha hai, aur wo 800 ke liye nahi pay kar paaya, usko ek separate list mein daal do"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "Aur ek baar, Vikram ne kehna tha ki koi member jisme payment nahi hai, unka membership expire ho raha hai, unhe directly renewal desk pe daal dena"
+  },
+  {
+   "action": "workflows.renewal_desk",
+   "text": "Is week ke andar kisi bhi member ke liye, agar wo payment nahi kiya ho, toh unki membership expiry ho rahi hai, usko renewal reminder bhej dena"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "Rohan, can you please check how much work each trainer is doing and who's at risk? I want a full report so I can see who’s overbooked and who’s not getting enough attention."
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "Aman, Pooja and Rohit are really pushing hard, but I need to know if any of them are missing their client check-ins. Give me a report that shows workload and engagement side by side."
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "Neha, I saw that Kiran Rao’s clients are dropping off, and I think Vikram is not spending enough time with them. Can you pull a review of all trainers and show me the client engagement and workload?"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "I want to know who’s working too much and who’s not engaging with clients. Make a report comparing trainer workloads and how each client is reacting to them."
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "Sameer, you’ve been doing great with Rohan’s group, but I need to see the data — can you pull a full review of all trainers showing workload and client engagement?"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "Is there a way to compare how much each trainer is working versus how active their clients are? I need that in one report, not just a list."
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "Kiran Rao said he’s not getting enough feedback from members, and Pooja mentioned her clients are losing interest. Can you make a report that compares workload and engagement?"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "Aman asked me to check if any trainers are neglecting high-value clients. Give me a full trainer review with workload and client engagement metrics."
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "Rohan, I need to see if any of the trainers are overburdened or underutilized. Show me the data on client risk and how much time each trainer spends with clients."
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "Vikram’s group is growing, but I don’t know if he’s spending enough time with them. Can you generate a report that compares workload and client engagement for all trainers?"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "800 rupees for a new report — can you make a full trainer review with client risk and engagement side by side?"
+  },
+  {
+   "action": "workflows.trainer_review",
+   "text": "I saw Pooja talking to Rohit and said she feels overwhelmed. Can you pull a report that compares trainer workloads and client engagement levels?"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "Bol diya, ek full monthly business report banao jisme pichle month ke saath compare karein, revenue, collections, new members, dropouts, attendance, and trainers ka data."
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "Aaj ke din ke liye report bana do, last month ke data ke saath compare karein, maine kisi ne bola ki ek complete breakdown chahiye."
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "Anjali ne bola, \"Maine ek report maan liya hai, last month ke revenue mein 1500 ka increase tha, usko bhi dikhao."
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "Farhan ne pucha, \"Kya hume pata hai ki kitne members ne join kiye hai aur kitne ne chhod diye, aur kya collection mein koi change aaya hai?"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "Nisha Gupta ne kaha, \"Mere pase ek report chahiye, jisme revenue by plan aur renewals, aur collections ka data ho, last month se compare karein."
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "Rahul ne pucha, \"Kitne members ne new join kiye hai, aur kitne ne leave kiye hai? Aur collection ki status kya hai, 2000 ke close karein?"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "Maine ek trainer ne pucha, \"Rohan ne 15 days mein 800 ka collection kiya tha, uska data bhi report me dikhao."
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "Maine ek member ne kaha, \"Kya hume pata hai ki kis plan ke under kitna revenue aaya hai, aur kya new joiners ne kya contribute kiya hai?"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "Trainer Sameer ne kaha, \"Last month mein humne 3000 ka revenue kaha tha, ab 2500 hai, iska report bana do."
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "Mere pase ek enquiry hai, kya humne last month ke compare mein koi attendance improvement kiya hai, aur kitne new members ne join kiye hai?"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "Neha ne pucha, \"Kitne new members ne aaye hai, aur kitne ne chhod diye, aur kya humne kisi trainer ke attendance mein koi change dekha hai?"
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "Vikram ne bata diya, \"Last month mein 800 ka collection tha, ab 1200 hai, uske saath bhi revenue by plan ka data do."
+  },
+  {
+   "action": "workflows.monthly_review",
+   "text": "Maine koi ek member ne pucha, \"Kitne days ke liye koi member miss kiya, aur kya collection ki situation hai, koi 2000 ke close karein?"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "Rohan ne bola ki Deepak ne 3 saal se na aaya, kya karein uska attendance report banaye?"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "Simran ne pucha ki humne last month me 1500 rupee ka fee kaam karne ke liye kya karein, attendance ke bare me koi report?"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "Maine Pooja ne bolaya ki aaj tak 10 days me 800 rupee ka payment kya karein, attendance ke liye ek detailed report chahiye."
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "Aman ne kaha hai ki hume pata chale ki koi member kisi week me 3 baar aaya hai, phir bhi nahi aaya, ismein koi analysis karein?"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "Kya hume ek report mil sakta hai jo bataye ki koi member regular nahi aaya hai, aur kisne sabse zyada aaya hai?"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "Ek report chahiye jisme sabse kam aane wale days aur sabse zyada aane wale days dikhein, maine neeche diya hai."
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "Maine Sameer ko pucha ki kya karein agar koi member 30 days me ek baar bhi nahi aaya, uska naam bhi report me include karein?"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "Neha ne kaha hai ki hume 10 members ka attendance track karna hai, ismein koi member ne kuch din se stop kar diya hai."
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "Kya hume ek daily attendance report milega jisme hum dekh sakte hain koi member kitne din ke baad nahi aaya?"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "Kya karein agar Deepak ne 2023 me 25 days me sirf 5 days aaya tha, aur ab bhi nahi aaya, uske baare me ek analysis banao?"
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "Pooja ne kaha hai ki hume 2000 rupee ke saath ek special report chahiye jisme sabse kam aane wale days ka data hai."
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "Aman ne pucha hai ki kya karein agar koi member 3 days ke baad nahi aaya, uski report banao aur isme trainer ke naam bhi include karein."
+  },
+  {
+   "action": "workflows.attendance_watch",
+   "text": "Rohan ne kaha hai ki hume ek full report chahiye jisme falling visits ke liye data ho, aur koi member ka naam bhi dikhaye jaye jo last month se nahi aaya hai."
+  }
+ ]
+}
