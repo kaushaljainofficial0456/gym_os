@@ -58,7 +58,7 @@ What changed:
 
 What this shows, honestly:
 - **No model:** 16 more right and 10 fewer wrong out of 920. This set is the hardest so far, because it often describes a situation instead of naming a task.
-- **With the model:** 43 more right and 56 fewer missed, but **13 more wrong**, as the hint experiment predicted. Changes the model proposes now always wait for Confirm. Whether more answers with a few more wrong ones is the right trade is a product call; `JARVIS_LLM_SHORTLIST=0` undoes it.
+- **With the model:** 43 more right and 56 fewer missed, but **13 more wrong**, as the hint experiment predicted. Changes the model proposes now always wait for Confirm. The owner chose to keep the hint on (2026-12-12); `JARVIS_LLM_SHORTLIST=0` undoes it.
 - **The same caveat as before:** one local model wrote the training sentences and every test set, in different styles.
 - **The Hindi word-order fix isn't measured here.** The model rarely wrote "X ko … karo", but owners say it all the time.
 - **All four model-written sets have now been scored.** Set 4's failures have not been read and it is not in the learned sentences, so it can still serve as a before-and-after test, though each use weakens it a little. The honest next step is real owners' sentences.

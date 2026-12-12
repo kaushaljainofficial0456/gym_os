@@ -25,7 +25,7 @@ The owner: "keep going make it even smarter".
 
 ### Remaining (exact)
 1. The first section below still stands (operator `db:init`, the owner's ElevenLabs key, Ollama in production).
-2. **Product call:** with the model, the hint gives more right answers and far fewer misses but a few more wrong ones; `JARVIS_LLM_SHORTLIST=0` turns it off.
+2. **Decided by the owner (2026-12-12): the model's hint stays on.** It gives more right answers and far fewer misses for a few more wrong ones, and every change the model proposes waits for Confirm. `JARVIS_LLM_SHORTLIST=0` still turns it off.
 3. The reports (briefing, trainer review, attendance check-up, monthly review) still score low on the generated sets, as before: their sentences mostly ask one part of the report.
 4. The next honest measure is real owners' sentences. Set 4 can serve as a before-and-after test once more: its failures are unread and it is not in the learned sentences.
 
