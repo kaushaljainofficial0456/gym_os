@@ -1100,12 +1100,14 @@ const RULES = [
     },
   },
   {
-    test: /\b(change|set|update|make|raise|increase|lower|reduce|drop)\b.*\b(price|cost|fee|fees|rate)\b|\bprice of\b.*\bto\b|\b(?:change|set|update)\s+(?:the\s+)?.{1,30}?\bplan\s+(?:to|at)\s+(?:₹|rs\.?\s*)?\d/,
+    // ("the quarterly should be 3500, update it")
+    test: /\b(?:monthly|quarterly|half[- ]yearly|annual|yearly|\d+[- ]months?)(?: plan| package)?\s+should (?:be|cost)\s+(?:₹|rs\.?\s*)?\d[\d,]*\b(?!.*\?\s*$)|\b(change|set|update|make|raise|increase|lower|reduce|drop)\b.*\b(price|cost|fee|fees|rate)\b|\bprice of\b.*\bto\b|\b(?:change|set|update)\s+(?:the\s+)?.{1,30}?\bplan\s+(?:to|at)\s+(?:₹|rs\.?\s*)?\d/,
     build: (t, o) => {
       const plan = parsePlan(t, o) || {};
       const m = o.match(/\b(?:price|cost|fee|fees|rate)\s+(?:of\s+)?(?:the\s+)?([A-Za-z][\w +-]{1,30}?)\s+(?:plan\s+)?(?:to|at)\b/i) || o.match(/\b(?:make|set|change|update)\s+(?:the\s+)?([A-Za-z][\w +-]{1,30}?)\s+(?:plan\s+)?(?:price|cost|fee)/i);
       if (m && !plan.name) plan.name = m[1].replace(/\s+plan$/i, '').trim();
-      return { action: 'plans.set_price', params: { plan: plan.name || plan.months ? plan : undefined, amount: parseAmount(t, { bare: true }) } };
+      const should = t.match(/\bshould (?:be|cost)\s+(?:₹|rs\.?\s*)?(\d[\d,]*)\b/);
+      return { action: 'plans.set_price', params: { plan: plan.name || plan.months ? plan : undefined, amount: parseAmount(t, { bare: true }) ?? (should ? Number(should[1].replace(/,/g, '')) : undefined) } };
     },
   },
   {
@@ -1369,7 +1371,8 @@ function whatsappClause(o, t, env, opts) {
     .replace(/\s+/g, ' ').trim();
   // "text rahul on whatsapp that the gym is closed tomorrow", "whatsapp
   // priya that her plan ends friday", "message rahul to come at 6"
-  const told = !customText(x) && x.match(/^(\s*(?:please\s+|pls\s+)?)(?:text|tell|inform|message|msg|send|remind|ping)\s+(.+?)\s+(?:that|to say|to)\s+(.{3,})$/i);
+  // ("to" only before what they should do: "send a reminder to all members…" is who)
+  const told = !customText(x) && x.match(/^(\s*(?:please\s+|pls\s+)?)(?:text|tell|inform|message|msg|send|remind|ping)\s+(?!(?:a|an|the)\s+(?:quick\s+)?(?:reminder|message|msg|text|note)\s+to\b)(.+?)\s+(?:that|to say|to(?=\s+(?:come|pay|renew|bring|call|visit|check|meet|attend|be|clear|join|start|stop|update|reply|confirm|collect|book|contact|get|share|submit|complete|finish|wear|carry|arrive|report|drop|pick|keep|try|not)\b))\s+(.{3,})$/i);
   if (told) {
     const who = told[2].replace(/\s+(?:a|an|the)\s+(?:quick\s+)?(?:reminder|message|msg|text|note)$/i, '');
     const words = told[3].replace(/[.!]+$/, '');

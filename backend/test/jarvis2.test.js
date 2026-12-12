@@ -1451,6 +1451,9 @@ test('WhatsApp: said in English, Hinglish and Hindi script, it plans a WhatsApp 
   assert.equal((await one('राहुल को व्हाट्सएप पे पेमेंट का मैसेज भेजो')).kind, 'payment_due');
   const many = await p('whatsapp everyone whose plan ends this week');
   assert.deepEqual(many.map((s) => s.action), ['members.expiring', 'messages.whatsapp']);
+  const all = await p('send a whatsapp to all members whose plan ends this week');
+  assert.deepEqual(all.map((s) => s.action), ['members.expiring', 'messages.whatsapp'], '"send … to all members" is who, not what to do');
+  assert.equal((await one('message rahul on whatsapp to come at 6')).text, 'come at 6');
   // about WhatsApp, not a message to anyone
   assert.notEqual((await p('are the whatsapp follow-ups running')).at(-1)?.action, 'messages.whatsapp');
   // the old reminder bug: "her" no longer turns into "everyone who owes"
@@ -1588,6 +1591,8 @@ test('situations: leaving, cancelling, a walk-in with details, a new member with
   assert.deepEqual([joined.name, joined.amount, joined.method, joined.plan.months], ['Priya Nair', 3000, 'cash', 3], 'a new member, not a payment from someone on file');
   assert.equal((await one('change ritika\'s phone number to 9876501234', 'members.update')).member.name, 'ritika');
   await one('We got a lot of new folks joining this week, can you show me who they are?', 'members.joined');
+  const price = await one('rohan said quarterly should be 3500, update it', 'plans.set_price');
+  assert.deepEqual([price.plan.months, price.amount], [3, 3500]);
   // a question is still a question
   assert.notEqual((await p('Rahul ke saath renewal ke liye kitni paisa aaya hai?')).at(-1)?.action, 'memberships.renew');
   assert.notEqual((await p('who is moving to another city')).at(-1)?.action, 'members.deactivate');
