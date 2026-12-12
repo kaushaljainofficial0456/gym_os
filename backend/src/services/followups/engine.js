@@ -32,8 +32,8 @@ import { config as appConfig } from '../../config.js';
 import { dayKey, getOrgTzCached, shiftDayKey } from '../../utils/time.js';
 import { setupStatus, jobToken, publicBase, exotelEnv } from './config.js';
 import * as providers from './providers/index.js';
-import { dueStep, normalizeConfig } from './schedule.js';
-import { quickRepliesFor, spokenLines, isLanguage, LANGUAGE_CODES } from './languages.js';
+import { dueStep, normalizeConfig, daysBetweenKeys } from './schedule.js';
+import { quickRepliesFor, spokenLines, isLanguage, LANGUAGE_CODES, starterFor, languageList } from './languages.js';
 import { normalizePhone, firstName, buildVoiceMessage, buildText, formatVariables, missingDetails, smsSegments, fill, toMetaBody } from './render.js';
 import { evaluate, recordConsent, consentKey, REASONS } from './consent.js';
 import { getWallet, holdUnits, settleJob, chargeMessage, refundJob, attachProviderRef, unitCosts, getPriceBook, spentSince, tierOf } from './wallet.js';
@@ -434,11 +434,14 @@ async function placeJob(db, job, ctx) {
     const k = consentKey(job.channel);
     const p = member.prefs || {};
     if (p[`${k}_consent`] !== 'granted' || p[`${k}_opted_out_at`] || Number(p.human_only)) return skipJob(db, job.id, 'The member is no longer reachable on this channel');
-    if (!rule) return skipJob(db, job.id, 'The campaign was deleted');
-    if (!rule.active) return skipJob(db, job.id, 'The campaign is paused');
+    // A direct message (sendWhatsAppNow) has no campaign: the owner asked for it
+    if (!ctx.direct) {
+      if (!rule) return skipJob(db, job.id, 'The campaign was deleted');
+      if (!rule.active) return skipJob(db, job.id, 'The campaign is paused');
+    }
   }
 
-  const c = job.is_test ? ctx.testContent : contentFor({ channel: job.channel, rule, member: { prefs: { ...member.prefs, language: job.language } }, settings, content });
+  const c = job.is_test ? ctx.testContent : ctx.direct ? ctx.direct : contentFor({ channel: job.channel, rule, member: { prefs: { ...member.prefs, language: job.language } }, settings, content });
   if (!c || c.missing) return skipJob(db, job.id, 'The message for this language is no longer available');
 
   /* ---- WhatsApp ---- */
@@ -911,6 +914,113 @@ export function previewText({ channel, body, language, kind, settings, gym }) {
   if (channel === 'call') return { text: buildVoiceMessage({ script: body, language, kind, overrides: settings.lines, vars }).full };
   const text = buildText(body, language, vars);
   return { text, ...(channel === 'sms' ? smsSegments(text) : {}) };
+}
+
+/* ---------------- one message, asked for by the owner (Jarvis) ---------------- */
+
+export const DIRECT_KINDS = ['membership_ending', 'payment_due', 'missed_visits', 'onboarding'];
+const LANGUAGE_NAME = Object.fromEntries(languageList().map((l) => [l.code, l.name]));
+
+/** What a member needs to hear about now: money owed, a plan ending, missed visits. */
+function kindFromFacts(member, todayKey) {
+  const f = member.facts;
+  if (f.payment && Number(f.payment.amountDue) > 0) return 'payment_due';
+  const dte = f.membership && f.membership.status !== 'cancelled' ? daysBetweenKeys(todayKey, f.membership.endKey) : null;
+  if (dte !== null && dte <= 14 && dte >= -30) return 'membership_ending';
+  const absent = f.lastVisitKey ? daysBetweenKeys(f.lastVisitKey, todayKey) : null;
+  if (absent !== null && absent >= 7) return 'missed_visits';
+  return null;
+}
+
+/** The facts a message of this kind mentions -- the same ones a campaign step carries. */
+function directVariables(member, kind, todayKey) {
+  const f = member.facts;
+  if (kind === 'membership_ending' && f.membership) return { end_date: f.membership.endKey, days_left: daysBetweenKeys(todayKey, f.membership.endKey) };
+  if (kind === 'payment_due' && f.payment) return { amount_due: Number(f.payment.amountDue) };
+  if (kind === 'missed_visits' && f.lastVisitKey) return { days_absent: daysBetweenKeys(f.lastVisitKey, todayKey) };
+  if (kind === 'onboarding' && f.joinedKey) return { days_since_joining: daysBetweenKeys(f.joinedKey, todayKey) };
+  return {};
+}
+
+/**
+ * A WhatsApp message for each member, in their language (the one they chose,
+ * else the one the owner asked for, else the gym's), and how it can go:
+ *  - canSend: by the gym's WhatsApp line through this engine -- an approved
+ *    template for this purpose and language, the member's WhatsApp consent,
+ *    a sender line, capacity at send time -- exactly as a campaign would;
+ *  - link: otherwise, a wa.me link that opens the owner's own WhatsApp with
+ *    the words filled in (the owner taps Send; nothing is sent here);
+ *  - blocked: the member stopped WhatsApp from the gym, or has no number.
+ * Nothing is sent by this function.
+ */
+export async function composeWhatsApp(db, orgId, { clientIds, kind = null, text = null, language = null }) {
+  const mode = setupStatus().mode;
+  const settings = await getSettings(db, orgId);
+  const tz = await getOrgTzCached(db, orgId);
+  const todayKey = dayKey(new Date(), tz);
+  const gymInfo = await gymDetails(db, orgId, settings);
+  const members = await loadMembers(db, orgId, tz, { clientIds });
+  const templates = await db.q(`SELECT * FROM followup_templates WHERE org_id = ? AND status = 'approved'`, [orgId]);
+  const from = settings.whatsapp_from || exotelEnv().whatsappFrom || (mode === 'test' ? 'test' : null);
+  const own = text ? String(text).trim().slice(0, 1000) : null;
+  return members.map((m) => {
+    const k = DIRECT_KINDS.includes(kind) ? kind : (own ? null : kindFromFacts(m, todayKey));
+    const lang = isLanguage(m.prefs?.language) ? m.prefs.language : isLanguage(language) ? language : settings.language;
+    const vars = memberVariables(m, gymInfo, k ? directVariables(m, k, todayKey) : {});
+    const tpl = !own && k ? templates.find((t) => t.purpose === k && t.language === lang) || null : null;
+    const body = own || (tpl ? tpl.body : k ? starterFor(lang, k) : null);
+    const missing = body ? missingDetails(body, vars) : [];
+    const words = body && !missing.length ? buildText(body, lang, vars) : null;
+    const prefs = m.prefs || {};
+    const first = firstName(m.name);
+    const out = { id: m.id, name: m.name, kind: k, language: lang, languageName: LANGUAGE_NAME[lang] || lang, text: words, canSend: false, why: null, link: null, blocked: null };
+    if (!m.phone) out.blocked = 'no mobile number on file';
+    else if (prefs.wa_opted_out_at || prefs.wa_consent === 'refused') out.blocked = 'asked the gym to stop WhatsApp messages';
+    else if (!body) out.blocked = 'nothing to say yet: no payment due, plan ending or missed visits';
+    else if (missing.length) out.blocked = `no ${missing.map((x) => x.replace(/_/g, ' ')).join(' or ')} on file to mention`;
+    if (out.blocked) return out;
+    out.link = `https://wa.me/${String(m.phone).replace(/\D/g, '')}?text=${encodeURIComponent(words)}`;
+    if (mode === 'off') out.why = 'WhatsApp sending is not set up on this server yet';
+    else if (own) out.why = "WhatsApp lets a business start a chat only with an approved template, so your own words go from your WhatsApp";
+    else if (!settings.compliance?.accepted_terms) out.why = "the gym hasn't confirmed AI Communication's compliance checklist yet";
+    else if (!tpl) out.why = `the gym has no approved WhatsApp template for this in ${out.languageName}`;
+    else if (mode === 'live' && !tpl.provider_name) out.why = 'the approved template has no WhatsApp template name yet';
+    else if (prefs.wa_consent !== 'granted' || Number(prefs.human_only)) out.why = `${first} hasn't agreed to WhatsApp messages from the gym`;
+    else if (!from) out.why = 'no WhatsApp sender line is set up for this gym';
+    else { out.canSend = true; out.templateId = tpl.id; }
+    return out;
+  });
+}
+
+/**
+ * Send one composed message on the gym's WhatsApp line, now: a job like a
+ * campaign's (consent re-checked, capacity charged, failures refunded,
+ * delivery reports and STOP replies applied), without a campaign. Test mode
+ * simulates it -- the job says so.
+ */
+export async function sendWhatsAppNow(db, orgId, { clientId, kind, language = null }) {
+  const mode = setupStatus().mode;
+  if (mode === 'off') throw err('WhatsApp sending is not set up on this server yet', 409);
+  const [c] = await composeWhatsApp(db, orgId, { clientIds: [clientId], kind, language });
+  if (!c) throw err('That member was not found', 404);
+  if (c.blocked || !c.canSend) throw err(`Can't send it from the gym's line: ${c.blocked || c.why}`, 409);
+  const tpl = await db.q1('SELECT * FROM followup_templates WHERE id = ? AND org_id = ?', [c.templateId, orgId]);
+  const settings = await getSettings(db, orgId);
+  const tz = await getOrgTzCached(db, orgId);
+  const todayKey = dayKey(new Date(), tz);
+  const [member] = await loadMembers(db, orgId, tz, { clientIds: [clientId] });
+  const vars = memberVariables(member, await gymDetails(db, orgId, settings), directVariables(member, c.kind, todayKey));
+  const jobId = id('fj');
+  const ts = now();
+  await db.run(
+    `INSERT INTO followup_jobs (id, org_id, branch_id, rule_id, client_id, channel, is_test, dedupe_key, cycle_key, day_key, attempt, language, status, to_number, unit, variables_json, created_at, updated_at)
+     VALUES (?, ?, ?, NULL, ?, 'whatsapp', 0, ?, 'direct', ?, 1, ?, 'dialing', ?, 'whatsapp', ?, ?, ?)`,
+    [jobId, orgId, member.branchId || null, member.id, `direct:${jobId}`, todayKey, c.language, member.phone, JSON.stringify(vars), ts, ts]);
+  const ctx = await dispatchContext(db, orgId, mode);
+  ctx.direct = { language: c.language, body: tpl.body, ref: tpl };
+  await placeJob(db, await fresh(db, jobId), ctx);
+  const job = await fresh(db, jobId);
+  return { ...job, simulated: mode === 'test' };
 }
 
 export const _test = { fill };

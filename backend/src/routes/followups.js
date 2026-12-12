@@ -824,6 +824,29 @@ export default function followupRoutes(db) {
     } catch (e) { fail(res, e); }
   }));
 
+  // ---- one WhatsApp to members, asked for by the owner (Jarvis) ----
+  // compose: the words in each member's language and how each can go (the
+  // gym's line, or a link to the owner's own WhatsApp). Nothing is sent.
+  o.post('/whatsapp/compose', validate(z.object({
+    client_ids: z.array(z.string().min(1).max(40)).min(1).max(50),
+    kind: z.enum(KINDS).nullable().optional(),
+    text: z.string().trim().min(1).max(1000).nullable().optional(),
+    language: lang.nullable().optional(),
+  })), wrap(async (req, res) => {
+    const b = req.body;
+    res.json({ mode: setupStatus().mode, messages: await engine.composeWhatsApp(db, req.orgId, { clientIds: b.client_ids, kind: b.kind || null, text: b.text || null, language: b.language || null }) });
+  }));
+  // send: one member, on the gym's WhatsApp line, through the same job,
+  // consent, capacity and audit as a campaign
+  const directLimit = rateLimit({ windowMs: 60_000, max: 60, keyFn: (req) => `fu-direct:${req.orgId}` });
+  o.post('/whatsapp/send', directLimit, validate(z.object({ client_id: z.string().min(1).max(40), kind: z.enum(KINDS), language: lang.nullable().optional() })), wrap(async (req, res) => {
+    try {
+      const job = await engine.sendWhatsAppNow(db, req.orgId, { clientId: req.body.client_id, kind: req.body.kind, language: req.body.language || null });
+      await auditOwner(db, req, { action: 'whatsapp_requested', entityType: 'followup_jobs', entityId: job.id, after: { client_id: req.body.client_id, kind: req.body.kind, status: job.status, simulated: job.simulated } });
+      res.json({ job: { id: job.id, status: job.status, error: job.error || null, language: job.language, message_text: job.message_text || null, simulated: job.simulated } });
+    } catch (e) { fail(res, e); }
+  }));
+
   // ---- analytics: what happened, and what happened after (association only) ----
   o.get('/analytics', wrap(async (req, res) => {
     const days = Math.min(180, Math.max(7, Number(req.query.days) || 30));
