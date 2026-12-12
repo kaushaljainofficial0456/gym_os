@@ -28,6 +28,16 @@ Jarvis 2.0 is an upgrade of the Jarvis in `JARVIS_ARCHITECTURE.md`, not a rebuil
    /manager/*  /admin/*  /attendance/*  /messages  /alerts  /dashboard …
 ```
 
+## 0. WhatsApp to members (added 2026-12-12)
+
+`messages.whatsapp` (in `actions/messages.js`) is one action over AI Communication. It adds no second sender, template store or consent list.
+1. **Parse.** `parser.js` `whatsappClause` reads a sentence with "on WhatsApp", "whatsapp X", "X ko whatsapp pe…" as the reminder it would be without the word WhatsApp (who, what about, whose words). It then turns that reminder into a WhatsApp step with a purpose: `membership_ending`, `payment_due`, `missed_visits`, `onboarding`, or the owner's own text. `hinglish.js` turns Hindi forms into that English, including "…ki <own words>", kept in quotes, and Devanagari spellings of WhatsApp. SMS is still refused.
+2. **Compose** (`POST /api/followups/whatsapp/compose` → `engine.composeWhatsApp`). For each member it picks the language: the member's own choice, else the language the owner asked for, else the gym's. The words come from the gym's approved template for that purpose and language, else AI Communication's starter message in that language (`languages.js`), else the owner's own words. They are filled with the member's real facts (`loadMembers`: end date, amount due, last visit). It also says how the message can go: `canSend` on the gym's line (template, consent, sender, compliance), or a `wa.me` link, or `blocked` (opted out, no number, nothing true to say).
+3. **Send** (`POST /api/followups/whatsapp/send` → `engine.sendWhatsAppNow`). It makes one `followup_jobs` row (`rule_id` NULL, `cycle_key` 'direct') and runs `placeJob` with `ctx.direct`. That path is the campaign path minus the campaign checks: consent re-checked, capacity charged, template sent by the provider, failures refunded.
+4. **Reply.** "Done. Sent Rahul a plan-expiry reminder on WhatsApp, in Hindi." only when the job is sent; "simulated" in test mode; otherwise "Ready. I've written… Tap Send on WhatsApp". The card (`display.type = 'whatsapp'`, `Results.jsx`) shows the message, who got it, and a Send button per link.
+
+The owner's form of address ("call me sir", "mujhe boss bolo") is a Jarvis note (`memory.js` `setAddress`/`addressOf`). `routes/jarvis.js` `addressed()` puts it on the first finished task in a reply: "Done, sir."
+
 ## 1. Universal Action Registry (`backend/src/services/jarvis/registry.js`)
 
 One definition per action, in `actions/*.js`. The registry is the only list: the planner's catalogue, the model's JSON schema, the parser's targets, the help text, the feature matrix and the tests all read it.

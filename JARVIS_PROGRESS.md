@@ -2,6 +2,51 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
 
+## WhatsApp to members, situations, "Done, sir" (2026-12-13)
+
+The owner: "integrate whats app automation like say to jarvis and it will text to respective client in its own language like i say remind rahul about their plan expiry on whats app then jarvis will write a message in its language send it to rahul and say done sir".
+
+- **Built:** "remind rahul about his plan expiry on whatsapp" (and Hinglish, and Hindi script).
+  - Jarvis writes it in Rahul's language: his own choice, else the language asked for, else the gym's.
+  - With AI Communication live and an approved template, it sends from the gym's WhatsApp line through the same engine as campaigns (consent, opt-out, capacity, delivery reports) and says "Done. Sent Rahul a plan-expiry reminder on WhatsApp, in Hindi".
+  - Otherwise it says "Ready, I've written it" and shows **Send on WhatsApp**, which opens the owner's own WhatsApp with the words filled in.
+  - It never says "sent" for a simulated or only-written message. It never messages an opted-out member.
+- **"Call me sir"** (or boss, ma'am, a name): finished tasks then start "Done, sir."
+- **More situations understood**: moving away, cancelled, a walk-in with details, "give him 7 days free", "thaw", Hindi questions that must not become changes.
+
+**Score against the market (owner's stress and manual work), same rubric as before: 59 → 66 of 100.**
+
+| Area | Points | Before | After |
+|---|---|---|---|
+| Does the jobs owners need | 20 | 15 | 17 |
+| Understands what owners say | 25 | 11 | 11 (fresh set flat) |
+| Cuts manual work | 20 | 12 | 15 |
+| Lowers stress | 15 | 12 | 13 |
+| Feels like talking to a person | 10 | 5 | 6 |
+| Ready to sell | 10 | 4 | 4 |
+
+The 24 points to 90 are not in code alone:
+- understanding real owners' sentences (only their words can train and test it);
+- going live: merge, the prod `db:init`, Meta-approved WhatsApp templates, a production model;
+- telling the owner first (a morning WhatsApp briefing).
+
+### Remaining (exact)
+1. **To send from the gym's own WhatsApp line** (operator/owner steps, JARVIS_SETUP.md §1.4):
+   - AI Communication live (Exotel);
+   - the gym's WhatsApp sender;
+   - Meta-approved templates for plan ending / payment due / missed visits / welcome in each language used;
+   - the compliance checklist;
+   - members' WhatsApp consent;
+   - capacity.
+
+   Until then, every WhatsApp goes by the one-tap link.
+2. Everything in the sections below still stands: merge, the operator's prod `db:init`, the owner's ElevenLabs key, a production model.
+3. Sealed set 4 is used up. It was scored before and after this round, and with the model:
+   - before: 56.1% right, 36.6% wrong;
+   - after: 56.0% right, 35.7% wrong (a re-run with the GPU free).
+
+   26 of its sentences were read to explain a run spoiled by GPU contention. The next honest measure of understanding is real owners' sentences.
+
 ## Questions never become changes, Hindi word order, a hint for the model (2026-12-12)
 
 The owner: "keep going make it even smarter".

@@ -39,6 +39,12 @@ Everything else is optional.
    Without `DATABASE_URL`, `db:init` migrates the local SQLite file and still prints success. Preview deploys skip the check and would crash at runtime instead.
 2. **Microphone.** `vercel.json` now sends `Permissions-Policy: microphone=(self)`; it was `microphone=()`, which blocked voice input on the live site. Nothing else is needed. Browsers still ask the owner for permission on first use.
 3. Nothing else to configure. Jarvis is on by default for gym owners only.
+4. **WhatsApp from Jarvis (optional; works without it).** "remind rahul about his plan expiry on whatsapp" works with no setup: Jarvis writes the message in the member's language and the owner taps **Send on WhatsApp**, which opens their own WhatsApp with it ready. For Jarvis to send it **from the gym's WhatsApp Business line** and simply say "Done", all of these are operator or owner steps, none done by this branch:
+   - AI Communication live: `FOLLOWUP_PROVIDER=exotel`, the Exotel keys, a speech provider and an https `PUBLIC_BASE_URL` (see AI Communication's own setup). Without these, production is `off` and Jarvis offers the link.
+   - The gym's WhatsApp sender (`whatsapp_from` in AI Communication settings, or `EXOTEL_WHATSAPP_FROM`).
+   - **An approved WhatsApp template per purpose and language** (plan ending, payment due, missed visits, welcome), with its provider template name, in AI Communication → Templates. Meta approves templates; this cannot be skipped.
+   - The gym confirms AI Communication's compliance checklist, and each member's WhatsApp consent is recorded (members can stop it any time).
+   - WhatsApp capacity in the gym's wallet.
 
 ## 2. Switches (environment variables on the backend)
 

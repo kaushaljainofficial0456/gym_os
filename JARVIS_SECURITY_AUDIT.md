@@ -1,6 +1,6 @@
 # Jarvis 2.0 — security audit
 
-Scope: everything Jarvis can reach. That means `/api/jarvis/*`, the in-process dispatch into the app's routes, the 77 registry actions, conversation memory, the optional model planner, voice, and the app routes Jarvis writes through. Each finding is marked **OK** (checked, holds), **Fixed** (changed in this branch, with a test) or **Open** (not fixed here, with the reason).
+Scope: everything Jarvis can reach. That means `/api/jarvis/*`, the in-process dispatch into the app's routes, the 76 registry actions, conversation memory, the optional model planner, voice, and the app routes Jarvis writes through. Each finding is marked **OK** (checked, holds), **Fixed** (changed in this branch, with a test) or **Open** (not fixed here, with the reason).
 
 Checked by reading the code and by tests that assert the database state (`backend/test/jarvis.test.js`, `backend/test/jarvis2.test.js`).
 
@@ -27,8 +27,23 @@ Checked by reading the code and by tests that assert the database state (`backen
 | 17 | Paid AI and credentials | OK |
 | 18 | The followups overview endpoint writes on read | Open (not used by Jarvis) |
 | 19 | The trained tier, voice alternatives and sound-alike names | OK; **Added** "a guessed change always confirms" |
+| 20 | WhatsApp to members (`messages.whatsapp`) | OK; **Added** (new action and two owner routes) |
 
 ## Findings
+
+### 20. WhatsApp to members — OK (added 2026-12-12)
+"remind rahul about his plan expiry on whatsapp" plans `messages.whatsapp`. The checks:
+- **One path for every send.** Jarvis calls `POST /api/followups/whatsapp/compose` and `/whatsapp/send` with the owner's token, through `inject.js`, like any click. Both routes sit on AI Communication's owner router (`GYM_OWNER`/`SUPER_ADMIN`, `orgScope`); a trainer gets 403, and gym B naming gym A's member gets 404, never 401. The send is rate-limited per gym (60 a minute) on top of Jarvis's own caps (50 recipients, the daily message cap) and Confirm.
+- **The engine decides, not Jarvis.** `sendWhatsAppNow` builds a job exactly like a campaign's and runs it through `placeJob`. That re-checks the member's WhatsApp consent, opt-out and "talk to a person only" at send time, charges the gym's capacity, refunds a failure and records the job. Delivery reports and a member's STOP apply as for campaigns. Only the campaign checks are skipped, because there is no campaign; consent is not.
+- **Only what WhatsApp allows.** A business may start a WhatsApp chat only with an approved template, so the gym's line sends only an approved template for that purpose and language. The owner's own words, or no approved template, consent or sender, mean no send: Jarvis writes the message and gives a `wa.me` link. The owner's own WhatsApp opens with the words filled in, and nothing goes until they tap Send there. The card opens only `https://wa.me/<digits>?text=` links (`waLink` in `Results.jsx`), with `rel="noopener noreferrer"`.
+- **Never messaged:** a member who opted out of WhatsApp or refused it (no link either), a member with no number, another gym's member. A plan-expiry or payment message needs the fact it states (an end date, an amount due); without it Jarvis asks for the words instead of inventing them.
+- **Honest replies.** "Done. Sent…" only for a job the engine reports `sent`, `delivered` or `read`, and `verify` re-reads those job rows. Test mode says "simulated, not really sent". A link says "Tap Send on WhatsApp". In production without a live provider the engine's mode is `off`: the send route answers 409 and Jarvis offers the link.
+- **Risk.** L2 for one member on the gym's line, L3 for several (always confirmed). A link only is L1 and runs without Confirm, because Jarvis sends nothing; the owner's tap in WhatsApp is the confirmation.
+- **No number rotation.** The sender is the gym's one `whatsapp_from` (or the Exotel default), as for campaigns (TRAI).
+- **Audit.** Every send writes `followup_audit` (`whatsapp_requested`, with the job's status) and the Jarvis audit row, with the job id.
+- Tests (`jarvis2.test.js`): "WhatsApp: on the gym's line…", "…opens the owner's WhatsApp; an opted-out member is never messaged", "the routes are the owner's, for their own gym's members only".
+
+How the owner is addressed ("call me sir") is stored as one of their Jarvis notes (`source = 'address'`, same table, scope and erase as other notes). It changes only the wording of a finished task: "Done, sir." It is never a permission.
 
 ### 1. Tenant isolation — OK
 - The gym comes only from the verified token (`req.orgId`). No action takes a gym id as input.
