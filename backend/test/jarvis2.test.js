@@ -1573,3 +1573,22 @@ test('"Call me sir": a finished task says "Done, sir."; the owner can stop it', 
   r = await w.say('B', 'check in zara');
   assert.doesNotMatch(r.text, /boss/);
 });
+
+test('situations: leaving, cancelling, a walk-in with details, a new member with their first payment', async () => {
+  const p = async (text) => (await plan(text, { cfg: { llmProvider: 'rules' }, env, portal: ownerPortal, context: {}, alts: [] })).steps || [];
+  const one = async (text, action) => { const s = await p(text); assert.equal(s.at(-1)?.action, action, `${text} -> ${JSON.stringify(s)}`); return s.at(-1).params; };
+  assert.equal((await one("Arjun just texted me, he's moving to another state, no more gym visits", 'members.deactivate')).member.name, 'Arjun');
+  assert.equal((await one("Deepak cancelled his membership, says he's going to Nepal", 'memberships.cancel')).member.name, 'Deepak');
+  const walkIn = await one('New person arrived, name Arjun, number 9876543216, arjun.sharma@gmail.com, wants monthly plan', 'members.add');
+  assert.deepEqual([walkIn.name, walkIn.phone, walkIn.plan.months], ['Arjun', '9876543216', 1]);
+  const ext = await one("Farhan didn't come for two weeks, let's give him 7 days extra so he can recover.", 'memberships.extend');
+  assert.deepEqual([ext.member.name, ext.days], ['Farhan', 7], 'the days given, not the weeks missed');
+  assert.equal((await one('Rahul ka membership thaw kar do', 'memberships.unfreeze')).member.name.toLowerCase(), 'rahul');
+  const joined = await one('Member Priya Nair joined today, phone 9998877665, email priya.nair@outlook.com, quarterly plan, paid 3000 cash', 'members.add');
+  assert.deepEqual([joined.name, joined.amount, joined.method, joined.plan.months], ['Priya Nair', 3000, 'cash', 3], 'a new member, not a payment from someone on file');
+  assert.equal((await one('change ritika\'s phone number to 9876501234', 'members.update')).member.name, 'ritika');
+  await one('We got a lot of new folks joining this week, can you show me who they are?', 'members.joined');
+  // a question is still a question
+  assert.notEqual((await p('Rahul ke saath renewal ke liye kitni paisa aaya hai?')).at(-1)?.action, 'memberships.renew');
+  assert.notEqual((await p('who is moving to another city')).at(-1)?.action, 'members.deactivate');
+});

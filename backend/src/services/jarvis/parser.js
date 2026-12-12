@@ -604,7 +604,7 @@ const RULES = [
     test: /\b(?:joined|signed up|took (?:an )?admission|registered|enrolled|has joined|just joined)\b/,
     build: (t, o, env) => {
       if (/^(?:who|which|how|what|when|did|has|have|is|are|show|list)\b/.test(t) || (!parsePhone(o) && !parseEmail(o))) return null;
-      const name = nameBefore(o, /\s(?:joined|signed up|took (?:an )?admission|registered|enrolled|has joined|just joined)\b/i);
+      const name = nameBefore(o.replace(/^\s*(?:(?:a\s+)?new\s+)?(?:member|client|customer)\s+(?=[A-Za-z])/i, ''), /\s(?:joined|signed up|took (?:an )?admission|registered|enrolled|has joined|just joined)\b/i);
       return name ? { action: 'members.add', params: memberAddParams(name, t, o, env) } : null;
     },
   },
@@ -1076,6 +1076,9 @@ const RULES = [
       if (/^(who|which|how much|how many|what|show|list)\b/.test(t) || /\b(today|this month|this week|yesterday)'?s?\b.*\b(collected|received)\b/.test(t)) return null;
       // "the amount we got from renewals": money in, not a payment by "renewals"
       if (/\bfrom (?:the |our )?renewals?\b/.test(t)) return null;
+      // "member priya joined today, 99988…, quarterly, paid 3000": a new
+      // member with their first payment, not a payment from someone on file
+      if ((parsePhone(o) || parseEmail(o)) && /\b(?:joined|joining|wants to join|signed up|new member|registered|enrolled|took (?:an )?admission)\b/.test(t)) return null;
       // "has anyone paid today?" asks; a payment to record says how much
       if (/^(?:has|have|did|does|do|is|are|was|were)\b/.test(t) && !parseAmount(t, { bare: true })) return null;
       // "rahul hasn't paid yet": what rahul owes, not a payment to record
@@ -1261,6 +1264,8 @@ const RULES = [
     test: /\b(?:new|fresh) (?:members|joinees|joiners|admissions|registrations|sign[- ]?ups)\b|\b(?:new )?(?:folks|people|faces|members|guys|ones) (?:joining|who joined|that joined|signing up|signed up)\b|\bhow many (?:new )?(?:sign-?ups|joinees|joiners|joinings|admissions|registrations|enrolments|enrollments)\b|\b(?:joined|signed up|registered|enrolled)\b.*\b(?:today|yesterday|this|last|past|since|in (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b|\bwho (?:joined|signed up)\b/,
     build: (t, o, env) => {
       if (/\b(add|register|enrol|enroll|create)\s+(?:a\s+)?new\b/.test(t)) return null;
+      // "priya joined today, 99988…, quarterly": a new member to add, not a list
+      if ((parsePhone(o) || parseEmail(o)) && !/^(?:who|which|how|what|show|list)\b/.test(t)) return null;
       return { action: 'members.joined', params: { range: parseRange(t, env.today) || undefined } };
     },
   },
