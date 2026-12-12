@@ -228,9 +228,12 @@ async function callOllama(cfg, system, user, schema, env = process.env) {
 }
 
 /** The model's plan, validated. Throws when the model is unreachable or useless. */
-export async function llmPlan(cfg, text, { portal, hints, env }) {
+export async function llmPlan(cfg, text, { portal, hints, env, likely }) {
   const system = systemPrompt(portal, hints, env.today);
-  const user = `Owner said: """${String(text).slice(0, cfg.maxTextChars)}"""`;
+  // The trained tier's closest readings, as a hint: a small model picks
+  // better from a handful than from the whole list. Only a hint -- in the
+  // request, so the system prompt (and the model's cache of it) stays the same.
+  const user = `Owner said: """${String(text).slice(0, cfg.maxTextChars)}"""${likely?.length ? `\nClosest actions by wording (a guess; use another or none if they don't fit): ${likely.join(', ')}.` : ''}`;
   const schema = planSchema(portal, cfg.maxSteps);
   let content;
   if (cfg.llmProvider === 'openai_compat') content = await callOpenAICompat(cfg, system, user, schema);
@@ -238,5 +241,8 @@ export async function llmPlan(cfg, text, { portal, hints, env }) {
   else content = (await callProviderRaw(cfg.llmProvider, system, user, { json: true, timeoutMs: cfg.llmTimeoutMs, model: cfg.llmModel || undefined })).content;
   const parsed = parseJSON(content);
   if (!parsed || typeof parsed !== 'object') throw new Error('the model did not return JSON');
-  return validatePlan(parsed, env, { maxSteps: cfg.maxSteps, portal });
+  const steps = validatePlan(parsed, env, { maxSteps: cfg.maxSteps, portal });
+  // narrowing or showing "the list" with no list on screen: nothing to act on
+  if (!hints?.anyList && !hints?.lists?.length && steps.length && ['lists.filter', 'lists.show'].includes(steps[0].action)) return [];
+  return steps;
 }

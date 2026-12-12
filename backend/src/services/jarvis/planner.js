@@ -17,7 +17,7 @@ import { normalizeHinglish, looksHinglish } from './hinglish.js';
 import { correctTypos, keepNames, fixHeard, allVocab } from './spell.js';
 import { smallTalkKind, adviceFor, looksConversational, isCompose } from './talk.js';
 import { guideFor } from './appGuide.js';
-import { trainedPlan, classify, asksQuestion, ARBITRATE, ARBITRATE_GAP, COMMON } from './intent.js';
+import { trainedPlan, classify, asksQuestion, asksAbout, ARBITRATE, ARBITRATE_GAP, COMMON } from './intent.js';
 
 // "what about last month?", "and Asha?", "same for Neha", "now for 30 days"
 const FOLLOW = /^(?:(?:and|ok|okay|so|now|then)\s+)?(?:what about|how about|and for|same for|same thing for|do the same for|same but for|now for|and)\s+(.+?)[?.!]*$/i;
@@ -54,6 +54,7 @@ export function hintsFrom(context) {
   const c = context || {};
   return {
     hasList: !!c.lastList?.items?.length && c.lastRef !== 'member',
+    anyList: !!c.lastList?.items?.length,
     listLabel: String(c.lastList?.label || 'members').slice(0, 80),
     listSize: c.lastList?.items?.length || 0,
     hasMember: !!c.lastMember && c.lastRef !== 'list',
@@ -82,6 +83,19 @@ function gapsFilled(rules, env, log) {
     steps.push(...t.steps);
   }
   return steps.length ? { steps, brain: 'trained', unsupported: rules.unsupported } : null;
+}
+
+const isChange = (id) => { const a = getAction(id); return !!a && a.risk !== 'L1'; };
+// "what is creatine?": what a word means (not "what is the deal with Rohit")
+const DEFINE = /^(?:what(?:'s| is| are)|whats|define|explain|meaning of)\s+(?:a |an |the )?(?!.*\b(?:with|about|for|of|to|from|in|on|status|deal|up)\b)[a-z][\w-]*(?:\s+[a-z][\w-]*){0,2}\??$/i;
+// The trained tier's eight closest actions, handed to the model as a hint
+// (JARVIS_LLM_SHORTLIST=0 leaves it out).
+function likelyFor(text) {
+  if (process.env.JARVIS_LLM_SHORTLIST === '0') return undefined;
+  try {
+    const ids = classify(text).ranked.filter((r) => r.label !== 'none').flatMap((r) => r.label.split('>'));
+    return [...new Set(ids)].slice(0, 8);
+  } catch { return undefined; }
 }
 
 /**
@@ -118,7 +132,7 @@ function arbitrate(text, ruled, env) {
 // Words that start or end a spoken request and mean nothing in it: never
 // part of a name ("umm Lakshmi ka profile", "renew Deepika, jarvis").
 const JARVIS = 'j[ae]r?v[ie]?[sz]|jarvi[sz]|jarbis|jaavis';
-const FILLER_HEAD = new RegExp(`^(?:(?:um+|uh+|hmm+|erm|ok(?:ay)?(?: so)?|so|arre|are yaar|listen|please|pls|(?:hey |ok )?(?:${JARVIS})|hey|yaar|bhai|actually)[,.!]?\\s+)+`, 'i');
+const FILLER_HEAD = new RegExp(`^(?:(?:um+|uh+|hmm+|erm|ok(?:ay)?(?: so)?|so|arre|are yaar|listen|please|pls|(?:hey |ok )?(?:${JARVIS})|hey|yaar|bhai|actually|acha|achha|accha|haan)[,.!]?\\s+)+`, 'i');
 const FILLER_TAIL = new RegExp(`(?:[,.]?\\s+(?:please|pls|${JARVIS}|yaar|quickly|for me))+[.!?]*$`, 'i');
 // Typed and spoken without the apostrophe: "who hasnt paid" is "who hasn't
 // paid", not an unknown word (which the trained tier would take for a name).
@@ -178,17 +192,33 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
   // is read as meant first, and said back.
   let rules;
   let heardFirst;
+  let ruledOn = text;
   const heard = fixHeard(text);
   if (heard.changes.length) {
     const p = parse(heard.text, env);
-    if (clean(p)) { rules = keepNames(p.steps, heard.changes) && p; heardFirst = heard.text; }
+    if (clean(p)) { rules = keepNames(p.steps, heard.changes) && p; heardFirst = heard.text; ruledOn = heard.text; }
   }
   if (!rules && looksHinglish(text)) {
     const en = parse(normalizeHinglish(text), env);
-    if (clean(en)) rules = en;
+    if (clean(en)) { rules = en; ruledOn = normalizeHinglish(text); }
   }
   rules = rules || parse(text, env);
   if (rules.unknown) rules = followUp(text, context, env) || rules;
+  // A question is never planned as a change, by the rules either: "how much
+  // did we get from renewals" is not a payment from someone called
+  // "renewals", "is there space for a new member Pooja" doesn't add her.
+  // Only a plan of nothing but changes: in "who owes? remind them" the
+  // question has its look-up and the change was asked for. The question is
+  // read as one below (the guide, the trained tier, the model); failing
+  // those, the change is kept but always waits for Confirm.
+  let asked = null;
+  if (rules.steps?.length && rules.steps.every((st) => isChange(st.action)) && (asksAbout(text) || (ruledOn !== text && asksAbout(ruledOn)))) {
+    asked = rules;
+    // first, the look-up the rules find when a change is ruled out (a part
+    // of the question is enough: "what happens when a member joins and pays")
+    const reads = parse(ruledOn, env, { skip: (steps) => steps.some((st) => isChange(st.action)) });
+    rules = reads.steps?.length ? { ...reads, partial: false, clauses: undefined } : { unknown: true };
+  }
   let base = { ...rules, brain: 'rules', heardAs: heardFirst };
   // Talk, not a request: small talk and gym-business advice are answered
   // the way a person would, before anything tries to find an action in them.
@@ -199,7 +229,7 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
   if (rules.chit) return base;
   // "How do I get members to renew?" is a question about running the gym,
   // not "renew" with nobody named. Advice wins unless a person is named.
-  const named = (rules.steps || []).some((st) => st.params?.member?.name || st.params?.members?.names?.length || st.params?.name || st.params?.trainer?.name);
+  const named = ((asked && rules.unknown ? asked : rules).steps || []).some((st) => st.params?.member?.name || st.params?.members?.names?.length || st.params?.name || st.params?.trainer?.name);
   // "How do I add a trainer?", "where do I see revenue?": a question about
   // using the app, answered from the app guide with an offer to go there.
   // Only when nothing definite was understood, or the rules found just a
@@ -251,6 +281,7 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
     for (const o of others) { const f = typo(o); if (f) add(f.text, { changes: f.changes, shown: true }); }
     for (const r of readings) {
       const p = parse(r.text, env);
+      if (asked && p.steps?.every((st) => isChange(st.action))) continue;
       if (clean(p)) {
         keepNames(p.steps, r.changes);
         return arbitrate(r.text, p, env) || { ...p, brain: 'rules', heardAs: r.shown ? r.text : undefined };
@@ -271,16 +302,31 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
     for (const r of [text, ...(fixed ? [fixed.text] : []), ...others]) {
       let t = null;
       try { t = trainedPlan(r, env); } catch (e) { log('jarvis_trained_failed', e.message); }
+      if (asked && t?.steps?.some((st) => isChange(st.action))) t = null;
       if (!t) continue;
       if (t.steps && fixed && r === fixed.text) keepNames(t.steps, fixed.changes);
       if (t.steps && (!trained?.steps || t.score > trained.score)) trained = { ...t, heard: r };
       else if (!trained) trained = { ...t, heard: r };
     }
+    // "what is creatine?" asks what a word means: talk, not a look-up of a
+    // member called "Creatine"
+    if (trained?.steps?.length === 1 && trained.steps[0].action === 'members.profile' && !trained.steps[0].params?.focus && DEFINE.test(text)) trained = { suggest: trained.suggest };
     if (trained?.steps && !primary) {
       return { steps: trained.steps, brain: 'trained', heardAs: trained.heard !== text ? trained.heard : undefined, confidence: Math.round(trained.score * 100) / 100 };
     }
   }
   const fallback = { ...base, suggest: trained?.suggest, none: trained?.none };
+  if (asked) {
+    // the model, if there is one, may read the question; a change it reads
+    // into it is no better than the rules' own
+    if (llmAvailable(cfg)) {
+      try {
+        const steps = await llmPlan(cfg, text, { portal, hints: hintsFrom(context), env, likely: likelyFor(text) });
+        if (steps.length && !steps.some((st) => isChange(st.action))) return { steps, brain: `model:${cfg.llmProvider}` };
+      } catch (e) { log('jarvis_llm_failed', e.message); }
+    }
+    return { ...asked, steps: asked.steps.map((st) => ({ ...st, guessed: true })), brain: 'rules', asked: true };
+  }
 
   // A general or opinion question ("what is creatine", "why do people
   // quit gyms") is talk: the local model answers it, if there is one.
@@ -292,10 +338,12 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
   const ask = primary || rules.unknown || rules.partial || rules.vague;
   if (!ask) return base;
   try {
-    const steps = await llmPlan(cfg, text, { portal, hints: hintsFrom(context), env });
+    const steps = await llmPlan(cfg, text, { portal, hints: hintsFrom(context), env, likely: likelyFor(text) });
     // A question the model could only answer with "open a page" is better talked through.
     if (rules.unknown && steps.length === 1 && steps[0].action === 'nav.open' && /\?$|^(how|why|what|should|can|could|would|is|are|do|does)\b/i.test(text.trim()) && !/\b(page|screen|open|go to|take me|where)\b/i.test(text)) return { talk: 'model', brain: 'talk' };
-    if (steps.length) return { steps, brain: `model:${cfg.llmProvider}`, unsupported: rules.unsupported };
+    // A change the model proposes always waits for Confirm, as one the
+    // trained tier guesses does: it is the least sure reader of the three.
+    if (steps.length) return { steps: steps.map((st) => (isChange(st.action) ? { ...st, guessed: true } : st)), brain: `model:${cfg.llmProvider}`, unsupported: rules.unsupported };
     if (trained?.steps) return { steps: trained.steps, brain: 'trained' };
     return fallback;
   } catch (e) {

@@ -105,8 +105,21 @@ const BENCH_PER = Number(process.env.JARVIS_BENCH_PER || 8);
 // Starts like a question ("do memberships…", "kya…"), or ends like a Hinglish
 // one ("…hai kya?"). A bare "?" doesn't count: "Kunal asked about joining,
 // add it?" is a request. Nor do "can you…", "could you…": polite requests.
-const QUESTION = /^(?:(?:ok(?:ay)?|so|hey|umm?|acha|achha|bhai|bhaiya|jarvis)[,\s]+)*(?:do|does|did|is|are|was|were|has|have|should|what|which|who|whom|whose|when|where|why|how|kya|kab|kaun|kon|kitne|kitna|kitni|kaise|kahan)\b|\b(?:hai|he|h|tha|hain|hua|hui) kya\s*\??\s*$/i;
-export const asksQuestion = (text) => QUESTION.test(String(text).trim());
+// A request put politely as a question is still a request: "kya aap rahul
+// ko remind kar sakte ho", "do a renewal for Deepika".
+const LEAD = '^(?:(?:ok(?:ay)?|so|hey|umm?|acha|achha|bhai|bhaiya|jarvis)[,\\s]+)*';
+const QUESTION = new RegExp(`${LEAD}(?:do|does|did|is|are|was|were|has|have|should|what|which|who|whom|whose|when|where|why|how|kya|kab|kaun|kon|kitne|kitna|kitni|kaise|kahan)\\b|\\b(?:hai|he|h|tha|hain|hua|hui) kya\\s*\\??\\s*$`, 'i');
+const POLITE = new RegExp(`\\b(?:kar(?:o|do|dena|doge|dijiye|denge)|kardo|karwa do|kar (?:sakte|sakta|sakti|sakoge|paoge)|bhej(?:o|do|dena)|de do|dedo)\\b|${LEAD}do (?:a|an|it|that|this)\\b`, 'i');
+export const asksQuestion = (text) => { const t = String(text).trim(); return QUESTION.test(t) && !POLITE.test(t); };
+// ...or asked for an answer inside a request: "can you tell me how much we
+// got from renewals", "check if Priya checked in", "Meera wants to know if
+// the calls are on". For the rules' plans only (planner.js): there "show me
+// who owes and remind them" keeps its reminder, because a plan with a
+// look-up in it has its question answered already.
+const TELL = /\b(?:tell me|tell us|let me know|lemme know|show me|want to know|wanna know|need to know|wants to know|needs to know|i wonder|any idea|find out|check|see|batao|btao|bataao|bata do|bataiye|pata karo)\s+(?:if|whether|how|what|which|who|whom|whose|when|where|why|kya|kitn[aei]|kaun|kab|agar)\b/i;
+// "pooja check in karte the kya last 14 days": a Hinglish yes-no question
+const HI_ASKS = /\b(?:hai|tha|thi|the|hain|hua|hui|kiya|kiye|aaya|aayi|aaye|karte|karti|karta|gaya|gayi) kya\b/i;
+export const asksAbout = (text) => asksQuestion(text) || TELL.test(String(text)) || HI_ASKS.test(String(text));
 
 /** Every pattern of every intent, expanded into example requests. */
 export function expandTraining({ perPattern = PER_PATTERN, seed = 1234 } = {}) {

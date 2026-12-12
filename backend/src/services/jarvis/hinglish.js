@@ -105,6 +105,8 @@ const methodOf = (s) => { const m = String(s || '').match(new RegExp(`\\b${METHO
 const amountOf = (s) => { const m = String(s || '').match(/\b\d[\d,]*(?:\.\d+)?\b/); return m ? m[0] : ''; };
 const NAMEW = "([a-z][a-z'-]*(?:\\s+[a-z][a-z'-]*)?)";
 const NOT_NAME = /^(?:aaj|kal|maine|mujhe|humne|hum|main|unhone|usne|sab|sabhi|kisne|kaun|kon)$/;
+// what an owner asks done to one member, said in English inside Hindi
+const KO_VERB = 'remind|renew|freeze|unfreeze|extend|cancel|check in|checkin|check-in|deactivate|inactive|activate|reactivate|invite|message|msg|whatsapp|unpause|pause|resume|block|unblock';
 
 // Phrases first (order matters: longer before shorter).
 const PHRASES = [
@@ -119,6 +121,20 @@ const PHRASES = [
   [new RegExp(`\\b(\\d[\\d,]*(?:\\.\\d+)?)\\s+((?:${METHOD_W}\\s+(?:mein\\s+|me\\s+)?)?)${NAMEW}\\s+se\\s+${GOT_V}\\b`, 'g'), (m, amt, meth, who) => (NOT_NAME.test(who) ? m : `received ${amt} ${methodOf(meth)} from ${who}`.replace(/\s+/g, ' '))],
   // "kabir ko 500 wapas karo" -> "refund 500 to kabir"
   [new RegExp(`\\b${NAMEW}\\s+ko\\s+(.{1,30}?)\\s+(?:wapas|vapas|vaapas|refund)\\s+(?:karo|kar do|kardo|kar dijiye|do|de do|dedo|kar)\\b`, 'g'), (m, who, mid) => (NOT_NAME.test(who) || !amountOf(mid) ? m : `refund ${amountOf(mid)} to ${who}`)],
+  // "sab ko remind karo", "sabhi members ko reminder bhejo" -> "remind everyone"
+  [/^(?:sab|sabhi|saare|sare|sab ke sab)\s*(?:members?\s+|log\s+|logon\s+)?ko\s+(?:(payment|renewal|fees?)\s+(?:ka\s+|ki\s+)?)?(?:remind (?:karo|kar do|kardo|kar dijiye|kar dena)|(?:reminder|message|msg|whatsapp) (?:bhejo|bhej do|bhejdo|bhej dena|send karo|send kar do)|yaad (?:dilao|dila do))\b[?.!]*$/, (m, kind) => `remind everyone${kind ? ` about ${kind.replace(/s$/, '')}` : ''}`],
+  // Hindi puts the member first: "rahul ko remind karo" -> "remind rahul",
+  // "priya ko 5 din extend kar do" -> "extend priya 5 din", "kya aap aman
+  // ko freeze kar sakte ho" -> "freeze aman". Read word by word, "rahul to
+  // remind" names nobody.
+  [new RegExp(`^(?:kya\\s+)?(?:(?:aap|ap|tum|tu)\\s+)?${NAMEW}\\s+ko\\s+((?:\\S+\\s+){0,4}?)(${KO_VERB})\\s+(?:kar do|kardo|karo|kar dijiye|kariye|kar dena|karna hai|karna|kar (?:sakte|sakti|sakta) (?:ho|hain|hai)|kar sakoge|kar)\\b(?:\\s+kya)?(.*)$`), (m, who, mid, verb, tail) => (NOT_NAME.test(who) || /^(?:sab|sabko|sabhi|un|in|jin)\\b/.test(who) ? m : `${verb} ${who} ${mid}${tail}`.replace(/\s+/g, ' ').trim())],
+  // "rahul ko payment reminder bhejo" -> "send payment reminder to rahul";
+  // "neha ko app ka link bhej do" -> "send app link to neha"
+  [new RegExp(`^(?:kya\\s+)?(?:(?:aap|ap|tum|tu)\\s+)?${NAMEW}\\s+ko\\s+((?:payment|renewal|fees?|due|dues|birthday|app)\\s+(?:ka\\s+|ki\\s+|ke\\s+)?)?(reminder|message|msg|whatsapp|sms|text|invite|link)\\s+(?:bhejo|bhej do|bhejdo|bhej dena|bhejna hai|bhejna|bhejiye|send karo|send kar do|send kardo|de do|dedo|do)(?:\\s+(?:kar sakte ho|do))?\\b(?:\\s+kya)?[?.!]*$`), (m, who, kind, what) => (NOT_NAME.test(who) || /^(?:sab|sabko|sabhi|un|in|jin)\\b/.test(who) ? m : `send ${kind ? `${kind.trim().split(/\s+/)[0]} ` : ''}${what} to ${who}`)],
+  // "rahul ko rohan ke under assign karo", "aman ko neha ke paas do" -> "assign rahul to rohan"
+  [new RegExp(`^${NAMEW}\\s+ko\\s+([a-z][a-z'-]*)\\s+(?:ke|ki)\\s+(?:paas|pas|under|saath|sath|andar)\\s+(?:assign karo|assign kar do|assign kardo|assign|daal do|dal do|daalo|do|de do|dedo|bhej do)\\b[?.!]*$`), (m, who, trainer) => (NOT_NAME.test(who) || NOT_NAME.test(trainer) ? m : `assign ${who} to ${trainer}`)],
+  // "rahul ko payment yaad dilao" -> "send payment reminder to rahul"
+  [new RegExp(`^${NAMEW}\\s+ko\\s+(?:(payment|renewal|fees?|dues?)\\s+(?:ke baare mein\\s+|ka\\s+|ki\\s+|ke\\s+)?)?yaad\\s+(?:dilao|dila do|diladona|dilana|dilaiye|dila dena)\\b[?.!]*$`), (m, who, kind) => (NOT_NAME.test(who) || /^(?:sab|sabko|sabhi|un|in|jin)\\b/.test(who) ? m : `send ${kind ? `${kind.replace(/s$/, '').replace(/^fee$/, 'payment').replace(/^due$/, 'payment')} ` : ''}reminder to ${who}`)],
   // A question about one member. "rahul ka number kya hai", "priya ka plan
   // batao" -> "what is rahul's number"; "rahul ka plan kab khatam hoga" ->
   // "when does rahul's membership end"; "aman ne pay kiya?" -> "did aman pay";

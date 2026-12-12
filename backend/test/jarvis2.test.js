@@ -1260,3 +1260,106 @@ test('questions about paying: never a payment to record, never a reminder', asyn
     assert.ok(!(t?.steps || []).some((s) => getAction(s.action).risk !== 'L1'), `${q}: ${JSON.stringify(t)}`);
   }
 });
+
+test('a question is never planned as a change, by the rules either; a polite request still is one', async () => {
+  const r = async (q) => (await plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} }));
+  const p = async (q) => (await r(q)).steps?.map((s) => s.action).join('>') || '';
+  assert.equal(await p('vikram can you tell me how much revenue we got from renewals this month'), 'insights.renewal_revenue');
+  assert.equal(await p('so what happens when a new member joins and pays full amount'), 'settings.read');
+  const renewed = (await r('did rahul renew')).steps[0];
+  assert.deepEqual([renewed.action, renewed.params.member.name, renewed.params.focus], ['members.profile', 'rahul', 'end']);
+  const paid = (await r('can you check if rahul paid 1500')).steps[0];
+  assert.deepEqual([paid.action, paid.params.member.name, paid.params.focus], ['members.profile', 'rahul', 'paid']);
+  assert.equal((await r('has rahul renewed his membership')).steps[0].params.member.name, 'rahul');
+  assert.equal((await r('how do i add a new member like pooja')).talk, 'guide');
+  // a change asked as a question is kept, but always waits for Confirm
+  const freeze = (await r('should i freeze rahuls membership')).steps[0];
+  assert.equal(freeze.action, 'memberships.freeze');
+  assert.equal(freeze.guessed, true);
+  // requests, however put
+  for (const q of ['kya aap rahul ko remind kar sakte ho', 'do a renewal for Deepika', 'who hasnt paid remind them', 'renew rahul']) {
+    const st = (await r(q)).steps;
+    assert.ok(st.some((s) => getAction(s.action).risk !== 'L1'), q);
+    assert.ok(!st.some((s) => s.guessed), q);
+  }
+});
+
+test('Hindi word order keeps the member: "rahul ko remind karo" reminds Rahul', async () => {
+  const r = async (q) => (await plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} })).steps;
+  const one = async (q) => { const st = await r(q); assert.equal(st.length, 1, q); return st[0]; };
+  assert.deepEqual((await one('rahul ko remind karo')).params.members, { names: ['rahul'] });
+  assert.deepEqual((await one('kya aap rahul ko remind kar sakte ho')).params.members, { names: ['rahul'] });
+  assert.equal((await one('priya ko freeze kar do')).params.member.name, 'priya');
+  assert.equal((await one('priya nair ko freeze karo')).params.member.name, 'priya nair');
+  const ext = await one('rahul ko 5 din extend kar do');
+  assert.deepEqual([ext.action, ext.params.member.name, ext.params.days], ['memberships.extend', 'rahul', 5]);
+  const ren = await one('aman ko 3 mahine renew kar do');
+  assert.deepEqual([ren.action, ren.params.member.name, ren.params.plan.months], ['memberships.renew', 'aman', 3]);
+  const rem = await one('rahul ko payment reminder bhejo');
+  assert.deepEqual([rem.action, rem.params.kind, rem.params.members.names], ['messages.remind', 'payment', ['rahul']]);
+  assert.equal((await one('rahul ko payment yaad dilao')).params.kind, 'payment');
+  assert.equal((await one('neha ko app ka link bhej do')).action, 'members.invite');
+  const asg = await one('rahul ko rohan ke under assign karo');
+  assert.deepEqual([asg.action, asg.params.member.name, asg.params.trainer.name], ['trainers.assign', 'rahul', 'rohan']);
+  assert.equal((await one('rahul ko check in kar do')).params.member.name, 'rahul');
+  assert.deepEqual((await r('sab ko remind karo')).map((s) => s.action), ['members.list', 'messages.remind']);
+  const ref = await one('kabir ko 500 wapas karo');
+  assert.deepEqual([ref.action, ref.params.member.name, ref.params.amount], ['payments.refund', 'kabir', 500]);
+});
+
+test('rules from the used spoken set: members with details, days on a plan, follow-ups, reports', async () => {
+  const r = async (q) => (await plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} })).steps || [];
+  const p = async (q) => (await r(q)).map((s) => s.action).join('>');
+  const add = (await r('acha add Priya Nair, number 9988776655, priya@example.com, monthly plan, she paid 1500 in UPI'))[0];
+  assert.equal(add.action, 'members.add');
+  assert.deepEqual([add.params.name, add.params.phone, add.params.email, add.params.amount, add.params.method], ['Priya Nair', '9988776655', 'priya@example.com', 1500, 'upi']);
+  assert.equal(await p('add Vikram, 9876543213, vikram@workout.com, quarterly, he paid 800 in UPI'), 'members.add');
+  const ext = (await r("so can you add 7 days to rahul's plan for his knee pain"))[0];
+  assert.deepEqual([ext.action, ext.params.member.name, ext.params.days], ['memberships.extend', 'rahul', 7]);
+  assert.equal(await p('create a new 3 month plan for 4000'), 'plans.create');
+  // automatic follow-ups are paused, not a membership
+  assert.equal((await r('pause the weekly updates to rohan for now'))[0].params.status, 'paused');
+  assert.equal((await r('resume the training reminder calls to neha starting tomorrow'))[0].params.status, 'active');
+  assert.equal(await p('so i need to pause the new member onboarding messages to all members'), 'followups.campaign');
+  assert.equal(await p('meera wants to know if the training reminder calls are on'), 'followups.status');
+  assert.equal(await p('pause rahuls membership'), 'memberships.freeze');
+  // away for a while is a freeze; for good is not
+  assert.equal(await p("i want to stop deepak's membership he's on a business trip"), 'memberships.freeze');
+  assert.notEqual(await p("stop kabir's membership for good, he is moving abroad"), 'memberships.freeze');
+  // reports said in other words
+  assert.equal(await p("okay so what's the morning report for today"), 'workflows.briefing');
+  assert.equal(await p('so can you just give me the full daily update please'), 'workflows.briefing');
+  assert.equal(await p('okay so can u show me the monthly report for this month compared to last month'), 'workflows.monthly_review');
+  assert.equal(await p('acha show me the members who are dropping out'), 'insights.declining');
+  assert.equal(await p("so what's the current collection status for the whole gym?"), 'insights.collection');
+  assert.equal(await p('acha how many members joined from the enquiry stage'), 'insights.lead_funnel');
+  assert.equal(await p('hey rohan can you check if any check-in time needs fixing'), 'staff.corrections');
+  assert.equal(await p('okay so i want to know how membership gets activated'), 'settings.read');
+});
+
+test('the model: told the closest actions, and never narrowing a list that isn\'t there', async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  let sent = null;
+  globalThis.fetch = async (url, init) => {
+    sent = JSON.parse(init.body);
+    return new Response(JSON.stringify({ message: { content: JSON.stringify({ steps: [{ action: 'lists.filter', params: { criterion: 'owes' } }] }) } }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const cfg = { llmProvider: 'ollama', llmMode: 'fallback', llmTimeoutMs: 2000, maxSteps: 6, maxTextChars: 600 };
+  const r = await plan('blorp the frobnicator', { cfg, env, portal: ownerPortal, context: {} });
+  const user = sent.messages.find((m) => m.role === 'user').content;
+  assert.match(user, /Closest actions by wording/);
+  assert.ok(!(r.steps || []).some((s) => s.action === 'lists.filter'), 'no list on screen, nothing to narrow');
+  // with a list on screen, narrowing it is fine
+  const withList = await plan('blorp the frobnicator', { cfg, env, portal: ownerPortal, context: { lastList: { label: 'members', items: [{ id: 'a' }] } } });
+  assert.deepEqual(withList.steps.map((s) => s.action), ['lists.filter']);
+});
+
+test('the model: a change it proposes always waits for Confirm', async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  globalThis.fetch = async () => new Response(JSON.stringify({ message: { content: JSON.stringify({ steps: [{ action: 'members.count', params: {} }, { action: 'attendance.check_in', params: { member: 'Asha' } }] }) } }), { status: 200, headers: { 'content-type': 'application/json' } });
+  const cfg = { llmProvider: 'ollama', llmMode: 'fallback', llmTimeoutMs: 2000, maxSteps: 6, maxTextChars: 600 };
+  const r = await plan('blorp the frobnicator', { cfg, env, portal: ownerPortal, context: {} });
+  assert.deepEqual(r.steps.map((s) => [s.action, !!s.guessed]), [['members.count', false], ['attendance.check_in', true]]);
+});
