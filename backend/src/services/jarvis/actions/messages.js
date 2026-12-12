@@ -2,10 +2,16 @@
 //
 // A reminder from Jarvis is an in-app message (POST /messages, the same
 // route as the Messages inbox): it lands in the member's Barbell app and
-// notification centre. Jarvis never places calls, SMS or WhatsApp itself --
-// those belong to AI Communication campaigns, with their consent, calling
-// hours, wallet and TRAI rules. Jarvis can report on campaigns and pause or
-// resume one, nothing more.
+// notification centre.
+//
+// A WhatsApp from Jarvis (messages.whatsapp) is written in each member's
+// language by AI Communication (POST /followups/whatsapp/compose) and goes
+// one of two ways: on the gym's WhatsApp line through the AI Communication
+// engine -- approved template, the member's consent, capacity, delivery
+// reports and STOP, exactly as a campaign -- or, where that isn't possible,
+// as a link that opens the owner's own WhatsApp with the words filled in.
+// Jarvis never places calls or SMS itself, and never says a message was
+// sent when it was only written.
 import { ActionError } from '../errors.js';
 import { resolveMembers, pick } from '../resolve.js';
 import { inr, plural, nameList, firstName, relDay } from '../text.js';
@@ -15,6 +21,10 @@ import { dayStartUtc } from '../../../utils/time.js';
 
 export const MAX_RECIPIENTS = 50;
 const KINDS = ['renewal', 'payment', 'general'];
+// AI Communication's message purposes
+export const WA_KINDS = ['membership_ending', 'payment_due', 'missed_visits', 'onboarding'];
+const WA_WHAT = { membership_ending: 'plan-expiry reminder', payment_due: 'payment reminder', missed_visits: 'missed-visit message', onboarding: 'welcome message' };
+const WA_LANGS = ['en', 'hi', 'kn', 'ta', 'te', 'mr', 'bn', 'gu', 'ml', 'pa'];
 
 export function reminderText(kind, m, today, custom) {
   const first = firstName(m.name);
@@ -148,6 +158,120 @@ export default [
         text: `Sent a ${what} to ${r.sent.length === 1 ? r.sent[0].name : plural(r.sent.length, 'member')} in the app.${fail}${stopped}`,
         display: { type: 'done', items: [['Sent', String(r.sent.length)], ['Type', what], r.failed.length ? ['Failed', nameList(r.failed.map((f) => f.name))] : null, p.skipped?.length ? ['Skipped', nameList(p.skipped)] : null].filter(Boolean) },
         navigate: { page: 'messages' },
+      };
+    },
+  },
+
+  {
+    id: 'messages.whatsapp',
+    module: 'messages',
+    title: 'Send a WhatsApp message',
+    description: "Write a WhatsApp message to members in each member's own language -- a plan-expiry, payment, missed-visit or welcome reminder, or the owner's own words -- and send it on the gym's WhatsApp line when that is set up, else open the owner's WhatsApp with it ready to send.",
+    risk: 'L2',
+    // only the gym's line sends anything; a link just opens the owner's WhatsApp
+    riskFor: (p) => (!p.recipients?.some((m) => m.auto) ? 'L1' : p.recipients.length > 1 ? 'L3' : 'L2'),
+    // a link sends nothing -- the owner's tap on Send in WhatsApp is the confirmation
+    confirm: (p) => !!p.recipients?.some((m) => m.auto),
+    permissions: ['members.view'],
+    slots: {
+      members: { type: 'members', required: true, ask: 'Who should get the WhatsApp?' },
+      kind: { type: 'enum', values: WA_KINDS },
+      text: { type: 'text' },
+      // "whatsapp them about the new batch timings": Jarvis asks for the words
+      topic: { type: 'text' },
+      language: { type: 'enum', values: WA_LANGS },
+    },
+    examples: ['remind rahul about his plan expiry on whatsapp', 'whatsapp priya about her pending payment', 'rahul ko whatsapp pe payment reminder bhejo'],
+    describe: (p) => `WhatsApp ${p.members?.names ? nameList(p.members.names) : 'them'}${p.kind ? ` a ${WA_WHAT[p.kind]}` : ''}`,
+    async prepare(ctx, p) {
+      const r = await resolveMembers(ctx, p.members || {});
+      if (r.ask) return { ask: { slot: 'members', ...r.ask } };
+      const unique = [...new Map(r.members.map((m) => [m.id, m])).values()];
+      if (!unique.length) throw new ActionError('There is nobody on that list to message.', { status: 422, code: 'no_recipients' });
+      if (unique.length > MAX_RECIPIENTS) throw new ActionError(`That is ${unique.length} members. I send at most ${MAX_RECIPIENTS} WhatsApps at once -- narrow the list first.`, { status: 422, code: 'too_many_recipients' });
+      const kind = WA_KINDS.includes(p.kind) ? p.kind : null;
+      if (!p.text && !kind && p.topic) return { ask: { slot: 'text', question: `What should the WhatsApp about ${String(p.topic).trim().slice(0, 100)} say? I'll send your words.` } };
+      const c = await send(ctx, 'POST', '/followups/whatsapp/compose', { client_ids: unique.map((m) => m.id), kind, text: p.text ? String(p.text).trim() : null, language: WA_LANGS.includes(p.language) ? p.language : null });
+      const msgs = c.messages || [];
+      const ready = msgs.filter((m) => !m.blocked && m.text);
+      const blocked = msgs.filter((m) => m.blocked);
+      if (!ready.length) {
+        // nothing true to remind them of: ask for the words, never make some up
+        if (!p.text && blocked.every((m) => /^nothing to say/.test(m.blocked))) return { ask: { slot: 'text', question: `What should the WhatsApp to ${nameList(blocked.map((m) => firstName(m.name)), 3)} say? I'll send your words.` } };
+        throw new ActionError(`I can't WhatsApp ${nameList(blocked.map((m) => `${firstName(m.name)} (${m.blocked})`), 3)}.`, { status: 422, code: 'no_recipients' });
+      }
+      p.recipients = ready.map((m) => ({ id: m.id, name: m.name, kind: m.kind, language: m.language, languageName: m.languageName, text: m.text, link: m.link, auto: !!m.canSend, why: m.why }));
+      p.blocked = blocked.map((m) => ({ name: m.name, why: m.blocked }));
+      p.mode = c.mode;
+      const auto = p.recipients.filter((m) => m.auto);
+      const langs = [...new Set(p.recipients.map((m) => m.languageName))];
+      const kinds = [...new Set(p.recipients.map((m) => m.kind).filter(Boolean))];
+      const how = auto.length === p.recipients.length
+        ? `On the gym's WhatsApp line${c.mode === 'test' ? ' (test mode: simulated, nothing really goes out)' : ''}.`
+        : auto.length
+          ? `${plural(auto.length, 'member')} on the gym's WhatsApp line; the rest open your WhatsApp to send.`
+          : 'Opens your WhatsApp with the message ready -- you tap Send.';
+      const lines = [
+        ['To', p.recipients.length <= 6 ? nameList(p.recipients.map((m) => m.name), 6) : `${plural(p.recipients.length, 'member')}: ${nameList(p.recipients.map((m) => m.name), 5)}`],
+        ['What', p.text ? 'Your message' : (kinds.length === 1 ? WA_WHAT[kinds[0]] : 'What each member needs to hear').replace(/^./, (x) => x.toUpperCase())],
+        ['Language', langs.join(', ')],
+        ['Message', p.recipients[0].text],
+        ['Sent', how],
+      ];
+      const warnings = [
+        ...p.blocked.map((b) => `Not ${firstName(b.name)}: ${b.why}.`),
+        ...(auto.length < p.recipients.length && p.recipients.find((m) => !m.auto)?.why ? [`Not from the gym's line: ${p.recipients.find((m) => !m.auto).why}.`] : []),
+      ];
+      return { preview: { title: p.recipients.length > 1 ? `WhatsApp ${plural(p.recipients.length, 'member')}` : `WhatsApp ${p.recipients[0].name}`, lines, warnings, recipients: p.recipients.map((m) => ({ id: m.id, name: m.name })) } };
+    },
+    async run(ctx, p) {
+      const sent = [];
+      const failed = [];
+      const links = [];
+      const notSent = [];
+      for (const [k, m] of p.recipients.entries()) {
+        if (!m.auto) { links.push({ id: m.id, name: m.name, url: m.link, language: m.languageName }); continue; }
+        if (k > 0 && k % 5 === 0 && ctx.stopRequested && await ctx.stopRequested()) { notSent.push(...p.recipients.slice(k).filter((x) => x.auto).map((x) => x.name)); break; }
+        const res = await ctx.call('POST', '/followups/whatsapp/send', { body: { client_id: m.id, kind: m.kind, language: m.language } });
+        const job = res.body?.job;
+        if (res.status === 200 && job && ['sent', 'delivered', 'read'].includes(job.status)) sent.push({ id: job.id, memberId: m.id, name: m.name, language: m.languageName, simulated: !!job.simulated });
+        else {
+          // couldn't go on the gym's line: the owner can still send it themselves
+          failed.push({ memberId: m.id, name: m.name, error: job?.error || res.body?.error || `status ${res.status}` });
+          if (m.link) links.push({ id: m.id, name: m.name, url: m.link, language: m.languageName });
+        }
+      }
+      return { sent, failed, links, notSent };
+    },
+    async verify(ctx, p, r) {
+      if (!r.sent.length) return { ok: true };
+      const ids = r.sent.map((s) => s.id);
+      const row = await ctx.db.q1(`SELECT COUNT(*) AS n FROM followup_jobs WHERE org_id = ? AND channel = 'whatsapp' AND status IN ('sent','delivered','read') AND id IN (${ids.map(() => '?').join(',')})`, [ctx.orgId, ...ids]);
+      return { ok: Number(row?.n || 0) === ids.length };
+    },
+    summarize(ctx, p, r) {
+      const kinds = [...new Set(p.recipients.map((m) => m.kind).filter(Boolean))];
+      const what = p.text ? 'message' : kinds.length === 1 ? WA_WHAT[kinds[0]] : 'message';
+      const langs = [...new Set(p.recipients.map((m) => m.languageName))];
+      const inLang = langs.length === 1 ? `, in ${langs[0]}` : '';
+      const who = (list) => (list.length === 1 ? firstName(list[0].name) : plural(list.length, 'member'));
+      const parts = [];
+      const real = r.sent.filter((s) => !s.simulated);
+      const sim = r.sent.filter((s) => s.simulated);
+      if (real.length) parts.push(`Done. Sent ${who(real)} a ${what} on WhatsApp${inLang}.`);
+      if (sim.length) parts.push(`Test mode: the WhatsApp to ${who(sim)} was simulated, not really sent.`);
+      if (r.links.length) {
+        const tap = r.links.length === 1 ? 'Tap Send on WhatsApp to send it from your phone.' : 'Tap Send on WhatsApp for each one to send it from your phone.';
+        parts.push(real.length || sim.length
+          ? `${who(r.links)}'s ${r.links.length === 1 ? 'is' : 'are'} ready too. ${tap}`
+          : `Ready. I've written ${who(r.links)}${r.links.length === 1 ? "'s" : "'"} ${what}${inLang}. ${tap}`);
+      }
+      if (r.failed.length) parts.push(`${nameList(r.failed.map((f) => firstName(f.name)), 3)} couldn't get it from the gym's line (${r.failed[0].error}).`);
+      if (r.notSent?.length) parts.push(`You stopped it before ${plural(r.notSent.length, 'member')} got one.`);
+      if (p.blocked?.length) parts.push(`Not ${nameList(p.blocked.map((b) => firstName(b.name)), 3)}: ${p.blocked[0].why}.`);
+      return {
+        text: parts.join(' '),
+        display: { type: 'whatsapp', sent: r.sent.map((s) => ({ name: s.name, simulated: s.simulated })), links: r.links, message: p.recipients[0]?.text || null, language: langs.join(', '), lang: new Set(p.recipients.map((m) => m.language)).size === 1 ? p.recipients[0].language : undefined },
       };
     },
   },

@@ -118,8 +118,19 @@ export const asksQuestion = (text) => { const t = String(text).trim(); return QU
 // look-up in it has its question answered already.
 const TELL = /\b(?:tell me|tell us|let me know|lemme know|show me|want to know|wanna know|need to know|wants to know|needs to know|i wonder|any idea|find out|check|see|batao|btao|bataao|bata do|bataiye|pata karo)\s+(?:if|whether|how|what|which|who|whom|whose|when|where|why|kya|kitn[aei]|kaun|kab|agar)\b/i;
 // "pooja check in karte the kya last 14 days": a Hinglish yes-no question
-const HI_ASKS = /\b(?:hai|tha|thi|the|hain|hua|hui|kiya|kiye|aaya|aayi|aaye|karte|karti|karta|gaya|gayi) kya\b/i;
-export const asksAbout = (text) => asksQuestion(text) || TELL.test(String(text)) || HI_ASKS.test(String(text));
+const HI_ASKS = /\b(?:hai|tha|thi|the|hain|hua|hui|kiya|kiye|aaya|aayi|aaye|karte|karti|karta|gaya|gayi|diya|diye|di|bhara|bhari|mila|mile|liya|liye|kara|kari) kya\b/i;
+// ...and asked further in: "rahul ke saath renewal ke liye kitni paisa aaya
+// hai?", "meera ke liye reminder bheje ya nahi", "neha ka membership kya
+// paid hai", "kya simran ne koi naya message likha hai" -- unless it is a
+// request put politely ("…kar do", "…bhej do")
+const HI_ASKS_IN = new RegExp([
+  '\\bkitn[aei]\\b',
+  '\\b(?:ya|ki) nahi[n]?\\s*\\??\\s*$',
+  '\\bkya\\b.*\\b(?:hai|hain|he|h|tha|thi|the|hua|hui|gaya|gayi|gaye|diya|diye|di|kiya|kiye|ki|likha|dekha|bheja|bheje|aaya|aayi|aaye|mila|mili|laga|lagi|paid|chahiye|hoga|hogi)\\s*[?.]*\\s*$',
+  '\\b(?:kya|kaun|kab|kitn[aei]|kahan|kaise|kisne|kis)\\b[^?]*\\?\\s*$',
+].join('|'), 'i');
+const hiAsksIn = (t) => HI_ASKS_IN.test(t) && !POLITE.test(t);
+export const asksAbout = (text) => asksQuestion(text) || TELL.test(String(text)) || HI_ASKS.test(String(text)) || hiAsksIn(String(text));
 
 /** Every pattern of every intent, expanded into example requests. */
 export function expandTraining({ perPattern = PER_PATTERN, seed = 1234 } = {}) {

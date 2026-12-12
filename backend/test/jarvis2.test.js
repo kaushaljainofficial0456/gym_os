@@ -487,7 +487,7 @@ test('trained tier: thousands of phrasings, the same model on every machine, and
   assert.deepEqual(a.slice(0, 50), b.slice(0, 50), 'expansion is deterministic');
   const labels = new Set(a.map((x) => x.label));
   for (const l of labels) for (const id of l.split('>')) if (id !== 'none') assert.ok(getAction(id), `training label ${id} is a real action`);
-  // the labelled core set: still 95/95 with the trained tier in the loop
+  // the labelled core set: every one right with the trained tier in the loop
   const cfg = { llmProvider: 'none' };
   const sub = (want, have) => Object.entries(want || {}).every(([k, v]) => (v && typeof v === 'object' ? sub(v, have?.[k]) : have?.[k] === v));
   const score = async (set) => {
@@ -609,7 +609,7 @@ test('longer requests: each part is read, and a part nobody understood is said, 
   assert.deepEqual(r.steps.map((x) => x.action), ['memberships.renew', 'attendance.check_in']);
   assert.equal(r.steps[1].guessed, true, 'the part the trained tier read waits for Confirm');
   r = await p('who owes money, also kabir got charged twice so return 500 to him');
-  assert.deepEqual(r.steps.map((x) => [x.action, x.params.member?.name, x.params.amount]), [['payments.pending', undefined, undefined], ['payments.refund', 'Kabir', 500]]);
+  assert.deepEqual(r.steps.map((x) => [x.action, x.params.member?.name?.toLowerCase(), x.params.amount]), [['payments.pending', undefined, undefined], ['payments.refund', 'kabir', 500]]);
   r = await p('show pending payments and which coach has the laziest clients');
   assert.deepEqual(r.steps.map((x) => x.action), ['payments.pending', 'insights.trainer_engagement']);
   // Jarvis doesn't tell jokes: the revenue is shown, and the reply says the rest was not understood
@@ -1219,7 +1219,8 @@ test('rules from the used model-written sets: prices, plans, follow-ups, staff a
   // asking whether WhatsApp follow-ups are running is a status question; sending one is still refused
   assert.equal(await p('is the whatsapp follow up running'), 'followups.status');
   assert.equal(await p('are the follow ups on'), 'followups.status');
-  assert.equal(await p('send a whatsapp to rahul'), 'unsupported');
+  assert.equal(await p('send a whatsapp to rahul'), 'messages.whatsapp');
+  assert.equal(await p('send an sms to rahul'), 'unsupported');
   for (const q of ['who is the manager', 'koi manager hai kya']) assert.equal(await p(q), 'staff.list', q);
   // one member, one question
   assert.equal((await one('who is training priya')).params.focus, 'trainer');
@@ -1362,4 +1363,213 @@ test('the model: a change it proposes always waits for Confirm', async (t) => {
   const cfg = { llmProvider: 'ollama', llmMode: 'fallback', llmTimeoutMs: 2000, maxSteps: 6, maxTextChars: 600 };
   const r = await plan('blorp the frobnicator', { cfg, env, portal: ownerPortal, context: {} });
   assert.deepEqual(r.steps.map((s) => [s.action, !!s.guessed]), [['members.count', false], ['attendance.check_in', true]]);
+});
+
+test('situations: the owner says what happened and Jarvis knows the task', async () => {
+  const r = async (q) => (await plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} })).steps || [];
+  const one = async (q) => { const [s] = await r(q); return s ? [s.action, s.params.member?.name ?? (s.params.member?.ref ? 'ref' : undefined)] : []; };
+  // away for a while: a freeze, with why as the reason
+  const away = (await r('priya is going to goa for 3 weeks'))[0];
+  assert.deepEqual([away.action, away.params.member.name, away.params.reason], ['memberships.freeze', 'priya', 'going to goa for 3 weeks']);
+  assert.deepEqual(await one("rohit hurt his knee, can't come for a month"), ['memberships.freeze', 'rohit']);
+  assert.deepEqual(await one('priya nair is travelling till the 20th'), ['memberships.freeze', 'priya nair']);
+  // not away: paying later, leaving for good, or another task named
+  assert.notEqual((await one('rahul is going to pay next week'))[0], 'memberships.freeze');
+  assert.notEqual((await one('vikas is moving to pune for good, he cant come anymore'))[0], 'memberships.freeze');
+  assert.equal((await one('priya is going to goa for 3 weeks, extend her membership by 21 days'))[0], 'memberships.extend');
+  // money back
+  const back = (await r('imran wants 500 back'))[0];
+  assert.deepEqual([back.action, back.params.member.name, back.params.amount], ['payments.refund', 'imran', 500]);
+  assert.deepEqual(await one('give rahul 300 back'), ['payments.refund', 'rahul']);
+  // came in without scanning: check them in today, not for another day
+  assert.deepEqual(await one('anjali came today but forgot to scan'), ['attendance.check_in', 'anjali']);
+  assert.deepEqual(await one("rahul is here, the scanner isn't working"), ['attendance.check_in', 'rahul']);
+  assert.notEqual((await one('anjali came yesterday but forgot to scan'))[0], 'attendance.check_in');
+  // a trainer they want
+  const tr = (await r('simran wants to train with vikram'))[0];
+  assert.deepEqual([tr.action, tr.params.member.name, tr.params.trainer.name], ['trainers.assign', 'simran', 'vikram']);
+  assert.equal((await r('aman wants neha as his trainer'))[0].params.trainer.name, 'neha');
+  // "says she paid" is checked, never recorded
+  const said = (await r('kiran says she already paid'))[0];
+  assert.deepEqual([said.action, said.params.focus], ['members.profile', 'paid']);
+  // a new plan wanted
+  const sw = (await r('deepak wants to switch to the quarterly plan'))[0];
+  assert.deepEqual([sw.action, sw.params.plan.months], ['memberships.renew', 3]);
+  // an enquiry's own name, not the first word near the number
+  assert.equal((await r('new guy walked in asking about prices, 9876543210, name sunil'))[0].params.name, 'sunil');
+  // reads said as a worry
+  assert.equal((await one('the evening batch is empty these days'))[0], 'insights.attendance_patterns');
+  assert.equal((await one('nobody is paying on time this month'))[0], 'payments.pending');
+});
+
+test('Hindi: payments said with ne, a payment asked about, balances, last visits, notes, new joiners', async () => {
+  const r = async (q) => (await plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} })).steps || [];
+  const rec = (await r('Kiran Rao ne 1800 payment kara hai UPI se'))[0];
+  assert.deepEqual([rec.action, rec.params.member.name, rec.params.amount, rec.params.method], ['payments.record', 'kiran rao', 1800, 'upi']);
+  assert.equal((await r('aman ne 2000 cash mein jama kiya'))[0].params.method, 'cash');
+  // asked, not told: nothing is recorded
+  for (const q of ['rahul ne 2000 diye kya', 'kya rahul ne 1500 ka payment kiya']) {
+    const [s] = await r(q);
+    assert.deepEqual([s.action, s.params.focus], ['members.profile', 'paid'], q);
+  }
+  const focus = async (q) => { const [s] = await r(q); return [s?.action, s?.params?.focus]; };
+  assert.deepEqual(await focus('sneha ko kitni balance hai'), ['members.profile', 'dues']);
+  assert.deepEqual(await focus('Neha ka last visit kya tha'), ['members.profile', 'last_visit']);
+  assert.deepEqual(await focus('Aman ka end date kya hai'), ['members.profile', 'end']);
+  assert.equal((await r('Sneha par ek note dal do ki woh morning me hi aaye'))[0].action, 'members.note');
+  assert.equal((await r('aaj kisne payment nahi kiya'))[0].action, 'payments.pending');
+  assert.equal((await r('Kya koi new member aaj aaya hai?'))[0].params.range.label, 'today');
+  assert.equal((await r('is hafte kitne naye log jude'))[0].params.range.label, 'this week');
+  // English: a sum to record, and a method that is not a member
+  const log = (await r('record 1500 cash for kiran'))[0];
+  assert.deepEqual([log.action, log.params.member.name, log.params.amount], ['payments.record', 'kiran', 1500]);
+  assert.equal((await r('Meena paid 1800 by phonepe'))[0].params.member.name, 'Meena');
+  assert.equal((await r('mark 1200 paid by sneha'))[0].params.member.name, 'sneha');
+});
+
+/* ─────────────── WhatsApp: "remind rahul about his plan expiry on whatsapp" ─────────────── */
+
+import { recordConsent } from '../src/services/followups/consent.js';
+import * as fuWallet from '../src/services/followups/wallet.js';
+import * as fuEngine from '../src/services/followups/engine.js';
+
+test('WhatsApp: said in English, Hinglish and Hindi script, it plans a WhatsApp in the member\'s language', async () => {
+  const p = async (text) => (await plan(text, { cfg: { llmProvider: 'rules' }, env, portal: ownerPortal, context: {}, alts: [] })).steps || [];
+  const one = async (text) => { const s = await p(text); assert.equal(s.at(-1)?.action, 'messages.whatsapp', `${text} -> ${JSON.stringify(s)}`); return s.at(-1).params; };
+  assert.equal((await one('remind rahul about their plan expiry on whatsapp')).kind, 'membership_ending');
+  assert.deepEqual((await one('remind rahul about their plan expiry on whatsapp')).members, { names: ['rahul'] });
+  assert.equal((await one('whatsapp priya about her pending payment')).kind, 'payment_due');
+  assert.deepEqual((await one('whatsapp priya about her pending payment')).members, { names: ['priya'] }, 'priya, not everyone who owes');
+  assert.equal((await one('send rahul a whatsapp saying come at 6 tomorrow')).text, 'come at 6 tomorrow');
+  assert.equal((await one('text rahul on whatsapp that the gym is closed tomorrow')).text, 'the gym is closed tomorrow');
+  assert.equal((await one('remind rahul about his payment on whatsapp in hindi')).language, 'hi');
+  assert.equal((await one('rahul ko whatsapp pe plan khatam hone ka reminder bhejo')).kind, 'membership_ending');
+  assert.equal((await one('rahul ko whatsapp pe yaad dila do ki uska plan khatam ho raha hai')).kind, 'membership_ending');
+  assert.equal((await one('priya ko whatsapp karo ki fees baaki hai')).kind, 'payment_due');
+  assert.equal((await one('priya ko whatsapp pe bolo ki kal gym band hai')).text, 'kal gym band hai', "the owner's own words stay as said");
+  assert.equal((await one('rahul ko marathi mein whatsapp pe fees ka reminder bhejo')).language, 'mr');
+  assert.equal((await one('राहुल को व्हाट्सएप पे पेमेंट का मैसेज भेजो')).kind, 'payment_due');
+  const many = await p('whatsapp everyone whose plan ends this week');
+  assert.deepEqual(many.map((s) => s.action), ['members.expiring', 'messages.whatsapp']);
+  // about WhatsApp, not a message to anyone
+  assert.notEqual((await p('are the whatsapp follow-ups running')).at(-1)?.action, 'messages.whatsapp');
+  // the old reminder bug: "her" no longer turns into "everyone who owes"
+  assert.deepEqual((await p('remind priya about her pending payment')).map((s) => [s.action, s.params.members?.names?.[0]]), [['messages.remind', 'priya']]);
+});
+
+async function waGym(w, org = 'A', { consent = true, language = 'hi', template = true, compliance = true } = {}) {
+  const settings = await fuEngine.getSettings(w.db, org);
+  if (compliance) await w.db.run('UPDATE followup_settings SET compliance_json = ? WHERE org_id = ?', [JSON.stringify({ ...settings.compliance, accepted_terms: true }), org]);
+  await fuWallet.creditUnits(w.db, org, { whatsapp: 20 }, { values: { whatsapp: 20 }, reason: 'purchase' });
+  if (template) {
+    const ts = new Date().toISOString();
+    await w.db.run(`INSERT INTO followup_templates (id, org_id, group_id, name, purpose, body, language, status, provider_name, created_at, updated_at) VALUES (?, ?, 'ftg_exp', 'Plan ending', 'membership_ending', ?, ?, 'approved', 'plan_ending_hi', ?, ?)`,
+      [`wt_${org}_${language}`, org, 'नमस्ते {name}, {gym} में आपकी मेंबरशिप {end_date} को खत्म हो रही है। रिन्यू करने के लिए जवाब दें।', language, ts, ts]);
+  }
+  return { consent, language };
+}
+async function waMember(w, org, name, { end = K(3), consent = true, language = 'hi' } = {}) {
+  const m = await member(w, org, { name, plan: 'monthly', start: monthlyStartEndingOn(end) });
+  if (consent) await recordConsent(w.db, { orgId: org, clientId: m.memberId, channels: ['whatsapp'], action: 'granted', source: 'owner', evidence: 'Signed membership form', actorId: `owner_${org}` });
+  if (language) {
+    await fuEngine.getSettings(w.db, org);
+    const have = await w.db.q1('SELECT client_id FROM followup_member_prefs WHERE client_id = ?', [m.memberId]);
+    if (have) await w.db.run('UPDATE followup_member_prefs SET language = ? WHERE client_id = ?', [language, m.memberId]);
+    else await w.db.run('INSERT INTO followup_member_prefs (client_id, org_id, language, updated_at) VALUES (?, ?, ?, ?)', [m.memberId, org, language, new Date().toISOString()]);
+  }
+  return m;
+}
+
+test("WhatsApp: on the gym's line, in the member's language, through AI Communication -- and honest that test mode only simulates", async (t) => {
+  const w = await world(t);
+  await waGym(w, 'A');
+  const rahul = await waMember(w, 'A', 'Rahul Sharma');
+  let r = await w.say('A', 'remind rahul about his plan expiry on whatsapp');
+  assert.ok(r.pending, `a WhatsApp waits for Confirm: ${r.text}`);
+  const lines = Object.fromEntries(r.pending.preview.items.find((x) => x.action === 'messages.whatsapp').lines);
+  assert.equal(lines.Language, 'Hindi');
+  assert.match(lines.Message, /^नमस्ते Rahul, .* में आपकी मेंबरशिप .* को खत्म हो रही है/, 'the approved Hindi template, filled for Rahul');
+  assert.match(lines.Sent, /gym's WhatsApp line.*test mode/i);
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM followup_jobs WHERE channel = 'whatsapp'"), 0, 'nothing before Confirm');
+
+  const c = await w.confirm('A', r.pending.runId);
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  assert.match(c.body.reply.text, /Test mode: the WhatsApp to Rahul was simulated, not really sent/, 'never "sent" when it was simulated');
+  assert.doesNotMatch(c.body.reply.text, /^Done/);
+  const job = await w.db.q1("SELECT * FROM followup_jobs WHERE client_id = ? AND channel = 'whatsapp'", [rahul.memberId]);
+  assert.ok(['sent', 'delivered', 'read'].includes(job.status), job.status);
+  assert.equal(job.rule_id, null, 'a direct message, not a campaign');
+  assert.equal(job.org_id, 'A');
+  assert.equal(job.language, 'hi');
+  assert.match(job.message_text, /नमस्ते Rahul/);
+  assert.equal((await fuWallet.getWallet(w.db, 'A')).whatsapp, 19, 'one message of capacity used');
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM followup_audit WHERE org_id = 'A' AND action = 'whatsapp_requested'"), 1, 'audited');
+  const card = c.body.reply.items.find((x) => x.actionId === 'messages.whatsapp');
+  assert.equal(card.display.type, 'whatsapp');
+  assert.equal(card.display.sent[0].simulated, true);
+});
+
+test("WhatsApp: without an approved template or the member's consent, Jarvis writes it and opens the owner's WhatsApp; an opted-out member is never messaged", async (t) => {
+  const w = await world(t);
+  await waGym(w, 'A', { template: false });
+  const priya = await waMember(w, 'A', 'Priya Nair', { consent: false, language: 'ta' });
+  let r = await w.say('A', 'whatsapp priya about her plan expiry');
+  // nothing is sent by Jarvis, so there is nothing to confirm: the owner sends it
+  assert.ok(!r.pending, 'a link sends nothing, so it does not wait for Confirm');
+  const card = r.items.find((x) => x.actionId === 'messages.whatsapp');
+  assert.equal(card.status, 'ok', JSON.stringify(card));
+  assert.match(card.text, /^Ready\. I've written Priya's plan-expiry reminder, in Tamil\. Tap Send on WhatsApp/);
+  const link = card.display.links[0];
+  assert.match(link.url, /^https:\/\/wa\.me\/\d+\?text=/);
+  assert.match(decodeURIComponent(link.url.split('text=')[1]), /Priya/, 'the words are filled in for her');
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM followup_jobs WHERE channel = 'whatsapp'"), 0, 'nothing sent from the gym line');
+
+  const kabir = await waMember(w, 'A', 'Kabir Singh', { consent: true, language: 'en' });
+  await recordConsent(w.db, { orgId: 'A', clientId: kabir.memberId, channels: ['whatsapp'], action: 'opted_out', source: 'member' });
+  r = await w.say('A', 'remind kabir about his plan expiry on whatsapp');
+  assert.ok(!r.pending);
+  const refused = r.items.find((x) => x.actionId === 'messages.whatsapp');
+  assert.notEqual(refused.status, 'ok');
+  assert.match(refused.text, /asked the gym to stop WhatsApp messages/);
+  assert.ok(!refused.display?.links?.length, 'no link either');
+
+  // another gym's member is never found
+  await waMember(w, 'B', 'Zara Khan');
+  r = await w.say('A', 'remind zara about her plan expiry on whatsapp', { fresh: true });
+  assert.ok(!r.pending);
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM followup_jobs WHERE org_id = 'B'"), 0);
+});
+
+test('WhatsApp: the routes are the owner\'s, for their own gym\'s members only', async (t) => {
+  const w = await world(t);
+  await waGym(w, 'A');
+  const rahul = await waMember(w, 'A', 'Rahul Sharma');
+  const asB = await w.call('POST', '/followups/whatsapp/send', { token: owner('B'), body: { client_id: rahul.memberId, kind: 'membership_ending' } });
+  assert.notEqual(asB.status, 200, 'gym B cannot message gym A\'s member');
+  assert.notEqual(asB.status, 401, 'and nobody is signed out');
+  const trainer = await w.call('POST', '/followups/whatsapp/compose', { token: tokenFor({ sub: 'trainer_A', role: 'TRAINER', org: 'A' }), body: { client_ids: [rahul.memberId] } });
+  assert.equal(trainer.status, 403);
+  const own = await w.call('POST', '/followups/whatsapp/compose', { token: owner('A'), body: { client_ids: [rahul.memberId], kind: 'membership_ending' } });
+  assert.equal(own.status, 200);
+  assert.equal(own.body.messages[0].canSend, true);
+  assert.equal(own.body.messages[0].language, 'hi');
+});
+
+test('"Call me sir": a finished task says "Done, sir."; the owner can stop it', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Rahul Sharma' });
+  let r = await w.say('A', 'call me sir');
+  assert.match(r.text, /^Okay, sir\./);
+  r = await w.say('A', 'check in rahul');
+  assert.match(r.text, /^Done, sir\./, r.text);
+  r = await w.say('A', 'how many active members do i have');
+  assert.doesNotMatch(r.text, /sir/, 'a read is just the answer');
+  r = await w.say('A', "don't call me sir");
+  r = await w.say('A', 'undo that');
+  assert.doesNotMatch(r.text, /\bsir\b/);
+  // another owner's Jarvis never picks it up
+  await w.say('A', 'mujhe boss bolo');
+  await member(w, 'B', { name: 'Zara Khan' });
+  r = await w.say('B', 'check in zara');
+  assert.doesNotMatch(r.text, /boss/);
 });

@@ -108,13 +108,45 @@ const NOT_NAME = /^(?:aaj|kal|maine|mujhe|humne|hum|main|unhone|usne|sab|sabhi|k
 // what an owner asks done to one member, said in English inside Hindi
 const KO_VERB = 'remind|renew|freeze|unfreeze|extend|cancel|check in|checkin|check-in|deactivate|inactive|activate|reactivate|invite|message|msg|whatsapp|unpause|pause|resume|block|unblock';
 
+// WhatsApp in Hindi -> the English the parser reads. What it is about
+// (plan ending, payment, missed visits, welcome) becomes the reminder's
+// purpose; anything else after "ki" is the owner's own words, kept in
+// quotes so the word list below leaves them as said.
+const WA_W = '(?:whats ?app|watsapp|whatsap|watsap)';
+const LANG_W = '(hindi|english|angrezi|marathi|gujarati|tamil|telugu|kannada|bengali|bangla|punjabi|malayalam)';
+const WA_WHO = { us: 'him', is: 'him', un: 'them', unko: 'them', unhe: 'them', unhein: 'them', in: 'them', inko: 'them', inhe: 'them', sab: 'everyone', sabko: 'everyone', sabhi: 'everyone', 'sab members': 'everyone', 'sabhi members': 'everyone', use: 'him', usko: 'him', ise: 'him', isko: 'him' };
+function waHindi(m, who, lang1, rest, lang2) {
+  const w = WA_WHO[who] || (NOT_NAME.test(who) ? null : who);
+  if (!w) return m;
+  const langName = lang1 || lang2;
+  const lang = langName ? ` in ${langName === 'angrezi' ? 'english' : langName}` : '';
+  const r = String(rest || '').trim();
+  const topic = /\b(?:plan|membership|package|validity)\b.*\b(?:khatam|khtm|khatm|expire\w*|end\w*|over)\b|\b(?:expiry|renew\w*|khatam hone)\b/.test(r) ? 'plan expiry'
+    : /\b(?:fees?|payment|paise|paisa|baaki|baki|bakaya|due|dues|udhaar|udhar)\b/.test(r) ? 'payment'
+      : /\b(?:nahi aa (?:raha|rahi|rahe)|nahi aaya|nahi aayi|nahi aaye|aa nahi|miss\w*|gayab)\b/.test(r) ? 'missing the gym'
+        : /\b(?:welcome|swagat)\b/.test(r) ? 'welcome' : null;
+  if (topic) return `remind ${w} about ${topic} on whatsapp${lang}`;
+  const own = r.match(/\bki\s+(.{3,300})$/);
+  if (own) return `whatsapp ${w}${lang} saying "${own[1].replace(/["“”]/g, '').trim()}"`;
+  return `remind ${w} on whatsapp${lang}`;
+}
+
 // Phrases first (order matters: longer before shorter).
 const PHRASES = [
+  // "unko whatsapp karo" -> "un ko whatsapp karo", read just below
+  [new RegExp(`^(un|in|us|is|sab)ko\\s+(?=(?:${LANG_W}\\s+(?:mein|me|main)\\s+)?(?:.{2,60}?\\s+(?:ka|ki|ke)\\s+)?${WA_W})`), '$1 ko '],
+  // "rahul ko whatsapp pe plan khatam hone ka reminder bhejo", "priya ko
+  // whatsapp karo ki fees baaki hai", "rahul ko hindi mein whatsapp bhejo",
+  // "unko whatsapp pe yaad dila do"
+  [new RegExp(`^(?:kya\\s+)?(?:(?:aap|ap|tum|jarvis)\\s+)?${NAMEW}\\s+ko\\s+(?:${LANG_W}\\s+(?:mein|me|main)\\s+)?${WA_W}\\s*(?:pe|par|pr|se|mein|me)?\\s+(.*?)(?:\\s+${LANG_W}\\s+(?:mein|me|main))?[?.!]*$`), waHindi],
+  [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+ko\\s+(?:${LANG_W}\\s+(?:mein|me|main)\\s+)?(.{2,60}?\\s+(?:ka|ki|ke)\\s+)${WA_W}\\s+(?:bhejo|bhej do|bhejdo|bhej dena|bhejna|kar do|karo|send karo)(?:\\s+(?:${LANG_W}\\s+(?:mein|me|main)))?[?.!]*$`), (m, who, l1, topic, l2) => waHindi(m, who, l1, topic, l2)],
   // "kisne pay nahi kiya is mahine", "kaun kaun fees nahi diya" -> "who has not paid (this month)"
   [/^(?:kisne|kis kis ne|kaun kaun|kaun|kon)\s+(?:ne\s+)?(?:abhi tak\s+)?(?:pay|payment|fees?|paise|paisa)\s+nahi\s+(?:kiya|kiye|ki|diya|diye|di|bhara|bhari|bhare|jama kiya)\b(?:\s+(?:hai|hain))?((?:\s+(?:is|iss|es)\s+(?:mahine|month))?)\s*[?.!]*$/, (m, mo) => `who has not paid${mo ? ' this month' : ''}`],
   // "trainers kholo", "payments page khol do" -> "open trainers"
   [/^(.{2,40}?)\s+(?:kholo|khol do|kholdo|kholiye|khol)[?.!]*$/g, (m, what) => `open ${what}`],
   // "rahul ne 2000 cash diye" -> "rahul paid 2000 cash"
+  // "rahul ne 2000 diye kya" -> "did rahul pay 2000" (a question: nothing recorded)
+  [new RegExp(`^(kya\\s+)?${NAMEW}\\s+ne\\s+(?:rs\\.?\\s*|₹\\s*)?(\\d[\\d,]*)\\s*(?:rs|rupaye|rupees|rupay)?\\s*(?:ka\\s+|ki\\s+)?(?:payment|fees?|paise|paisa)?\\s*(?:kara|kari|kiya|kiye|kar diya|kar di|de diya|de di|diya|diye|bhara|bhari|bhar diya|jama kiya|jama kar diya)(?:\\s+(?:hai|h|he|tha))?(\\s+(?:kya|ki nahi|ya nahi))?\\s*\\??$`), (m, lead, who, amt, tail) => (NOT_NAME.test(who) || (!lead && !tail) ? m : `did ${who} pay ${amt}`)],
   [new RegExp(`\\b${NAMEW}\\s+ne\\s+(.{1,40}?)\\s+${PAID_V}\\b`, 'g'), (m, who, mid) => (NOT_NAME.test(who) || !amountOf(mid) ? m : `${who} paid ${amountOf(mid)} ${methodOf(mid)}`.trim())],
   // "priya se 1500 upi mein mila" / "1500 cash priya se mila" -> "received 1500 upi from priya"
   [new RegExp(`\\b${NAMEW}\\s+se\\s+(.{1,40}?)\\s+${GOT_V}\\b`, 'g'), (m, who, mid) => (NOT_NAME.test(who) || !amountOf(mid) ? m : `received ${amountOf(mid)} ${methodOf(mid)} from ${who}`.replace(/\s+/g, ' '))],
@@ -151,6 +183,21 @@ const PHRASES = [
   // "rohit ne join kiya hai kya" -> "did rohit join"; "aman aaj aaya kya" -> "did aman come today"
   [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+ne\\s+(?:join|gym join)\\s+(?:kiya|kar liya|kar li|kiya tha)(?:\\s+(?:hai|tha|kya|ki nahi|ya nahi))*[?.!]*$`), (m, who) => (NOT_NAME.test(who) ? m : `did ${who} join`)],
   [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+(aaj|kal)\\s+(?:aaya|aayi|aaye|aya|ayi|aye)(?:\\s+(?:tha|thi|hai|kya|ki nahi|ya nahi))*[?.!]*$`), (m, who, d) => (NOT_NAME.test(who) ? m : `did ${who} come ${d === 'aaj' ? 'today' : 'yesterday'}`)],
+  // "Kiran Rao ne 1800 payment kara hai UPI se", "aman ne 2000 cash mein
+  // jama kiya" -> "received 1800 upi from kiran rao" (a question ends in kya: not here)
+  [new RegExp(`^${NAMEW}\\s+ne\\s+(?:rs\\.?\\s*|₹\\s*)?(\\d[\\d,]*)\\s*(?:rs|rupaye|rupees|rupay)?\\s*(?:(${METHOD_W})\\s+(?:se|mein|me)\\s+)?(?:ka\\s+|ki\\s+)?(?:payment|fees?|paise|paisa)?\\s*(?:kara|kari|kiya|kiye|kar diya|kar di|de diya|de di|diya|diye|bhara|bhari|bhar diya|jama kiya|jama kar diya)(?:\\s+(?:hai|h|he|tha))?(?:\\s+(${METHOD_W})\\s+(?:se|mein|me))?\\s*[.!]*$`), (m, who, amt, m1, m2) => (NOT_NAME.test(who) ? m : `received ${amt} ${methodOf(m1 || m2 || '')} from ${who}`.replace(/\s+/g, ' '))],
+  // "sneha ko kitni balance hai" -> "how much does sneha owe"
+  [new RegExp(`^${NAMEW}\\s+(?:ka|ki|ke|ko|pe|par)\\s+(?:kitna|kitne|kitni)\\s+(?:balance|baaki|baki|due|dues|pending|udhaar|udhar)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `how much does ${who} owe`)],
+  // "neha ka last visit kya tha" -> "when did neha last come"
+  [new RegExp(`^${NAMEW}\\s+(?:ka|ki|ke)\\s+(?:last|aakhri|akhri)\\s+(?:visit|attendance|check-?in|entry)\\s*(?:kya|kab)?\\s*(?:tha|thi|hai|hua)?\\s*(?:batao|bata do)?[?.!]*$`), (m, who) => (NOT_NAME.test(who) ? m : `when did ${who} last come`)],
+  // "aman ka end date kya hai" -> "when does aman's membership end"
+  [new RegExp(`^${NAMEW}\\s+(?:ka|ki|ke)\\s+(?:end date|end|last date|renewal date|khatam hone ki date|expiry date)\\s*(?:kya|kab)?\\s*(?:hai|he|h)?\\s*(?:batao|bata do)?[?.!]*$`), (m, who) => (NOT_NAME.test(who) ? m : `when does ${who}'s membership end`)],
+  // "sneha par ek note dal do ki woh morning me aaye", "neha ke liye note: ..." -> "add a note to sneha: ..."
+  [new RegExp(`^${NAMEW}\\s+(?:par|pe|ke liye|ke profile (?:par|pe|mein|me))\\s+(?:ek\\s+)?note\\s*(?:dal do|daal do|dalo|daalo|likh do|likho|add karo|add kar do|bana do|kar do|daal)?\\s*(?:ki|ke|:|-)\\s*(.+)$`), (m, who, text) => (NOT_NAME.test(who) ? m : `add a note to ${who}: ${text}`)],
+  // "aaj kisne payment nahi kiya" -> "who has not paid today"
+  [/\b(?:kisne|kis ne|kaun|kon|kin logo ne|kinhone|kin ne)\s+(?:abhi tak\s+|ab tak\s+)?(?:payment|fees?|fee|paise)\s+nahi\s+(?:kiya|kiye|di|diya|diye|bhara|bhari|jama kiya|kari)\b/g, () => 'who has not paid'],
+  // "koi new member aaj aaya hai?", "is hafte kitne naye log jude" -> "new members today"
+  [/^(?:kya\s+)?(aaj|is hafte|iss hafte|is mahine|iss mahine)?\s*(?:koi\s+|kitne\s+)?(?:new|naya|naye|nayi)\s+(?:members?|log|admissions?|joinee|joinees)\s+(aaj|is hafte|iss hafte|is mahine|iss mahine)?\s*(?:aaya|aaye|aayi|aaye hain|jude|juda|judi|joined|join kiye|join kiya|hue|hua)\b.*$/, (m, a, b) => `new members ${({ aaj: 'today', 'is hafte': 'this week', 'iss hafte': 'this week', 'is mahine': 'this month', 'iss mahine': 'this month' })[a || b] || 'this month'}`],
   // "priya ka phone number badal ke 98765... kar do" -> "change priya phone number to 98765..."
   [/\b(.+?)\s+(?:badal|badlo|change)\s*(?:ke|kar|karke|kar ke|karkе)\s+(\S+)\s+(?:kar do|karo|kardo|kar dijiye|kar)\b/g, (m, what, to) => `change ${what} to ${to}`],
   [/\b(?:aaj|aj)\s+(?:ka|ke)\s+(?:kaam|kam|kaam kaaj|tasks?)\b/g, () => "today's tasks"],
@@ -226,7 +273,12 @@ const unit = (u) => (/^(din|dino)$/.test(u) ? 'days' : /^haft/.test(u) ? 'weeks'
 export function normalizeHinglish(text) {
   let t = devanagariToLatin(String(text || '')).toLowerCase().replace(/[’‘]/g, "'");
   t = t.replace(AMOUNT_RE, hindiAmount);
+  // WhatsApp, reminder and message as Devanagari spells them
+  t = t.replace(/\b[vw]h?(?:aa|a|o|au)ts[aeiy]{0,4}p\b/g, 'whatsapp').replace(/\bri?maa?i?nd\b/g, 'remind').replace(/\bri?maa?i?ndar\b/g, 'reminder').replace(/\bmai?s(?:e|ej|ij)\b/g, 'message');
   for (const [re, fn] of PHRASES) t = t.replace(re, fn);
+  // The owner's own words for a message (in quotes) stay as they said them.
+  const kept = [];
+  t = t.replace(/ saying "([^"]*)"/g, (m, words) => { kept.push(words); return ` saying "\u0000${kept.length - 1}"`; });
   // "kal" alone: tomorrow, unless the sentence is in the past
   t = t.replace(/\bkal\b/g, () => (/\b(aaye|aaya|aayi|hua|hui|tha|thi|gaya|gaye|kiya|diya|mila)\b/.test(t) ? 'yesterday' : 'tomorrow'));
   t = t.split(/\s+/).map((w) => {
@@ -237,6 +289,7 @@ export function normalizeHinglish(text) {
     if (to === null) return w;
     return to ? to + tail : tail;
   }).join(' ');
+  t = t.replace(/"\u0000(\d+)"/g, (m, k) => `"${kept[Number(k)]}"`);
   return t.replace(/\s+([.,!?])/g, '$1').replace(/\s+/g, ' ').trim();
 }
 

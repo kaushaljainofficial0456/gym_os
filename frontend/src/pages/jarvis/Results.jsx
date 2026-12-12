@@ -1,7 +1,7 @@
 /**
  * RESULT CARDS -- what each step returned, drawn from the server's
  * `display` (metric, metrics, members, list, bars, compare, done, note,
- * and report: titled sections that each hold one of the others).
+ * whatsapp, and report: titled sections that each hold one of the others).
  *
  * Every number says where it came from: "Actual" is counted from the
  * gym's records, "Estimate" is a stated rule of thumb (its rule is one tap
@@ -109,6 +109,32 @@ function Compare({ d }) {
   );
 }
 
+// Only a wa.me link opens: it starts a chat in the owner's own WhatsApp with
+// the words filled in. Nothing is sent until the owner taps Send there.
+const waLink = (u) => (typeof u === 'string' && /^https:\/\/wa\.me\/\d{6,15}\?text=/.test(u) ? u : null);
+
+function WhatsApp({ d }) {
+  const links = (d.links || []).filter((x) => waLink(x.url));
+  return (
+    <div className="jv-wa">
+      {d.message && <p className="jv-wa-bubble" lang={d.lang || undefined}>{d.message}</p>}
+      {d.language && <div className="jv-sub">{d.language}</div>}
+      {(d.sent || []).length > 0 && (
+        <ul className="jv-list">{d.sent.map((x, i) => <li key={`${x.name}-${i}`}><div className="jv-li"><span className="jv-li-title">{x.name}</span><span className="jv-li-sub">{x.simulated ? 'Test mode: simulated, not sent' : "Sent on the gym's WhatsApp line"}</span></div></li>)}</ul>
+      )}
+      {links.length > 0 && (
+        <div className="jv-card-actions">
+          {links.map((x) => (
+            <a key={x.id || x.name} className="jv-btn jv-btn--wa" href={waLink(x.url)} target="_blank" rel="noopener noreferrer">
+              <Icon name="chat" size={15} /> {links.length > 1 ? `Send to ${x.name}` : 'Send on WhatsApp'}
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Display({ d, nested = false }) {
   if (!d) return null;
   let body = null;
@@ -150,6 +176,8 @@ function Display({ d, nested = false }) {
     body = <dl className="jv-kv">{(d.items || []).filter(Boolean).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
   } else if (d.type === 'note') {
     body = <p className="jv-note">{d.text}</p>;
+  } else if (d.type === 'whatsapp') {
+    body = <WhatsApp d={d} />;
   } else if (d.type === 'report' && !nested) {
     body = (
       <div className="jv-report">

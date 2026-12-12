@@ -16,6 +16,10 @@
 //  - notes: "remember that the gym opens at 6", "yaad rakhna Sunday off".
 //    Given to the local model as background when the owner chats, and
 //    read back on request. Never used to decide anything.
+//    One note is special: how the owner likes to be addressed ("call me
+//    sir", "mujhe boss bolo"). It is stored as the note "Call me sir"
+//    (source 'address') and only changes how Jarvis words a finished task:
+//    "Done, sir."
 //
 // What memory can and cannot do:
 //  - A learned phrase only rewrites the owner's words into a request. That
@@ -179,6 +183,30 @@ export async function addNote(db, { orgId, userId, text }) {
   return { id: mid, note };
 }
 
+/* how the owner likes to be addressed */
+const PLAIN_ADDRESS = new Set(['sir', "ma'am", 'madam', 'boss', 'bhai', 'ji', 'sir ji', 'sirji', 'chief', 'captain', 'bro', 'didi', 'bhaiya', 'saab', 'sahab']);
+export function addressWord(raw) {
+  const w = String(raw || '').toLowerCase().replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30);
+  if (!w || w.split(' ').length > 3) return null;
+  if (w === 'maam' || w === 'mam') return "ma'am";
+  return PLAIN_ADDRESS.has(w) ? w : w.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+}
+/** "Call me sir": replaces the one before; null clears it. */
+export async function setAddress(db, { orgId, userId, word }) {
+  await db.run("DELETE FROM jarvis_memory WHERE org_id = ? AND user_id = ? AND kind = 'note' AND source = 'address'", [orgId, userId]);
+  const w = addressWord(word);
+  if (!w) return null;
+  const ts = now();
+  const mid = id('jvl');
+  await db.run("INSERT INTO jarvis_memory (id, org_id, user_id, kind, phrase, meaning, source, uses, created_at, updated_at) VALUES (?, ?, ?, 'note', ?, NULL, 'address', 0, ?, ?)",
+    [mid, orgId, userId, `Call me ${w}`, ts, ts]);
+  return { id: mid, word: w };
+}
+export async function addressOf(db, { orgId, userId }) {
+  const row = await db.q1("SELECT phrase FROM jarvis_memory WHERE org_id = ? AND user_id = ? AND kind = 'note' AND source = 'address' ORDER BY updated_at DESC LIMIT 1", [orgId, userId]);
+  return row ? addressWord(String(row.phrase).replace(/^Call me /, '')) : null;
+}
+
 export async function forget(db, { orgId, userId, memoryId }) {
   const res = await db.run('DELETE FROM jarvis_memory WHERE id = ? AND org_id = ? AND user_id = ?', [memoryId, orgId, userId]);
   return res.changes > 0;
@@ -210,6 +238,7 @@ export async function recall(db, { orgId, userId }, text, mem) {
 const Q = `["“”'‘’]?`;
 /**
  * -> { kind: 'teach', phrase, meaning } | { kind: 'note', text } | { kind: 'list' }
+ *  | { kind: 'address', word } (null: stop)
  *  | { kind: 'forget_last' } | { kind: 'forget_all' } | { kind: 'forget', what }
  *  | { kind: 'correct', meaning } | null
  */
@@ -225,6 +254,17 @@ export function memoryCommand(text) {
     const meaning = m[2].trim();
     if (phrase && meaning && phrase.length <= MAX_LEN && meaning.length <= MAX_LEN) return { kind: 'teach', phrase, meaning };
   }
+  // how to address the owner: "call me sir", "mujhe boss bolo"
+  if ((m = t.match(new RegExp(`^(?:please |you can |you may |from now on,? |just |always )*(?:call|address) me(?: as)? ${Q}([A-Za-z][A-Za-z.' ]{0,28}?)${Q}(?: (?:from now on|always|please))?[.!]?$`, 'i')))
+    && !/^(?:back|later|now|when|if|tomorrow|at|on|in|after|before|tonight|today|with|about|once|again|up|a|an|the|once)\b/i.test(m[1])) {
+    const w = addressWord(m[1]);
+    if (w) return { kind: 'address', word: w };
+  }
+  if ((m = l.match(/^(?:mujhe|muje|mereko|mujko) ([a-z']+(?: [a-z']+)?) (?:bolo|bola karo|bulao|bulaya karo|bulana|bolna|kaho|kaha karo|kehna|keh ke bulao)[.!]?$/))) {
+    const w = addressWord(m[1]);
+    if (w) return { kind: 'address', word: w };
+  }
+  if (/^(?:don'?t|do not|stop|no need to) (?:call(?:ing)?|address(?:ing)?) me [a-z' ]{2,20}[.!]?$|^(?:just )?call me by my name[.!]?$/i.test(l)) return { kind: 'address', word: null };
   // list
   if (/^(?:what (?:have|did) you (?:learn(?:ed|t)?|remember(?:ed)?)|what do you (?:remember|know about me)|what'?s in your memory|show (?:me )?(?:your |what you'?ve )?(?:memory|learned|learnt|notes)|list (?:your )?(?:memory|notes)|tumne kya (?:seekha|yaad rakha)|kya yaad hai)\??$/i.test(l)) return { kind: 'list' };
   // forget

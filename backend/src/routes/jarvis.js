@@ -128,7 +128,30 @@ export default function jarvisRoutes(db) {
     return { db, cfg, ctx, brain: 'rules', log };
   }
 
+  // "Done, sir.": how the owner asked to be addressed, on a finished change
+  async function addressed(req, out) {
+    const word = await memory.addressOf(db, { orgId: req.orgId, userId: req.user.sub }).catch(() => null);
+    if (!word || !out?.items?.length) return out;
+    const LEAD = /^(Done|Ready|Okay|Got it|Noted)([.!,])\s*/;
+    let used = false;
+    const items = out.items.map((x) => {
+      // only a task Jarvis did: not its own replies ("Okay, sir. I'll call you that")
+      if (used || x.status !== 'ok' || !x.text || !x.actionId || new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(x.text.slice(0, 40))) return x;
+      const a = x.actionId ? getAction(x.actionId) : null;
+      const lead = LEAD.exec(x.text);
+      const put = (t) => {
+        const l = LEAD.exec(t);
+        return l ? `${l[1]}, ${word}${l[2] === ',' ? '.' : l[2]} ${t.slice(l[0].length)}`.trim() : `Done, ${word}. ${t}`;
+      };
+      if (!lead && !(a && a.risk !== 'L1' && x.actionId !== 'messages.whatsapp')) return x;
+      used = true;
+      return { ...x, text: put(x.text), ...(x.speak ? { speak: put(x.speak) } : {}) };
+    });
+    return { ...out, items };
+  }
+
   async function finish(req, res, conv, out, opts = {}) {
+    out = await addressed(req, out);
     const reply = compose(out, opts);
     if (opts.quiet) reply.quiet = true;
     await store.saveContext(db, conv);
@@ -382,6 +405,12 @@ export default function jarvisRoutes(db) {
       if (!saved) return say("Those mean the same thing already, so there's nothing to learn.", 'Not learned');
       c.lastLearned = saved.id;
       return say(`Got it. When you say ${quote(mc.phrase)}, I'll take it as ${quote(mc.meaning)}.`, 'Learned');
+    }
+    if (mc.kind === 'address') {
+      const saved = await memory.setAddress(db, { ...ids, word: mc.word });
+      if (!saved) return say("Okay, I won't. I'll just get on with it.", 'Noted');
+      c.lastLearned = saved.id;
+      return say(`Okay, ${saved.word}. I'll call you that from now on.`, 'Noted');
     }
     if (mc.kind === 'note') {
       const saved = await memory.addNote(db, { ...ids, text: mc.text });

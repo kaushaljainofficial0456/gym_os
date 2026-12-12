@@ -81,7 +81,8 @@ test('parser: slots -- names, plans, money, methods, days, pronouns', () => {
 test('parser: honest about what it cannot do, and never guesses an action', () => {
   assert.ok(parse('delete member Rahul', env).unsupported);
   assert.ok(parse('call them', env).unsupported);
-  assert.ok(parse('send a whatsapp to Rahul', env).unsupported);
+  assert.ok(parse('send an sms to Rahul', env).unsupported);
+  assert.deepEqual(parse('send a whatsapp to Rahul', env).steps.map((s) => s.action), ['messages.whatsapp'], 'WhatsApp is a real action now');
   assert.ok(parse('what is the meaning of life', env).unknown);
   assert.equal(parse('hello', env).chit, 'greeting');
   assert.ok(isYes('yes') && isYes('Go ahead') && isNo('cancel') && !isYes('yes renew someone else'));

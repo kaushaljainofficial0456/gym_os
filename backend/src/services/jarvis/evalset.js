@@ -108,8 +108,10 @@ export const EVALSET = [
   // honest refusals: no plan
   { text: 'delete member Riya', plan: [] },
   { text: 'what is our profit this month', plan: [] },
-  { text: 'send a whatsapp to Rahul', plan: [] },
+  // (WhatsApp was refused here until Jarvis could send one, 2026-12-12)
+  { text: 'send an sms to Rahul', plan: [] },
   { text: 'call them', plan: [] },
+  { text: 'send a whatsapp to Rahul', plan: ['messages.whatsapp'] },
   // Moved here from the unseen set on 2026-12-11: the local model's scores
   // showed the rules getting these wrong, and the rules were then fixed
   // against them, so they no longer measure unseen phrasing.
@@ -183,7 +185,8 @@ export const EVALSET_UNSEEN = [
   { text: "who hasn't paid yet", plan: ['payments.pending'] },
   { text: "wipe out all of kabir's payment history", plan: [] },
   { text: "what's our profit margin on the quarterly plan", plan: [] },
-  { text: 'whatsapp rahul that the gym is closed tomorrow', plan: [] },
+  // relabelled 2026-12-12: Jarvis sends WhatsApp now (it was refused before)
+  { text: 'whatsapp rahul that the gym is closed tomorrow', plan: ['messages.whatsapp'] },
 ];
 
 // Batch 3, written on 2026-12-11 BEFORE the trained tier (intent.js) and

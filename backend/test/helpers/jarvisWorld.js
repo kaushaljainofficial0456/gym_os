@@ -15,6 +15,7 @@ import attendanceRoutes from '../../src/routes/attendance.js';
 import alertRoutes from '../../src/routes/alerts.js';
 import dashboardRoutes from '../../src/routes/dashboard.js';
 import jarvisRoutes from '../../src/routes/jarvis.js';
+import followupRoutes from '../../src/routes/followups.js';
 import { JWT_ALGORITHM } from '../../src/auth.js';
 import { dayKey, shiftDayKey } from '../../src/utils/time.js';
 import { membershipEndDate } from '../../src/services/manager/memberships.js';
@@ -67,6 +68,7 @@ export async function world(t) {
   app.use('/api/attendance', attendanceRoutes(db));
   app.use('/api/alerts', alertRoutes(db));
   app.use('/api/dashboard', dashboardRoutes(db));
+  app.use('/api/followups', followupRoutes(db));
   app.use('/api/jarvis', jarvisRoutes(db));
   app.use((err, _req, res, _next) => { res.status(500).json({ error: String(err?.message || err) }); });
   const server = app.listen(0);
