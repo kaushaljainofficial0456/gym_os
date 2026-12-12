@@ -8,7 +8,7 @@
  * from nothing but each action's title, description and one example, and
  * scores Jarvis on it.
  *
- *   node scripts/jarvis-heldout.js gen [--per 12] [--out file]   # needs Ollama
+ *   node scripts/jarvis-heldout.js gen [--per 12] [--seed 4242] [--out file]   # needs Ollama
  *   node scripts/jarvis-heldout.js score [--in file] [--hybrid] [--show 0]
  *
  * Rules for an honest number: generate, score once, and do not read the
@@ -16,7 +16,8 @@
  * a set is a practice set; write a new one.
  *
  * Scoring: right when the planned steps include the action the request
- * was written for; wrong when something else was planned; missed when
+ * was written for (or the action it was merged into -- see MERGED; a strict
+ * line ignores that); wrong when something else was planned; missed when
  * nothing was. The set is written by a small model, so some labels are
  * off -- the same for every run, so a before/after difference is real.
  */
@@ -63,7 +64,7 @@ async function generate() {
     const res = await fetch(`${base}/api/chat`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model, stream: false, messages: [{ role: 'user', content: prompt }], options: { temperature: 0.9, seed: 4242 + k, num_predict: 900 } }),
+      body: JSON.stringify({ model, stream: false, messages: [{ role: 'user', content: prompt }], options: { temperature: 0.9, seed: Number(opt('seed', 4242)) + k, num_predict: 900 } }),
     });
     const body = await res.json();
     const lines = String(body.message?.content || '').split(/\r?\n/)
@@ -99,16 +100,20 @@ async function score() {
     let r;
     try { r = await plan(c.text, { cfg, env, portal, context: null }); } catch (e) { r = { error: e.message }; }
     const got = (r.steps || []).map((s) => s.action);
-    const verdict = got.includes(c.action) ? 'right' : got.length ? 'wrong' : 'missed';
-    rows.push({ ...c, got, talk: r.talk || (r.chit ? 'chit' : undefined), brain: r.brain, verdict });
+    const strict = got.includes(c.action) ? 'right' : got.length ? 'wrong' : 'missed';
+    const verdict = got.some((g) => same(g, c.action)) ? 'right' : strict;
+    rows.push({ ...c, got, talk: r.talk || (r.chit ? 'chit' : undefined), brain: r.brain, verdict, strict });
   }
   const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
   const n = rows.length;
   const right = rows.filter((r) => r.verdict === 'right').length;
   const wrong = rows.filter((r) => r.verdict === 'wrong').length;
   const missed = n - right - wrong;
+  const sRight = rows.filter((r) => r.strict === 'right').length;
+  const sWrong = rows.filter((r) => r.strict === 'wrong').length;
   console.log(`\nJarvis held-out set (${set.model}, ${set.written.slice(0, 10)}) · ${n} requests · ${hybrid ? `with the local model (${cfg.llmModel})` : 'no model'}`);
   console.log(`  right ${right} (${pct(right, n)}%) · wrong action ${wrong} (${pct(wrong, n)}%) · missed ${missed} (${pct(missed, n)}%) · ${Math.round((Date.now() - t0) / Math.max(1, n))} ms a request`);
+  console.log(`  strict (a merged action's old id counts only as itself): right ${sRight} (${pct(sRight, n)}%) · wrong action ${sWrong} (${pct(sWrong, n)}%)`);
   const by = {};
   for (const r of rows) (by[r.action] ||= []).push(r);
   const weakest = Object.entries(by).map(([a, xs]) => ({ a, n: xs.length, right: xs.filter((x) => x.verdict === 'right').length })).sort((x, y) => x.right / x.n - y.right / y.n);
@@ -117,6 +122,12 @@ async function score() {
   const show = Number(opt('show', 0));
   for (const r of rows.filter((x) => x.verdict !== 'right').slice(0, show)) console.log(`  [${r.verdict}] ${r.text}\n      want ${r.action}  got ${r.got.join(' > ') || r.talk || '(nothing)'}`);
 }
+
+/* Actions merged into one (2026-12-12): the old id and the one that does
+   the job now are the same answer. Used the same way before and after the
+   merge, so the comparison is fair; the strict line ignores it. */
+const MERGED = [['workflows.collections', 'payments.pending'], ['workflows.win_back', 'insights.inactive_members']];
+function same(a, b) { return a === b || MERGED.some((g) => g.includes(a) && g.includes(b)); }
 
 if (mode === 'gen') await generate();
 else if (mode === 'score') await score();
