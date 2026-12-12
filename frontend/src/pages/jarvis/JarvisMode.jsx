@@ -289,9 +289,6 @@ export default function JarvisMode() {
         {j.disabled && (
           <p className="jv-notice" role="status">Jarvis is turned off for now. Everything else in the app works as usual.</p>
         )}
-        {mode.state === 'error' && mode.error && (
-          <p className="jv-notice" role="alert">{mode.error}</p>
-        )}
 
         <div className={`jv-hero${empty ? '' : ' is-compact'}`}>
           <Orb state={orbVisual} level={voice.level} onPress={pressOrb} label={orbLabel} disabled={j.disabled} size={empty ? 'lg' : 'sm'} />
@@ -301,6 +298,16 @@ export default function JarvisMode() {
               {mode.on && orbState !== 'standby' && !['awake', 'followup'].includes(orbState) ? ' · Jarvis mode on' : ''}
             </p>
             {heard && <p className="jv-interim">&ldquo;{heard}&rdquo;</p>}
+            {!heard && mode.on && mode.queued && <p className="jv-overheard">Next: &ldquo;{mode.queued}&rdquo;</p>}
+            {!heard && mode.on && mode.state === 'standby' && mode.overheard && (
+              <p className="jv-overheard">Heard &ldquo;{mode.overheard}&rdquo; — start with &ldquo;Jarvis&rdquo;</p>
+            )}
+            {!mode.on && mode.state === 'error' && mode.error && (
+              <p className="jv-voice-error" role="alert">
+                <span>{mode.error}</span>
+                <button type="button" className="jv-link" onClick={() => turnOn({ welcome: false })}>Try again</button>
+              </p>
+            )}
             {voice.error && (
               <p className="jv-voice-error" role="alert">
                 <span>{voice.error}</span>

@@ -179,6 +179,78 @@ test.describe('Jarvis (owner)', () => {
     expect(await page.evaluate(() => (window.__srs || []).filter((x) => x.started).length)).toBe(0);
   });
 
+  test('Jarvis mode never goes deaf: a refused start, a voice that never ends, a request said mid-answer', async ({ page }) => {
+    test.setTimeout(90_000);
+    // A harsher microphone: the browser refuses to start twice, and its
+    // voice never says it finished -- both seen in real browsers.
+    await page.addInitScript(() => {
+      class FakeSR {
+        constructor() { this.results = []; this.started = false; (window.__srs ||= []).push(this); }
+        start() {
+          window.__starts = (window.__starts || 0) + 1;
+          if (window.__starts <= 2) throw new DOMException('not now', 'InvalidStateError');
+          this.started = true;
+        }
+        abort() { if (!this.started) return; this.started = false; setTimeout(() => this.onend?.(), 0); }
+        stop() { this.abort(); }
+      }
+      window.SpeechRecognition = FakeSR;
+      window.webkitSpeechRecognition = FakeSR;
+      window.__hear = (text) => {
+        const r = (window.__srs || []).filter((x) => x.started).at(-1);
+        if (!r) return false;
+        r.results.push(Object.assign([{ transcript: text }], { isFinal: true }));
+        r.onresult?.({ resultIndex: 0, results: r.results });
+        return true;
+      };
+      const synth = window.speechSynthesis;
+      if (synth) { synth.speak = () => {}; synth.cancel = () => {}; }
+    });
+    const hear = (text) => expect.poll(() => page.evaluate((t) => window.__hear(t), text)).toBe(true);
+    await page.goto('/app/trainer');
+    await page.locator('.ws-jmode').click();
+    // listening after the refusals, without anyone touching anything
+    await expect.poll(() => page.evaluate(() => window.__starts || 0)).toBeGreaterThanOrEqual(3);
+    const bar = page.locator('.jv-hud-bar');
+
+    // The welcome is "still playing" (its end never comes): "Jarvis, …" still gets through.
+    await hear('Jarvis show pending payments');
+    const answer = page.getByRole('region', { name: "Jarvis's answer" });
+    await expect(answer.getByRole('article', { name: 'Pending payments' })).toBeVisible();
+    // ...and Jarvis stops waiting for a voice that never ends, and listens again.
+    await expect(bar).toContainText('Say “Jarvis…”', { timeout: 45_000 });
+
+    // Talk that isn't for Jarvis shows for a moment -- proof it hears -- and is not sent.
+    await hear('so how was the weekend');
+    await expect(bar).toContainText('Heard “so how was the weekend”');
+
+    // A request said while Jarvis is still working on the last one is next, not lost.
+    let held = true;
+    await page.route('**/api/jarvis/chat', async (route) => {
+      if (held) { held = false; await new Promise((r) => setTimeout(r, 2500)); }
+      await route.continue();
+    });
+    await hear('Jarvis show pending payments');
+    await page.waitForTimeout(1000); // taken (a short pause ends it), the answer held back
+    await hear('Jarvis who are my trainers');
+    await expect(bar).toContainText('Next: “who are my trainers”');
+    await expect(page.locator('.jv-hud-q')).toContainText('who are my trainers', { timeout: 20_000 });
+  });
+
+  test('Jarvis mode says why when the microphone is blocked, right under its switch', async ({ page }) => {
+    await page.addInitScript(() => {
+      class FakeSR { start() {} abort() {} stop() {} }
+      window.SpeechRecognition = FakeSR;
+      window.webkitSpeechRecognition = FakeSR;
+      const q = navigator.permissions?.query?.bind(navigator.permissions);
+      if (navigator.permissions) navigator.permissions.query = (d) => (d?.name === 'microphone' ? Promise.resolve({ state: 'denied' }) : q(d));
+    });
+    await page.goto('/app/trainer');
+    await page.locator('.ws-jmode').click();
+    await expect(page.locator('.ws-jmode')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.ws-jmode-error')).toContainText('microphone is blocked');
+  });
+
   test('no sideways scroll from 320 to 1440 pixels wide', async ({ page }) => {
     for (const width of [320, 375, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 800 });

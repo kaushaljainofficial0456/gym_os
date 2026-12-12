@@ -36,7 +36,9 @@ function useJarvisMode() {
     return () => window.removeEventListener('jarvis:mode', on);
   }, []);
   const toggle = () => { loadWake().then((w) => w.toggle()); };
-  return { on: mode.on, state: mode.state, toggle, preload: loadWake };
+  // why it stopped (a blocked microphone), said right under the switch
+  const error = !mode.on && mode.state === 'error' ? mode.error || '' : '';
+  return { on: mode.on, state: mode.state, error, toggle, preload: loadWake };
 }
 
 /**
@@ -214,6 +216,7 @@ export default function TrainerLayout() {
             <span className="ws-jmode-switch" aria-hidden="true"><span /></span>
           </button>
         )}
+        {isOwner && jm.error && <p className="ws-jmode-error" role="alert">{jm.error}</p>}
         {isOwner ? <OwnerNav pathname={loc.pathname} badges={badges} /> : (
         <nav className="ws-nav" data-tour="trainer-hamburger" aria-label="Main">
           {sections.map((sec, i) => (

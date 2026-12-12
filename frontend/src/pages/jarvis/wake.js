@@ -55,7 +55,7 @@ export function soundsUnfinished(command) {
 const MAX_COMMAND_MS = 20_000;
 
 /* "Jarvis", and how speech services tend to mishear it. */
-const WAKE = /\b(?:(?:hey|hi|hello|ok|okay|yo|oye|arre)\s+)?(?:jarvis(?:'s)?|jarvi|jervis|jarvish|jarviss|jarviz|jarbis|javis|jarvas|jarves|jarwis|jaarvis|jaavis|jahrvis|jarvees|charvis|jar\s+vis|jar\s+wis|j\.?a\.?r\.?v\.?i\.?s)\b[\s,.!?:;-]*/gi;
+const WAKE = /\b(?:(?:hey|hi|hello|ok|okay|yo|oye|arre)\s+)?(?:jarvis(?:'s)?|jarvi|jervis|jarvish|jarviss|jarviz|jarbis|javis|jarvas|jarves|jarwis|jaarvis|jaavis|jahrvis|jarvees|jarvies|jarvice|zarvis|charvis|jar\s+vis|jar\s+wis|j\.?a\.?r\.?v\.?i\.?s)\b[\s,.!?:;-]*/gi;
 /* What a recogniser makes of "Jarvis" when it starts a sentence -- real
    words elsewhere, so only at the start, where a name calls someone. */
 const LEAD_ALIASES = new Set(['travis', 'davis']);
@@ -126,6 +126,15 @@ export function isEcho(heard, spoken) {
   return h.filter((w) => said.has(w)).length / h.length >= 0.6;
 }
 
+/* An app's built-in browser (the Claude app's pane, other Electron shells)
+   usually has no microphone at all: say so, and where it works. */
+const embedded = () => typeof navigator !== 'undefined' && /\b(?:Electron|Claude)\//.test(navigator.userAgent || '');
+export function blockedMessage() {
+  return embedded()
+    ? "This window can't use the microphone. Open the app in Chrome or Edge to talk to Jarvis."
+    : 'The microphone is blocked for this site. Click the icon at the left of the address bar, allow Microphone, then turn Jarvis mode on again.';
+}
+
 /** What to say when the mode turns on. */
 export function welcomeLine(now = new Date()) {
   const h = now.getHours();
@@ -144,12 +153,20 @@ let snap = {
   error: null,
   resumable: false, // turned on before a reload: one tap resumes
   keepOpen: true, // the conversation stays open after a reply
+  overheard: '', // just heard, not for Jarvis (no "Jarvis" in it): shown briefly, never sent
+  queued: '', // asked while Jarvis was still working on the last one
 };
 const subs = new Set();
+let stateSince = 0;
 const set = (patch) => {
+  const was = snap;
   snap = { ...snap, ...patch };
+  if (snap.state !== was.state) stateSince = Date.now();
   subs.forEach((f) => f());
-  try { window.dispatchEvent(new CustomEvent('jarvis:mode', { detail: { on: snap.on, state: snap.state } })); } catch { /* */ }
+  // The sidebar switch listens for this: only when it would show something new.
+  if (snap.on !== was.on || snap.state !== was.state || snap.error !== was.error) {
+    try { window.dispatchEvent(new CustomEvent('jarvis:mode', { detail: { on: snap.on, state: snap.state, error: snap.error } })); } catch { /* */ }
+  }
 };
 export const wakeStore = { subscribe: (f) => { subs.add(f); return () => subs.delete(f); }, get: () => snap };
 
@@ -170,6 +187,12 @@ let turn = 0; // a newer turn (barge-in, stop) wins over an older reply still be
 let heardAlts = []; // the recogniser's other guesses at the request, for the server to choose from
 let addressed = true; // was the request being said started with "Jarvis" (or a tap)?
 let seenResults = 0; // how many results the recogniser has given in this session
+let queuedCmd = null; // { command, alts }: said while Jarvis was working
+let overTimer = 0;
+let heardSpeech = false; // this session: the recogniser noticed speech
+let audioBegan = false; // this session: the recogniser said its audio started
+let trackMisses = 0; // sessions on the cleaner microphone that heard speech and returned no words
+let watchdog = 0;
 
 /* Hearing better, where the browser allows it (each is detected, and
    dropped for the session if the browser refuses it):
@@ -237,13 +260,15 @@ function startRec() {
     try { r.phrases = BIAS.map(([p, b]) => new window.SpeechRecognitionPhrase(p, b)); } catch { noPhrases = true; }
   }
   r.onresult = (e) => onResult(e);
+  r.onaudiostart = () => { if (rec === r) audioBegan = true; };
+  r.onspeechstart = () => { if (rec === r) heardSpeech = true; };
   r.onerror = (e) => {
     if (e.error === 'aborted' || e.error === 'no-speech') return;
     // A browser that won't take the hints or the track: drop it and carry on.
     if (e.error === 'phrases-not-supported') { noPhrases = true; recycling = true; return; }
     if (e.error === 'audio-capture' && usingTrack) { noTrack = true; releaseMic(); recycling = true; return; }
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-      fault('The microphone is blocked for this site. Allow it in the browser\'s site settings, then turn Jarvis mode on again.');
+      fault(blockedMessage());
     } else if (e.error === 'audio-capture') {
       fault('No microphone was found. Plug one in, then turn Jarvis mode on again.');
     } else if (e.error === 'language-not-supported') {
@@ -255,21 +280,67 @@ function startRec() {
     if (rec !== r) return;
     rec = null;
     if (!snap.on) return;
+    // The cleaner microphone heard speech and gave back no words, twice:
+    // this browser can't transcribe from it. Back to the plain one.
+    if (usingTrack) {
+      trackMisses = heardSpeech && !seenResults ? trackMisses + 1 : seenResults ? 0 : trackMisses;
+      if (trackMisses >= 2) { noTrack = true; releaseMic(); }
+    }
     if (recycling) { recycling = false; quickEnds = 0; } else quickEnds = Date.now() - startedAt < 1500 ? quickEnds + 1 : 0;
     if (quickEnds >= 6) { fault("The browser's speech service keeps stopping. Check your connection, then turn Jarvis mode on again."); return; }
-    clearTimeout(restartTimer);
-    restartTimer = setTimeout(startRec, quickEnds ? Math.min(4000, 250 * 2 ** quickEnds) : 60);
+    restartSoon(quickEnds ? Math.min(4000, 250 * 2 ** quickEnds) : 60);
   };
   rec = r;
   startedAt = Date.now();
+  heardSpeech = false;
+  audioBegan = false;
   const track = !noTrack && micStream?.getAudioTracks?.()[0];
   usingTrack = false;
+  let started = false;
   try {
     if (track && track.readyState === 'live') { r.start(track); usingTrack = true; } else r.start();
+    started = true;
   } catch {
-    try { r.start(); } catch { rec = null; }
+    usingTrack = false;
+    try { r.start(); started = true; } catch { /* below */ }
+  }
+  if (!started) {
+    // A browser that won't start with the extras: try again shortly
+    // without them -- never stay on and deaf.
+    rec = null;
+    try { r.abort(); } catch { /* */ }
+    noTrack = noTrack || !!track;
+    noPhrases = true;
+    quickEnds += 1;
+    if (quickEnds >= 6) { fault("The browser's speech service won't start. Reload the page, then turn Jarvis mode on again."); return; }
+    restartSoon(Math.min(4000, 250 * 2 ** quickEnds));
+    return;
   }
   if (snap.state === 'starting' || snap.state === 'paused') set({ state: 'standby', error: null });
+}
+
+function restartSoon(ms) {
+  clearTimeout(restartTimer);
+  restartTimer = setTimeout(() => { restartTimer = 0; startRec(); }, ms);
+}
+
+/*
+ * Every few seconds, check Jarvis mode is really listening, and put it
+ * right if not -- the browser's speech service can stop without a word:
+ *   - no recogniser, and none on its way: start one;
+ *   - started on the cleaner microphone and the browser never said its
+ *     audio began: use the plain microphone;
+ *   - Jarvis's voice finished (or never started) but the mode still says
+ *     it is speaking: listen again;
+ *   - a reply that never came: stop waiting for it.
+ */
+function check() {
+  if (!snap.on || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) return;
+  const now = Date.now();
+  if (!rec && !restartTimer) { startRec(); return; }
+  if (rec && usingTrack && !audioBegan && now - startedAt > 5000) { noTrack = true; releaseMic(); recycle(); return; }
+  if (snap.state === 'speaking' && !speechStore.get().speaking && now - stateSince > 4000) { turn += 1; freshAfterSpeaking(); toStandby(); return; }
+  if (snap.state === 'working' && now - stateSince > 80_000) { turn += 1; queuedCmd = null; toStandby(); }
 }
 
 /**
@@ -294,6 +365,7 @@ function recycle() {
 
 function stopRec() {
   clearTimeout(restartTimer);
+  restartTimer = 0;
   const r = rec;
   rec = null;
   if (r) { try { r.abort(); } catch { /* */ } }
@@ -303,7 +375,9 @@ function fault(message) {
   stopRec();
   releaseMic();
   clearTimers();
-  set({ on: false, state: 'error', error: message, heard: '' });
+  clearInterval(watchdog);
+  queuedCmd = null;
+  set({ on: false, state: 'error', error: message, heard: '', overheard: '', queued: '' });
   try { sessionStorage.removeItem(MODE_KEY); } catch { /* */ }
   chime('error');
 }
@@ -362,6 +436,15 @@ function onResult(e) {
       stopSpeaking();
       chime('wake');
       take(e.results.length, command);
+      return;
+    }
+    // Still working on the last one: this one is next (the latest wins).
+    if (s === 'working' && final && command) {
+      segStart = e.results.length;
+      queuedCmd = { command, alts: heardAlts };
+      heardAlts = [];
+      chime('wake');
+      set({ queued: command });
     }
     return;
   }
@@ -369,14 +452,17 @@ function onResult(e) {
   if (s === 'standby') {
     const { woke, command } = splitWake(text);
     if (!woke) {
-      // Not for Jarvis: forget it once it's finished.
+      // Not for Jarvis: show it for a moment (proof the microphone hears),
+      // and forget it once it's finished.
+      overhear(text);
       if (final) segStart = e.results.length;
       return;
     }
+    clearTimeout(overTimer);
     chime('wake');
     commandSince = Date.now();
     addressed = true;
-    set({ state: 'awake', heard: command });
+    set({ state: 'awake', heard: command, overheard: '' });
     schedule(e, final, command);
     return;
   }
@@ -389,6 +475,14 @@ function onResult(e) {
     set({ heard: command });
     schedule(e, final, command);
   }
+}
+
+/** Heard, but no "Jarvis" in it: on screen for a few seconds, never sent. */
+function overhear(text) {
+  const t = text.length > 90 ? `…${text.slice(-88)}` : text;
+  if (snap.overheard !== t) set({ overheard: t });
+  clearTimeout(overTimer);
+  overTimer = setTimeout(() => { if (snap.overheard) set({ overheard: '' }); }, 5000);
 }
 
 function schedule(e, final, command) {
@@ -414,11 +508,15 @@ function take(n, raw) {
     timer = setTimeout(() => { if (snap.state === 'awake' && !snap.heard) toStandby(); }, AWAKE_EMPTY_MS);
     return;
   }
-  set({ heard: '', lastCommand: command });
+  dispatch(command, heardAlts);
+}
+
+function dispatch(command, others = []) {
+  set({ heard: '', lastCommand: command, overheard: '', queued: '' });
+  heardAlts = [];
   if (local(command)) return;
   set({ state: 'working' });
-  const alts = heardAlts.filter((a) => a && a !== command).slice(0, 4);
-  heardAlts = [];
+  const alts = others.filter((a) => a && a !== command).slice(0, 4);
   const said = addressed;
   addressed = true;
   jarvis.send(command, 'wake', { origin: 'mode', alts, ...(said ? {} : { addressed: false }) }).then((ok) => { if (!ok) say("I'm still on the last one. Give me a moment."); });
@@ -467,10 +565,22 @@ jarvis.onReply((reply, meta) => {
   if (!snap.on) return;
   const nav = reply.navigate;
   if (nav?.now && navigateFn) navigateFn(nav);
+  const failed = meta.kind === 'error' || (reply.items || []).some((i) => ['error', 'refused'].includes(i.status));
+  // Asked something else while this one was on its way: the card shows
+  // this answer; Jarvis gets on with the newer request.
+  if (queuedCmd) {
+    const q = queuedCmd;
+    queuedCmd = null;
+    chime(failed ? 'error' : 'done');
+    turn += 1;
+    addressed = true;
+    // next tick: the last request has only just let go of the chat
+    setTimeout(() => { if (snap.on) dispatch(q.command, q.alts); }, 0);
+    return;
+  }
   // Said without "Jarvis" and not understood: probably not meant for Jarvis.
   // No spoken reply; the conversation closes quietly (the card still shows).
   if (reply.quiet) { chime('off'); toStandby(); return; }
-  const failed = meta.kind === 'error' || (reply.items || []).some((i) => ['error', 'refused'].includes(i.status));
   chime(failed ? 'error' : 'done');
   // A question, or a yes/no Jarvis may hear: listen for the answer. Any
   // other reply: the conversation stays open a few seconds, unless the
@@ -484,21 +594,36 @@ jarvis.onReply((reply, meta) => {
 export async function turnOn({ welcome = true } = {}) {
   if (!getSR()) { set({ state: 'error', error: 'Jarvis mode needs Chrome, Edge or Safari: this browser can\'t listen continuously. You can still type or tap the mic on the Jarvis page.' }); return false; }
   unlockAudio();
+  // Blocked outright (a denied site, an app's built-in browser): say why
+  // now, instead of announcing "online" and then going quiet.
+  let mic = '';
+  try { mic = (await Promise.race([navigator.permissions.query({ name: 'microphone' }), new Promise((r) => setTimeout(r, 400))]))?.state || ''; } catch { /* not every browser can tell */ }
+  if (mic === 'denied') {
+    set({ on: false, state: 'error', error: blockedMessage(), heard: '' });
+    chime('error');
+    return false;
+  }
   try { sessionStorage.setItem(MODE_KEY, '1'); } catch { /* */ }
-  set({ on: true, state: 'starting', error: null, resumable: false, heard: '' });
+  set({ on: true, state: 'starting', error: null, resumable: false, heard: '', overheard: '', queued: '' });
   jarvis.jarvisStore.start();
   quickEnds = 0;
+  trackMisses = 0;
+  queuedCmd = null;
+  clearInterval(watchdog);
+  watchdog = setInterval(check, 3000);
   chime('on');
   // The cleaner microphone is ready by the time the welcome ends; the
   // recogniser picks it up when it starts afresh after speaking.
   prepareMic();
   if (welcome) {
+    const my = (turn += 1);
     set({ state: 'speaking' });
     // Listening starts while the welcome plays: "Jarvis, stop" works at once.
     startRec();
     set({ state: 'speaking' });
     await speak(welcomeLine());
-    if (!snap.on) return true;
+    // A request said over the welcome already moved on: leave it be.
+    if (!snap.on || my !== turn) return true;
     recycle();
     toStandby();
   } else {
@@ -513,7 +638,9 @@ export function turnOff({ say: line } = {}) {
   releaseMic();
   clearTimers();
   clearTimeout(followTimer);
-  set({ on: false, state: 'off', heard: '', resumable: false });
+  clearInterval(watchdog);
+  queuedCmd = null;
+  set({ on: false, state: 'off', heard: '', resumable: false, overheard: '', queued: '' });
   chime('off');
   if (line) speak(line); else stopSpeaking();
 }

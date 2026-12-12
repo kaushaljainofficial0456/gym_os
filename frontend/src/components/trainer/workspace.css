@@ -495,5 +495,6 @@ html.ws .stat-label { font-size: .8125rem; font-weight: 500; letter-spacing: -.0
 .ws-jmode.is-on .ws-jmode-dot { background: #4CC38A; box-shadow: 0 0 0 3px rgb(76 195 138 / .22); }
 .ws-jmode.is-on .ws-jmode-switch { background: var(--accent); }
 .ws-jmode.is-on .ws-jmode-switch > span { transform: translateX(12px); }
+.ws-jmode-error { margin: 4px 10px 6px; font-size: 11.5px; line-height: 1.4; color: var(--bad, #c0392b); }
 .ws-jmode-top.is-on { color: #4CC38A; box-shadow: inset 0 0 0 1.5px rgb(76 195 138 / .55); }
 @media (prefers-reduced-motion: reduce) { .ws-jmode-switch, .ws-jmode-switch > span { transition: none; } }

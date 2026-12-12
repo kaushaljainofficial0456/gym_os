@@ -78,8 +78,11 @@ export default function JarvisHost() {
   const sub = !mode.on
     ? (mode.state === 'error' ? mode.error : 'Tap resume to keep listening.')
     : mode.heard ? `“${mode.heard}”`
-      : mode.state === 'working' && mode.lastCommand ? `“${mode.lastCommand}”`
-        : mode.state === 'standby' ? 'Then tell me what to do.' : '';
+      : mode.queued ? `Next: “${mode.queued}”`
+        : mode.state === 'working' && mode.lastCommand ? `“${mode.lastCommand}”`
+          // what it just heard, without "Jarvis" in it: proof it is listening
+          : mode.state === 'standby' && mode.overheard ? `Heard “${mode.overheard}” — start with “Jarvis”`
+            : mode.state === 'standby' ? 'Then tell me what to do.' : '';
 
   return createPortal(
     <div className="jv-hud" data-state={state} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>

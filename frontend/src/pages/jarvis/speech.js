@@ -164,7 +164,7 @@ function ttsRequest(text, signal) {
 }
 
 async function fetchClip(text) {
-  return (await ttsRequest(text)).blob();
+  return (await ttsRequest(text, typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15_000) : undefined)).blob();
 }
 
 /** Can this browser play audio while it is still downloading? */
@@ -179,6 +179,9 @@ export function canStreamAudio() {
  */
 function streamSay(text, my) {
   const ctl = new AbortController();
+  // A voice server that never answers must not leave Jarvis "speaking"
+  // (and so not listening for new requests): give up, use the browser's voice.
+  const slow = setTimeout(() => ctl.abort(), 12_000);
   return ttsRequest(text, ctl.signal).then((res) => new Promise((resolve, reject) => {
     if (my !== token) { ctl.abort(); resolve(); return; }
     if (!res.body?.getReader) { res.blob().then((b) => playClip(b, my)).then(resolve, reject); return; }
@@ -188,9 +191,12 @@ function streamSay(text, my) {
     audio = el;
     let started = false;
     let settled = false;
+    const cap = setTimeout(() => finish(started), 90_000);
     const finish = (ok, err) => {
       if (settled) return;
       settled = true;
+      clearTimeout(slow);
+      clearTimeout(cap);
       stopMeter();
       ctl.abort();
       URL.revokeObjectURL(url);
@@ -218,6 +224,7 @@ function streamSay(text, my) {
           await append(value);
           if (!started) {
             started = true;
+            clearTimeout(slow);
             meter(el);
             el.play().catch((e) => finish(false, e));
           }
@@ -230,7 +237,7 @@ function streamSay(text, my) {
       }
     }, { once: true });
     el.src = url;
-  }));
+  }), (e) => { clearTimeout(slow); throw e; });
 }
 
 function playClip(blob, my) {
@@ -239,7 +246,12 @@ function playClip(blob, my) {
     const url = URL.createObjectURL(blob);
     const el = new Audio(url);
     audio = el;
+    let over = false;
+    const cap = setTimeout(() => done(true), 60_000);
     const done = (ok) => {
+      if (over) return;
+      over = true;
+      clearTimeout(cap);
       stopMeter();
       URL.revokeObjectURL(url);
       if (audio === el) audio = null;
@@ -280,6 +292,12 @@ function speakBrowser(parts, my) {
     const bits = browserChunks(parts.join(' '), online ? 180 : 420);
     if (!bits.length) { resolve(); return; }
     let pulse = 0;
+    // Chrome's voices sometimes never say they finished (or never start
+    // after a pause): don't wait for ever -- Jarvis listens again after.
+    let over = false;
+    const end = () => { if (over) return; over = true; clearTimeout(guard); emitLevel(0); resolve(); };
+    const guard = setTimeout(() => { if (my === token) { try { synth.cancel(); } catch { /* */ } } end(); }, Math.min(60_000, 3000 + (bits.join(' ').length * 95) / (snap.rate || 1)));
+    try { if (synth.paused) synth.resume(); } catch { /* */ }
     bits.forEach((part, i) => {
       const u = new SpeechSynthesisUtterance(part);
       u.lang = voice?.lang || 'en-GB';
@@ -288,8 +306,8 @@ function speakBrowser(parts, my) {
       u.pitch = 1;
       u.onboundary = () => { if (my === token) { pulse = pulse > 0.5 ? 0.35 : 0.75; emitLevel(pulse); } };
       if (i === bits.length - 1) {
-        u.onend = () => { emitLevel(0); resolve(); };
-        u.onerror = () => { emitLevel(0); resolve(); };
+        u.onend = end;
+        u.onerror = end;
       }
       synth.speak(u);
     });

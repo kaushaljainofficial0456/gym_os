@@ -141,7 +141,8 @@
 .jv-hero.is-compact {
   position: sticky; top: 0; z-index: 3; flex-direction: row; gap: 12px; text-align: left;
   margin: 10px -14px 0; padding: 8px 14px 10px;
-  background: linear-gradient(180deg, var(--jv-bg2) 70%, rgb(23 20 26 / 0));
+  /* solid behind every line it holds (an error can take three); only the last few pixels fade */
+  background: linear-gradient(180deg, var(--jv-bg2) calc(100% - 10px), rgb(23 20 26 / 0));
 }
 @media (min-width: 640px) { .jv-hero.is-compact { margin: 10px -24px 0; padding: 8px 24px 10px; } }
 .jv-hero.is-compact .jv-state { margin: 0; }
@@ -221,6 +222,9 @@
 
 .jv-state { margin: 14px 0 0; font-size: 14px; color: var(--jv-mute); min-height: 20px; letter-spacing: .01em; }
 .jv-interim { margin: 8px auto 0; max-width: 560px; font-size: 17px; line-height: 1.4; color: var(--jv-ink); overflow-wrap: anywhere; }
+/* heard in Jarvis mode without "Jarvis": faint, gone in a few seconds */
+.jv-overheard { margin: 6px auto 0; max-width: 560px; font-size: 13.5px; line-height: 1.4; color: var(--jv-mute); overflow-wrap: anywhere; }
+.jv-hero.is-compact .jv-overheard { margin: 2px 0 0; max-width: none; }
 .jv-voice-error {
   display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px;
   margin: 10px auto 0; max-width: 520px; font-size: 14px; color: var(--jv-warn);
