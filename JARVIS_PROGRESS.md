@@ -2,6 +2,23 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
 
+## Overlapping actions merged or separated (2026-12-12)
+
+- *Payment collection* is merged into Pending payments, and *Win-back* into Members who stopped coming. They were the same lists. The kept actions show the debts' age and offer the come-back message. Old ids still resolve (`MERGED`, registry.js). 75 actions.
+- The full reports (briefing, attendance check-up, trainer review) are described as reports, apart from the single questions they contain.
+- Fixed on the way:
+  - "pull up all members that are inactive" read as a member called "all members";
+  - "new sign ups", "what did we collect yesterday", "are any trainers missing today", "evaluate our trainers" and "how many enquiries became members" were missed;
+  - "Did you mean" lost its look-ups when a change ranked first.
+- Scores (JARVIS_TEST_REPORT.md):
+  - practice half 94.6% → 95.3%;
+  - a fresh model-written sealed set 41.2% → 41.5% (no model) and 48.2% → 48.7% (with the model), which is no real change.
+
+### Remaining (exact)
+1. The first section below still stands (operator `db:init`, the owner's ElevenLabs key, Ollama in production).
+2. Both model-written sets are used. The reports (briefing, trainer review, attendance check-up, monthly review) score about 0 on them because their sentences ask one part of the report. Whether a one-part question should get the whole report is a product decision, not a reading fix.
+3. The honest next measure is real owners' sentences: per-owner learning records corrections, and those could become a sealed set with the owner's consent.
+
 ## Straight answers, real numbers in talk, writing (2026-12-12)
 
 The owner: "keep going make it even smarter".
@@ -16,12 +33,10 @@ The owner: "keep going make it even smarter".
 - **It writes on request:** captions, announcements, a pep talk, a beginner's diet plan. Unknown details become [brackets]. A message to members is still a request that confirms.
 - **"Message them about the new batch timings"** asks for the words and sends exactly those. "Send a message to everyone" lists every active member instead of looking for a member called "everyone".
 - **Fixes found by asking my own way:** a question about the activation setting no longer plans a change to it, "overdue follow-ups" are enquiries and not dues, and "how much money is stuck in dues" is no longer read as a member called "stuck".
-- **A second sealed set, written by the local model** (`scripts/jarvis-heldout.js`, 938 requests over 77 actions), so the test isn't my own wording. Scored once before this pass and once after (JARVIS_TEST_REPORT.md).
+- **A second sealed set, written by the local model** (`scripts/jarvis-heldout.js`, 938 requests over the 77 actions there were then), so the test isn't my own wording. Scored once before this pass and once after (JARVIS_TEST_REPORT.md).
 
 ### Remaining (exact)
-1. Everything in the section below still stands (operator `db:init`, the owner's ElevenLabs key, Ollama in production).
-2. The model-written sealed set is now used. A fresh one is needed for the next honest score: `node scripts/jarvis-heldout.js gen --out <new file>` with a different seed, scored once before any fix.
-3. Its weakest actions are the near-duplicates (the Payment collection workflow against Pending payments, the Attendance monitoring workflow against Declining attendance). Merging or clearly separating those actions would help more than more phrasings.
+Done in the section above: a fresh sealed set, and the near-duplicate actions merged or separated.
 
 ## Knows the app, learns from the owner, an open conversation (2026-12-12)
 

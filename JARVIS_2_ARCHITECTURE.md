@@ -45,7 +45,9 @@ One definition per action, in `actions/*.js`. The registry is the only list: the
 | `undo` | Compensation where it is safe: `label`, `keep` (params needed later), `available()`, `run()`. Money is never reversed automatically. |
 | `examples`, `nav`, `routes` | Phrases for help and few-shot prompts; the page it belongs to; the routes it calls (listed, or derived from the source for the matrix). |
 
-Seventy-seven actions in nineteen modules. New in 2.0: `analytics` (11), `workflows` (7), `staff` (corrections, roster), `leads` (list, stage), `plans` (create, archive), `members` (edit contact, invite, search, by trainer), `notifications` (unread, alerts) and `lists` (refine, show).
+Seventy-five actions in nineteen modules. New in 2.0: `analytics` (11), `workflows` (5), `staff` (corrections, roster), `leads` (list, stage), `plans` (create, archive), `members` (edit contact, invite, search, by trainer), `notifications` (unread, alerts) and `lists` (refine, show).
+
+**Merged actions (`MERGED` in registry.js).** Two workflows were the same list as a single action under another name: *Payment collection* was Pending payments, and *Win-back* was Members who stopped coming. Each is merged into the action that remains, which took on the extra parts: how old the debts are, and the come-back follow-up. The old id still resolves through `getAction`, so a saved run, an audit row or a model's plan that uses it works. It is no longer listed, so the model and the trained tier never choose between two names for one answer. The other reports (briefing, attendance check-up, trainer review, monthly review, renewal desk) stay separate: each is described as the full report, so it doesn't compete with the single questions it contains.
 
 ## 2. Planning (`parser.js`, `planner.js`, `llm.js`)
 

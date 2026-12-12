@@ -4,7 +4,43 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
-### Latest: straight answers, real numbers in talk, writing, and a model-written sealed set
+### Latest: overlapping actions merged or separated, scored on a fresh sealed set
+
+What changed:
+- **Merged:** *Payment collection* was the same list as Pending payments, and *Win-back* the same as Members who stopped coming. Each is now one action, which keeps the extra parts: how old the debts are, and the come-back follow-up. Old ids still resolve (`MERGED` in registry.js). The registry has 75 actions.
+- **Separated:** the briefing, attendance check-up and trainer review are now described as the full report, and today's worklist, the one-line summary and the collection rate as what they each are.
+- **Rule gaps the merge exposed on the practice half:**
+  - "pull up all members that are inactive" was read as a member called "all members";
+  - "new sign ups", "what did we collect yesterday", "are any trainers missing today", "evaluate our trainers" and "how many enquiries became members" were not understood;
+  - "Did you mean" is now measured from the best reading that can be offered. A change ranked first no longer pushes the look-ups out.
+
+| Suite | Result |
+|---|---|
+| Backend, full | 2,247 passed, 0 failed, 14 skipped (2,261) |
+| `jarvis.test.js` + `jarvis2.test.js` | 90/90 (2 new) |
+| Frontend unit / build / bundle | 313/313; built; all budgets met |
+| `frontend/e2e/jarvis.spec.js` | 12/12 (1.8 min) |
+| Practice half of the benchmark | 94.6% → **95.3%**; wrong 3.1% → 2.5%. 53 sentences now pass, 20 that passed now fail (mostly misspellings at the trained tier's threshold) |
+| Planner eval: core / unseen / batch 6 (rules + trained tier) | 95/95 / 185/186 / 41/45 (batch 6 was 40/45) |
+
+**A fresh sealed set** (`scripts/data/jarvis-heldout-2.json`, written by the local model with another seed):
+- 902 requests, after dropping 41 sentences that were also in the first set.
+- Scored once on the code before this change and once after. Only totals and per-action counts were read.
+- The scorer counts a merged action's old id as the action it was merged into, the same way both times. The strict line counts it only as itself.
+
+| Fresh sealed set (902) | Right | Strict | Wrong action | Missed |
+|---|---|---|---|---|
+| No model, before | 372 (41.2%) | 365 (40.5%) | 254 (28.2%) | 276 (30.6%) |
+| No model, after | 374 (41.5%) | 367 (40.7%) | 251 (27.8%) | 277 (30.7%) |
+| With the local model, before | 435 (48.2%) | 425 (47.1%) | 311 (34.5%) | 156 (17.3%) |
+| With the local model, after | 439 (48.7%) | 428 (47.5%) | 315 (34.9%) | 148 (16.4%) |
+
+What this shows, honestly:
+- **The merge didn't move the sealed score in any way that matters:** 2 and 4 more right out of 902, within noise. It is a cleaner design (one name for one answer, nothing for the model to split its choice over), and it lifted the practice half. It is not a measured gain on a stranger's wording.
+- **The reports are still the weakest:** the briefing, trainer review, attendance check-up and monthly review score 0 or 1 out of 11–13. Their generated sentences mostly ask one of the questions the report contains ("whose visits are falling?"). Jarvis answers those with the single action, which is a useful answer but a different label. The new descriptions didn't change how the model picks.
+- **Two model-written sets now agree:** about 41–43% with no model and 48–50% with it, against 70–80% on my own wording. Real owners' sentences are the test that remains.
+
+### Earlier: straight answers, real numbers in talk, writing, and a model-written sealed set
 
 | Suite | Result |
 |---|---|

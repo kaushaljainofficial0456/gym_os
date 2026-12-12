@@ -7,7 +7,7 @@ What the master prompt asked for, phase by phase, what was built, and what is le
 | 0. Audit the repository | Built | v1 docs re-checked against the code; two route bugs found and fixed (#4, #6 in JARVIS_SECURITY_AUDIT.md) |
 | 1. Feature-parity matrix | Built | JARVIS_2_FEATURE_MATRIX.md, generated from the registry with routes read from each action's source |
 | 2. Open-source research, second pass | Built | JARVIS_OPEN_SOURCE_RESEARCH.md |
-| 3. Universal Action Registry 2.0 | Built | 77 actions, 19 modules, one definition each (JARVIS_2_ARCHITECTURE.md §1) |
+| 3. Universal Action Registry 2.0 | Built | 75 actions (two duplicates merged), 19 modules, one definition each (JARVIS_2_ARCHITECTURE.md §1) |
 | 4. NL engine | Built | rules + follow-ups + optional local model with JSON schema; eval set and script (§2) |
 | 5. Voice | Built | conversation mode, VAD, interrupt, voice and speed, transparency (§7) |
 | 6. Workflow engine | Built | parallel reads, retries, stop, checkpoints, compensation, verification (§3) |
