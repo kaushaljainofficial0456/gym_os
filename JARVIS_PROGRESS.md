@@ -2,6 +2,20 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
 
+## Learning from the used sets (2026-12-12)
+
+- `learned.js`: 939 sentences from the two used model-written sets, kept where the rules don't plan something else and a second look by the local model agrees. They are nearest examples for the trained tier, used the way cross-validation between the two sets chose. `JARVIS_LEARNED=0` leaves them out. Regenerate with `node scripts/jarvis-curate.js --in a.json,b.json` (needs Ollama).
+- The trained tier never overrules a question's read with a change.
+- Rule gaps found in the used sets are fixed (JARVIS_TEST_REPORT.md lists them).
+- A third sealed set, spoken style (`jarvis-heldout-3.json`, 920), was scored once before and once after:
+  - no model: 49.9% → 53.2% right, 27.4% → 26.5% wrong;
+  - with the model: 58.3% → 59.9% right, 32.6% → 31.4% wrong.
+
+### Remaining (exact)
+1. The first section below still stands (operator `db:init`, the owner's ElevenLabs key, Ollama in production).
+2. All three model-written sets are used. The next honest test is real owners' sentences: corrections recorded by per-owner learning could become a sealed set, with the owner's consent. Or a fourth generated set, with another model if one is downloaded.
+3. Adding the third set to `learned.js` would add about 500 more sentences, but only once something else is ready to test on.
+
 ## Overlapping actions merged or separated (2026-12-12)
 
 - *Payment collection* is merged into Pending payments, and *Win-back* into Members who stopped coming. They were the same lists. The kept actions show the debts' age and offer the come-back message. Old ids still resolve (`MERGED`, registry.js). 75 actions.
@@ -14,7 +28,7 @@ Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is
   - practice half 94.6% → 95.3%;
   - a fresh model-written sealed set 41.2% → 41.5% (no model) and 48.2% → 48.7% (with the model), which is no real change.
 
-### Remaining (exact)
+### Remaining (then)
 1. The first section below still stands (operator `db:init`, the owner's ElevenLabs key, Ollama in production).
 2. Both model-written sets are used. The reports (briefing, trainer review, attendance check-up, monthly review) score about 0 on them because their sentences ask one part of the report. Whether a one-part question should get the whole report is a product decision, not a reading fix.
 3. The honest next measure is real owners' sentences: per-owner learning records corrections, and those could become a sealed set with the owner's consent.

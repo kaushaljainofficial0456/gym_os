@@ -101,6 +101,11 @@ The documented weakness was real, and it was wider than described.
 
   The model is never given tool results, credentials or other gyms' data. Test: "model: Ollama gets a JSON schema limited to this person's actions, and the plan is still validated".
 
+- **Learned training sentences** (`learned.js`) were written by a local model and are data for the trained tier, nothing more:
+  - a sentence the rules refuse ("send a WhatsApp to …") is dropped, so learning can't route around a refusal;
+  - whatever the trained tier picks still goes through permissions, preview and confirmation (a change it guesses is marked `guessed` and always confirms);
+  - it never overrules a question's read with a change.
+
 ### 11. Memory used as authorisation — OK, by design
 - Memory holds named lists, the last member, trainer and question, and expires after 30 minutes.
 - It is a reference only. Every step re-resolves through the app with the owner's token, and list refinements re-read each member's current state.

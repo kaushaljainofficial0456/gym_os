@@ -4,7 +4,75 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
-### Latest: overlapping actions merged or separated, scored on a fresh sealed set
+### Latest: learning from the used sets, tested on a fresh spoken set
+
+What changed:
+- **The used model-written sets became training** (`backend/src/services/jarvis/learned.js`, made by `scripts/jarvis-curate.js`):
+  - names become the name marker;
+  - a sentence the rules already plan as something else, or refuse, is dropped (459): the trained tier only answers where the rules don't, so such a sentence is mislabelled or would teach it to undo a rule;
+  - the local model takes a second look at each remaining sentence at temperature 0 and drops what it doesn't agree with (426).
+  - **939 of 1,840 sentences are kept.**
+- **How they are used, chosen by cross-validation on the two used sets** (learn from one, test on the other; the fresh set was not used to choose):
+  - they count only as nearest examples;
+  - their words are known words, so an unknown Hinglish word ("nahi", "kiya") is no longer taken for a member's name, which had pulled sentences toward actions that take a name;
+  - they don't move an action's centre or the word weights;
+  - a name is still found against the hand-written training alone;
+  - a sentence written for a change that asks a question is left out.
+
+| Cross-validation (no model) | Without learned | With learned |
+|---|---|---|
+| Learn set 1, test set 2 | 43.2% right, 26.8% wrong | **45.5%** right, 26.3% wrong |
+| Learn set 2, test set 1 | 45.2% right, 25.9% wrong | **48.0%** right, 25.4% wrong |
+
+Other ways were tried on the same folds (before the rules check):
+- **Everywhere** (in the centres and weights too): fewer right answers (44.1%, 46.5%) but far fewer wrong ones (22.7%, 22.3%). It also lost member names ("compensate Vikas with 10 more days" no longer found Vikas) and cost 0.7 points and 6 unseen sentences on my own wording, so it is not used.
+- **Nearest-example only, without the shared words:** 45.0% and 47.9% right, with wrong unchanged.
+
+- **A guard:** the trained tier may overrule a rule's single read when it is much surer. It now never turns a *question's* read into a *change*. "Do memberships activate only after full payment?" had become "change the activation setting"; it would have asked for confirmation, but it was the wrong action.
+- **Rules from reading the used sets' failures:**
+  - a plan's price ("annual plan kitne ka hai") was read as archiving the plan;
+  - "how much did we make from the annual plan" created a plan;
+  - "which plan is bringing in the most money" looked up a member called "bringing";
+  - "is the WhatsApp follow-up running?" was refused as a request to send WhatsApp;
+  - "are the follow ups on", "who is the manager", "who is training priya", "did aman come today", "rohit ne join kiya hai kya", "did anyone come today", "did we make money today";
+  - monthly revenue over months is now the trend, and money from renewals the renewal revenue;
+  - "remove the monthly plan from sale", "take down the quarterly plan";
+  - a new plan's price after its length ("3 months 4000") and plans in weeks.
+
+- **Found in live checks after the fresh set's last score**, so measured only on my own sets (not the fresh set):
+  - "who hasnt paid" (no apostrophe) planned *sending reminders*, and "show me who hasnt paid this month" listed payments received. A missing apostrophe is now read as one, everywhere ("hasnt", "didnt", "dont", "cant").
+  - The trained tier no longer guesses a question into a change. It offers the close look-ups instead, as with the overrule guard above.
+  - "rahul hasnt paid yet" planned recording a payment for a member called "rahul hasn't". It is now what Rahul owes.
+  - "has anyone paid today" recorded a payment for "has anyone"; "nobody has paid today" one for "nobody". They now list the day's payments.
+  - "kisne pay nahi kiya is mahine" is now who hasn't paid.
+  - The activation setting reads "as soon as they are created", not "it is".
+
+**A fresh sealed set, spoken** (`scripts/data/jarvis-heldout-3.json`):
+- The local model wrote it as a speech recogniser would: lower case, no punctuation, fillers, half sentences and rambling, about a quarter in Hinglish.
+- 920 requests, after dropping 3 that were in the earlier sets.
+- Scored once on the code before this change and once after. Only the totals were read.
+
+| Fresh spoken set (920) | Right | Wrong action | Missed |
+|---|---|---|---|
+| No model, before | 459 (49.9%) | 252 (27.4%) | 209 (22.7%) |
+| No model, after | **489 (53.2%)** | **244 (26.5%)** | 187 (20.3%) |
+| With the local model, before | 536 (58.3%) | 300 (32.6%) | 84 (9.1%) |
+| With the local model, after | **551 (59.9%)** | **289 (31.4%)** | 80 (8.7%) |
+
+| Suite | Result |
+|---|---|
+| Backend, full | 2,250 passed, 0 failed, 14 skipped (2,264) |
+| `jarvis.test.js` + `jarvis2.test.js` | 93/93 (3 new) |
+| `frontend/e2e/jarvis.spec.js` | 12/12 (2.1 min); frontend unchanged |
+| Practice half of the benchmark | 95.3% → **95.4%**; 4 sentences now pass, 1 that passed now fails |
+| Planner eval: core / unseen / batch 6 | 95/95 / 185/186 / 41/45 (unchanged) |
+
+What this shows, honestly:
+- **A real gain on wording nobody on Jarvis wrote:** 30 more right and 8 fewer wrong out of 920 with no model; 15 more right and 11 fewer wrong with it.
+- **A caveat:** the learned sentences and the fresh set were written by the same local model, in different styles (typed, then spoken). Some of the gain may be the model's habits, not owners'. The cross-validation shows the same size of gain between its two typed sets.
+- **Still far from my own wording** (95% on the practice half). About a third of the fresh set's sentences are wrong or missed. Some are the generator's own label mistakes; the rest are the work that remains. All three model-written sets are now used.
+
+### Earlier: overlapping actions merged or separated, scored on a fresh sealed set
 
 What changed:
 - **Merged:** *Payment collection* was the same list as Pending payments, and *Win-back* the same as Members who stopped coming. Each is now one action, which keeps the extra parts: how old the debts are, and the come-back follow-up. Old ids still resolve (`MERGED` in registry.js). The registry has 75 actions.
