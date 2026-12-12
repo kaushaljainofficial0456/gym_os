@@ -2,6 +2,50 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
 
+## Jarvis mode hears every request, measured with real speech (2026-12-13, latest)
+
+The owner, after the last round: "it listens for jarvis once in 10 times i say then when i say to do some work it goes silent dont listen make it very perfect also its hearing power very sensitive and perfect".
+
+**How it was measured.** There's a new hearing check, `frontend/scripts/jarvis-hearing/` (JARVIS_SETUP.md §5a). Twelve spoken requests are recorded with Windows' voices, eleven for Jarvis and one that isn't. Each is said like an owner would say it: "Jarvis, …", "Hey Jarvis, …", "…, Jarvis", "Jarvis." then a pause then the request, and accented "Jaarvis"/"Jarwis". They're played as three scenes:
+- clean;
+- 20 dB quieter;
+- over gym music.
+
+The real app runs them in Google Chrome, with Chrome's real speech service. The microphone is the recording, never a real one. Each request is scored by what the server's planner does with what reached Jarvis.
+
+**What was wrong, found by measuring:**
+1. **One long listening session goes deaf.** Chrome's speech service heard the first request in a session well. After a pause, even 2 seconds, it clipped the start of the next one or lost it entirely: 2 of 7 heard in one session, 7 of 7 with a fresh session each. This was the "listens once in 10 times" and the "goes silent".
+2. **The browser's noise filter cut words.** Noise suppression on the microphone dropped whole requests and cut "Jarvis" off the front of others. Echo cancellation and gain did no harm.
+3. **A spoken "Yes?" after a bare "Jarvis".** It landed on top of the owner's request (the speech service reports the name a second or two late), and the request was lost.
+4. **Words Chrome mishears:** "chickens" for check-ins, "who was money" / "close money" for "who owes money", "plan express" for plan expiry, "at a new member name" for "add a new member named".
+
+**What changed:**
+- **A fresh listening session** once the room goes quiet after anything is heard, after each request Jarvis takes, and after Jarvis speaks. A session hearing someone mid-sentence is never cut.
+- **The microphone:** echo cancellation and automatic gain, with no noise suppression. Chrome's word hints ("phrases") were removed: its online recogniser refuses them.
+- **A bare "Jarvis":** the chime, then a quiet wait of 8 seconds for the request. No spoken "Yes?".
+- **The server reads Chrome's mishearings as meant** and says back what it took them as. Names keep their capitals ("Priya Sharma", "Amit"), on this path and the typo path.
+- **Considered and dropped: "weak" wake words** like "service …" or "job is …" (what Chrome sometimes writes for "Jarvis"). They would have sent everyday talk to the server. Talk without "Jarvis" still never leaves the browser (security audit §16).
+
+**Result (each request scored by what the server would do):**
+
+| Scene | Before (last commit) | Now |
+|---|---|---|
+| Clean | 2/12: the first request, then nothing | 12/12 |
+| 20 dB quieter | not run | 12/12 |
+| Over gym music | not run | 11/12 |
+
+Before, it also gave up the echo-cancelled microphone along the way. The deaf session "heard speech and returned no words", which it took to mean the track was broken. The check refuses that fallback, because it can never use a real microphone.
+
+Jarvis acted on each request 1.7 to 2.5 seconds after the words ended. The one miss: over the music, Chrome heard "Jarvis reminders plan express" for "Jarvis, remind Rahul about his plan expiry". It lost the name before Jarvis got it.
+
+**Not verified: a real person's voice and a real room.** The voices are Windows' synthetic ones, and the room is a mix made on the computer. The owner trying it in Chrome is the real test.
+
+**Score: 68 → 70 of 100** (my judgement, same rubric). +1 "understands what owners say" (Chrome's mishearings are read as meant). +1 "feels like talking to a person" (it hears each request, not just the first one).
+
+### Remaining (exact)
+1. **Try Jarvis mode in Chrome or Edge** at http://localhost:5173 (not the Claude app's browser, which has no microphone). Say several requests in a row, with pauses. If one is missed, the line under Jarvis shows what was heard: "Heard “…” — start with “Jarvis”" means the name was misheard. Tell me what it shows.
+2. Everything below still stands: the briefing's operator steps, the merge, the operator's prod `db:init`, Meta templates, a production model.
+
 ## The morning briefing; Jarvis mode that keeps listening (2026-12-13)
 
 The owner asked for the morning WhatsApp briefing ("Yes, build it"), then, mid-way: "its not listening anytime i sayt jarvis do this do that when i turn jarvis mode on fix that properly".

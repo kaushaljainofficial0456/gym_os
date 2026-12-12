@@ -257,3 +257,21 @@ Then sign in as `owner@ironforge.in` (the seed's demo password).
 **Tests:**
 - Backend: `cd backend && node --test test/jarvis.test.js test/jarvis2.test.js`
 - UI: `cd frontend && E2E_CHANNEL=msedge npx playwright test --project=desktop e2e/jarvis.spec.js` (ports 4310/4311 must be free)
+
+## 5a. The hearing check (Jarvis mode with real speech recognition)
+
+The e2e tests script the recogniser. This check uses the real one: recorded requests played into Jarvis mode in Google Chrome, transcribed by Chrome's own speech service. Run it after any change to `frontend/src/pages/jarvis/wake.js`, or to how the microphone is opened.
+
+It needs: Windows (for its voices), Python with numpy, Google Chrome installed, and the app running locally with the seeded owner (§5, frontend on http://localhost:5173).
+```
+cd frontend
+powershell -File scripts/jarvis-hearing/make-voices.ps1
+python scripts/jarvis-hearing/make-scenes.py
+node scripts/jarvis-hearing/run.mjs              # all three scenes, ~8 minutes
+node scripts/jarvis-hearing/run.mjs clean --log  # one scene, with every recogniser event
+```
+- **The requests** (`requests.json`): twelve, said the ways owners say them ("Jarvis, …", "Hey Jarvis, …", "…, Jarvis", "Jarvis." then a pause, accented "Jaarvis"/"Jarwis"). One is not for Jarvis and must not be acted on.
+- **The scenes:** clean, 20 dB quieter, and over gym music (6 dB under the voice). The audio goes to `%TEMP%\jarvis-hearing`, never into the repo.
+- **The score:** each request passes when what reached Jarvis is planned by the server's own planner (no model) to the expected action. The line under each miss shows what Chrome heard.
+- **Only the recording is heard:** the page's microphone is the scene file. A recogniser started without the recording is refused, so the check never listens to the room. Jarvis's replies are stubbed ("Okay."), so only hearing is measured.
+- **Don't edit frontend files while it runs.** The dev server reloads the page under test, and the rest of that scene hears nothing.

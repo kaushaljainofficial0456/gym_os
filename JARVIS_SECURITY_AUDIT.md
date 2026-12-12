@@ -39,6 +39,13 @@ Checked by reading the code and by tests that assert the database state (`backen
 - **Isolation.** Settings are per owner and gym (`jarvis_memory`, row security). Tested: gym B gets no briefing jobs and cannot read gym A's card.
 - **Honest numbers.** If any read fails, the WhatsApp is not sent (`briefingValues` returns null), and the card leaves that line out and says which it couldn't read, never a zero.
 
+### 25. Jarvis mode's hearing fixes, and the hearing check — OK (added 2026-12-13)
+- **The wake word is still matched only in the browser.** I tried "weak" wake words: everyday words Chrome sometimes writes for "Jarvis", like "service …" and "job is …". I removed them before committing. They would have sent talk like "service guy is coming tomorrow" to the server and into the owner's Jarvis history. Talk without "Jarvis" still never leaves the browser, except within the open conversation right after a reply (unchanged; see §16).
+- **Restarting the recogniser** after each thing heard changes when audio goes to the browser's speech service. It doesn't change whether audio goes: it goes for as long as the mode is on, as before (the disclosed limit in §16).
+- **The microphone track** now has echo cancellation and automatic gain, without noise suppression. Nothing is recorded or stored; the track goes only to the browser's own recogniser, as before.
+- **The server's mishearing fixes** (`spell.js`, `HEARD`) only rewrite the words of a request already sent to Jarvis. They never grant anything. The plan still goes through the same permissions, risk levels and Confirm. "at a new member name Priya Sharma" becomes `members.add`, which still waits for Confirm.
+- **The hearing check** (`frontend/scripts/jarvis-hearing/`) plays recordings only. Its speech recogniser refuses to start without the recorded track, so it can never listen to a real room. It signs in only as the seeded local owner.
+
 ### 24. Jarvis mode, heard but not addressed — OK (added 2026-12-13)
 Words heard in Jarvis mode without "Jarvis" now show on the owner's own screen for 5 seconds ("Heard “…”"), so the owner can see the microphone works. They are still never sent to the Gym OS server, stored or logged. A request said while Jarvis is working is kept in the page's memory and sent after the current answer, through the same chat route.
 

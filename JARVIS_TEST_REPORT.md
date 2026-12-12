@@ -4,7 +4,35 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
-### Latest (2026-12-13, later): the morning briefing; Jarvis mode that keeps listening
+### Latest (2026-12-13, last): Jarvis mode hears every request — measured with Chrome's real speech service
+
+**The hearing check** (`frontend/scripts/jarvis-hearing/`, how to run it in JARVIS_SETUP.md §5a):
+- 12 recorded requests (Windows' David and Zira voices) are played into Jarvis mode in Google Chrome as the microphone, three scenes of 140 s each.
+- Chrome's own speech service transcribes them.
+- Each request is scored by what the server's planner (no model) does with what reached Jarvis.
+- One request ("So how was the weekend, all good at home?") must reach nothing.
+
+| Scene | Last commit (b1629fc) | This round |
+|---|---|---|
+| Clean | 2/12 | 12/12 |
+| 20 dB quieter | not run | 12/12 |
+| Over gym music (6 dB under the voice) | not run | 11/12 |
+
+- **Speed.** Jarvis acted 1.7–2.5 s after the words ended: Chrome's final result, then the pause that ends a request.
+- **The miss.** Over the music, Chrome heard "Jarvis reminders plan express" for "Jarvis, remind Rahul about his plan expiry". The name was lost before Jarvis got it, so Jarvis showed memberships ending soon instead.
+- **What the measurements found, and their fixes:**
+  - A recogniser session kept open hears only its first request well. Probe on recordings: 2 of 7 in one session, 7 of 7 with a fresh session each. Fix: a fresh session after each thing heard.
+  - The browser's noise suppression dropped whole requests. Fix: off; echo cancellation and gain stay on.
+  - The spoken "Yes?" after a bare "Jarvis" covered the request. Fix: the chime only.
+  - Four of Chrome's mishearings, now read as meant: "chickens", "who was money" / "close money", "plan express", "at a new member name".
+- **Not verified:** a real person's voice in a real room. The voices are synthetic and the noise is mixed on the computer.
+
+New backend test, `jarvis2.test.js`: "what Chrome's speech service really heard (the hearing check): read as meant, names keep their capitals". It covers:
+- the mishearings above, planned as meant;
+- "Priya Sharma" and "Amit" keeping their capitals through the corrected readings;
+- the same words meant as said staying as said ("when does his plan expire", "send rahul the money he is owed", "name the new member file").
+
+### Earlier (2026-12-13, later): the morning briefing; Jarvis mode that keeps listening
 
 What changed, and its tests:
 - **The morning briefing** (`backend/test/jarvis2.test.js`):
