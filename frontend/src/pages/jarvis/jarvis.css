@@ -462,6 +462,9 @@
   font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
   color: var(--jv-ink); background: rgb(37 211 102 / .08); border: 1px solid rgb(37 211 102 / .22);
 }
+/* a long value (a WhatsApp message) reads on its own line */
+.jv-confirm-kv > .is-long { flex-direction: column; align-items: stretch; gap: 4px; }
+.jv-confirm-kv > .is-long dd { text-align: left; white-space: pre-wrap; line-height: 1.5; }
 .jv-btn--wa { color: #7fe0a3; border-color: rgb(37 211 102 / .35); background: rgb(37 211 102 / .08); }
 .jv-btn--wa:hover { background: rgb(37 211 102 / .14); }
 

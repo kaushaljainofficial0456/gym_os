@@ -76,7 +76,7 @@ export default function ConfirmSheet({ pending, onDecide, onClose, busy }) {
                 {it.later && <p className="jv-confirm-note">Worked out after the step above, then run with it.</p>}
                 {it.lines?.length > 0 && (
                   <dl className="jv-confirm-kv">
-                    {it.lines.filter(Boolean).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+                    {it.lines.filter(Boolean).map(([k, v]) => <div key={k} className={String(v).length > 60 ? 'is-long' : undefined}><dt>{k}</dt><dd>{v}</dd></div>)}
                   </dl>
                 )}
                 {it.recipients?.length > 0 && (
