@@ -4,7 +4,32 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
-### Latest (2026-12-13): WhatsApp to members, situations, "Done, sir"
+### Latest (2026-12-13, later): the morning briefing; Jarvis mode that keeps listening
+
+What changed, and its tests:
+- **The morning briefing** (`backend/test/jarvis2.test.js`):
+  - "its commands never take a request meant for something else": none of the 5 evaluation sets' sentences is caught by the briefing commands. "subah ki report do", "give me the full daily update please" and "morning briefing" still go where they did. An earlier draft caught two of them; that was fixed.
+  - "the card, the setting by voice, and an honest 'not on WhatsApp yet'": the card's rows from the seeded gym; set, change, ask and stop by voice; a 9 pm time is refused ("a morning one"); a trainer gets 403; gym B sees only its own; a bad time gets 422.
+  - "on WhatsApp: approved through AI Communication, once a day…": approval asked by voice, and test mode says it was simulated. The scheduler sends nothing at 07:59, one at 08:05, none again at 08:10, and none the next day at 11:30, past the 3-hour window. The job is the owner's (`client_id` NULL) with the filled text. "Send me today's" works 3 times a day, then 409. The read-only caller refuses a POST. A deactivated owner is skipped, and gym B has no briefing jobs.
+- **Jarvis mode** (`frontend/e2e/jarvis.spec.js`, headless Chromium with a scripted microphone):
+  - "never goes deaf: a refused start, a voice that never ends, a request said mid-answer". The browser refuses to start the recogniser twice: it starts on the third try by itself. The voice never reports its end, yet "Jarvis, show pending payments" still gets through, and Jarvis returns to listening. Talk without "Jarvis" shows as "Heard “…”" and is not sent. "Jarvis, who are my trainers", said while the first answer was held back 2.5 s, shows "Next: …" and is answered after it.
+  - "says why when the microphone is blocked, right under its switch".
+- **Not tested:** Jarvis mode with a real microphone and Chrome's real speech service. The Claude app's built-in browser, where I test, has no microphone.
+
+Runs on this round's code:
+
+| Suite | Result |
+|---|---|
+| `node --test test/jarvis.test.js test/jarvis2.test.js` | 109/109 |
+| backend `npm test` | 2264 pass, 14 skipped, 2 failed (`demoSystem.test.js`, `fetch failed: ECONNRESET` while the frontend was building alongside); that file alone: 33/33 |
+| `node scripts/jarvis-eval.js` (core) | 96/96 |
+| e2e `--project=desktop e2e/jarvis.spec.js` | 14/14 (12 before + 2 new) |
+| frontend `vitest run` | 313/313 |
+| frontend `npm run build` | passes |
+
+The backend suite ran before the last Jarvis-mode changes, which are frontend only.
+
+### Earlier (2026-12-13): WhatsApp to members, situations, "Done, sir"
 
 What changed:
 - **WhatsApp to members, in their language** (`messages.whatsapp`, through AI Communication). Tests in `jarvis2.test.js`:

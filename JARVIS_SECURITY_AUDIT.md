@@ -31,6 +31,17 @@ Checked by reading the code and by tests that assert the database state (`backen
 
 ## Findings
 
+### 23. The morning briefing — OK (added 2026-12-13)
+- **Read-only, as the owner.** The scheduled briefing is built while the owner is away. It signs a 2-minute token for that owner (`signShortToken`), kept in memory and never stored, and calls Jarvis's registered reads through `makeTokenCaller(..., { readOnly: true })`. Any method but GET throws `jarvis_read_only` before reaching a route. `requireAuth`, the role, gym scope and permissions run on every call as for a click. An owner who is deactivated, no longer an owner or without portal access gets no briefing (`not_ready`). Tested: the read-only caller refuses a POST, and a deactivated owner is skipped.
+- **The owner's own number only.** `sendOwnerWhatsApp` sends to the phone on the owner's own user record, never one from the conversation, and refuses the gym's own line. Member consent is skipped only for this send (`ctx.toOwner`), because the owner switched it on themselves; every other job keeps its consent check. The job has `client_id` NULL, so no member's opt-out or history is touched.
+- **WhatsApp's rules.** It sends only an approved template (`owner_briefing`, Utility, no buttons) through the same engine, mode, sender and capacity as campaigns. Test mode says "simulated". There is no number rotation.
+- **Once a day, and a cap.** The dedupe key `briefing:<owner>:<day>` (a UNIQUE column) makes a second send that day return the first job. "Send me today's briefing now" has its own key, at most 3 a day (409 after). The briefing routes are rate-limited (20 a minute per owner) and GYM_OWNER only; a trainer gets 403 and refusals are 403/404/409/422/429, never 401.
+- **Isolation.** Settings are per owner and gym (`jarvis_memory`, row security). Tested: gym B gets no briefing jobs and cannot read gym A's card.
+- **Honest numbers.** If any read fails, the WhatsApp is not sent (`briefingValues` returns null), and the card leaves that line out and says which it couldn't read, never a zero.
+
+### 24. Jarvis mode, heard but not addressed — OK (added 2026-12-13)
+Words heard in Jarvis mode without "Jarvis" now show on the owner's own screen for 5 seconds ("Heard “…”"), so the owner can see the microphone works. They are still never sent to the Gym OS server, stored or logged. A request said while Jarvis is working is kept in the page's memory and sent after the current answer, through the same chat route.
+
 ### 20. WhatsApp to members — OK (added 2026-12-12)
 "remind rahul about his plan expiry on whatsapp" plans `messages.whatsapp`. The checks:
 - **One path for every send.** Jarvis calls `POST /api/followups/whatsapp/compose` and `/whatsapp/send` with the owner's token, through `inject.js`, like any click. Both routes sit on AI Communication's owner router (`GYM_OWNER`/`SUPER_ADMIN`, `orgScope`); a trainer gets 403, and gym B naming gym A's member gets 404, never 401. The send is rate-limited per gym (60 a minute) on top of Jarvis's own caps (50 recipients, the daily message cap) and Confirm.
@@ -164,7 +175,7 @@ The documented weakness was real, and it was wider than described.
 - **Jarvis mode** is the only always-listening path.
   - **Opt-in.** It is off by default and turned on with one visible switch. The switch, the Jarvis page and Voice settings all say what it does.
   - **When it stops.** It pauses while the tab is hidden. It is off again after a reload until the owner taps Resume. It turns off on sign-out or on leaving the owner workspace, and on "Jarvis, go to sleep".
-  - **Wake word.** The wake word is matched in the browser. Text without "Jarvis" is dropped on the device and never reaches the Gym OS server or its logs.
+  - **Wake word.** The wake word is matched in the browser. Text without "Jarvis" is dropped on the device and never reaches the Gym OS server or its logs. It shows on the owner's own screen for 5 seconds, as proof the microphone hears (finding 24).
   - **Disclosed limit.** The browser's speech service (Google for Chrome, Microsoft for Edge) hears the room for as long as the mode is on. An on-device recogniser would remove that, and is on the roadmap.
   - **Echo.** While Jarvis works, only "Jarvis, stop" is acted on. While it speaks, a new "Jarvis, …" request cuts in only if fewer than 60% of its words are in what Jarvis is saying, so its own voice coming back through the speakers can't run a request. This is tested.
   - **Voice is not a way around a tap.** A spoken "yes" confirms only L2 changes; L3 changes still need the Confirm button, enforced on the server. The 12-second follow-up window after a question uses the same chat route, permissions and confirmations as typing.

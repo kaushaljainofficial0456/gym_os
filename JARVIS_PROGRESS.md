@@ -2,6 +2,31 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
 
+## The morning briefing; Jarvis mode that keeps listening (2026-12-13)
+
+The owner asked for the morning WhatsApp briefing ("Yes, build it"), then, mid-way: "its not listening anytime i sayt jarvis do this do that when i turn jarvis mode on fix that properly".
+
+**The morning briefing (built).** Every morning at the time the owner picks, Jarvis sends what needs them: memberships ending this week, who owes and how much, enquiries to call back, members not seen in a week, yesterday's money and check-ins.
+- **Where.** The owner's own WhatsApp, from the gym's line, through AI Communication (a job like any other: charged, refunded on failure, once a day). The same briefing is a card at the top of the Jarvis page, each line opening its list.
+- **Setting it.** Said or typed: "send me a morning briefing on WhatsApp at 8", "roz subah 8 baje briefing bhejo", "stop the morning briefing", "send me today's briefing", "ask WhatsApp to approve my briefing", "when do I get my briefing". Or a settings sheet: on/off, time (4 am to 12:30 pm, because the message says "Good morning"), WhatsApp or here, English or Hindi.
+- **Honest.** It reads the gym through Jarvis's own registered reads, as the owner, read-only (a 2-minute token kept in memory; any write is refused). It never sends a number it couldn't read. When it can't reach WhatsApp it says exactly why (no mobile number on the profile, the checklist, the message not yet approved by WhatsApp, no sender, the owner's number is the gym's line). Test mode says approval and sending were simulated.
+- **Stored** as one of the owner's Jarvis notes (`jarvis_memory`, source `briefing`): no schema change. It shows in "What Jarvis has learned"; forgetting it turns the briefing off.
+- **Sent by** the AI Communication cron tick (every 5 minutes), from the chosen time until 3 hours after it, only while Jarvis is on.
+
+**Jarvis mode, listening (fixed where it could be found; not yet tried with a real microphone by me).**
+- **The Claude app's built-in browser has no microphone.** Jarvis mode can never hear there. Turning it on there used to announce "online" and then stop with a message only visible at the top of the Jarvis page. Now it says at once, under the switch and on the Jarvis page: "This window can't use the microphone. Open the app in Chrome or Edge to talk to Jarvis." A site with the microphone blocked gets the same, with how to allow it.
+- **It never stays on and deaf.** Before, a browser that refused to start the recogniser left Jarvis mode "listening" with nothing listening. Now it retries, without the extras (the cleaner microphone, the word hints). A check every 3 seconds restarts a recogniser that is gone. It drops the cleaner microphone if the browser never starts audio on it, or if twice it heard speech and returned no words.
+- **A voice that never ends no longer blocks it.** Chrome's voices sometimes never say they finished, which left Jarvis "speaking" for good. Every wait on Jarvis's voice now has a limit: the browser voice by the text's length, the server voice 12 seconds to start and 90 at most. A "speaking" state with no voice playing returns to listening after 4 seconds.
+- **A request said while Jarvis is working is next, not dropped.** Before, "Jarvis, …" said while an answer was on its way was ignored. Now it shows "Next: …", and Jarvis takes it as soon as the answer is in.
+- **You can see it hears.** In Jarvis mode, what it hears without "Jarvis" shows for 5 seconds: "Heard “…” — start with “Jarvis”". It is never sent. If the owner sees their words there, the microphone works and the only problem is the name.
+
+**Score: 66 → 68 of 100** (same rubric; my judgement). Cuts manual work 15 → 16 and lowers stress 13 → 14, because the owner is told first each morning. Nothing for Jarvis mode until it is tried with a real microphone.
+
+### Remaining (exact)
+1. **Try Jarvis mode in Chrome or Edge, not the Claude app's built-in browser** (it has no microphone). Open http://localhost:5173, allow the microphone, turn on Jarvis mode, and say "Jarvis, show pending payments". Watch the "Heard “…”" line: if it shows your words and not "Jarvis", the name is being misheard; if it shows nothing, the microphone isn't reaching the page.
+2. **For the briefing to reach the owner's WhatsApp** (JARVIS_SETUP.md §1.5): the owner's mobile number on their profile; AI Communication live with the gym's sender and the checklist; WhatsApp's approval of the "Owner morning briefing" message; the cron tick every 5 minutes. Until then it is on the Jarvis page.
+3. Everything below still stands: merge, the operator's prod `db:init`, Meta templates, a production model.
+
 ## WhatsApp to members, situations, "Done, sir" (2026-12-13)
 
 The owner: "integrate whats app automation like say to jarvis and it will text to respective client in its own language like i say remind rahul about their plan expiry on whats app then jarvis will write a message in its language send it to rahul and say done sir".
@@ -29,29 +54,6 @@ The 24 points to 90 are not in code alone:
 - understanding real owners' sentences (only their words can train and test it);
 - going live: merge, the prod `db:init`, Meta-approved WhatsApp templates, a production model;
 - telling the owner first (a morning WhatsApp briefing).
-
-### Next: the morning WhatsApp briefing (designed, not built; no code written yet)
-Every morning at the time the owner picks, Jarvis sends one WhatsApp: memberships ending this week, who owes and how much, enquiries to call back, members who haven't come in a week, and yesterday's money and check-ins. The same briefing shows as a card on the Jarvis page. No schema change is needed.
-1. **Setting.** A `jarvis_memory` note with source `briefing` and meaning `{"time","via":"whatsapp"|"app","language"}`, per owner. Voice commands sit next to `memoryCommand` in `routes/jarvis.js`, handled by rules only.
-2. **Facts.** A new `services/jarvis/briefing.js` runs the registered, permission-checked reads: `members.expiring{within:7}`, `payments.pending`, `leads.due`, `insights.inactive_members{days:7}`, and `finance.revenue` and `attendance.today` for yesterday. The scheduler uses a 2-minute token for the owner, kept in memory, through a GET-only caller (`makeTokenCaller` in `inject.js`).
-3. **WhatsApp.** In `followups/engine.js`:
-   - `ownerWhatsApp()` gives the honest reason it can't send;
-   - `sendOwnerWhatsApp()` writes a `followup_jobs` row with `client_id` NULL and dedupe `briefing:<user>:<day>`;
-   - `placeJob` skips member consent only when `ctx.toOwner` is set, and takes `c.formatted` and `c.text`.
-
-   The template has purpose `owner_briefing` and its own placeholders, with English and Hindi starters. Move the template submit into a shared function (no quick replies).
-4. **Scheduler.** The followups cron handler calls `runBriefings(req.app, db)` after `runAll`. It sends from the chosen time until 3 hours after it, only when Jarvis is on.
-5. **Routes and UI.**
-   - Routes: `GET /jarvis/briefing`, `PUT /jarvis/briefing/settings`, `POST /jarvis/briefing/template` and `POST /jarvis/briefing/send`.
-   - A lazy `Briefing.jsx` card and settings sheet. The time is a select, not a time input.
-6. **Tests:**
-   - sends once a day, not before the chosen time;
-   - the read-only caller refuses a POST;
-   - a trainer gets 403;
-   - another gym gets nothing;
-   - test mode says it was simulated;
-   - the reason shows when it can't send.
-
 
 ### Remaining (exact)
 1. **To send from the gym's own WhatsApp line** (operator/owner steps, JARVIS_SETUP.md §1.4):

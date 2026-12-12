@@ -45,6 +45,15 @@ Everything else is optional.
    - **An approved WhatsApp template per purpose and language** (plan ending, payment due, missed visits, welcome), with its provider template name, in AI Communication → Templates. Meta approves templates; this cannot be skipped.
    - The gym confirms AI Communication's compliance checklist, and each member's WhatsApp consent is recorded (members can stop it any time).
    - WhatsApp capacity in the gym's wallet.
+5. **The morning briefing on WhatsApp (optional; it is on the Jarvis page without it).** The owner turns it on by voice ("send me a morning briefing on WhatsApp at 8") or from the Jarvis page. To reach their WhatsApp:
+   - **The cron tick.** An external scheduler calls `POST /api/followups/cron/tick` every 5 minutes with `Authorization: Bearer $CRON_SECRET` (the same tick as AI Communication's campaigns). Each tick sends the briefings that are due first (up to 10 seconds), then runs the campaigns. A briefing goes from its time until 3 hours after it, once a day.
+   - **The owner's mobile number** on their own profile. It must not be the gym's WhatsApp line.
+   - **AI Communication live** with the gym's sender and the compliance checklist accepted (as in step 4).
+   - **WhatsApp's approval of the "Owner morning briefing" message** (purpose `owner_briefing`, category Utility, English and Hindi). The owner says "ask WhatsApp to approve my briefing", or taps the button in the briefing settings. Meta's review takes from minutes to a day.
+   - WhatsApp capacity: one unit a day per owner.
+
+   Until all of these hold, Jarvis says which one is missing, and the briefing stays on the Jarvis page. For tests only: `FOLLOWUP_TEST_WA_FAIL_RATE` (0–1, default 0.05) sets how often test mode's simulated WhatsApp fails.
+6. **Jarvis mode needs Chrome, Edge or Safari with a microphone.** An app's built-in browser (for example the Claude app's browser pane) has none: Jarvis mode says so and stops.
 
 ## 2. Switches (environment variables on the backend)
 
