@@ -47,6 +47,7 @@ import brandingRoutes from './routes/branding.js';
 import tournamentRoutes, { tournamentPublicRoutes } from './routes/tournaments.js';
 import receiptRoutes from './routes/receipts.js';
 import managerRoutes from './routes/manager.js';
+import documentsRoutes, { documentUploadBodyParser } from './routes/documents.js';
 import planRoutes, { planGate } from './routes/plan.js';
 import attendanceRoutes from './routes/attendance.js';
 import followupRoutes, { followupPublicRoutes } from './routes/followups.js';
@@ -209,6 +210,11 @@ export async function buildApp() {
   // A member photo set at the front desk (Manager Portal): a <=1 MB image as
   // a base64 data URL, which is ~1.37 MB of JSON -- over the 1 MB default.
   app.use('/api/manager/members/:id/photo', express.json({ limit: '2mb' }));
+  // Gym documents: a PDF of up to 3 MB arrives as base64 JSON (~4 MB). Only
+  // the three requests that can carry a file get the larger limit (see
+  // routes/documents.js#documentUploadBodyParser); everything else under
+  // /api/documents keeps the 1 MB default below.
+  app.use('/api/documents', documentUploadBodyParser);
   // Razorpay webhook signature verification needs the EXACT raw request
   // bytes (re-serializing parsed JSON can silently change byte layout
   // and break a genuinely authentic signature) -- this one path gets its
@@ -302,6 +308,7 @@ app.use('/api/communities', communitiesRoutes(db)); // friend communities: priva
 app.use('/api/app-shares', appShareRoutes(db)); // in-app sharing: a workout or meal sent to a person -- see routes/appShares.js
 app.use('/api/receipts', receiptRoutes(db)); // the PDF receipt for a payment: the member who paid, or that gym's owner
 app.use('/api/manager', managerRoutes(db)); // Manager Portal: the gym's front office -- members, memberships, desk payments, receipts, reports, staff (see routes/manager.js)
+app.use('/api/documents', documentsRoutes(db)); // Gym documents: waivers, contracts and policies members accept; staff manage them (see routes/documents.js)
 app.use('/api/tournaments-public', tournamentPublicRoutes(db)); // PUBLIC: what a tournament QR opens, with guest sign-up
 app.use('/api/tournaments', tournamentRoutes(db)); // gym wars: hosting, QR enrolment, co-hosts, live scoring, results
 app.use('/api/community-invite', communityInviteRoutes(db)); // PUBLIC: what an invite link leads to (no auth) -- joining requires auth, see POST /api/communities/join
@@ -345,6 +352,11 @@ app.use('/uploads', requireAuth, async (req, res) => {
   // the requesting user must be authorized for this image
   // paths: tmp/<client_id>/... (label scans) | photos/<client_id>/... (progress photos)
   const seg = rel.split('/');
+  // Gym documents (waivers/contracts, documents/<orgId>/...) are never
+  // served here: this route authorizes by CLIENT ownership, which says
+  // nothing about who may read a gym's documents. They are served only by
+  // routes/documents.js, after its own gym and permission checks.
+  if (seg[0] === 'documents') return res.status(404).json({ error: 'Not found' });
   const owner = seg[0] === 'tmp' || seg[0] === 'photos' ? seg[1] : seg[0];
   const client = await db.q1('SELECT id, org_id, user_id, trainer_id FROM clients WHERE id = ?', [owner]);
   if (!client) return res.status(404).json({ error: 'Not found' });

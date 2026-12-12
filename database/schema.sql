@@ -3715,3 +3715,154 @@ CREATE TABLE IF NOT EXISTS gym_leads (
   updated_at          TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_gym_leads_org ON gym_leads(org_id, status, next_follow_up);
+
+-- ============================================================
+-- GYM DOCUMENTS: waivers, contracts and policies a gym asks its members to
+-- accept (docs/GYM_OPERATIONS.md §5.3). Completely separate from the
+-- platform's own terms (users.terms_*), which are SK OS's, not the gym's.
+--
+-- Integrity rules (enforced in services/documents/* AND, for the two that
+-- matter most, by triggers in backend/scripts/lib/gymOperationsSchema.js):
+--   * a published version's content never changes -- a change is a new
+--     version, so every signature points at exactly the text it accepted;
+--   * a signature's evidence never changes -- a signature row can only move
+--     VALID -> SUPERSEDED (signed again / new version) or VALID -> REVOKED.
+-- These records are an electronic acceptance record, not a certified
+-- digital signature; the product never claims legal validity.
+-- ============================================================
+
+-- One document a gym maintains (its text lives in versions).
+--   requirement   ALL_MEMBERS  every member of the gym must accept it
+--                 ASSIGNED     only members it is assigned to
+--   required_for_booking / required_for_checkin  gates read by class booking
+--                 and QR check-in (later features); 0 = informational only
+--   renewal_months  a signature lapses this many months after signing
+--                 (NULL = never lapses)
+--   branch_id     NULL = the whole gym; otherwise one branch's document
+--   current_version_id  the published version members sign (no FK: it
+--                 points into gym_document_versions, which points back here)
+CREATE TABLE IF NOT EXISTS gym_documents (
+  id                   TEXT PRIMARY KEY,
+  org_id               TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  kind                 TEXT NOT NULL CHECK (kind IN ('WAIVER','CONTRACT','POLICY')),
+  title                TEXT NOT NULL,
+  description          TEXT,
+  status               TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','ARCHIVED')),
+  requirement          TEXT NOT NULL DEFAULT 'ASSIGNED' CHECK (requirement IN ('ALL_MEMBERS','ASSIGNED')),
+  required_for_booking INTEGER NOT NULL DEFAULT 0,
+  required_for_checkin INTEGER NOT NULL DEFAULT 0,
+  renewal_months       INTEGER CHECK (renewal_months IS NULL OR (renewal_months >= 1 AND renewal_months <= 120)),
+  branch_id            TEXT REFERENCES branches(id) ON DELETE SET NULL,
+  current_version_id   TEXT,
+  created_by           TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at           TEXT NOT NULL,
+  updated_at           TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_gym_documents_org ON gym_documents(org_id, status);
+
+-- Every version of a document. DRAFT is editable and deletable; PUBLISHED is
+-- the one members sign (at most one per document); SUPERSEDED is a previous
+-- published version, kept forever so old signatures stay readable.
+--   format TEXT  body_text holds plain text (rendered as text, never HTML)
+--   format PDF   file_key points at private storage (documents/<org>/...)
+--   content_sha256  hash of the text or of the PDF bytes, fixed at publish
+--   requires_resign  1 = publishing this version asks everyone who signed
+--                 an earlier one to sign again; 0 = a minor correction
+CREATE TABLE IF NOT EXISTS gym_document_versions (
+  id              TEXT PRIMARY KEY,
+  org_id          TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  document_id     TEXT NOT NULL REFERENCES gym_documents(id) ON DELETE CASCADE,
+  version_number  INTEGER NOT NULL,
+  format          TEXT NOT NULL CHECK (format IN ('TEXT','PDF')),
+  body_text       TEXT,
+  file_key        TEXT,
+  file_name       TEXT,
+  file_size       INTEGER,
+  content_sha256  TEXT,
+  status          TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','PUBLISHED','SUPERSEDED')),
+  requires_resign INTEGER NOT NULL DEFAULT 1,
+  change_note     TEXT,
+  created_by      TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  published_by    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  published_at    TEXT,
+  UNIQUE (document_id, version_number)
+);
+CREATE INDEX IF NOT EXISTS idx_gym_doc_versions_doc ON gym_document_versions(document_id, status);
+-- One open draft and one published version per document, at most.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_gym_doc_versions_one_draft ON gym_document_versions(document_id) WHERE status = 'DRAFT';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_gym_doc_versions_one_published ON gym_document_versions(document_id) WHERE status = 'PUBLISHED';
+
+-- Which members an ASSIGNED document applies to. Removing an assignment
+-- marks it REMOVED (history kept) rather than deleting the row.
+CREATE TABLE IF NOT EXISTS gym_document_assignments (
+  id           TEXT PRIMARY KEY,
+  org_id       TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  document_id  TEXT NOT NULL REFERENCES gym_documents(id) ON DELETE CASCADE,
+  client_id    TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  status       TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','REMOVED')),
+  due_on       TEXT,
+  note         TEXT,
+  assigned_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  assigned_at  TEXT NOT NULL,
+  removed_by   TEXT REFERENCES users(id) ON DELETE SET NULL,
+  removed_at   TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_gym_doc_assign_active ON gym_document_assignments(document_id, client_id) WHERE status = 'ACTIVE';
+CREATE INDEX IF NOT EXISTS idx_gym_doc_assign_client ON gym_document_assignments(client_id, status);
+
+-- One row per acceptance: the evidence of who accepted exactly which
+-- version, when, from where, with which words. Append-only; see the
+-- integrity rules above. Deleted only with the member or the gym itself.
+--   consent_text    the exact sentence the member ticked, as the server
+--                   showed it
+--   content_sha256  the signed version's hash, copied at signing
+--   signature_image optional drawn signature (PNG data URL, size-capped),
+--                   kept in the database so records work without S3
+--   expires_at      signed_at + renewal_months, fixed at signing (NULL = never)
+--   evidence_sha256 SHA-256 over the canonical evidence fields
+--   revoked_by / superseded_by_id are plain ids, not foreign keys, so that
+--                   deleting a staff account never rewrites a signature row
+CREATE TABLE IF NOT EXISTS gym_document_signatures (
+  id               TEXT PRIMARY KEY,
+  org_id           TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  document_id      TEXT NOT NULL REFERENCES gym_documents(id) ON DELETE CASCADE,
+  version_id       TEXT NOT NULL REFERENCES gym_document_versions(id),
+  version_number   INTEGER NOT NULL,
+  client_id        TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  user_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  signer_name      TEXT NOT NULL,
+  signer_email     TEXT,
+  consent_text     TEXT NOT NULL,
+  content_sha256   TEXT NOT NULL,
+  signature_image  TEXT,
+  signed_at        TEXT NOT NULL,
+  ip               TEXT,
+  user_agent       TEXT,
+  expires_at       TEXT,
+  evidence_sha256  TEXT NOT NULL,
+  status           TEXT NOT NULL DEFAULT 'VALID' CHECK (status IN ('VALID','SUPERSEDED','REVOKED')),
+  superseded_at    TEXT,
+  superseded_by_id TEXT,
+  revoked_at       TEXT,
+  revoked_by       TEXT,
+  revoke_reason    TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_gym_doc_sig_valid ON gym_document_signatures(document_id, client_id) WHERE status = 'VALID';
+CREATE INDEX IF NOT EXISTS idx_gym_doc_sig_client ON gym_document_signatures(client_id, signed_at);
+CREATE INDEX IF NOT EXISTS idx_gym_doc_sig_doc ON gym_document_signatures(document_id, status);
+
+-- Staff asked members to accept a document again (e.g. annually). A
+-- signature older than the latest request that covers the member reads as
+-- "re-sign requested". client_id NULL = everyone the document applies to.
+CREATE TABLE IF NOT EXISTS gym_document_renewals (
+  id            TEXT PRIMARY KEY,
+  org_id        TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  document_id   TEXT NOT NULL REFERENCES gym_documents(id) ON DELETE CASCADE,
+  client_id     TEXT REFERENCES clients(id) ON DELETE CASCADE,
+  note          TEXT,
+  requested_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  requested_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_gym_doc_renewals_doc ON gym_document_renewals(document_id, requested_at);

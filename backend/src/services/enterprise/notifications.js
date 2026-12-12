@@ -29,3 +29,26 @@ export async function notifyOwners(db, orgId, { type, title, body = null, data =
     await notify(db, { orgId, userId: owner.id, type, title, body, data });
   }
 }
+
+/** The same in-app notification to many users of one org, written in
+ *  batches (one INSERT per 200 users) instead of one round trip each --
+ *  e.g. "a document needs your signature" to every member of a gym.
+ *  Best-effort like notify(): never throws. Returns how many were written. */
+export async function notifyMany(db, { orgId, userIds, type, title, body = null, data = null }) {
+  const ids = [...new Set((userIds || []).filter(Boolean))];
+  if (!ids.length) return 0;
+  const ts = now();
+  const json = data ? JSON.stringify(data) : null;
+  let written = 0;
+  for (let i = 0; i < ids.length; i += 200) {
+    const chunk = ids.slice(i, i + 200);
+    try {
+      await db.run(
+        `INSERT INTO notifications (id, org_id, user_id, type, title, body, data_json, channel, created_at)
+         VALUES ${chunk.map(() => `(?, ?, ?, ?, ?, ?, ?, 'in_app', ?)`).join(', ')}`,
+        chunk.flatMap((userId) => [id('ntf'), orgId, userId, type, title, body, json, ts]));
+      written += chunk.length;
+    } catch { /* best-effort, same as notify() */ }
+  }
+  return written;
+}

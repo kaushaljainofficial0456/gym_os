@@ -224,3 +224,71 @@ export async function getObjectStream(storageKey) {
     throw e;
   }
 }
+
+// ============================================================
+// PRIVATE PDF DOCUMENTS (gym waivers and contracts -- see
+// docs/GYM_OPERATIONS.md §5.3). Same drivers and the same production rule
+// as images above (local refuses in production; production uses S3), with
+// a stricter size cap: the upload travels as base64 JSON through a
+// serverless function whose request body limit is 4.5 MB, so 3 MB of PDF
+// is the most that reliably fits.
+//
+// Keys are documents/<orgId>/<fileId>.pdf. They are NEVER served by the
+// /uploads route (index.js refuses the documents/ prefix explicitly); the
+// only way to read one is through routes/documents.js, which checks the
+// caller's gym and permission first.
+// ============================================================
+export const PDF_MAX_BYTES = 3 * 1024 * 1024; // 3 MB (D10)
+
+/** Decode a data:application/pdf;base64,... URL. Returns { buf } or a
+ *  { error } sentence; never throws. Checks the bytes really are a PDF. */
+export function parsePdfDataUrl(dataUrl) {
+  if (typeof dataUrl !== 'string') return { error: 'Choose a PDF file to upload.' };
+  const m = dataUrl.match(/^data:application\/pdf;base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!m) return { error: 'Only PDF files can be uploaded.' };
+  const buf = Buffer.from(m[1].replace(/\s+/g, ''), 'base64');
+  if (!buf.length) return { error: 'The PDF file is empty.' };
+  if (buf.length > PDF_MAX_BYTES) return { error: 'The PDF is larger than 3 MB. Compress it and try again.' };
+  if (buf.subarray(0, 5).toString('latin1') !== '%PDF-') return { error: 'That file is not a valid PDF.' };
+  return { buf };
+}
+
+/**
+ * Persist a PDF's bytes privately. Returns { storageKey, storage, size }.
+ * Throws a descriptive Error when storage is not usable here (callers turn
+ * it into a clear 503/400 for the user).
+ */
+export async function savePdf({ buf, orgId, fileId }) {
+  if (!Buffer.isBuffer(buf) || !buf.length) throw new Error('No PDF bytes to save');
+  if (!/^[A-Za-z0-9_-]+$/.test(String(orgId)) || !/^[A-Za-z0-9_-]+$/.test(String(fileId))) throw new Error('Invalid document key');
+  const key = `documents/${orgId}/${fileId}.pdf`;
+  if (STORAGE_DRIVER === 's3') {
+    const { client, bucket } = getS3();
+    await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: buf, ContentType: 'application/pdf' }));
+    return { storageKey: key, storage: 's3', size: buf.length };
+  }
+  if (config.nodeEnv === 'production') {
+    throw new Error('PDF uploads are unavailable: STORAGE_DRIVER=local cannot persist files in production. Configure STORAGE_DRIVER=s3 with a real object-storage bucket.');
+  }
+  const abs = path.join(UPLOAD_ROOT, key);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, buf);
+  return { storageKey: key, storage: 'local', size: buf.length };
+}
+
+/** Read a stored object's bytes (any driver). Returns a Buffer, or null when
+ *  it does not exist. Callers must have checked authorization first. */
+export async function readObjectBuffer(storageKey) {
+  if (!storageKey) return null;
+  if (STORAGE_DRIVER === 's3') {
+    const obj = await getObjectStream(storageKey);
+    if (!obj) return null;
+    if (typeof obj.body?.transformToByteArray === 'function') return Buffer.from(await obj.body.transformToByteArray());
+    const chunks = [];
+    for await (const c of obj.body) chunks.push(Buffer.from(c));
+    return Buffer.concat(chunks);
+  }
+  const abs = path.resolve(UPLOAD_ROOT, storageKey);
+  if (!abs.startsWith(UPLOAD_ROOT + path.sep) || !fs.existsSync(abs)) return null;
+  return fs.readFileSync(abs);
+}

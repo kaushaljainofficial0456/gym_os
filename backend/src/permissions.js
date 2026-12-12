@@ -14,6 +14,7 @@
 // A permission string is 'resource.action' (e.g. 'billing.refund'),
 // matching the shape the hardening spec itself asks for.
 // ============================================================
+import { resolvePortalAccess } from './services/manager/permissions.js';
 
 // SUPER_ADMIN's '*' is the one deliberate wildcard -- everything else
 // is an explicit allow-list. A role/permission pair not listed here is
@@ -92,3 +93,39 @@ export const requirePermission = (permission) => (req, res, next) => {
   }
   next();
 };
+
+// ============================================================
+// MANAGER PORTAL ACCESS for routers outside routes/manager.js.
+//
+// Same rule, same answers as the Manager Portal's own gate (routes/
+// manager.js): the gym's owner always; a MANAGER only with an active
+// manager membership at this gym, and then only the permissions the owner
+// granted -- re-read from the database on every request
+// (services/manager/permissions.js#resolvePortalAccess), never from the
+// token. Trainers, members and platform admins get 403. Used by the gym
+// operations routers (documents, and later classes/check-ins/branches) so
+// they do not each copy the gate.
+//
+//   r.use(requireAuth, requirePortalAccess(db));
+//   r.get('/', requirePortalPermission('documents.view', 'documents.manage'), handler);
+// ============================================================
+
+/** Call AFTER requireAuth. Sets req.orgId (from the token) and req.portal. */
+export const requirePortalAccess = (db) => async (req, res, next) => {
+  try {
+    const access = await resolvePortalAccess(db, { userId: req.user?.sub, role: req.user?.role, orgId: req.user?.org });
+    if (!access) {
+      return res.status(403).json({ error: "You don't have access to the Manager Portal for this gym.", code: 'portal_forbidden' });
+    }
+    req.orgId = req.user.org;
+    req.portal = access;
+    next();
+  } catch (e) { next(e); }
+};
+
+/** Call AFTER requirePortalAccess. Passes when the person holds ANY of the
+ *  listed permission keys (owners hold all of them). */
+export const requirePortalPermission = (...keys) => (req, res, next) => (
+  keys.some((k) => req.portal?.permissions?.includes(k))
+    ? next()
+    : res.status(403).json({ error: "Your account isn't allowed to do this. Ask the gym owner.", required: keys[0] }));

@@ -1,0 +1,560 @@
+# GymOS (SK OS): Gym Operations & Access
+## Phase 0 audit and Phase 1 plan (Person 3: booking, waivers, QR self-service, multi-location)
+
+Audited codebase: `gym_os-main (4).zip` as uploaded on 2026-12-12. The audit itself modified no file;
+baseline tests ran on a scratch copy so the original stayed untouched.
+
+> **Status:** plan **approved** on 2026-12-12 with decisions D1–D10 confirmed (see §11).
+> Phase 2 order: (1) Waivers & contracts → (2) Class booking → (3) Multi-location → (4) QR self-service.
+> Each feature is completed, tested and approved before the next one starts.
+> §13 records what each feature actually shipped (files, migrations, APIs, tests, limitations).
+
+---
+
+## 0. Summary
+
+- **The codebase is mature, heavily commented and consistent.** Express 5 routers sit over a small dual-driver DB adapter (`q/q1/run/tx`, `?` placeholders on both SQLite and Postgres). Services live in `services/<domain>/`, request bodies are validated with zod, and PostgreSQL row-level security (RLS) is a second layer under the app's own `org_id` filters. The new work should copy these patterns, not invent new ones.
+- **Nothing exists yet for booking or waivers** (zero hits for booking, waitlist, waiver or appointment anywhere). Both are new.
+- **QR and access control are well developed.** There are three QR systems (trainer attendance, enrollment, tournaments) and a complete door-access engine: one ingest path, per-branch presence sessions, event log with DENIED, audit, alerts. Feature 3 should plug into that engine, not build a parallel one.
+- **Branches are half built.** There's a `branches` table, three owner endpoints, and `branch_id` on access devices, events and presence. Nothing ties members or plans to a branch: the code itself says *"there is no per-branch membership in this schema"*. Feature 4 fills that gap.
+- **Baseline before any change:**
+  - Backend: **2,155 pass / 1 fail / 14 skipped** of 2,170. The one failure comes from this environment's Node lacking SQLite `enableDefensive`; it isn't a product bug.
+  - Frontend: **293/293 pass**. The production build succeeds and the bundle budgets pass with very little room left (details in §1).
+- **Headline risks:**
+  - The production host (Vercel serverless) has **no scheduler**.
+  - **Vercel's 4.5 MB request-body limit** caps PDF uploads.
+  - **Initial CSS has only 0.2 kB of budget left.**
+  - **Live crowd for gyms without door hardware reads a table nothing in production writes.**
+  - **Two permission systems** coexist.
+  - Plans are created in **2 places** and memberships in **4 places**.
+- **§11 records the 10 confirmed decisions.** Phase 2 starts with waivers and contracts (§5.3).
+
+---
+
+## 1. How the audit was done
+
+- I read the entry point, DB adapter, auth, both permission modules, schema (164 tables, 3,717 lines), RLS (809 lines), the migration system and every route and service these features touch. That covers access, attendance, enrollment, manager portal, admin, branches, storage, notifications, audit and time utilities.
+- On the frontend I read routing, the three role workspaces, navigation registries, the design system, `UI.jsx`, `QrScanner`, the manager CheckIn page and the client Membership page.
+- I ran the existing suites on a scratch copy, as a baseline for Phase 4:
+
+| Suite | Command | Result |
+|---|---|---|
+| Backend unit + integration (SQLite) | `node --test` in `backend/` | **2,170 tests: 2,155 pass, 1 fail, 14 skipped** (99.9 s) |
+| Frontend unit | `vitest run` | **29 files, 293 tests, all pass** |
+| Production build | `vite build` | **OK** (one pre-existing >500 kB chunk warning) |
+| Bundle budgets | `scripts/check-bundle.mjs` | **All met**: initial JS **91.2 / 95.0 kB**, initial CSS **20.8 / 21.0 kB**, largest route chunk 47.9 / 50.0 kB |
+
+**The one failing backend test** is `managerPortal.test.js:96`, "sqlite: a database made before the portal is upgraded to allow MANAGER (defensive mode on)".
+- Its final assertion expects `node:sqlite` to support `enableDefensive()`, which this container's Node 22.23.5 lacks (`typeof enableDefensive === 'undefined'`).
+- The migration under test still works; the earlier assertions in that test pass.
+- It's environment-specific and pre-existing. I won't "fix" it unless you ask.
+
+**Tooling for later phases:** PostgreSQL 16 server binaries and Chrome are installed in this container. So the Postgres/RLS suites and Playwright can run here for real; the Manager Portal report says that wasn't possible when it was built.
+
+---
+
+## 2. Current architecture (as it actually is)
+
+### 2.1 Runtime and deployment
+- **Single Express app** exported from `backend/src/index.js`, deployed as **one Vercel serverless function** (`api/index.js`, `vercel.json` rewrites `/api/*`, `/uploads/*`, `/iclock/*`). The frontend is static (`frontend/dist`).
+- **No scheduler.** `services/access/tick.js` documents the pattern: housekeeping runs from a `CRON_SECRET`-protected endpoint if someone wires a pinger, or lazily from the owner's dashboard. Everything must work correctly **without** a tick.
+- The Vercel build runs `npm run db:check` (`backend/scripts/db-check.js`), which verifies required tables and columns. `index.js` runs the same `buildRequired()` check at boot.
+- CSP: `vercel.json` sets `Permissions-Policy: camera=(self)` (QR camera works) and `geolocation=()` (no geofencing possible).
+
+### 2.2 Backend layering and conventions
+| Concern | Where | Convention |
+|---|---|---|
+| Route mounting | `backend/src/index.js` L236–300 | `app.use('/api/x', xRoutes(db))`; each route file exports a factory returning a `Router` |
+| Routes | `backend/src/routes/*.js` (39 files) | Router-level gate: `r.use(requireAuth, requireRole(...), orgScope)` |
+| Services | `backend/src/services/<domain>/*.js` | Pure rules plus DB functions taking `db` as the first argument |
+| DB adapter | `backend/src/db.js` | `q`, `q1`, `run`, `tx(fn, {orgId})`. SQL always uses `?`, translated to `$n` for PG. `tx` sets `app.org_id` for RLS |
+| Validation | inline zod per route plus `validate(schema)` in `backend/src/validate.js` | 422 `{ error, issues[] }` |
+| IDs / time | `ids.js` (`id('prefix')`, `now()`), `utils/time.js` (`dayKey(d, tz)`, `shiftDayKey`, `getOrgTzCached`) | ISO UTC timestamps; day keys in the **gym's** timezone |
+| Rate limits | `rateLimit.js` (memory or Upstash) | Per-route `rateLimit({windowMs, max, keyFn})` |
+| Errors | central handler at the end of `index.js` | `{ error, message? }` |
+
+**Large files to avoid growing:**
+
+| File | Lines |
+|---|---|
+| `routes/me.js` | 2,535 |
+| `routes/manager.js` | 1,713 |
+| `routes/access.js` | 1,370 |
+| `routes/admin.js` | 1,023 |
+
+New features get **their own route and service files**.
+
+### 2.3 Database and migrations
+| Mechanism | File | Used for |
+|---|---|---|
+| Base schema | `database/schema.sql` | All tables, `CREATE TABLE IF NOT EXISTS`, portable SQL (TEXT ids, TEXT ISO timestamps, INTEGER booleans) |
+| Column migrations | `backend/scripts/init-db.js` `MIGRATIONS` array | `[table, column, ddl]`: SQLite uses a PRAGMA existence check, PG uses `ADD COLUMN IF NOT EXISTS` |
+| Feature schema modules | `backend/scripts/lib/managerPortalSchema.js`, `couponRedemptionsUpgrade.js` | Columns + indexes + special upgrades, imported by `init-db.js` **and by tests** |
+| RLS | `database/rls.sql` | PG only; `tenant_isolation` policy per table |
+| Verification | `backend/scripts/db-check.js` | Parses `schema.sql` + `MIGRATIONS` to verify a live DB |
+
+- **Partial unique indexes** (`... WHERE status = 'OPEN'`) are already used and work on both engines.
+- **Atomic conditional UPDATE** is the established concurrency pattern (`reserveCapacitySlot`, enrollment-token consume).
+
+### 2.4 Authentication and authorization
+- **Auth:** an httpOnly `sk_token` cookie (JWT, HS256). `requireAuth` (`backend/src/auth.js`) refuses deactivated users and suspended gyms, enforces demo sessions, and resolves the gym timezone into `req.tz`.
+- **Roles:** `users.role` ∈ `SUPER_ADMIN | GYM_OWNER | TRAINER | CLIENT | MANAGER`. Per-gym roles also live in `gym_memberships.role`.
+- **Two permission systems coexist:**
+  1. `backend/src/permissions.js` is a coarse role matrix (`requirePermission('branches.manage')`, `access.view`, ...). It's used by admin and access routes.
+  2. `backend/src/services/manager/permissions.js` is the Manager Portal's per-manager grants (`PERMISSION_CATALOGUE`, `resolvePortalAccess`). Owners get everything; managers get what the owner granted, re-read from the DB on every request.
+- **Org scope:** the org always comes from the token (`orgScope` sets `req.orgId = req.user.org`), never from the request.
+- **Platform terms** (`users.terms_accepted_at/terms_version`, `/auth/terms/*`) is one global version with no history. **Gym waivers must stay completely separate from this.**
+
+### 2.5 Tenant isolation
+- **Primary control:** every query carries `org_id = ?`, and ids are re-read with an org filter (e.g. `access.js` rule 1, `manager.js` `getMember`).
+- **RLS is a second layer only inside `db.tx(..., {orgId})`** (`docs/RLS-BOUNDARY.md`). The Manager Portal runs every read and write through `scoped()`/`write()` so RLS applies; the new routers should do the same.
+
+### 2.6 Shared services the new features must reuse
+| Need | Existing service | Notes |
+|---|---|---|
+| Staff audit trail | `services/manager/audit.js` → `gym_audit_logs` | Append-only, written inside the same tx; the owner sees it at `/manager/audit` |
+| Access audit | `services/access/audit.js` → `access_audit_logs` | Access-provider operations |
+| In-app notifications | `services/enterprise/notifications.js` (`notify`, `notifyOwners`) | Best-effort, never throws |
+| Email | `services/notifications/emailProvider.js` | Exists (mock outbox in tests) |
+| Analytics | `services/events.js` (`track`, `trackOnce`) | Never throws |
+| Membership state | `services/enterprise/membershipLifecycle.js` (`effectiveMembershipStatus`, transition graph) | Derives EXPIRED from dates in the gym's timezone |
+| Door eligibility | `services/access/membershipSync.js` (`membershipAllowsAccess`, `BLOCKING_LIFECYCLE`) | Grace days from `gym_settings.access_grace_days` |
+| Access event ingest | `services/access/ingest.js` (`ingestAccessEvent`) | *"The one door every access event comes through"*: dedup, presence, audit |
+| Presence / occupancy | `services/access/presence.js`, `liveCrowd.js` | Per-branch sessions; one occupancy answer for all surfaces |
+| File storage | `backend/src/storage.js` | **Images only** today; private; S3 driver for production; local refuses in production |
+| PDF generation | `pdfkit` (already a dependency; `services/manager/receiptPdf.js`) | Receipts, invoices |
+| Org type | `services/orgKind.js` (`isIndependentOrg`) | Independent clients have no physical gym, so these features must be hidden |
+| Feature flags | `services/platform/featureFlags.js` | Exists, used only by community |
+
+### 2.7 Frontend
+- **One React 18 + Vite app with three workspaces:**
+  - **Owner and trainer:** `/app/trainer/*` (`pages/trainer/*`, `TrainerLayout.jsx`). Navigation comes from one registry, `components/trainer/workspaceNav.js` (`OWNER_HUBS`: Members, Front desk, Payments, Messages, Coaching, Trainers, Insights, Settings).
+  - **Manager Portal:** `/manager/*` (`pages/manager/*`, `ManagerLayout.jsx` nav list, `ManagerRoutes.jsx`, `portal.jsx` with `usePortal().can()`).
+  - **Member app:** `/app/client/*` (`pages/client/*`, `ClientLayout.jsx`). Five bottom tabs, plus a profile menu holding Membership, Settings, ...
+- **Design system:** `frontend/DESIGN_SYSTEM.md`, CSS-variable tokens (`theme.css`), and the `components/UI.jsx` primitives (`Card`, `PageHeader`, `Modal`, `Sheet`, `Empty`, `ErrorState`, `Spinner`, `Skeleton`, `Toast`, `Button`, `Seg`, `StatusChip`, `useConfirm`). Data is fetched with `useFetch()` and `api()` from `api.js` (cookie auth).
+- **QR building blocks:**
+  - `components/QrScanner.jsx`: camera via `BarcodeDetector` plus manual entry, with copy passed as props, so it's reusable.
+  - `qrcode.react`: already used in 5 places.
+- **Manager check-in today:** `pages/manager/CheckIn.jsx` is name or phone search only. Its nav icon is already `qr`.
+- **Pages are lazy-loaded** (`App.jsx`; only Login and SignUp are eager). Bundle budgets are enforced in CI.
+
+### 2.8 Tests and CI (`.github/workflows/test.yml`)
+- **unit:** `npm test`. That's `node --test` over 194 test files, on in-memory SQLite.
+- **postgres:** a Postgres 16 service runs selected suites with `TEST_DATABASE_URL` (communityPg, financialRls, groupByParamsPg, followups*).
+- **build:** frontend vitest, production build, `check:bundle`.
+- **Pattern:** `test/helpers/followupsDb.js` provides `memDb()` (SQLite, or a fresh PG schema), `pgPoolDb()` (real pooled PG, for concurrency and RLS) and two-gym fixtures (A/B) for cross-tenant tests. `managerPortal.test.js` is the model to follow.
+- **Playwright** (`frontend/e2e`) runs against the production build plus a throwaway SQLite backend.
+
+---
+
+## 3. Feature-by-feature findings
+
+### Feature 1: Appointment and class booking
+| | Detail |
+|---|---|
+| **Exists** | Nothing. Trainers exist (`users` role TRAINER + `trainers` table). Plans mention "group classes" only as marketing text. |
+| **Partial** | — |
+| **Reusable** | Membership status (`effectiveMembershipStatus`), branches, notifications, audit, atomic-UPDATE concurrency pattern, `utils/time.js` day keys, trainer roster pages, `UI.jsx`. |
+| **Missing** | Class types, recurring schedules, sessions, bookings, waitlist, attendance marking, every UI. Also a "local time in timezone X → UTC" helper (only UTC → local exists in `services/access/localTime.js`). |
+| **Risks** | No scheduler, so sessions can't be generated by cron and waitlist promotion can't be a background job. Concurrency on PG needs row locking. SQLite dev uses one shared connection (two interleaved `db.tx` calls can collide; this is pre-existing and dev-only). |
+
+### Feature 2: Digital waivers and contracts
+| | Detail |
+|---|---|
+| **Exists** | Platform terms only (`users.terms_*`, `/auth/terms/status|accept`, `pages/LegalConsent.jsx`). |
+| **Partial** | — |
+| **Reusable** | `storage.js` (private S3 + authenticated proxy), `pdfkit`, `gym_audit_logs`, notifications, manager member detail. |
+| **Missing** | Document templates, immutable versions, assignments, signatures/evidence, PDF upload support (storage accepts images only), member signing UI, owner status and downloads. |
+| **Risks** | **Vercel's 4.5 MB request limit** means PDF uploads go as base64 JSON, so a ~3 MB file cap. **Production uploads need `STORAGE_DRIVER=s3`** (local storage refuses in production). Signed documents must **not** be reachable via `/uploads`. Today a key starting `documents/` falls through to a client lookup and 404s; we'll make that explicit and test it. Legal claims must stay accurate. |
+
+### Feature 3: QR self-service
+| | Detail |
+|---|---|
+| **Exists** | (a) **Trainer attendance QR**, `routes/attendance.js` L38–110: HMAC-signed `{o,p,e,n}` token, 90 s TTL, signed with `JWT_SECRET` directly. Replay prevented by attendance state. Sign/verify are **local to that route file**. (b) **Enrollment QR**: `enr_<id>.<secret>`, hashed, single-use atomic consume (`services/enterprise/enrollmentToken.js`). (c) Tournament QR. (d) **Door-access engine**: `access_providers/devices/member_mappings/events`, `gym_presence_sessions` (per branch), `access_audit_logs`, `access_alerts`, owner UI at `/app/trainer/access`. (e) Desk check-in `POST /api/manager/members/:id/checkin` writes the daily `attendance` row with warnings. (f) Owner manual marking `POST /api/admin/attendance`. |
+| **Partial** | The manager check-in screen has no scanner. `access_devices.device_type` already allows `'qr'`. |
+| **Reusable** | `QrScanner.jsx`, `qrcode.react`, `ingestAccessEvent` (dedup, presence, DENIED logging), the provider registry (`services/access/providers/*`), `liveCrowd`, `occupancyByBranch`, desk check-in warnings, the `attendance` table. |
+| **Missing** | Member credential token, a shared QR token service with purpose separation and replay ledger, staff verify/admit/deny, member self check-in, member history, owner failed-attempts and QR settings UI. |
+| **Risks** | **Finding:** for gyms **without** door hardware, live crowd replays `attendance_events`. **No production code writes that table**; only the demo seeder does. Desk check-ins write `attendance` (a daily flag, no time). Also, **entry-only QR inflates occupancy** unless sessions close; auto-close defaults to 12 h. `access_events.source` is CHECK-limited to `webhook/poll/manual/import/demo`. Must not disturb trainer QR or enrollment QR. |
+
+### Feature 4: Multi-location memberships
+| | Detail |
+|---|---|
+| **Exists** | `branches` table; `GET/POST /api/admin/branches` and `POST /branches/:id/status` (`routes/admin.js` L930–960, owner-only via `branches.manage`). `branch_id` on `access_providers/devices/events`, `gym_presence_sessions`, `occupancy_snapshots`, `access_audit_logs`, `gym_memberships`. `GET /api/me/crowd/branches` (members see all branches). |
+| **Partial** | `gym_memberships.branch_id` exists, but **client rows aren't reliably present**: `clients.js` L321 and `auth.js` L232 create clients without calling `syncPrimaryMembership`, and old users were never backfilled. |
+| **Reusable** | Branch table and endpoints, presence-by-branch, `membershipLifecycle` (PAUSED/SUSPENDED/CANCELLED/TRANSFERRED already modelled), Manager Portal plans. |
+| **Missing** | Member home branch, plan branch-access policy, membership branch snapshot, branch transfers, branch edit endpoint, branch-wise reports, every UI. |
+| **Risks** | Plans are created in **2** places (`admin.js` L208, `manager.js` L261) and memberships in **4** (`admin.js` L256, `manager.js` L488 and L869, `enrollment.js` L200). Single-branch gyms have **zero** branch rows (`branch_id NULL` means "the gym"). Turning on branches must never lock existing members out. |
+
+### Cross-cutting finding: open decision (D4)
+**PENDING_PAYMENT memberships currently open the door.**
+- `membershipAllowsAccess` filters `status IN ('active','overdue')`, and the Manager Portal maps `PENDING_PAYMENT` to coarse `'overdue'`.
+- So a membership the gym said is *not active until paid* still passes door sync, while the portal shows it as "Awaiting payment".
+- **Confirmed (D4):** class booking and QR check-in **reject** `PENDING_PAYMENT`. Physical door-access behaviour is **not changed**.
+- **Known inconsistency, left for a separate decision:** after Features 2–4 ship, a member awaiting payment can still open a hardware door but cannot book a class or check in by QR. Changing door sync is a one-line filter change in `services/access/membershipSync.js` plus its tests, and should be its own reviewed change.
+
+---
+
+## 4. What could break: risk register
+
+| # | Risk | Mitigation in the plan |
+|---|---|---|
+| R1 | Breaking trainer QR or enrollment QR | New token type has its own prefix (`SKQ1.`), its own derived key and its own endpoints. `attendance.js` and `enrollmentToken.js` stay untouched. `trainerAttendanceQr.test.js` and `enrollmentToken.test.js` must stay green |
+| R2 | Changing door semantics | `membershipSync.js` behaviour stays identical. Shared predicates are extracted with identical semantics, guarded by `accessOperations`/`accessApi` tests |
+| R3 | Locking members out when a gym adds branches | Every new branch field is NULL by default. NULL policy means all branches, and NULL home branch means not restricted (D5) |
+| R4 | Overbooking or double booking under load | Conditional `UPDATE ... WHERE booked_count < capacity` (row lock on PG), a partial unique index per member and session, all in one tx. Concurrency test on real pooled PG |
+| R5 | Bundle budget failure (CSS 0.2 kB headroom) | No global CSS additions. All new pages lazy with route-level CSS. `check:bundle` runs every slice |
+| R6 | Big files growing further | New routers and services per feature. Existing large files get only call-outs to services (a few lines each) |
+| R7 | RLS gaps | New tables added to `rls.sql`. New routers use the Manager Portal's `scoped()`/`write()` pattern so PG RLS applies |
+| R8 | Missing columns at deploy (code before migration) | Additive columns via a schema module, read defensively (the codebase's "fail open on a missing column" rule) |
+| R9 | Silent cross-team contract changes | Each shared change gets an OLD/NEW/WHY/IMPACT entry in `docs/TEAM-CONTRACT.md` (§12) |
+| R10 | Uploads in production | PDFs need S3. Text waivers and signature records **don't need storage at all** (records are rendered from the DB) |
+| R11 | Legal over-claiming | UI says "electronic acceptance record". No claim of legal validity. Owner screen recommends jurisdictional review |
+| R12 | Timezones | Store UTC `starts_at` plus a local day key. Branch timezone falls back to org timezone. A new tested `zonedTimeToUtc` helper |
+
+---
+
+## 5. Proposed architecture
+
+### 5.1 Module map (adapted to the existing layout, no duplicate folders)
+
+```
+backend/src/
+  routes/
+    classes.js        /api/classes     staff + member endpoints (thin)
+    documents.js      /api/documents   staff + member endpoints (thin)
+    checkins.js       /api/checkins    QR credential, scan/admit/deny, self check-in, owner views (thin)
+    branches.js       /api/branches    branch edit, home branch, transfers, branch overview (thin)
+  validation/                          zod schemas, one file per feature (new folder; keeps routes thin)
+    classes.js  documents.js  checkins.js  branches.js
+  services/
+    eligibility/memberEligibility.js   THE single "may this member do X at branch B on day D" rule
+    classes/catalog.js                 class types, schedules, session generation (idempotent)
+    classes/bookings.js                book, cancel, waitlist promotion, attendance, roster
+    documents/documents.js             templates, versions (immutable once published), assignments, gates
+    documents/signatures.js            sign, evidence hashing, renewal/expiry, status queries
+    documents/evidencePdf.js           pdfkit renderer for the acceptance record (from DB rows)
+    branches/branches.js               branch CRUD (admin.js's 3 handlers delegate here)
+    branches/branchAccess.js           home branch, plan/membership policy, permitted branches
+    branches/transfers.js              transfer request lifecycle
+    access/qrTokens.js                 sign/verify purpose-separated QR tokens + replay ledger
+    access/providers/builtin.js        (+ a 'qr' adapter registered alongside the existing ones)
+    checkins/checkins.js               verify / admit / deny / self check-in → attendance + ingestAccessEvent
+backend/scripts/lib/gymOperationsSchema.js   new columns + indexes (SQLite & PG), imported by init-db.js and tests
+```
+
+### 5.2 How the four features talk without tangling
+
+```
+              routes/classes.js      routes/checkins.js
+                     │                      │
+                     ▼                      ▼
+        classes/bookings.js         checkins/checkins.js ──► access/qrTokens.js
+                     │                      │      └──────► access/ingest.js (existing: presence, DENIED log)
+                     └───────┬──────────────┘
+                             ▼
+              eligibility/memberEligibility.js   (read-only composition point)
+               │                 │                       │
+               ▼                 ▼                       ▼
+   membership coverage    branches/branchAccess.js   documents/documents.js#pendingGates
+   (subscriptions +       (home branch, policy)      (required-for-booking / -check-in)
+    membershipLifecycle)
+
+Shared by all four (existing): manager/audit.js · enterprise/notifications.js · events.track ·
+                              manager/permissions.js (staff gate) · utils/time.js · orgKind.js
+```
+
+**Rules:**
+- Documents and branches **never import** booking or QR. Booking never imports QR.
+- Booking and QR call **only** `memberEligibility`, plus shared infrastructure.
+- **One optional one-way link** in Phase 3: a QR check-in may call `bookings.markAttendedFromCheckin()` to auto-mark a booked class at that branch. QR depends on booking, never the reverse.
+- **No circular imports.** `memberEligibility` depends only on read functions.
+
+**Eligibility contract** (one function, one place):
+
+```js
+checkEligibility(db, { orgId, clientId, branchId, day, purpose /* 'BOOKING' | 'CHECKIN' */ })
+// → { ok, reasons: [code...], member, membership, branch }
+//   codes: USER_INACTIVE, NOT_A_MEMBER, NO_MEMBERSHIP, MEMBERSHIP_NOT_STARTED,
+//          MEMBERSHIP_EXPIRED, MEMBERSHIP_PAUSED, MEMBERSHIP_SUSPENDED,
+//          MEMBERSHIP_CANCELLED, PAYMENT_PENDING, BRANCH_INACTIVE,
+//          BRANCH_NOT_PERMITTED, DOCUMENTS_PENDING
+```
+
+- **Membership coverage** is one predicate: the membership started on or before `day`, its `end_date` plus the gym's `access_grace_days` is on or after `day`, and the lifecycle isn't blocking.
+- `membershipSync.js` keeps its exact current behaviour.
+- **One deliberate difference:** booking and QR also check the start date (a membership starting next week doesn't cover today) and treat `PENDING_PAYMENT` as not eligible, per D4.
+
+### 5.3 Feature 2: Waivers and contracts (first; implemented as Phase 2 step 1)
+
+**Tables (new, in `schema.sql`):**
+| Table | Key columns | Integrity |
+|---|---|---|
+| `gym_documents` | org_id, kind (`WAIVER/CONTRACT/POLICY`), title, description, status (`ACTIVE/ARCHIVED`), requirement (`ALL_MEMBERS/ASSIGNED`), required_for_booking, required_for_checkin, renewal_months, branch_id, current_version_id | org-scoped |
+| `gym_document_versions` | document_id, version_number, format (`TEXT/PDF`), body_text, file_key/name/size, content_sha256, status (`DRAFT/PUBLISHED/SUPERSEDED`), requires_resign, change_note, published_at/by | `UNIQUE(document_id, version_number)`; one open draft per document; **published content is immutable (DB trigger)** |
+| `gym_document_assignments` | document_id, client_id, status (`ACTIVE/REMOVED`), due_on, assigned_by/at, removed_by/at | partial unique on ACTIVE (document_id, client_id) |
+| `gym_document_signatures` | document_id, version_id, version_number, client_id, user_id, signer_name, signer_email, consent_text, content_sha256 (copied at signing), signature_image (optional drawn PNG), signed_at (server UTC), ip, user_agent, expires_at (fixed at signing), status (`VALID/SUPERSEDED/REVOKED`), evidence_sha256 | partial unique: one VALID per (document_id, client_id); **evidence columns immutable (DB trigger)**; only VALID → SUPERSEDED/REVOKED allowed |
+| `gym_document_renewals` | document_id, client_id (NULL = everyone), requested_by/at, note | org-scoped, append-only |
+
+**Flows:**
+1. The owner creates a text template (draft v1), or uploads a PDF (≤ 3 MB, magic-byte checked, stored under `documents/<orgId>/…`).
+2. The owner publishes. The version freezes and its SHA-256 is recorded. A *major* publish (`requires_resign`) supersedes earlier signatures, so everyone re-signs; a *minor* one doesn't.
+3. The member sees what's required, reads the full text or PDF, and signs: typed full name, plus an explicit agree checkbox whose exact wording is stored.
+4. The server records the evidence (version id + content hash + signer + time + IP + user agent) and computes `evidence_sha256` over the record.
+5. Renewal: when `renewal_months` is set, the signature's `expires_at` is fixed at signing. Status is derived at read time by comparing it with now, so the item becomes "expired" with no scheduler. The owner can also send renewal requests (in-app notification); a signature older than the latest request reads as "re-sign requested".
+6. **Downloads:** the original version file, and an **"Electronic acceptance record" PDF rendered on demand from DB rows** with pdfkit. That needs no storage and no new dependency (D6).
+7. **Gates:** `pendingGates(clientId, purpose)` feeds the eligibility service.
+
+**Security:**
+- File downloads go only through the documents router, with org and role checks.
+- `/uploads` explicitly refuses the `documents/` prefix (with a test).
+- Rendered text is plain text, never HTML. That's the XSS defence.
+- The upload body limit is raised **only** on that route.
+
+### 5.4 Feature 1: Class booking (group first, personal training later)
+
+**Tables (new):**
+| Table | Key columns | Integrity |
+|---|---|---|
+| `class_types` | org_id, name, description, category, default_duration_min, default_capacity, color, status | org-scoped |
+| `class_schedules` | class_type_id, branch_id, trainer_id, weekday, start_time (HH:MM local), duration_min, capacity, waitlist_capacity, booking_window_days, cancel_cutoff_min, valid_from/until, status | trainer and branch verified to be in-org |
+| `class_sessions` | org_id, class_type_id, schedule_id (null = one-off), **kind** (`GROUP`; `PT` later), branch_id, trainer_id, starts_at/ends_at (UTC), local_date, capacity, booked_count, waitlist_capacity, waitlisted_count, status (`SCHEDULED/CANCELLED/COMPLETED`) | `UNIQUE(schedule_id, starts_at)` makes generation idempotent; `CHECK(booked_count <= capacity)` |
+| `class_bookings` | session_id, client_id, user_id, status (`BOOKED/WAITLISTED/CANCELLED/LATE_CANCELLED/ATTENDED/NO_SHOW`), booked_at, promoted_at, cancelled_at/by/reason, attended_at, marked_by, source (`MEMBER/STAFF`), idempotency_key | **partial unique (session_id, client_id) WHERE status IN ('BOOKED','WAITLISTED','ATTENDED')** prevents double booking |
+
+**Concurrency (works on both engines):**
+1. Inside `db.tx`:
+   `UPDATE class_sessions SET booked_count = booked_count + 1 WHERE id = ? AND org_id = ? AND status = 'SCHEDULED' AND booked_count < capacity`.
+   On PG this takes a row lock, so concurrent bookers serialize and **cannot overbook**. `changes = 1` means a seat was taken.
+2. Otherwise, the same pattern on `waitlisted_count < waitlist_capacity` gives a waitlist place, or a "full" error.
+3. Insert the booking. A unique-index violation means the member is already booked: roll back and return **409**. An idempotency key makes a double-tap return the first result.
+4. Overlap check: the member's other active bookings overlapping the time window are refused. On PG the client row is locked `FOR UPDATE` first, which serializes one member's parallel requests.
+5. **Cancel:** in one tx, mark the booking cancelled, decrement the counter, **promote the earliest waitlisted member** (`ORDER BY booked_at, id`) and notify them. This is event-driven, so no scheduler is needed. After the cancel cutoff the status is `LATE_CANCELLED`, recorded with no penalty logic for now.
+
+**Without a scheduler:** sessions are generated lazily for a rolling 28-day window, whenever a schedule is saved or a list is read (idempotent insert). Editing a schedule changes only future sessions that have no bookings; sessions with bookings stay and are flagged for the owner.
+
+**Eligibility** runs at booking time (purpose BOOKING, day = the session's local date, branch = the session's branch). The member browse view shows ineligible classes with the reason ("Not included in your plan at this branch") rather than hiding them silently. That's configurable.
+
+**Extensibility for personal training:** `class_sessions.kind` plus capacity 1 plus trainer as the resource means 1:1 appointments later reuse the same booking engine, without a parallel system.
+
+### 5.5 Feature 4: Multi-location memberships
+
+**Schema:**
+| Change | Type | Default (keeps today's behaviour) |
+|---|---|---|
+| `clients.home_branch_id` | new column | NULL = unassigned |
+| `packages.branch_access` (`ALL/HOME/SELECTED`) + `package_branches(package_id, branch_id, org_id)` | column + table | NULL = all branches |
+| `subscriptions.branch_access` + `subscription_branches` | column + table (a snapshot taken when the membership is sold) | NULL = fall back to the plan, then to all branches |
+| `branch_transfer_requests` | table: from/to branch, status `PENDING/APPROVED/REJECTED/CANCELLED`, reason, decided_by/at, effective_date | partial unique: one PENDING per member |
+
+**Why `clients.home_branch_id` and not `gym_memberships.branch_id`:**
+- Every member has a `clients` row.
+- Not every member has a `gym_memberships` row (§3, F4).
+- `gym_memberships` stays the staff and org relationship, which keeps org memberships separate from paid subscriptions, as you asked.
+
+**Resolution (`branchAccess.permittedBranches`):**
+1. Take the membership snapshot, falling back to the plan policy, then to ALL.
+2. `HOME` means the member's home branch. If no home branch is set, it means all branches (D5), and the owner gets a "members without a home branch" list.
+3. Inactive branches are never permitted.
+4. Expired, paused or cancelled memberships are already handled by the eligibility membership check.
+
+**Snapshot writing:** one function, `snapshotBranchAccess(tx, subscriptionId)`, is called from the 4 membership-creation sites. A missed site is harmless, because NULL falls back to the plan.
+
+**Transfers:**
+- A member requests a transfer, and the owner or manager approves or rejects it.
+- Approval updates `home_branch_id`, writes an audit row and notifies the member.
+- No new subscription is created. `TRANSFERRED` stays reserved for gym-to-gym exits (`gymExit.js`).
+
+**Branch-wise views:** members by home branch, active memberships, check-ins (`access_events` by branch) and bookings by branch.
+
+### 5.6 Feature 3: QR self-service
+
+**Token** (`services/access/qrTokens.js`):
+
+```
+SKQ1.<base64url(payload)>.<base64url(HMAC-SHA256)>
+payload = { p: 'MEMBER_CRED' | 'GYM_CHECKIN', o: orgId, b?: branchId, s?: clientId, j: jti(96-bit), i: iat, e: exp }
+key     = HMAC(JWT_SECRET, 'sk-os/qr/v1/' + purpose)   // domain-separated from JWTs and from trainer QR
+```
+
+- **Member credential:** 45 s TTL. The member app refreshes it every 30 s, so a screenshot is useless within seconds.
+- **Replay:** `qr_token_uses(jti PRIMARY KEY, org_id, purpose, client_id, used_at, expires_at)`. Admit and deny consume the jti, and a second use is refused as `QR_REPLAYED`.
+- **Kiosk "gym check-in" code** (for member self check-in): 60 s TTL, per branch, shown on an owner or manager screen. It's reusable within its TTL, but the member is authenticated, and a second check-in while a session is open is a no-op (presence `duplicate_entry`).
+- **Clock-skew leeway:** 5 s.
+- **Cross-purpose and cross-org checks:** a trainer token, an enrollment payload or a token from another gym is refused with a specific reason.
+
+**Flows:**
+| Actor | Flow |
+|---|---|
+| Member | **Check-in screen:** rotating credential QR, membership validity, home and permitted branches, recent check-ins, a "Scan gym code" button (`QrScanner`) |
+| Manager / owner | **CheckIn page → Scan:** `POST /checkins/verify` (read-only) shows the photo, name, membership, branch permission and pending documents. **Admit** (`/checkins/admit`), **Deny** (`/checkins/deny`, with reason), or **Override & admit** (separate permission, reason required, audited) |
+| Owner | Daily check-ins, failed attempts, live occupancy per branch, QR settings, kiosk code |
+
+**Recording (reusing access infrastructure, not parallel tables):**
+1. The daily `attendance` row is upserted, the same row the desk check-in writes. So the manager's check-in list, reports and follow-ups see QR check-ins too.
+2. `ingestAccessEvent(...)` is called with a **built-in `qr` access provider** (registered in the existing provider registry and created when the owner enables QR) plus the pre-resolved member identity and branch. That gives presence sessions per branch, live occupancy, a DENIED event log for failed attempts, and the existing Access Control screens, with no new log tables (D3).
+3. **Entry-only accuracy:** QR entries set `expected_exit_at = entered_at + visit length` (a new setting, default 90 min) on the presence session. Occupancy counts only sessions not yet past `expected_exit_at`, and the existing stale-session sweep closes them as `estimated` whenever a tick runs. An optional member "Check out" button records a real exit.
+
+---
+
+## 6. Permission matrix (server-enforced; the UI only hides)
+
+**New Manager Portal permission keys** (added to `PERMISSION_CATALOGUE`, owner-grantable):
+
+| Key | What it grants |
+|---|---|
+| `classes.manage` | Class types and schedules |
+| `bookings.manage` | Rosters, bookings for members, attendance |
+| `documents.view` | Document status and downloads |
+| `documents.manage` | Creating, publishing and assigning documents |
+| `checkin.override` | Admitting an ineligible member |
+| `branches.transfers` | Home branch and transfer requests |
+
+Existing `checkin.record` / `attendance.view` / `plans.manage` / `dashboard.view` are reused.
+
+| Action | Owner | Manager | Trainer | Member | Super Admin |
+|---|---|---|---|---|---|
+| Create/edit class types & schedules, cancel sessions | ✓ | `classes.manage` | — | — | — |
+| View roster / mark attendance | ✓ | `bookings.manage` | own sessions only | — | — |
+| Book / cancel on a member's behalf | ✓ | `bookings.manage` | — | — | — |
+| Browse, book, cancel own, join waitlist, history | — | — | — | ✓ (eligibility enforced) | — |
+| Create/upload/publish/assign documents, request renewals | ✓ | `documents.manage` | — | — | — |
+| View signed/pending status, download records | ✓ | `documents.view` | — | own only | — |
+| Read & sign own required documents | — | — | — | ✓ | — |
+| Show QR credential, self check-in, own history | — | — | — | ✓ | — |
+| Scan member QR, admit eligible, deny | ✓ | `checkin.record` | — | — | — |
+| Admit an ineligible member (override) | ✓ | `checkin.override` | — | — | — |
+| Daily check-ins, failed attempts, occupancy | ✓ | `attendance.view` | — | — | — |
+| QR settings | ✓ | — | — | — | — |
+| Kiosk check-in code | ✓ | `checkin.record` | — | — | — |
+| Create/edit/deactivate branches | ✓ | — | — | — | — |
+| Plan branch-access policy | ✓ | `plans.manage` | — | — | — |
+| Set home branch, approve/reject transfers | ✓ | `branches.transfers` | — | — | — |
+| Branch-wise overview | ✓ | `dashboard.view` | — | — | — |
+| See home/permitted branches, request transfer | — | — | — | ✓ | — |
+
+- **Super Admin** gets no access through these routes. That matches the Manager Portal; the platform console is unchanged.
+- **Independent members** (`orgKind`) are refused with `no_gym`.
+- **Implementation:** one reusable middleware, `staffGate(...keys)`, built on the existing `resolvePortalAccess` and exported from `services/manager/permissions.js`. Trainer access is checked in the service (trainer = session instructor). `manager.js` itself is not refactored.
+
+---
+
+## 7. Database and migration plan
+
+1. **New tables** go in `database/schema.sql` (`CREATE TABLE IF NOT EXISTS`, portable types):
+   - `gym_documents`, `gym_document_versions`, `gym_document_assignments`, `gym_document_signatures`
+   - `class_types`, `class_schedules`, `class_sessions`, `class_bookings`
+   - `package_branches`, `subscription_branches`, `branch_transfer_requests`
+   - `qr_token_uses`
+
+   Every table has `org_id` with an FK and `ON DELETE CASCADE`, FKs to parents, and indexes on `(org_id, …)` query paths.
+2. **New columns** go in `backend/scripts/lib/gymOperationsSchema.js` (same shape as `managerPortalSchema.js`), applied by `init-db.js` on SQLite and PG and imported by tests:
+   - `clients.home_branch_id`
+   - `packages.branch_access`, `subscriptions.branch_access`
+   - `gym_presence_sessions.expected_exit_at`
+   - `gym_settings.qr_checkin_enabled`, `qr_self_checkin_enabled`, `qr_visit_minutes`
+
+   All are nullable or defaulted.
+3. **RLS:** every new table is added to a `tenant_isolation` block in `database/rls.sql`. A PG test confirms cross-org reads are blocked inside `db.tx({orgId})`.
+4. **No backfills, no rewrites, no drops.** NULL means today's behaviour everywhere.
+5. **No widening of existing CHECK constraints** (D9), which avoids the fragile SQLite schema-edit path behind the one baseline failure.
+6. **Idempotency:** running `init-db` twice is a no-op, verified on SQLite and PG. The upgrade path is tested against a database built from the *current* `schema.sql`.
+7. **Production:** no data is touched by hand. Deploy order is migrate (`npm run db:init` with `PG_ADMIN_URL`), then deploy code. The code also tolerates a missing column (fail-open reads), so order mistakes don't take the app down.
+
+---
+
+## 8. Frontend integration plan
+
+| Workspace | Where | What |
+|---|---|---|
+| Owner (`/app/trainer`) | `workspaceNav.js` → **Front desk** hub | + **Classes** (week schedule, class types, session drawer with roster and attendance), + **QR check-ins** (today, failed attempts, occupancy by branch, kiosk code) |
+| | **Members** hub | + **Documents** (templates, versions, publish, assignment, signed/pending table, downloads) |
+| | **Settings** hub | + **Branches** (create/edit/deactivate, members without a home branch, transfer requests) |
+| Trainer (`/app/trainer`) | trainer tabs | + **My classes** (own sessions, roster, mark attendance) |
+| Manager Portal (`/manager`) | `ManagerLayout` nav + `ManagerRoutes` | + **Classes** (today's sessions, book member, roster), + **Documents** (status; manage if permitted). **CheckIn** gets a **Scan QR** button with a result card. **MemberDetail** gets Documents, Home branch and Bookings sections. **Plans** gets a branch-access field |
+| Member (`/app/client`) | profile menu + Home cards | + **Classes** (browse with filters for date, time of day, trainer and branch; book, waitlist, cancel; upcoming and past), + **Check-in** (rotating QR, validity, history, scan gym code), + **Documents** (read and sign, signed copies). **Membership** gets home branch, permitted branches and transfer request. **Home** gets "Next class" and "1 document needs your signature" cards |
+
+**Build rules:**
+- Shared components go in `components/classes/`, `components/documents/`, `components/checkin/`, `components/branches/`, so owner and manager screens reuse them instead of duplicating pages.
+- Use existing `UI.jsx` primitives and tokens only.
+- Every screen has loading, error, empty and success states, plus field-level validation messages.
+- Layouts are mobile-first, and every action button is wired.
+- All routes are **lazy**. CSS lives in route-level files only, because of the bundle budget.
+- Screens are hidden for independent members and for staff without the permission.
+
+---
+
+## 9. Testing plan
+
+| Layer | Tests (node:test unless noted) | Engines |
+|---|---|---|
+| Unit rules | eligibility codes; branch policy resolution; booking window/cutoff; token sign/verify/expiry/purpose/tamper; document hash and versioning rules; `zonedTimeToUtc` (incl. non-IST zones) | — |
+| Route integration | every endpoint × role (owner, manager with/without key, trainer, member, other gym's owner); validation 422s; 404 for foreign ids | SQLite + PG |
+| Cross-tenant | gym A staff/member cannot read or write gym B classes, documents, signatures, branches, check-ins, tokens | SQLite + PG (+ RLS inside tx) |
+| Booking concurrency | 25 parallel bookings on capacity 5 / waitlist 5 → exactly 5 BOOKED + 5 WAITLISTED + 15 FULL; a member's double-tap → one booking; cancel → exactly one promotion | **real pooled PG** (`pgPoolDb`) |
+| QR security | replay, expired, tampered, wrong purpose (trainer/enrollment token), wrong org, wrong branch, ineligible, override needs permission + reason; trainer QR and enrollment suites unchanged | SQLite + PG |
+| Migrations | fresh init; upgrade from current schema; double-run idempotent; `db-check` recognises new tables | SQLite + PG |
+| Regression | full backend `npm test`; PG suites from CI; frontend vitest; `vite build`; `check:bundle` | — |
+| E2E (Playwright) | owner creates class, member books, waitlist promotion; owner publishes waiver, member signs, record downloads; member credential renders, manager scan/admit (token injected); branch-restricted plan blocks booking elsewhere | Chrome |
+
+**CI:** the new PG suites are added to `.github/workflows/test.yml` next to the existing ones.
+
+**Reporting rule:** I report actual counts against the baseline in §1, and never claim a pass I didn't see.
+
+---
+
+## 10. Implementation order and slicing (Phase 2)
+
+Each feature lands as **3–4 small commits**:
+1. Schema + service + unit tests
+2. Routes + permissions + integration tests
+3. Staff UI
+4. Member UI + e2e
+
+Each feature is tested before the next starts.
+
+| Order | Feature | Depends on |
+|---|---|---|
+| 1 | Waivers & contracts | storage (PDF), audit, notifications |
+| 2 | Class booking | eligibility (membership + documents gate) |
+| 3 | Multi-location | adds the branch gate into eligibility; booking picks it up with no booking-code change |
+| 4 | QR self-service | eligibility (all gates), access ingest, `qr` provider |
+| Phase 3 | Integration | QR → auto-mark booked class; desk check-in shows pending documents; dashboards |
+
+The approved plan goes into `docs/GYM_OPERATIONS.md` in the first commit, so the team has it in the repo.
+
+---
+
+## 11. Confirmed decisions (approved 2026-12-12)
+
+| # | Decision | Confirmed |
+|---|---|---|
+| D1 | QR flows | **Both.** Staff scan the member's personal QR, and members can scan the gym's rotating QR to self check-in. **The self-service kiosk stays disabled until the owner enables it.** |
+| D2 | Staff scan outcome | **Show the validation result; staff must tap Admit.** No auto-admit. Deny and override are explicit. |
+| D3 | Where QR check-ins are recorded | **Both** the existing daily `attendance` row and the door-access engine (built-in `qr` provider: presence, occupancy, DENIED log), following the existing data model and **never writing duplicate records**. |
+| D4 | Membership rule for booking/QR | Booking and QR check-in **reject `PENDING_PAYMENT`**. **Physical door-access behaviour is unchanged.** The resulting inconsistency is documented in §3 for a separate decision. |
+| D5 | Turning on branches for an existing gym | Recommended defaults (plan without a policy = all branches; member without a home branch = unrestricted until assigned), **preserving existing gym behaviour during migration: no member unexpectedly gains or loses branch access.** |
+| D6 | Signed document output | **Signature-record PDF generated from stored DB records** with the existing `pdfkit`. No new PDF library unless genuinely required and separately approved. |
+| D7 | Default manager permissions | Recommended least-privilege defaults. **On:** `bookings.manage`, `documents.view`. **Off:** `classes.manage`, `documents.manage`, `checkin.override`, `branches.transfers`. |
+| D8 | Trainer QR code | **`routes/attendance.js` trainer QR is preserved unchanged.** Not modified or replaced. |
+| D9 | `access_events.source` for QR | **Reuse the existing `'manual'` source** with the `qr` provider id. No CHECK-constraint change. |
+| D10 | PDF uploads | **3 MB limit enforced. Production PDF storage uses S3** (`STORAGE_DRIVER=s3`). **Text waivers and signature records work without S3.** |
+
+---
+
+## 12. Shared contracts that will change (`docs/TEAM-CONTRACT.md` entries)
+
+Each gets an OLD/NEW/WHY/IMPACT block when implemented. All are **additive**; no existing response field changes meaning.
+
+1. `ingestAccessEvent()` gets an optional pre-resolved identity (`{ userId, clientId }`). The default path is unchanged.
+2. Manager `POST/PATCH /api/manager/plans` and admin `POST /api/admin/packages` get optional `branchAccess` / `branchIds`. GET responses gain those fields.
+3. `PERMISSION_CATALOGUE` gets 6 new keys (D7 defaults).
+4. `gym_presence_sessions.expected_exit_at` changes occupancy counting for entry-only sources. Hardware sessions are unaffected (NULL).
+5. A `qr` adapter is added to the access provider registry. It appears in the owner's Access Control provider list once QR is enabled.
+6. New route prefixes: `/api/classes`, `/api/documents`, `/api/checkins`, `/api/branches` (`admin.js` branch endpoints stay as they are).
+
+---
+
+---
+
+## 13. Implementation record
+
+Filled in as each feature is completed. Each entry lists files, migrations, APIs and screens, tests and results, and known limitations.

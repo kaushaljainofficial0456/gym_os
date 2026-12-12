@@ -807,3 +807,35 @@ BEGIN
     )', t);
   END LOOP;
 END $$;
+
+
+-- ============================================================
+-- GYM DOCUMENTS (backend/src/routes/documents.js, services/documents/*).
+-- Every read and write there runs inside db.tx() with the caller's org on
+-- PostgreSQL (utils/orgTx.js), so RLS is a real second line under the
+-- WHERE org_id = ? that every documents query also carries.
+-- ============================================================
+ALTER TABLE gym_documents            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gym_documents            FORCE ROW LEVEL SECURITY;
+ALTER TABLE gym_document_versions    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gym_document_versions    FORCE ROW LEVEL SECURITY;
+ALTER TABLE gym_document_assignments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gym_document_assignments FORCE ROW LEVEL SECURITY;
+ALTER TABLE gym_document_signatures  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gym_document_signatures  FORCE ROW LEVEL SECURITY;
+ALTER TABLE gym_document_renewals    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gym_document_renewals    FORCE ROW LEVEL SECURITY;
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['gym_documents','gym_document_versions','gym_document_assignments','gym_document_signatures','gym_document_renewals'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (
+      NULLIF(current_setting(''app.org_id'', true), '''') IS NULL
+      OR org_id = current_setting(''app.org_id'', true)
+    ) WITH CHECK (
+      NULLIF(current_setting(''app.org_id'', true), '''') IS NULL
+      OR org_id = current_setting(''app.org_id'', true)
+    )', t);
+  END LOOP;
+END $$;
