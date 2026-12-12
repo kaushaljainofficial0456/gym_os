@@ -30,6 +30,29 @@ The 24 points to 90 are not in code alone:
 - going live: merge, the prod `db:init`, Meta-approved WhatsApp templates, a production model;
 - telling the owner first (a morning WhatsApp briefing).
 
+### Next: the morning WhatsApp briefing (designed, not built; no code written yet)
+Every morning at the time the owner picks, Jarvis sends one WhatsApp: memberships ending this week, who owes and how much, enquiries to call back, members who haven't come in a week, and yesterday's money and check-ins. The same briefing shows as a card on the Jarvis page. No schema change is needed.
+1. **Setting.** A `jarvis_memory` note with source `briefing` and meaning `{"time","via":"whatsapp"|"app","language"}`, per owner. Voice commands sit next to `memoryCommand` in `routes/jarvis.js`, handled by rules only.
+2. **Facts.** A new `services/jarvis/briefing.js` runs the registered, permission-checked reads: `members.expiring{within:7}`, `payments.pending`, `leads.due`, `insights.inactive_members{days:7}`, and `finance.revenue` and `attendance.today` for yesterday. The scheduler uses a 2-minute token for the owner, kept in memory, through a GET-only caller (`makeTokenCaller` in `inject.js`).
+3. **WhatsApp.** In `followups/engine.js`:
+   - `ownerWhatsApp()` gives the honest reason it can't send;
+   - `sendOwnerWhatsApp()` writes a `followup_jobs` row with `client_id` NULL and dedupe `briefing:<user>:<day>`;
+   - `placeJob` skips member consent only when `ctx.toOwner` is set, and takes `c.formatted` and `c.text`.
+
+   The template has purpose `owner_briefing` and its own placeholders, with English and Hindi starters. Move the template submit into a shared function (no quick replies).
+4. **Scheduler.** The followups cron handler calls `runBriefings(req.app, db)` after `runAll`. It sends from the chosen time until 3 hours after it, only when Jarvis is on.
+5. **Routes and UI.**
+   - Routes: `GET /jarvis/briefing`, `PUT /jarvis/briefing/settings`, `POST /jarvis/briefing/template` and `POST /jarvis/briefing/send`.
+   - A lazy `Briefing.jsx` card and settings sheet. The time is a select, not a time input.
+6. **Tests:**
+   - sends once a day, not before the chosen time;
+   - the read-only caller refuses a POST;
+   - a trainer gets 403;
+   - another gym gets nothing;
+   - test mode says it was simulated;
+   - the reason shows when it can't send.
+
+
 ### Remaining (exact)
 1. **To send from the gym's own WhatsApp line** (operator/owner steps, JARVIS_SETUP.md §1.4):
    - AI Communication live (Exotel);
