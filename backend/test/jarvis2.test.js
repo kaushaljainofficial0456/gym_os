@@ -24,7 +24,7 @@ const ownerPortal = { permissions: ['members.view', 'members.create', 'members.e
 
 test('registry 2.0: every action is complete, and every page it opens exists on both sides', () => {
   const actions = allActions();
-  assert.ok(actions.length >= 77, `${actions.length} actions`);
+  assert.ok(actions.length >= 75, `${actions.length} actions`);
   for (const a of actions) {
     assert.ok(a.module && a.title && a.description, a.id);
     assert.ok(['L1', 'L2', 'L3'].includes(a.risk), a.id);
@@ -1163,4 +1163,34 @@ test('business questions: a question about a setting reads it, overdue follow-up
   // a request to change the setting still changes it (and confirms first)
   const r = await plan('set memberships to activate on full payment', { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} });
   assert.deepEqual(r.steps[0], { action: 'settings.activation_policy', params: { policy: 'ON_FULL_PAYMENT' } });
+});
+
+test('merged actions: one list under one name, and an old id still resolves', async (t) => {
+  const { MERGED, canonicalId } = await import('../src/services/jarvis/registry.js');
+  for (const [old, now] of Object.entries(MERGED)) {
+    assert.equal(getAction(old)?.id, now, `${old} resolves to ${now}`);
+    assert.equal(canonicalId(old), now);
+    assert.ok(!allActions().some((a) => a.id === old), `${old} is no longer listed (the model never chooses between two names)`);
+  }
+  const p = async (q) => (await plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} })).steps?.map((s) => s.action).join('>');
+  assert.equal(await p('collection report'), 'payments.pending');
+  assert.equal(await p("let's chase the pending dues"), 'payments.pending');
+  assert.equal(await p('win back inactive members'), 'insights.inactive_members');
+  assert.equal(await p("find members who haven't visited in 15 days and prepare a re-engagement campaign"), 'insights.inactive_members>messages.remind');
+  // a model plan with an old id is kept, under the name that does the job now
+  assert.deepEqual(validatePlan({ steps: [{ action: 'workflows.collections', params: {} }] }, env, { portal: ownerPortal }), [{ action: 'payments.pending', params: {} }]);
+
+  // the kept list carries what the workflow added: how old the debts are
+  const w = await world(t);
+  await member(w, 'A', { name: 'Old Debt Dev', plan: 'monthly', start: K(-40), paid: false });
+  await member(w, 'A', { name: 'New Debt Nia', plan: 'monthly', start: K(-2), paid: false });
+  const r = await w.say('A', 'collection report', { fresh: true });
+  assert.match(r.text, /^2 members owe ₹2,400 in total\. Highest: .+\. 1 of them is on memberships over a month old\.$/);
+});
+
+test('look-ups: "pull up all members that are inactive" is a list, not a member called "all members"', async () => {
+  for (const q of ['pull up all members that are inactive', 'pull up all members who are frozen', 'look up everyone on the annual plan']) {
+    assert.notEqual(parse(q, env).steps?.[0]?.action, 'members.profile', q);
+  }
+  assert.deepEqual(parse('pull up priya', env).steps[0], { action: 'members.profile', params: { member: { name: 'priya' } } });
 });

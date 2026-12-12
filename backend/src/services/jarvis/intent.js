@@ -386,7 +386,6 @@ export function fillSlots(actionId, original, env) {
       case 'int':
         if (k === 'within') v = parseWithin(t, env.today) ?? (/\bcouple of days\b/.test(t) ? 2 : /\bfew days\b/.test(t) ? 3 : daysIn(t, undefined));
         else if (k === 'days' && actionId === 'insights.inactive_members') v = inactiveDays(t);
-        else if (k === 'days' && actionId === 'workflows.win_back') v = inactiveDays(t);
         else if (k === 'days') v = daysIn(t, undefined);
         else if (k === 'months') v = parsePlan(t, o)?.months;
         break;
@@ -439,6 +438,14 @@ export const ARBITRATE = 0.6;
 export const WRITE_BARE = 0.6;
 export const ARBITRATE_GAP = 0.15;
 
+/** Can this reading be offered as a "did you mean"? A two-step label has
+ *  fixed wording of its own; otherwise only a read that needs no name. */
+function offerable(label) {
+  if (label.includes('>')) return true;
+  const a = getAction(label);
+  return !!a && a.risk === 'L1' && !Object.values(a.slots || {}).some((s) => s.required && ['member', 'members', 'trainer'].includes(s.type));
+}
+
 /**
  * Plan with the trained tier.
  * -> { steps, label, score } when confident, or { suggest: [labels] } when
@@ -461,7 +468,12 @@ export function trainedPlan(text, env, { read = ACCEPT_READ, write = ACCEPT_WRIT
       if (steps.length && !thin) return { steps, label: top.label, score: top.score };
     }
   }
-  const close = c.ranked.filter((r) => r.label !== 'none' && r.score >= SUGGEST && r.score >= top.score - 0.12).slice(0, 3);
+  // "Did you mean" offers only look-ups that need no name, so the readings
+  // are compared among those: a change ranked first ("assign a trainer"),
+  // never offered anyway, mustn't push the close look-ups out of reach.
+  const pool = c.ranked.filter((r) => r.label !== 'none' && r.score >= SUGGEST);
+  const lead = pool.find((r) => offerable(r.label));
+  const close = lead && lead.score >= top.score - 0.15 ? pool.filter((r) => offerable(r.label) && r.score >= lead.score - 0.12).slice(0, 3) : [];
   if (top.label === 'none' && top.score >= read) return { none: true, score: top.score };
   return close.length ? { suggest: close.map((r) => r.label), score: top.score } : null;
 }

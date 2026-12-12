@@ -308,7 +308,7 @@ export default [
     id: 'insights.collection',
     module: 'analytics',
     title: 'How well dues are being collected',
-    description: 'Money collected this month, money still owed and how old it is, and the share of running memberships that are fully paid.',
+    description: 'How good the gym is at collecting: money collected this month against what is still owed, how old the unpaid money is, and the share of running memberships paid in full.',
     risk: 'L1',
     permissions: ['reports.financial', 'members.view'],
     routes: ['GET /manager/reports', 'GET /manager/members'],

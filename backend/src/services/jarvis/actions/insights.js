@@ -32,11 +32,13 @@ export default [
     id: 'insights.inactive_members',
     module: 'insights',
     title: 'Members who stopped coming',
-    description: 'Active members with no visit in the last N days (15 by default).',
+    // Also the win-back list: the Win-back workflow was this same query and
+    // is merged into it.
+    description: 'Active members with no visit in the last N days (15 by default), longest gone first: the win-back list, ready for a come-back message.',
     risk: 'L1',
     permissions: ['members.view', 'attendance.view'],
     slots: { days: { type: 'int', default: 15 } },
-    examples: ['which members have not visited in 15 days', "who hasn't come in two weeks"],
+    examples: ['which members have not visited in 15 days', "who hasn't come in two weeks", 'win back inactive members'],
     async run(ctx, p) {
       const days = Math.max(1, Math.min(365, Number(p.days) || 15));
       const cutoff = shiftDayKey(ctx.today, -days);
@@ -59,6 +61,7 @@ export default [
           basis: { kind: 'actual', note: `Last visit is the latest desk check-in or door entry. Members who joined in the last ${r.days} days are left out. ${n} of ${r.active} active members.` },
         },
         list: { kind: 'members', label: `members with no visit in ${r.days} days`, items: r.rows.map((m) => ({ id: m.id, name: m.name })) },
+        lists: n ? { win_back: { label: `members not seen in ${r.days} days`, items: r.rows.map((m) => ({ id: m.id, name: m.name })) } } : undefined,
       };
     },
   },
@@ -105,7 +108,7 @@ export default [
     id: 'insights.today',
     module: 'insights',
     title: "Today's worklist",
-    description: 'Renewals due, money owed, enquiries to follow up and birthdays today.',
+    description: 'What to do today, most important first: money to collect, renewals to chase, enquiries to call back, birthdays.',
     risk: 'L1',
     permissions: ['dashboard.view'],
     slots: {},
@@ -157,7 +160,7 @@ export default [
     id: 'insights.summary',
     module: 'insights',
     title: 'How the gym is doing',
-    description: 'Active members, expiring soon, collected this month, money due and check-ins today in one line.',
+    description: 'How the gym is doing in one line: a verdict, active members, memberships ending soon, money collected this month and visits against last week.',
     risk: 'L1',
     permissions: ['dashboard.view'],
     slots: {},

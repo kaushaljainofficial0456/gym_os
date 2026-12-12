@@ -198,6 +198,10 @@ export const TRAINING = {
     '(enter|add) (a|the) payment',
   ],
   'payments.pending': [
+    // (merged from the Payment collection workflow: the same list)
+    '(collection|collections|recovery|dues) (report|desk|sheet|plan)',
+    'show (me) the collections desk',
+    'help me collect (pending|outstanding) (dues|fees|money)',
     '(show|list|give me|get me|pull up) [the] (pending|outstanding|due|unpaid|overdue) (payments|dues|fees|balances|amounts|money)',
     '(who|which members|which people) (owe|owes|still owe|have not paid|havent paid|has not paid|have dues|are due|are defaulters|are pending)',
     'who [all] (owes|owe) (us|me) [(the most|the most money|money|anything)] [right now]',
@@ -353,6 +357,11 @@ export const TRAINING = {
     '(turn off|turn on|switch off|switch on) (the) (renewal|payment) (call|calling) campaign',
   ],
   'insights.inactive_members': [
+    // (merged from the Win-back workflow: the same list)
+    "(find|get|show) (members|people) who (haven't|have not) (visited|come) (in|for) {n} {unit} and (prepare|plan|start|create) (a|an) (re-engagement|win back|comeback|reactivation) (campaign|plan|message)",
+    '(win back|bring back|reactivate|re-engage) (inactive|lost|old|dormant) (members|clients|people)',
+    '(win back|re-engagement|comeback) (campaign|plan|drive)',
+    'get (the|our) (inactive|old) members (back|to come back)',
     "(which|who|show|list) (members|people|clients) (haven't|have not|didnt|didn't|did not) (visited|come|come in|been|shown up|attended) (in|for) [the last] {n} {unit}",
     '(who|which members) (stopped|has stopped|have stopped) (coming|visiting|attending|showing up) [(for {n} {unit}|lately|recently)]',
     '(inactive|missing|absent|dormant|ghost) (members|clients|people) [(for|in|over) [the last] {n} {unit}]',
@@ -622,17 +631,6 @@ export const TRAINING = {
     '(renewal|renewals) desk',
     '(prepare|plan|set up) (this week\'s|the) renewals',
     'who is ready to renew and who still owes',
-  ],
-  'workflows.win_back': [
-    "(find|get|show) (members|people) who (haven't|have not) (visited|come) (in|for) {n} {unit} and (prepare|plan|start|create) (a|an) (re-engagement|win back|comeback|reactivation) (campaign|plan|message)",
-    '(win back|bring back|reactivate|re-engage) (inactive|lost|old|dormant) (members|clients|people)',
-    '(win back|re-engagement|comeback) (campaign|plan|drive)',
-    'get (the|our) (inactive|old) members (back|to come back)',
-  ],
-  'workflows.collections': [
-    '(collection|collections|recovery|dues) (report|desk|sheet|plan)',
-    'show (me) the collections desk',
-    'help me collect (pending|outstanding) (dues|fees|money)',
   ],
   'workflows.trainer_review': [
     '(compare|review) (trainer|coach) (workloads|workload) and (client|member) (engagement|attendance)',

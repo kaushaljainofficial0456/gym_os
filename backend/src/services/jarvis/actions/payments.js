@@ -3,6 +3,7 @@
 // its own action, always confirmed.
 import { ActionError } from '../errors.js';
 import { inr, plural, dayText, nameList, firstName } from '../text.js';
+import { shiftDayKey } from '../../../utils/time.js';
 import { get, send, needMember, memberDetail, allMembers, listItems, METHOD_WORDS } from './_util.js';
 import { METHOD_ASK } from './members.js';
 
@@ -64,19 +65,24 @@ export default [
     id: 'payments.pending',
     module: 'payments',
     title: 'Pending payments',
-    description: 'Members who owe money, highest first, and the total due.',
+    // Also the collection list: "chase the dues", "collection report" (the
+    // Payment collection workflow was the same list and is merged into this).
+    description: 'Who owes money: every outstanding balance, highest first, with the total and how many are over a month old. Also the collection list ("chase the pending dues", "collection report").',
     risk: 'L1',
     permissions: ['members.view'],
     slots: {},
-    examples: ['show pending payments', 'who owes money', 'outstanding dues'],
+    examples: ['show pending payments', 'who owes money', 'outstanding dues', 'collection report'],
     async run(ctx) { return allMembers(ctx, { owes: '1', sort: 'outstanding', dir: 'desc' }); },
     summarize(ctx, p, r) {
       const total = r.members.reduce((s, m) => s + toPaise(m.outstanding), 0) / 100;
       const n = r.members.length;
+      // a balance on a membership that started over a month ago is the hard one to collect
+      const old = r.members.filter((m) => m.startDate && m.startDate < shiftDayKey(ctx.today, -30)).length;
       return {
-        text: n ? `${plural(n, 'member owes', 'members owe')} ${inr(total)} in total. Highest: ${nameList(r.members.slice(0, 3).map((m) => `${m.name} ${inr(m.outstanding)}`), 3)}.` : 'Nobody owes anything right now.',
+        text: n ? `${plural(n, 'member owes', 'members owe')} ${inr(total)} in total. Highest: ${nameList(r.members.slice(0, 3).map((m) => `${m.name} ${inr(m.outstanding)}`), 3)}.${old ? ` ${old === n ? (n === 1 ? 'It is' : 'All are') : `${old} of them ${old === 1 ? 'is' : 'are'}`} on memberships over a month old.` : ''}` : 'Nobody owes anything right now.',
         display: { type: 'members', label: `Money due · ${inr(total)}`, total: n, items: listItems(r.members.slice(0, 100), (m) => `owes ${inr(m.outstanding)}${m.plan?.name ? ` · ${m.plan.name}` : ''}`), basis: { kind: 'actual', note: 'What each active member still owes on their memberships, after refunds and corrections.' } },
         list: { kind: 'members', label: 'members with money due', items: r.members.map((m) => ({ id: m.id, name: m.name })) },
+        lists: n ? { owing: { label: 'members who owe money', items: r.members.map((m) => ({ id: m.id, name: m.name })) } } : undefined,
         navigate: { page: 'members', params: { owes: '1' } },
       };
     },

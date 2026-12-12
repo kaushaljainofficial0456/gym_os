@@ -30,11 +30,9 @@ const Memory = lazy(() => import('./Memory.jsx'));
 const FOLLOW_UPS = {
   'members.expiring': ['Send them a renewal reminder', 'Only the ones who owe money'],
   'payments.pending': ['Send them a payment reminder'],
-  'insights.inactive_members': ['Send them a reminder'],
+  'insights.inactive_members': ['Send them a come-back message', 'Send them a reminder'],
   'finance.revenue': ['Compare this month with last month'],
   'workflows.renewal_desk': ['Send the ready ones a renewal reminder', 'Send the ones who owe a payment reminder'],
-  'workflows.collections': ['Send them a payment reminder'],
-  'workflows.win_back': ['Send them a come-back message'],
   'insights.at_risk': ['Exclude those who owe money', 'Send them a reminder'],
   'insights.attendance_drop': ['Which members are at risk of leaving?'],
   'workflows.briefing': ['Who expires this week? Separate the ones who owe money'],

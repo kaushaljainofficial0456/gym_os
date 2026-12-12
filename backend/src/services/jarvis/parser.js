@@ -866,15 +866,15 @@ const RULES = [
   {
     test: /\b(win[- ]?back|re-?engag\w*|bring (?:them |members |people )?back|come-?back (?:campaign|drive))\b/,
     build: (t) => {
-      const steps = [{ action: 'workflows.win_back', params: { days: inactiveDays(t) } }];
+      const steps = [{ action: 'insights.inactive_members', params: { days: inactiveDays(t) } }];
       // "...and prepare a re-engagement campaign": the message goes to the
       // confirmation sheet with every recipient listed; nothing is sent yet.
       if (/\b(prepare|draft|send|message|campaign)\b/.test(t)) steps.push({ action: 'messages.remind', params: { members: { ref: true }, kind: 'general', text: COMEBACK_TEXT } });
       return steps;
     },
   },
-  { test: /\b(collections? (?:report|drive|run|list|workflow|desk)|(?:dues )?recovery (?:drive|desk|workflow)|(?:chase|go after|going after|run after) (?:the )?(?:pending )?(?:dues|payments)|chase (?:the )?(?:dues|payments)|payment collection|collect (?:the |all )?dues|recover(?:y of)? (?:dues|payments))\b|\b(pending payments?|dues|owe)\b.*\boutstanding balances?\b/, build: () => ({ action: 'workflows.collections', params: {} }) },
-  { test: /\btrainer (?:review|performance review|report)\b|\btrainers?\b.*\bworkloads?\b|\bworkloads?\b.*\btrainers?\b/, build: () => ({ action: 'workflows.trainer_review', params: {} }) },
+  { test: /\b(collections? (?:report|drive|run|list|workflow|desk)|(?:dues )?recovery (?:drive|desk|workflow)|(?:chase|go after|going after|run after) (?:the )?(?:pending )?(?:dues|payments)|chase (?:the )?(?:dues|payments)|payment collection|collect (?:the |all )?dues|recover(?:y of)? (?:dues|payments))\b|\b(pending payments?|dues|owe)\b.*\boutstanding balances?\b/, build: () => ({ action: 'payments.pending', params: {} }) },
+  { test: /\btrainer (?:review|performance review|report)\b|\b(?:evaluate|assess|appraise|review)\s+(?:all\s+)?(?:of\s+)?(?:my |our |the )?(?:trainers|coaches|trianers)\b|\btrainers?\b.*\bworkloads?\b|\bworkloads?\b.*\btrainers?\b/, build: () => ({ action: 'workflows.trainer_review', params: {} }) },
   { test: /\b(business (?:report|review)|monthly (?:business )?review|complete monthly report|month in review|how did (?:this|the|last) month go|monthly performance)\b/, build: () => ({ action: 'workflows.monthly_review', params: {} }) },
   { test: /\battendance (?:monitoring|watch|review|check-?up|health)\b|\bmonitor(?:ing)? attendance\b/, build: () => ({ action: 'workflows.attendance_watch', params: {} }) },
   { test: /\b(?:morning|daily) brief\w*\b|\bbriefing\b|\bbrief me\b|\b(?:complete|full|whole|entire) (?:overview|picture|summary|rundown)\b|\bhow (?:is|does) today look\w*\b|\bstart (?:my|the) day\b/, build: () => ({ action: 'workflows.briefing', params: {} }) },
@@ -891,7 +891,7 @@ const RULES = [
   { test: /\b(revenue|money|income|collect\w*|earn\w*)\b.*\bfrom renewals?\b|\brenewals? (?:revenue|income|money|collections?|earnings)\b|\brenewals? (?:vs\.?|versus) new\b|\bnew (?:vs\.?|versus) renewals?\b/, build: (t, o, env) => ({ action: 'insights.renewal_revenue', params: { range: parseRange(t, env.today) || undefined } }) },
   { test: /\b(?:collection|recovery) (?:efficiency|rate|performance|health|percentage|percent)\b|\bhow (?:good|well)\b.*\b(?:collecting|recovering)\b|\bhow (?:is|are) (?:the )?(?:collections?|dues|recovery) (?:going|doing|looking)\b|\bmoney (?:is )?stuck\b|\bstuck in dues\b|\bdues? age?ing\b|\bhow old (?:are|is) (?:the |our |my )?(?:dues|money owed|pending (?:money|payments|amount))\b|\b(?:share|percent(?:age)?|proportion|how many) of (?:the |our |my )?(?:members|memberships|clients)\b.*\bpaid (?:in )?full\b|\b(?:are|is) (?:people|members|clients|everyone) paying on time\b|\bpaying (?:on time|late)\b.*\?|\bhow much of the (?:money|dues|amount) (?:owed|pending|due)\b/, build: () => ({ action: 'insights.collection', params: {} }) },
   { test: /\b(?:ending|end|expir\w*|renew\w*)\b.*\b(?:(?:next|coming|upcoming) (?:four|4|few|couple of) weeks|over the (?:coming|next) (?:few )?weeks|week by week|each week|per week|weekly)\b|\bexpiry (?:trend|outlook|forecast|pipeline)\b|\b(?:expiries|expirations|renewals) (?:coming up|ahead|forecast|outlook|pipeline)\b|\bhow many renewals (?:are )?(?:coming|due)\b|\bupcoming (?:renewals|expiries)\b/, build: () => ({ action: 'insights.expiry_outlook', params: {} }) },
-  { test: /\b(enquir\w*|inquir\w*|leads?)\b.*\b(convert\w*|conversion|funnel|performance|turning into)\b|\bconversion rate\b|\blead funnel\b/, build: () => ({ action: 'insights.lead_funnel', params: {} }) },
+  { test: /\b(enquir\w*|inquir\w*|leads?)\b.*\b(convert\w*|conversion|funnel|performance|turning into|turned into|became|become|becoming)\b|\bconversion rate\b|\blead funnel\b/, build: () => ({ action: 'insights.lead_funnel', params: {} }) },
   { test: /\b(?:attendance|footfall|visits?)\s+(?:trend|pattern|graph|chart|history)s?\b.*\b(?:last|past)\b|\b(?:daily|weekly) (?:attendance|footfall|visits)\b/, build: () => ({ action: 'attendance.trend', params: {} }) },
   { test: /\b(busiest|quietest|peak|rush|slowest) (?:days?|hours?|times?|time of day)\b|\bwhen (?:is|are) (?:the gym|we) (?:busiest|quiet\w*|crowded|busy|empty)\b|\battendance patterns?\b|\bbusiest\b|\bpeak hours?\b|\b(?:when|what time) do (?:most )?(?:people|members) (?:come|visit|train|work out)\b/, build: () => ({ action: 'insights.attendance_patterns', params: {} }) },
   { test: /\b(clients?|members?|people) (?:who |that )?(?:need|needs|needing) (?:my |some |your )?attention\b|\bslipping\b|\boff track\b|\bnot following (?:their|the) plan\b/, build: () => ({ action: 'insights.attention', params: {} }) },
@@ -899,7 +899,7 @@ const RULES = [
   // Staff, enquiries, messages, alerts, lookups.
   { test: /\bcorrections?\b|\bcorrection requests?\b/, build: () => ({ action: 'staff.corrections', params: {} }) },
   {
-    test: /\b(staff|employees?|trainers?|coach(?:es)?|team)\b.*\b(attendance|late|absent|check(?:ed)?[- ]?ins?|present|on leave|missing checkout|punch\w*|shifts?|turn(?:ed)? up|show(?:ed|n)? up|come in|came in|come to work|came|come|(?:are|is|were) (?:in|here)(?: today)?)\b|\b(attendance|late|absent|on leave)\b.*\b(staff|employees?|trainers?|coaches)\b|\bwho (?:is|was|came) late\b/,
+    test: /\b(staff|employees?|trainers?|coach(?:es)?|team)\b.*\b(attendance|late|absent|check(?:ed)?[- ]?ins?|present|on leave|missing checkout|missing (?:today|this morning|right now)|punch\w*|shifts?|turn(?:ed)? up|show(?:ed|n)? up|come in|came in|come to work|came|come|(?:are|is|were) (?:in|here)(?: today)?)\b|\b(attendance|late|absent|on leave)\b.*\b(staff|employees?|trainers?|coaches)\b|\bwho (?:is|was|came) late\b/,
     // "which trainer's clients haven't come in" is about members, not staff.
     build: (t, o, env) => (/\b(clients?|members?|trainees?)\b/.test(t.replace(/\b(?:staff|team) members?\b/g, 'staff')) ? null : { action: 'staff.attendance_today', params: { day: parseDay(t, env.today, { future: false }) || undefined } }),
   },
@@ -952,7 +952,7 @@ const RULES = [
     },
   },
   {
-    test: /\b(revenue|income|collection|collections|collected|earned|earnings|made|sales|takings|turnover|money (?:came|come|did we)|how much (?:money|did we))\b/,
+    test: /\b(revenue|income|collection|collections|collected|earned|earnings|made|sales|takings|turnover|money (?:came|come|did we)|how much (?:money|did we))\b|\b(?:what|how much)(?: money)? (?:have|did|do|has) we collect\b/,
     build: (t, o, env) => ({ action: 'finance.revenue', params: { range: parseRange(t, env.today) || undefined } }),
   },
   {
@@ -997,7 +997,7 @@ const RULES = [
     build: () => ({ action: 'insights.summary', params: {} }),
   },
   {
-    test: /\b(?:new|fresh) (?:members|joinees|joiners|admissions|registrations|sign-?ups)\b|\bhow many (?:new )?(?:sign-?ups|joinees|joiners|joinings|admissions|registrations|enrolments|enrollments)\b|\b(?:joined|signed up|registered|enrolled)\b.*\b(?:today|yesterday|this|last|past|since|in (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b|\bwho (?:joined|signed up)\b/,
+    test: /\b(?:new|fresh) (?:members|joinees|joiners|admissions|registrations|sign[- ]?ups)\b|\bhow many (?:new )?(?:sign-?ups|joinees|joiners|joinings|admissions|registrations|enrolments|enrollments)\b|\b(?:joined|signed up|registered|enrolled)\b.*\b(?:today|yesterday|this|last|past|since|in (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b|\bwho (?:joined|signed up)\b/,
     build: (t, o, env) => {
       if (/\b(add|register|enrol|enroll|create)\s+(?:a\s+)?new\b/.test(t)) return null;
       return { action: 'members.joined', params: { range: parseRange(t, env.today) || undefined } };
@@ -1034,6 +1034,8 @@ const RULES = [
         if (m) member = { name: m[1] };
       }
       if (!member) return null;
+      // "pull up all members that are inactive" is a list, not a member called "all members"
+      if (member.name && /^(?:all|every|everyone|everybody|any|anyone|members?|clients?|people|those|these|them)\b/i.test(member.name.trim())) return null;
       return { action: 'members.profile', params: { member } };
     },
   },

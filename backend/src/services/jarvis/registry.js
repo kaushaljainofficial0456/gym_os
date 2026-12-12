@@ -65,7 +65,14 @@ for (const a of ALL) {
   REGISTRY.set(a.id, check(a));
 }
 
-export const getAction = (id) => REGISTRY.get(id) || null;
+/** Actions merged into another: the same list under two names. An old id
+ *  (in a saved run, an audit row, a model's plan) still resolves. */
+export const MERGED = Object.freeze({
+  'workflows.collections': 'payments.pending',
+  'workflows.win_back': 'insights.inactive_members',
+});
+export const canonicalId = (id) => MERGED[id] || id;
+export const getAction = (id) => REGISTRY.get(canonicalId(id)) || null;
 export const allActions = () => [...REGISTRY.values()];
 
 /** Can this person run this action at all? */

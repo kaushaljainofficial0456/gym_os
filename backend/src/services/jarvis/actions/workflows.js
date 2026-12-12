@@ -41,7 +41,7 @@ export default [
     id: 'workflows.briefing',
     module: 'workflows',
     title: 'Morning briefing',
-    description: "Today at a glance: money in, check-ins, memberships ending this week, dues, enquiries to follow up, staff attendance and alerts.",
+    description: "The full morning report in one card: money in, check-ins, memberships ending this week, dues, enquiries to follow up, staff attendance and alerts.",
     risk: 'L1',
     permissions: ['dashboard.view'],
     routes: ['composed of: finance.revenue, attendance.today, members.expiring, payments.pending, leads.due, staff.attendance_today, alerts.list'],
@@ -115,87 +115,10 @@ export default [
   },
 
   {
-    id: 'workflows.win_back',
-    module: 'workflows',
-    title: 'Win-back',
-    description: 'Members with a running membership who stopped visiting, ready for a come-back message.',
-    risk: 'L1',
-    permissions: ['members.view', 'attendance.view'],
-    routes: ['GET /manager/members', 'read attendance, access_events'],
-    nav: 'members',
-    output: 'report',
-    produces: 'members',
-    slots: { days: { type: 'int', default: 15 } },
-    examples: ["find members who haven't visited in 15 days and prepare a re-engagement campaign", 'win back inactive members'],
-    async run(ctx, p) {
-      const days = Math.max(3, Math.min(180, Number(p.days) || 15));
-      const cutoff = shiftDayKey(ctx.today, -days);
-      const [{ members }, last] = await Promise.all([allMembers(ctx, {}), lastVisits(ctx)]);
-      const rows = members
-        .filter((m) => RUNNING.has(m.status) && String(m.registeredAt || '').slice(0, 10) <= cutoff)
-        .map((m) => ({ ...m, last: last.get(m.id) || null }))
-        .filter((m) => !m.last || m.last <= cutoff)
-        .sort((a, b) => String(a.last || '').localeCompare(String(b.last || '')));
-      return { days, rows };
-    },
-    summarize(ctx, p, r) {
-      const n = r.rows.length;
-      return {
-        text: n ? `${plural(n, 'member')} with a running membership ${n === 1 ? 'has' : 'have'} not visited in ${r.days} days: ${nameList(r.rows.map((m) => m.name), 4)}. Say "send them a come-back message" and I'll prepare it for you to check.` : `Everyone with a running membership has visited in the last ${r.days} days.`,
-        display: n ? {
-          type: 'members', label: `Not seen in ${r.days} days`, total: n,
-          items: listItems(r.rows.slice(0, 100), (m) => (m.last ? `last visit ${dayText(m.last, ctx.today)}` : 'no visit recorded')),
-          basis: { kind: 'actual', note: `Running memberships, joined more than ${r.days} days ago, with no desk check-in or door entry since ${dayText(shiftDayKey(ctx.today, -r.days), ctx.today)}.` },
-        } : null,
-        lists: { win_back: { label: `members not seen in ${r.days} days`, items: r.rows.map((m) => ({ id: m.id, name: m.name })) } },
-        list: n ? { kind: 'members', label: `members not seen in ${r.days} days`, items: r.rows.map((m) => ({ id: m.id, name: m.name })) } : undefined,
-      };
-    },
-  },
-
-  {
-    id: 'workflows.collections',
-    module: 'workflows',
-    title: 'Payment collection',
-    description: 'Everyone with an outstanding balance, largest first, with the total and how old the debts are.',
-    risk: 'L1',
-    permissions: ['members.view'],
-    routes: ['GET /manager/members'],
-    nav: 'members',
-    output: 'report',
-    produces: 'members',
-    slots: {},
-    examples: ['find all members with pending payments and show their outstanding balances', 'collection report'],
-    async run(ctx) {
-      const { members, truncated } = await allMembers(ctx, { owes: 1 });
-      const rows = members.filter((m) => Number(m.outstanding) > 0).sort((a, b) => b.outstanding - a.outstanding);
-      return { rows, total: rows.reduce((s, m) => s + Number(m.outstanding), 0), truncated };
-    },
-    summarize(ctx, p, r) {
-      const n = r.rows.length;
-      const old = r.rows.filter((m) => m.startDate && m.startDate < shiftDayKey(ctx.today, -30));
-      return {
-        text: n ? `${plural(n, 'member')} owe ${inr(r.total)} in all. Largest: ${nameList(r.rows.slice(0, 3).map((m) => `${m.name} ${inr(m.outstanding)}`), 3)}.${old.length ? ` ${old.length} of these balances are on memberships over a month old.` : ''} Say "send them a payment reminder" when you're ready.` : 'Nobody owes money right now.',
-        display: n ? {
-          type: 'report',
-          sections: [
-            { title: 'Outstanding', display: { type: 'metrics', items: [{ label: 'Total owed', value: inr(r.total) }, { label: 'Members', value: String(n) }, { label: 'Over a month old', value: String(old.length) }] } },
-            { title: 'Balances', display: { type: 'members', label: 'Largest first', total: n, truncated: r.truncated, items: listItems(r.rows.slice(0, 100), (m) => `owes ${inr(m.outstanding)}${m.plan?.name ? ` · ${m.plan.name}` : ''}`) } },
-          ],
-          basis: { kind: 'actual', note: 'Unpaid balance on each member\'s memberships.' },
-        } : null,
-        lists: { owing: { label: 'members who owe money', items: r.rows.map((m) => ({ id: m.id, name: m.name })) } },
-        list: n ? { kind: 'members', label: 'members who owe money', items: r.rows.map((m) => ({ id: m.id, name: m.name })) } : undefined,
-        navigate: { page: 'members', params: { owes: '1' } },
-      };
-    },
-  },
-
-  {
     id: 'workflows.trainer_review',
     module: 'workflows',
     title: 'Trainer review',
-    description: "Trainers' workload, at-risk clients and client engagement in one view.",
+    description: "A full review of all trainers in one report: each one's workload, clients at risk and client engagement side by side.",
     risk: 'L1',
     permissions: ['staff.manage'],
     routes: ['composed of: trainers.performance, insights.trainer_engagement'],
@@ -243,7 +166,7 @@ export default [
     id: 'workflows.attendance_watch',
     module: 'workflows',
     title: 'Attendance monitoring',
-    description: 'Members whose visits are falling, members who stopped coming, and the busiest and quietest days.',
+    description: 'A full attendance check-up in one report: falling visits, members who stopped coming, and the busiest and quietest days.',
     risk: 'L1',
     permissions: ['attendance.view', 'members.view'],
     routes: ['composed of: insights.declining, insights.inactive_members, insights.attendance_patterns'],

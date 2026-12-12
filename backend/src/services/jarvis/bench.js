@@ -391,13 +391,15 @@ export const BENCH = {
     ['(open|start|show) the renewal (desk|workflow)', P('workflows.renewal_desk')],
     ['lets (do|handle|work through) [todays ]renewals', P('workflows.renewal_desk')],
   ],
+  // merged into insights.inactive_members; the group keeps its name so the dev/test split stays the same
   'workflows.win_back': [
-    ['(win back|bring back|re-engage) (lapsed|old|former|ex) members', P('workflows.win_back')],
-    ['(win-back|winback) (list|workflow|members)', P('workflows.win_back')],
+    ['(win back|bring back|re-engage) (lapsed|old|former|ex) members', P('insights.inactive_members')],
+    ['(win-back|winback) (list|workflow|members)', P('insights.inactive_members')],
   ],
+  // merged into payments.pending; the group keeps its name so the dev/test split stays the same
   'workflows.collections': [
-    ['(start|open|run) the (collections|dues recovery|payment collection) (desk|workflow|drive)', P('workflows.collections')],
-    ['(lets|let us) (chase|go after) [the ][pending ]dues', P('workflows.collections')],
+    ['(start|open|run) the (collections|dues recovery|payment collection) (desk|workflow|drive)', P('payments.pending')],
+    ['(lets|let us) (chase|go after) [the ][pending ]dues', P('payments.pending')],
   ],
   'workflows.trainer_review': [
     ['(review|evaluate|assess) (my|our|the) trainers', P('workflows.trainer_review')],
