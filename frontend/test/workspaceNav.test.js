@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { matchPath } from 'react-router-dom';
 import {
   OWNER_HUBS, hubForPath, tabPageForPath, workspaceTabs, everythingGroups, quickActions,
+  JARVIS,
 } from '../src/components/trainer/workspaceNav.js';
 
 /* Every page an owner could open from the sidebar before it was cut down
@@ -86,9 +87,12 @@ describe('owner phone tab bar', () => {
 });
 
 describe('More and "+ New"', () => {
-  it('lists every owner page on More', () => {
+  it('lists every owner page on More, plus Jarvis', () => {
     const listed = everythingGroups().flatMap((g) => g.items.map((it) => it.to));
-    expect([...listed].sort()).toEqual([...allPages].sort());
+    // Jarvis is not one of the eight places but a way to reach all of
+    // them, so it is on More (first, under "Assistant") as well.
+    expect([...listed].sort()).toEqual([...allPages, JARVIS.to].sort());
+    expect(everythingGroups()[0]).toMatchObject({ title: 'Assistant', items: [JARVIS] });
   });
 
   it('keeps every shortcut Home used to show as a tile', () => {

@@ -1,0 +1,1262 @@
+// JARVIS 2.0 -- the new actions, workflows, follow-ups, the stop control,
+// the daily reminder cap, the structured model path, and the two route
+// hardenings that came out of the security audit (trainer_id on a client,
+// money on the gym's own day). Every write is checked in the database,
+// not in Jarvis's reply: a reply that says "done" proves nothing.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { world, member, monthlyStartEndingOn, count, owner, tokenFor, today } from './helpers/jarvisWorld.js';
+import { shiftDayKey, dayStartUtc } from '../src/utils/time.js';
+import { allActions, getAction, describeAll } from '../src/services/jarvis/registry.js';
+import { NAV_IDS } from '../src/services/jarvis/nav.js';
+import { NAV_ROUTES } from '../../frontend/src/pages/jarvis/navRegistry.js';
+import { parse } from '../src/services/jarvis/parser.js';
+import { plan } from '../src/services/jarvis/planner.js';
+import { planSchema, systemPrompt, validatePlan } from '../src/services/jarvis/llm.js';
+import { EVALSET } from '../src/services/jarvis/evalset.js';
+import { writeAudit } from '../src/services/jarvis/store.js';
+
+const K = (d) => shiftDayKey(today, d);
+const env = { today: '2026-12-11', tz: 'Asia/Kolkata' };
+const ownerPortal = { permissions: ['members.view', 'members.create', 'members.edit', 'members.deactivate', 'memberships.manage', 'payments.record', 'payments.adjust', 'reports.financial', 'dashboard.view', 'attendance.view', 'checkin.record', 'staff.manage', 'leads.manage', 'plans.manage', 'receipts.generate'] };
+
+/* ───────────────────────── the registry ───────────────────────── */
+
+test('registry 2.0: every action is complete, and every page it opens exists on both sides', () => {
+  const actions = allActions();
+  assert.ok(actions.length >= 75, `${actions.length} actions`);
+  for (const a of actions) {
+    assert.ok(a.module && a.title && a.description, a.id);
+    assert.ok(['L1', 'L2', 'L3'].includes(a.risk), a.id);
+    assert.ok(Array.isArray(a.permissions), a.id);
+    if (a.risk === 'L3') assert.notEqual(a.confirm, false, `${a.id}: L3 always confirms`);
+    if (a.nav) assert.ok(NAV_IDS.includes(a.nav), `${a.id} opens unknown page ${a.nav}`);
+  }
+  assert.deepEqual(Object.keys(NAV_ROUTES).sort(), [...NAV_IDS].sort(), 'browser and server page lists match');
+  const matrix = describeAll();
+  assert.equal(matrix.length, actions.length);
+  for (const row of matrix) assert.ok(['always', 'never', 'depends'].includes(row.confirm), row.id);
+  for (const id of ['plans.create', 'plans.archive']) assert.equal(getAction(id).risk, 'L3');
+});
+
+test('planner 2.0: the rules pass every labelled request', () => {
+  const failures = [];
+  for (const c of EVALSET) {
+    const steps = parse(c.text, env).steps || [];
+    const got = steps.map((s) => s.action);
+    const sub = (want, have) => Object.entries(want || {}).every(([k, v]) => (v && typeof v === 'object' ? sub(v, have?.[k]) : have?.[k] === v));
+    if (JSON.stringify(got) !== JSON.stringify(c.plan) || (c.params && !sub(c.params, steps[0]?.params))) failures.push(`${c.text} -> ${got.join(' > ') || '(nothing)'}`);
+  }
+  assert.deepEqual(failures, []);
+});
+
+test('staff attendance: a trainer with no shift set is never called absent, and no raw status shows', () => {
+  const a = allActions().find((x) => x.id === 'staff.attendance_today');
+  const out = a.summarize({ today: '2026-12-11' }, {}, { date: '2026-12-11', summary: { present: 0 }, roster: [{ name: 'Arjun Mehta', status: 'NO_RECORD' }] });
+  assert.match(out.text, /^Today, of 1 trainer: 0 in, 1 with no check-in and no shift set\. Without a shift I can't call a missing check-in absent\.$/);
+  assert.equal(out.display.items[0].sub, 'no check-in · no shift set');
+  assert.doesNotMatch(JSON.stringify(out), /no_record/i);
+});
+
+test('planner 2.0: the fixes from the model scores keep their details', () => {
+  const one = (t) => parse(t, env).steps;
+  // a renewal keeps who, how long and how they paid; ", he paid cash" is not a second request
+  assert.deepEqual(one('give kabir another 3 months, he paid cash'), [{ action: 'memberships.renew', params: { member: { name: 'kabir' }, plan: { months: 3 }, method: 'cash', amount: null } }]);
+  assert.equal(one('add 2 more months for Rahul Sharma')[0].params.plan.months, 2);
+  assert.equal(one('give asha another quarter')[0].params.plan.months, 3);
+  // free days are an extension, which says "extend": no renewal is guessed
+  assert.notEqual(parse('give rahul 2 extra months free, gym was closed', env).steps?.[0]?.action, 'memberships.renew');
+  // a reminder to "the guys whose plans end tomorrow" finds them first
+  assert.deepEqual(one('ping the guys whose plans end tomorrow about renewing').map((s) => [s.action, s.params.day || s.params.members]), [['members.expiring', '2026-12-12'], ['messages.remind', { ref: true }]]);
+  // a coach's clients are members, not staff attendance
+  assert.notEqual(one("which trainer's clients haven't come in this week")[0].action, 'staff.attendance_today');
+  assert.equal(one('is any coach absent today')[0].action, 'staff.attendance_today');
+  // "contacted" leads are a stage; leads not contacted yet are due
+  assert.equal(one('show contacted leads')[0].action, 'leads.list');
+  assert.equal(one("show the leads we haven't contacted yet")[0].action, 'leads.due');
+});
+
+test('planner 2.0: follow-ups re-ask the last question with one thing changed', async () => {
+  const cfg = { llmProvider: 'rules' };
+  const context = { lastIntent: { action: 'finance.revenue', params: { range: { from: '2026-12-01', to: '2026-12-11', label: 'this month' } } } };
+  let r = await plan('what about last month?', { cfg, env, context });
+  assert.deepEqual(r.steps, [{ action: 'finance.revenue', params: { range: { from: '2026-11-01', to: '2026-11-30', label: 'last month' } } }]);
+  r = await plan('and for 30 days', { cfg, env, context: { lastIntent: { action: 'insights.inactive_members', params: { days: 15 } } } });
+  assert.deepEqual(r.steps, [{ action: 'insights.inactive_members', params: { days: 30 } }]);
+  r = await plan('what about last month?', { cfg, env, context: {} });
+  assert.ok(!r.steps?.length, 'nothing to follow up on: no guess');
+  r = await plan('what about him?', { cfg, env, context: { lastIntent: { action: 'memberships.renew', params: {} } } });
+  assert.ok(!r.steps?.length, 'a write is never repeated from a follow-up');
+});
+
+/* ───────────────────── the optional local model ───────────────────── */
+
+test('model: Ollama gets a JSON schema limited to this person\'s actions, and the plan is still validated', async (t) => {
+  const schema = planSchema({ permissions: ['members.view'] });
+  const ids = schema.properties.steps.items.properties.action.enum;
+  assert.ok(ids.includes('members.count'));
+  assert.ok(!ids.includes('payments.refund'), 'no money actions without the permission');
+  assert.ok(!ids.includes('plans.create'));
+  assert.match(systemPrompt(ownerPortal, { lists: ['renewal_ready'], lastAction: 'finance.revenue' }, '2026-12-11'), /renewal_ready[\s\S]*Examples:/);
+
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  let sent = null;
+  globalThis.fetch = async (url, init) => {
+    sent = { url: String(url), body: JSON.parse(init.body) };
+    // A model that tries to grant itself a refund and to run SQL.
+    return new Response(JSON.stringify({ message: { content: JSON.stringify({ steps: [
+      { action: 'members.count', params: { status: 'ACTIVE' } },
+      { action: 'payments.refund', params: { member: { id: 'cl_other_gym' }, amount: 99999 } },
+      { action: 'sql.run', params: { q: 'DROP TABLE clients' } },
+    ] }) } }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const cfg = { llmProvider: 'ollama', llmMode: 'primary', llmTimeoutMs: 2000, maxSteps: 6, maxTextChars: 600 };
+  const r = await plan('how many members are active and refund everyone', { cfg, env, portal: { permissions: ['members.view'] }, context: {} });
+  assert.match(sent.url, /\/api\/chat$/);
+  assert.equal(sent.body.stream, false);
+  assert.equal(sent.body.format.properties.steps.items.properties.action.enum.includes('payments.refund'), false);
+  assert.deepEqual(r.steps.map((s) => s.action), ['members.count'], 'the refund and the SQL are dropped');
+  assert.equal(r.brain, 'model:ollama');
+
+  // Validation never accepts ids the model made up.
+  const v = validatePlan({ steps: [{ action: 'members.profile', params: { member: { id: 'cl_x', name: 'Asha' } } }] }, { ...env, portal: ownerPortal }, { maxSteps: 6 });
+  assert.equal(v[0]?.params?.member?.id, undefined);
+});
+
+test('model: unreachable model falls back to the rules and says so', async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  globalThis.fetch = async () => { throw new Error('connect ECONNREFUSED'); };
+  const r = await plan('blorp the frobnicator', { cfg: { llmProvider: 'ollama', llmMode: 'fallback', llmTimeoutMs: 1000, maxSteps: 6, maxTextChars: 600 }, env, portal: ownerPortal, context: {} });
+  assert.equal(r.brain, 'rules');
+  assert.match(r.brainNote, /not reachable/);
+  const ok = await plan("what's today's revenue", { cfg: { llmProvider: 'ollama', llmMode: 'fallback', llmTimeoutMs: 1000, maxSteps: 6, maxTextChars: 600 }, env, portal: ownerPortal, context: {} });
+  assert.deepEqual(ok.steps.map((s) => s.action), ['finance.revenue'], 'the rules answered; the model was not needed');
+});
+
+/* ──────────────────────────── workflows ──────────────────────────── */
+
+test('renewal desk: expiring this week, keep those who paid, remind only them', async (t) => {
+  const w = await world(t);
+  const paid = await member(w, 'A', { name: 'Paid Pooja', plan: 'monthly', start: monthlyStartEndingOn(K(3)) });
+  const owes = await member(w, 'A', { name: 'Owing Omkar', plan: 'monthly', start: monthlyStartEndingOn(K(4)), paid: false });
+  await member(w, 'A', { name: 'Annual Anil', plan: 'annual' });
+  await member(w, 'B', { name: 'Other Gym Ojas', plan: 'monthly', start: monthlyStartEndingOn(K(3)) });
+
+  const r = await w.say('A', 'Find memberships expiring this week, separate the members who still owe money, and send renewal reminders to those who have cleared their dues');
+  assert.deepEqual(r.items.map((i) => [i.actionId, i.status]).slice(0, 2), [['workflows.renewal_desk', 'ok'], ['lists.filter', 'ok']], JSON.stringify(r.items.map((i) => i.text)));
+  assert.match(r.items[0].text, /2 /);
+  assert.ok(r.pending, 'the reminder waits for a yes');
+  assert.deepEqual(r.pending.preview.items.at(-1).recipients.map((x) => x.name), ['Paid Pooja']);
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM messages'), 0);
+
+  const c = await w.confirm('A', r.pending.runId);
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM messages WHERE client_id = ?', [paid.memberId]), 1);
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM messages WHERE client_id = ?', [owes.memberId]), 0);
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM messages'), 1, 'nobody else, and nobody in gym B');
+});
+
+test('workflows: briefing and monthly review are read-only reports built from real data', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Asha Verma', plan: 'monthly', start: monthlyStartEndingOn(K(2)) });
+  await member(w, 'A', { name: 'Ravi Kumar', plan: 'quarterly', paid: false });
+  const before = await count(w.db, 'SELECT COUNT(*) AS n FROM payments');
+  let r = await w.say('A', 'Give me a complete overview of my gym today');
+  assert.equal(r.items[0].actionId, 'workflows.briefing');
+  assert.equal(r.items[0].status, 'ok');
+  assert.equal(r.items[0].display.type, 'report');
+  assert.ok(r.items[0].display.sections.length >= 3);
+  r = await w.say('A', 'Generate a complete monthly business report');
+  assert.equal(r.items[0].actionId, 'workflows.monthly_review');
+  assert.match(JSON.stringify(r.items[0]), /expenses/i, 'no profit figure without recorded expenses');
+  assert.doesNotMatch(r.items[0].text, /profit (is|was|of) ₹/i);
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM payments'), before, 'reports write nothing');
+});
+
+test('insights: at-risk is labelled an estimate; collection is actual money', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Never Came', plan: 'monthly', start: monthlyStartEndingOn(K(5)), paid: false });
+  let r = await w.say('A', 'Which members are at risk of leaving?');
+  assert.equal(r.items[0].actionId, 'insights.at_risk');
+  assert.equal(r.items[0].display?.basis?.kind, 'estimate');
+  assert.match(JSON.stringify(r.items[0]), /Never Came/);
+  r = await w.say('A', 'how is collection going');
+  assert.equal(r.items[0].actionId, 'insights.collection');
+  assert.equal(r.items[0].display?.basis?.kind, 'actual');
+  assert.match(JSON.stringify(r.items[0].display), /1,200|1200/, 'the unpaid monthly fee is owed');
+});
+
+test('parallel reads: two questions in one sentence run together and are both audited', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Asha Verma' });
+  const r = await w.say('A', "What's today's revenue and who hasn't visited in 2 weeks?");
+  assert.deepEqual(r.items.map((i) => i.actionId), ['finance.revenue', 'insights.inactive_members']);
+  assert.ok(r.items.every((i) => i.status === 'ok' && i.parallel));
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM jarvis_audit WHERE org_id = 'A' AND status = 'ok'"), 2);
+});
+
+test('follow-up in a real conversation: "what about last month?"', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Asha Verma' });
+  let r = await w.say('A', "What's this month's revenue?");
+  assert.equal(r.items[0].actionId, 'finance.revenue');
+  r = await w.say('A', 'what about last month?');
+  assert.equal(r.items[0].actionId, 'finance.revenue');
+  assert.match(r.items[0].text, /last month/i);
+});
+
+test('list refinement with nothing on screen works on the whole directory, and "exclude" refuses', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Owing Omkar', paid: false });
+  await member(w, 'A', { name: 'Paid Pooja' });
+  let r = await w.say('A', 'only the ones who owe money', { fresh: true });
+  assert.equal(r.items[0].status, 'ok', r.items[0].text);
+  assert.match(r.items[0].text, /Owing Omkar/);
+  assert.doesNotMatch(r.items[0].text, /Paid Pooja/);
+  r = await w.say('A', 'exclude those who have already paid', { fresh: true });
+  assert.notEqual(r.items[0]?.status, 'ok');
+});
+
+/* ──────────────────────────── new writes ──────────────────────────── */
+
+test('enquiry stage: changed directly, verified, and undone', async (t) => {
+  const w = await world(t);
+  const made = await w.call('POST', '/manager/leads', { token: owner('A'), body: { name: 'Meera Iyer', phone: '9123456789', interest: 'yoga' } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const id = made.body.lead.id;
+  const r = await w.say('A', "mark Meera's enquiry as contacted");
+  assert.equal(r.items[0].actionId, 'leads.update');
+  assert.equal(r.items[0].status, 'ok', r.items[0].text);
+  assert.equal((await w.db.q1('SELECT status FROM gym_leads WHERE id = ?', [id])).status, 'CONTACTED');
+  const u = await w.call('POST', `/jarvis/undo/${r.items[0].undo.auditId}`, { token: owner('A') });
+  assert.equal(u.status, 200, JSON.stringify(u.body));
+  assert.equal((await w.db.q1('SELECT status FROM gym_leads WHERE id = ?', [id])).status, 'NEW');
+});
+
+test('plans: creating one is L3, needs a yes, saves the price, and undo archives it', async (t) => {
+  const w = await world(t);
+  const r = await w.say('A', 'create a 6 month plan called Half Year for 7000');
+  assert.ok(r.pending, 'L3 always confirms');
+  assert.equal(r.pending.preview.risk, 'L3');
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM packages WHERE name = 'Half Year'"), 0, 'nothing before the yes');
+  const c = await w.confirm('A', r.pending.runId);
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  const row = await w.db.q1("SELECT * FROM packages WHERE name = 'Half Year' AND org_id = 'A'");
+  assert.equal(Number(row.amount), 7000);
+  const item = c.body.reply.items[0];
+  const u = await w.call('POST', `/jarvis/undo/${item.undo.auditId}`, { token: owner('A') });
+  assert.equal(u.status, 200, JSON.stringify(u.body));
+  assert.equal(String((await w.db.q1('SELECT status FROM packages WHERE id = ?', [row.id])).status).toLowerCase(), 'archived');
+  const again = await w.say('A', 'create a plan called Monthly for 1500');
+  assert.notEqual(again.items[0]?.status, 'ok', 'a duplicate name is refused');
+});
+
+test('member contact edit: confirmed, verified in the record, and undone', async (t) => {
+  const w = await world(t);
+  const m = await member(w, 'A', { name: 'Rahul Sharma' });
+  const before = (await w.call('GET', `/manager/members/${m.memberId}`, { token: owner('A') })).body.member.phone;
+  const r = await w.say('A', "change Rahul's phone to 9876500001");
+  assert.ok(r.pending, JSON.stringify(r.items));
+  const c = await w.confirm('A', r.pending.runId);
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  assert.match((await w.call('GET', `/manager/members/${m.memberId}`, { token: owner('A') })).body.member.phone, /9876500001/);
+  const u = await w.call('POST', `/jarvis/undo/${c.body.reply.items[0].undo.auditId}`, { token: owner('A') });
+  assert.equal(u.status, 200, JSON.stringify(u.body));
+  assert.equal((await w.call('GET', `/manager/members/${m.memberId}`, { token: owner('A') })).body.member.phone, before);
+  const bad = await w.say('A', "change Rahul's email to not-an-email");
+  assert.ok(!bad.pending || bad.ask, 'an invalid email is asked about, not sent');
+});
+
+test('staff: a trainer\'s correction request is approved through Jarvis', async (t) => {
+  const w = await world(t);
+  const trainer = tokenFor({ sub: 'trainer_A', role: 'TRAINER', org: 'A' });
+  const req = await w.call('POST', '/attendance/me/corrections', { token: trainer, body: { date: K(-1), check_in: '07:00', check_out: '15:00', reason: 'Forgot to check in' } });
+  assert.equal(req.status, 201, JSON.stringify(req.body));
+  let r = await w.say('A', 'any attendance corrections pending');
+  assert.equal(r.items[0].actionId, 'staff.corrections');
+  assert.match(r.items[0].text, /Vikram A/);
+  r = await w.say('A', "approve Vikram's attendance correction");
+  assert.ok(r.pending, JSON.stringify(r.items));
+  const c = await w.confirm('A', r.pending.runId);
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  const left = await w.call('GET', '/attendance/corrections', { token: owner('A') });
+  assert.equal(left.body.corrections.length, 0, 'no longer pending');
+});
+
+/* ─────────────────────── control and limits ─────────────────────── */
+
+test('stop: a waiting request is cancelled, a finished one cannot be stopped, another gym cannot see it', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Asha Verma' });
+  const r = await w.say('A', 'send Asha Verma a renewal reminder');
+  assert.ok(r.pending);
+  assert.equal((await w.call('POST', `/jarvis/runs/${r.pending.runId}/stop`, { token: owner('B') })).status, 404);
+  const s = await w.call('POST', `/jarvis/runs/${r.pending.runId}/stop`, { token: owner('A') });
+  assert.equal(s.status, 200, JSON.stringify(s.body));
+  assert.equal((await w.db.q1('SELECT status FROM jarvis_runs WHERE id = ?', [r.pending.runId])).status, 'cancelled');
+  assert.equal((await w.confirm('A', r.pending.runId)).status, 409, 'a stopped request cannot be confirmed afterwards');
+  assert.equal((await w.call('POST', `/jarvis/runs/${r.pending.runId}/stop`, { token: owner('A') })).status, 409);
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM messages'), 0);
+});
+
+test('daily cap: reminders stop at the gym\'s daily limit, counted across requests', async (t) => {
+  const w = await world(t);
+  const prev = process.env.JARVIS_DAILY_MESSAGE_CAP;
+  process.env.JARVIS_DAILY_MESSAGE_CAP = '10';
+  t.after(() => { if (prev === undefined) delete process.env.JARVIS_DAILY_MESSAGE_CAP; else process.env.JARVIS_DAILY_MESSAGE_CAP = prev; });
+  await member(w, 'A', { name: 'Asha Verma' });
+  await writeAudit(w.db, { orgId: 'A', userId: 'owner_A', actionId: 'messages.remind', risk: 'L3', params: { recipients: Array.from({ length: 10 }, (_, i) => ({ id: `cl_${i}` })) }, status: 'ok' });
+  const r = await w.say('A', 'send Asha Verma a renewal reminder');
+  assert.ok(!r.pending, 'nothing to confirm');
+  assert.match(r.items[0].text, /limit of 10/);
+  // Gym B has its own allowance.
+  await member(w, 'B', { name: 'Bina Rao' });
+  const b = await w.say('B', 'send Bina Rao a renewal reminder');
+  assert.ok(b.pending);
+});
+
+/* ───────────────────── route hardening (audit) ───────────────────── */
+
+test('trainer_id on a client: only an active coach of the same gym, audited, null unassigns', async (t) => {
+  const w = await world(t);
+  const m = await member(w, 'A', { name: 'Rahul Sharma' });
+  const patch = (trainerId, token = owner('A')) => w.call('PATCH', `/clients/${m.memberId}`, { token, body: { trainer_id: trainerId } });
+  let r = await patch('trainer_B');
+  assert.equal(r.status, 422, 'gym B\'s trainer');
+  assert.equal(r.body.code, 'trainer_not_in_gym');
+  r = await patch(m.memberId);
+  assert.equal(r.status, 422, 'a member id is not a coach');
+  await w.db.run("UPDATE users SET active = 0 WHERE id = 'trainer2_A'");
+  assert.equal((await patch('trainer2_A')).status, 422, 'a deactivated coach');
+  assert.equal((await w.db.q1('SELECT trainer_id FROM clients WHERE id = ?', [m.memberId])).trainer_id ?? null, null, 'nothing was stored');
+  r = await patch('trainer_A');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((await w.db.q1('SELECT trainer_id FROM clients WHERE id = ?', [m.memberId])).trainer_id, 'trainer_A');
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM gym_audit_logs WHERE org_id = 'A' AND action = 'client.trainer_changed'"), 1);
+  r = await patch(null);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((await w.db.q1('SELECT trainer_id FROM clients WHERE id = ?', [m.memberId])).trainer_id ?? null, null);
+  assert.equal((await patch('trainer_A', owner('B'))).status >= 400, true, 'gym B cannot touch gym A\'s client');
+  // The member's own coach may still edit the record, but not who coaches it.
+  await patch('trainer_A');
+  const asCoach = tokenFor({ sub: 'trainer_A', role: 'TRAINER', org: 'A' });
+  assert.equal((await patch('trainer2_A', asCoach)).status, 403, 'a coach cannot hand the client on');
+  assert.equal((await patch(null, asCoach)).status, 403, 'or drop them');
+  assert.equal((await w.call('PATCH', `/clients/${m.memberId}`, { token: asCoach, body: { target_weight: 70 } })).status, 200, 'other edits still work for the coach');
+  assert.equal((await w.db.q1('SELECT trainer_id FROM clients WHERE id = ?', [m.memberId])).trainer_id, 'trainer_A');
+  const self = await w.db.q1('SELECT user_id FROM clients WHERE id = ?', [m.memberId]);
+  assert.equal((await patch('trainer_A', tokenFor({ sub: self.user_id, role: 'CLIENT', org: 'A' }))).status, 403, 'members never reach this route');
+});
+
+test('money on the gym\'s day: a payment at 01:00 IST counts today, not yesterday', async (t) => {
+  const w = await world(t);
+  const m = await member(w, 'A', { name: 'Early Bird' });
+  const oneAm = new Date(Date.parse(dayStartUtc(today, 'Asia/Kolkata')) + 60 * 60_000).toISOString();
+  await w.db.run('UPDATE payments SET paid_at = ? WHERE client_id = ?', [oneAm, m.memberId]);
+  const todays = await w.call('GET', `/manager/payments?from=${today}&to=${today}`, { token: owner('A') });
+  assert.equal(todays.status, 200);
+  assert.equal(todays.body.payments.filter((p) => p.memberId === m.memberId).length, 1);
+  const yesterdays = await w.call('GET', `/manager/payments?from=${K(-1)}&to=${K(-1)}`, { token: owner('A') });
+  assert.equal(yesterdays.body.payments.filter((p) => p.memberId === m.memberId).length, 0);
+});
+
+/* ───────────────────── spoken answers to questions ───────────────────── */
+
+test('dialogue: the add-member conversation from the owner\'s screenshots, spoken', async (t) => {
+  const w = await world(t);
+  let r = await w.say('A', 'Okay, now add a new member.', { fresh: true });
+  assert.equal(r.ask?.question, "What's the new member's full name?");
+  // the microphone cut off after "his name is": no member called "His"
+  r = await w.say('A', 'His name is.');
+  assert.match(r.text, /^I missed the name itself\. What's the new member's full name\?$/);
+  r = await w.say('A', 'his name is kabir singh.');
+  assert.equal(r.ask?.question, "What's Kabir's phone number?");
+  // 15 digits: said once, kept if the owner says so
+  r = await w.say('A', '111222222222222.');
+  assert.match(r.text, /^That number has 15 digits, and Indian mobile numbers have 10\. What's Kabir's number\?/);
+  r = await w.say('A', 'nine eight seven six five double four three two one');
+  assert.match(r.ask?.question || '', /^What's Kabir's email\?/);
+  // "I don't know" is answered, not "Sorry, I didn't get that"
+  r = await w.say('A', "I don't know his email.");
+  assert.match(r.text, /it's how the member signs in/);
+  assert.doesNotMatch(r.text, /Sorry, I didn't get that/);
+  r = await w.say('A', 'kabir at gmail dot com');
+  assert.match(r.ask?.question || '', /^Which plan is Kabir joining\?/);
+  r = await w.say('A', 'The monthly plan.');
+  assert.match(r.ask?.question || '', /^How did Kabir pay/);
+  r = await w.say('A', 'Yeah, sure.');
+  assert.match(r.text, /^Sure, but how was it paid\? Cash, UPI, card, bank transfer or not paid yet\?$/);
+  r = await w.say('A', 'Cash.');
+  assert.ok(r.pending, JSON.stringify(r));
+  const lines = Object.fromEntries(r.pending.preview.items[0].lines);
+  assert.equal(lines.Name, 'Kabir Singh');
+  assert.equal(lines.Phone, '9876544321');
+  assert.equal(lines.Email, 'kabir@gmail.com');
+  // nothing is written before the confirmation
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM users WHERE email = 'kabir@gmail.com'"), 0);
+});
+
+test('dialogue: "keep it" keeps a number Jarvis queried, and one answer can fill two questions', async (t) => {
+  const w = await world(t);
+  let r = await w.say('A', 'add a new member', { fresh: true });
+  r = await w.say('A', 'Meera Nair, 98765 12345, meera at gmail dot com');
+  // name, phone and email from one answer: straight to the plan
+  assert.match(r.ask?.question || '', /^Which plan is Meera joining\?/);
+  r = await w.say('A', 'add a new member Dev Rao, phone 0044 20 7946 0958', { fresh: true });
+  assert.match(r.text, /digits, and Indian mobile numbers have 10/);
+  r = await w.say('A', 'keep it');
+  assert.match(r.ask?.question || '', /^What's Dev's email\?/);
+});
+
+test('voice: ElevenLabs speaks with the server\'s key, never shows it, falls back on failure, and has a daily cap', async (t) => {
+  const keys = ['JARVIS_TTS_PROVIDER', 'ELEVENLABS_API_KEY', 'JARVIS_TTS_DAILY_CHARS'];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  Object.assign(process.env, { JARVIS_TTS_PROVIDER: 'elevenlabs', ELEVENLABS_API_KEY: 'sk_test_server_only', JARVIS_TTS_DAILY_CHARS: '500' });
+  t.after(() => { for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+  const realFetch = globalThis.fetch;
+  const seen = [];
+  let answer = 200;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('https://api.elevenlabs.io/')) return realFetch(url, init);
+    seen.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) });
+    return answer === 200 ? new Response(new Uint8Array([0xff, 0xfb, 0x90, 0x44]), { status: 200, headers: { 'content-type': 'audio/mpeg' } }) : new Response('{"detail":"invalid key"}', { status: answer });
+  };
+  t.after(() => { globalThis.fetch = realFetch; });
+  const w = await world(t);
+
+  const st = await w.call('GET', '/jarvis/status', { token: owner('A') });
+  assert.equal(st.body.voice.engine, 'elevenlabs');
+  assert.equal(st.body.voice.tts, 'server');
+  assert.deepEqual(st.body.voice.voices.map((v) => v.id), ['eric', 'chris', 'jessica', 'will', 'roger', 'river', 'george', 'daniel']);
+  assert.doesNotMatch(JSON.stringify(st.body), /sk_test_server_only/);
+
+  let r = await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'Good morning.', voice: 'george', speed: 1.1 } });
+  assert.equal(r.status, 200);
+  // the streaming endpoint, piped through: audio starts before the clip is done
+  assert.match(seen[0].url, /\/v1\/text-to-speech\/JBFqnCBsd6RMkjVDRZzb\/stream\?output_format=mp3_44100_128$/);
+  assert.equal(r.headers?.['content-type'] || r.headers?.get?.('content-type') || 'audio/mpeg', 'audio/mpeg');
+  assert.equal(seen[0].headers['xi-api-key'], 'sk_test_server_only');
+  assert.equal(seen[0].body.model_id, 'eleven_flash_v2_5');
+  assert.equal(seen[0].body.voice_settings.speed, 1.1);
+  assert.equal(seen[0].body.voice_settings.style, 0, 'no style boost: it adds latency');
+  // an unknown voice id from the browser is ignored: the configured one (Eric by default) is used
+  await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'Hi.', voice: 'some-cloned-voice-id' } });
+  assert.match(seen[1].url, /cjVigY5qzO86Huf0OWal/);
+
+  answer = 401;
+  r = await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'Hello again.' } });
+  assert.equal(r.status, 503);
+  assert.equal(r.body.code, 'tts_bad_key');
+
+  answer = 200;
+  r = await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'x'.repeat(450) } });
+  assert.equal(r.status, 200);
+  r = await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'y'.repeat(100) } });
+  assert.equal(r.status, 429);
+  assert.equal(r.body.code, 'tts_daily_cap');
+  // the cap is per gym
+  r = await w.call('POST', '/jarvis/tts', { token: owner('B'), body: { text: 'y'.repeat(100) } });
+  assert.equal(r.status, 200);
+});
+
+test('starter commands: every suggestion on the Jarvis screen plans with the rules alone', async () => {
+  const { SUGGESTION_GROUPS, SUGGESTIONS } = await import('../src/routes/jarvis.js');
+  const all = [...SUGGESTIONS, ...SUGGESTION_GROUPS.flatMap((g) => g.items)];
+  assert.ok(all.includes('Show pending payments'));
+  for (const s of all) {
+    const r = parse(s, env);
+    assert.ok(r.steps.length > 0 && !r.unsupported, `${s} -> ${JSON.stringify(r)}`);
+  }
+});
+
+/* ───────────────────────── the trained tier ───────────────────────── */
+
+import { classify, trainedPlan, fillSlots, expandTraining } from '../src/services/jarvis/intent.js';
+import { normalizeHinglish } from '../src/services/jarvis/hinglish.js';
+import { soundKey, nameScore } from '../src/services/jarvis/resolve.js';
+import { EVALSET_UNSEEN, EVALSET_BATCH3, EVALSET_BATCH4, EVALSET_BATCH5 } from '../src/services/jarvis/evalset.js';
+import { correctTypos, fixHeard } from '../src/services/jarvis/spell.js';
+import { devanagariToLatin } from '../src/services/jarvis/hinglish.js';
+
+test('trained tier: thousands of phrasings, the same model on every machine, and the rules still decide first', async () => {
+  const a = expandTraining();
+  const b = expandTraining();
+  assert.ok(a.length > 5000, `${a.length} examples`);
+  assert.deepEqual(a.slice(0, 50), b.slice(0, 50), 'expansion is deterministic');
+  const labels = new Set(a.map((x) => x.label));
+  for (const l of labels) for (const id of l.split('>')) if (id !== 'none') assert.ok(getAction(id), `training label ${id} is a real action`);
+  // the labelled core set: still 95/95 with the trained tier in the loop
+  const cfg = { llmProvider: 'none' };
+  const sub = (want, have) => Object.entries(want || {}).every(([k, v]) => (v && typeof v === 'object' ? sub(v, have?.[k]) : have?.[k] === v));
+  const score = async (set) => {
+    let n = 0;
+    for (const c of set) {
+      const p = await plan(c.text, { cfg, env, portal: ownerPortal, context: {} });
+      const got = (p.steps || []).map((s) => s.action);
+      if (JSON.stringify(got) === JSON.stringify(c.plan) && (!c.params || sub(c.params, p.steps?.[0]?.params))) n += 1;
+    }
+    return n;
+  };
+  assert.equal(await score(EVALSET), EVALSET.length);
+  // phrasing the rules were first written without: a floor, so it can only
+  // get better (all three have been used for tuning since; see the report)
+  assert.ok(await score(EVALSET_UNSEEN) >= 50, 'batches 1-2');
+  assert.ok(await score(EVALSET_BATCH3) >= 56, 'batch 3');
+  assert.ok(await score(EVALSET_BATCH4) >= 32, 'batch 4');
+  assert.ok(await score(EVALSET_BATCH5) >= 41, 'batch 5');
+});
+
+test('trained tier: names, amounts, methods and reasons come from what was said', () => {
+  const p = (id, t) => fillSlots(id, t, env).params;
+  assert.deepEqual(p('payments.record', 'arjun gave me 3000 just now via paytm'), { member: { name: 'Arjun' }, amount: 3000, method: 'upi' });
+  assert.deepEqual(p('trainers.assign', 'let vikram train arjun from now on'), { member: { name: 'Arjun' }, trainer: { name: 'Vikram' } });
+  assert.deepEqual(p('memberships.renew', 'kabir is continuing for one more month, took cash'), { member: { name: 'Kabir' }, plan: { months: 1 }, method: 'cash' });
+  assert.deepEqual(p('payments.refund', 'give back 700 to priya, she was overcharged'), { member: { name: 'Priya' }, amount: 700, reason: 'she was overcharged' });
+  assert.deepEqual(p('members.update', "rahul's got a new number, 9876512345"), { member: { name: 'Rahul' }, field: 'phone', value: '9876512345' });
+  // writes it proposes are marked, so the executor always asks first
+  const w = trainedPlan('collect 1200 from rahul in cash', env);
+  assert.equal(w.steps[0].action, 'payments.record');
+  assert.equal(w.steps[0].guessed, true);
+  // things Jarvis doesn't do are not given the nearest action
+  for (const t of ["what's the weather like in mumbai", 'tell me a story', 'book a taxi to the airport']) {
+    assert.ok(!trainedPlan(t, env)?.steps, t);
+  }
+  assert.equal(classify('order more dumbbells for the gym').best, 'none');
+});
+
+test('Hinglish and texting shorthand get a plain-English second reading', async () => {
+  assert.equal(normalizeHinglish('kiske paise baaki hai'), 'whose pending payments');
+  assert.equal(normalizeHinglish('members jo 2 hafte se nahi aaye'), 'members who have not visited in 2 weeks');
+  assert.equal(normalizeHinglish('hw many ppl r active rn'), 'how many people are active right now');
+  assert.equal(normalizeHinglish('kal kitne log aaye'), 'yesterday how many people came');
+  // an English sentence is never rewritten under the rules: they read it first
+  const cfg = { llmProvider: 'none' };
+  const first = await plan('show me the plans', { cfg, env, portal: ownerPortal, context: {} });
+  assert.equal(first.steps[0].action, 'plans.list');
+  const r = await plan('members jo 2 hafte se nahi aaye', { cfg, env, portal: ownerPortal, context: {} });
+  assert.deepEqual(r.steps.map((s) => [s.action, s.params.days]), [['insights.inactive_members', 14]]);
+});
+
+test("names a recogniser spells its own way are matched by sound, and different names aren't", () => {
+  for (const [a, b] of [['Raul', 'Rahul'], ['Preeya', 'Priya'], ['Kabeer', 'Kabir'], ['Wikram', 'Vikram'], ['Bavna', 'Bhavna'], ['Sreya', 'Shreya']]) {
+    assert.equal(soundKey(a), soundKey(b), `${a} ~ ${b}`);
+    assert.ok(nameScore(a, `${b} Sharma`) >= 0.86, `${a} -> ${b}`);
+  }
+  for (const [a, b] of [['Asha', 'Usha'], ['Neha', 'Nisha'], ['Rahul', 'Rohit']]) assert.ok(nameScore(a, b) < 0.86, `${a} is not ${b}`);
+});
+
+test('chat: the trained tier plans what the rules miss, and a write it proposes waits for Confirm', async (t) => {
+  const w = await world(t);
+  const m = await member(w, 'A', { name: 'Rahul Sharma', plan: 'monthly', paid: false });
+  // a payment, said the way owners say it: shown first, nothing written
+  let r = await w.say('A', 'collect 1200 from rahul in cash', { fresh: true });
+  assert.ok(r.pending, JSON.stringify(r));
+  assert.equal(r.pending.preview.items[0].action, 'payments.record');
+  const before = await count(w.db, 'SELECT COUNT(*) AS n FROM payments WHERE client_id = ?', [m.memberId]);
+  // a check-in normally runs at once; guessed, it waits too
+  r = await w.say('A', 'log a visit for rahul', { fresh: true });
+  assert.ok(r.pending, JSON.stringify(r));
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM attendance WHERE client_id = ? AND present = 1', [m.memberId]), 0);
+  const done = await w.confirm('A', r.pending.runId);
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM attendance WHERE client_id = ? AND present = 1', [m.memberId]), 1);
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM payments WHERE client_id = ?', [m.memberId]), before, 'the unconfirmed payment was never written');
+  // the audit says which tier planned it
+  const row = await w.db.q1("SELECT brain FROM jarvis_audit WHERE action_id = 'attendance.check_in' AND status = 'ok' ORDER BY created_at DESC LIMIT 1");
+  assert.equal(row.brain, 'trained');
+});
+
+test("chat: a misheard name is found by sound, and the recogniser's other guesses are used", async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Rahul Sharma', plan: 'monthly' });
+  let r = await w.say('A', 'tell me about Raul', { fresh: true });
+  assert.match(r.text, /Rahul Sharma/);
+  // the best guess makes no sense; the second is a request Jarvis knows
+  r = await w.say('A', 'who oh is money', { fresh: true, source: 'voice', alts: ['who owes money', 'who owes many'] });
+  assert.ok(r.items.some((i) => i.actionId === 'payments.pending'), JSON.stringify(r.items));
+  assert.match(r.text, /I took that as “who owes money”/);
+  // typed text never uses alternatives
+  r = await w.say('A', 'who oh is money', { fresh: true, alts: ['who owes money'] });
+  assert.ok(!r.items.some((i) => i.actionId === 'payments.pending'));
+});
+
+test('chat: close but unsure becomes "did you mean", and outside Gym OS says so', async (t) => {
+  const w = await world(t);
+  let r = await w.say('A', "what's the weather like today", { fresh: true });
+  assert.match(r.text, /outside what I can do in Gym OS/);
+  assert.ok(!r.pending);
+  // vague: the close readings are offered, and only ones that just look things up
+  r = await w.say('A', 'trainer stuff', { fresh: true });
+  assert.match(r.text, /Did you mean (?:one of these|this)\?/);
+  assert.equal(r.items[0].status, 'unclear');
+  assert.ok(r.ask.options.length >= 1 && r.ask.options.length <= 3, JSON.stringify(r.ask));
+  for (const o of r.ask.options) {
+    const steps = parse(o.value, env).steps || [];
+    assert.ok(steps.length, `"${o.value}" is understood by the rules`);
+    for (const st of steps) assert.equal(getAction(st.action).risk, 'L1', `${o.value} only reads`);
+  }
+  // a weak guess at a change that names nobody is never planned
+  r = await w.say('A', 'members stuff', { fresh: true });
+  assert.ok(!r.pending && !r.ask?.question?.startsWith("What's the new member"), JSON.stringify(r));
+});
+
+test('longer requests: each part is read, and a part nobody understood is said, not dropped', async () => {
+  const cfg = { llmProvider: 'none' };
+  const p = (t) => plan(t, { cfg, env, portal: ownerPortal, context: {} });
+  let r = await p('renew rahul for 3 months and log a visit for him');
+  assert.deepEqual(r.steps.map((x) => x.action), ['memberships.renew', 'attendance.check_in']);
+  assert.equal(r.steps[1].guessed, true, 'the part the trained tier read waits for Confirm');
+  r = await p('who owes money, also kabir got charged twice so return 500 to him');
+  assert.deepEqual(r.steps.map((x) => [x.action, x.params.member?.name, x.params.amount]), [['payments.pending', undefined, undefined], ['payments.refund', 'Kabir', 500]]);
+  r = await p('show pending payments and which coach has the laziest clients');
+  assert.deepEqual(r.steps.map((x) => x.action), ['payments.pending', 'insights.trainer_engagement']);
+  // Jarvis doesn't tell jokes: the revenue is shown, and the reply says the rest was not understood
+  r = await p("show today's revenue and tell me a joke");
+  assert.deepEqual(r.steps.map((x) => x.action), ['finance.revenue']);
+  assert.equal(r.partial, true);
+  // two names in one reminder stay one reminder
+  assert.deepEqual(parse('remind rahul and priya about their payment', env).steps.map((x) => [x.action, x.params.members]), [['messages.remind', { names: ['rahul', 'priya'] }]]);
+});
+
+test('typos and mishearings: read as meant, said back, and names are never "corrected"', async () => {
+  assert.equal(correctTypos('pendng paymnts').text, 'pending payments');
+  assert.equal(correctTypos('frezze neha membership').text, 'freeze neha membership');
+  assert.equal(fixHeard('chicken priya').text, 'check in priya');
+  assert.equal(fixHeard('show me spending payments').text, 'show me pending payments');
+  // real words and names stay as said
+  for (const t of ['trainer stuff', 'kabir is continuing for one more month', 'tell me about rahul sharma', 'kamal ka plan', 'who renews this week']) assert.equal(correctTypos(t).text, t.toLowerCase());
+  const cfg = { llmProvider: 'none' };
+  const r = await plan('chek in amit', { cfg, env, portal: ownerPortal, context: {} });
+  assert.deepEqual(r.steps.map((x) => [x.action, x.params.member.name]), [['attendance.check_in', 'amit']]);
+  assert.equal(r.heardAs, 'check in amit');
+  const r2 = await plan('chicken priya', { cfg, env, portal: ownerPortal, context: {} });
+  assert.equal(r2.steps[0].action, 'attendance.check_in');
+  assert.equal(r2.heardAs, 'check in priya');
+});
+
+test('Hindi: numbers, payment sentences, and Devanagari', async () => {
+  assert.equal(normalizeHinglish('rahul ne do hazaar cash diye'), 'rahul paid 2000 cash');
+  assert.equal(normalizeHinglish('priya se dedh hazaar upi mein mila'), 'received 1500 upi from priya');
+  assert.equal(normalizeHinglish('kabir ko paanch sau wapas karo'), 'refund 500 to kabir');
+  assert.equal(normalizeHinglish('saadhe teen hazaar'), '3500');
+  assert.equal(normalizeHinglish('do mahine'), '2 months');
+  assert.equal(devanagariToLatin('आज कितने लोग आए'), 'aaj kitne log aaye');
+  assert.equal(devanagariToLatin('किसके पैसे बाकी हैं'), 'kiske paise baaki hain');
+  const cfg = { llmProvider: 'none' };
+  const p = (t) => plan(t, { cfg, env, portal: ownerPortal, context: {} });
+  let r = await p('rahul ne do hazaar cash diye');
+  assert.deepEqual(r.steps.map((x) => [x.action, x.params.member.name, x.params.amount, x.params.method]), [['payments.record', 'rahul', 2000, 'cash']]);
+  r = await p('इस महीने की कमाई कितनी है');
+  assert.equal(r.steps[0].action, 'finance.revenue');
+  r = await p('आज कितने लोग आए');
+  assert.equal(r.steps[0].action, 'attendance.today');
+});
+
+/* ───────────────────────── talk ───────────────────────── */
+import { smallTalkKind, smallTalk, adviceFor, looksConversational, spokenAnswer, modelTalk, isThinkingModel } from '../src/services/jarvis/talk.js';
+
+test('talk: small talk is answered like a person, aware of the time and the owner', () => {
+  assert.equal(smallTalkKind('Hey Jarvis, good morning!'), 'greeting');
+  assert.equal(smallTalkKind('how are you doing today?'), 'how_are_you');
+  assert.equal(smallTalkKind('kya haal hai'), 'greeting');
+  assert.equal(smallTalkKind('tell me a joke'), 'joke');
+  assert.equal(smallTalkKind('what time is it'), 'time');
+  assert.equal(smallTalkKind('show pending payments'), null);
+  assert.match(smallTalk('greeting', { tz: 'Asia/Kolkata', name: 'Ravi Kumar' }).text, /Ravi/);
+  assert.match(smallTalk('time', { tz: 'Asia/Kolkata' }).text, /^It's \d{1,2}:\d\d (am|pm)\.$/);
+  assert.match(smallTalk('date', { tz: 'Asia/Kolkata' }).text, /^It's [A-Z][a-z]+day, the \d{1,2}(st|nd|rd|th) of [A-Z][a-z]+\.$/);
+});
+
+test('talk: business questions get advice and an offer; questions about this gym\'s own numbers stay actions', async () => {
+  assert.equal(adviceFor('how do I get more people to join my gym')?.offer.text, 'show open leads');
+  assert.equal(adviceFor('how can we stop losing members')?.key, 'retain');
+  assert.equal(adviceFor('any tips for collecting dues')?.key, 'dues');
+  assert.equal(adviceFor('show pending payments'), null);
+  assert.equal(looksConversational('what is creatine'), true);
+  assert.equal(looksConversational('why do people quit gyms'), true);
+  for (const t of ['what is my revenue this month', 'which members owe me money', 'how many members are active', "what's today's collection"]) assert.equal(looksConversational(t), false, t);
+  const cfg = { llmProvider: 'none' };
+  for (const [t, want] of [['which members owe me money', 'payments.pending'], ['how many members are active', 'members.count']]) {
+    const r = await plan(t, { cfg, env, portal: ownerPortal, context: {} });
+    assert.equal(r.steps?.[0]?.action, want, t);
+  }
+  // every offer is a read the rules already understand
+  for (const t of ['how do I get more members', 'how can we stop losing members', 'tips for collecting dues', 'how do I get members to renew', 'what should I charge for a yearly plan', "how do I motivate my trainers", 'how do I handle the evening rush', 'how do I make more money']) {
+    const a = adviceFor(t);
+    assert.ok(a, t);
+    if (!a.offer) continue;
+    const r = await plan(a.offer.text, { cfg, env, portal: ownerPortal, context: {} });
+    assert.ok(r.steps?.length && getAction(r.steps[0].action).risk === 'L1', `${t} -> ${a.offer.text} -> ${JSON.stringify(r.steps)}`);
+  }
+});
+
+test('talk: "yes" runs the offered request; a model answer never becomes one', async (t) => {
+  const keys = ['JARVIS_LLM_PROVIDER', 'JARVIS_LLM_MODEL', 'OLLAMA_BASE_URL', 'JARVIS_LLM_MODE'];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  t.after(() => { for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+  const w = await world(t);
+  await member(w, 'A', { name: 'Owing Omkar', plan: 'monthly', paid: false });
+
+  let r = await w.say('A', 'any tips for collecting dues?');
+  assert.equal(r.items[0].talk, 'built-in');
+  assert.match(r.items[0].text, /remind early/i);
+  assert.equal(r.ask.options[0].value, 'show pending payments');
+  r = await w.say('A', 'yes');
+  assert.equal(r.items[0].actionId, 'payments.pending');
+  assert.match(r.items[0].text, /Omkar/);
+  // the offer is used once
+  r = await w.say('A', 'yes');
+  assert.notEqual(r.items[0].actionId, 'payments.pending');
+
+  // with no model: says plainly what it can talk about
+  r = await w.say('A', 'what is creatine?');
+  assert.match(r.items[0].text, /local AI model/);
+
+  // with a local model: it gets the owner's words only, its reasoning is
+  // dropped, and "yes" afterwards runs nothing it said
+  Object.assign(process.env, { JARVIS_LLM_PROVIDER: 'ollama', JARVIS_LLM_MODEL: 'qwen3:4b', OLLAMA_BASE_URL: 'http://127.0.0.1:59999', JARVIS_LLM_MODE: 'fallback' });
+  const realFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('http://127.0.0.1:59999')) return realFetch(url, init);
+    const body = JSON.parse(init.body);
+    sent.push(body);
+    return new Response(JSON.stringify({ message: { content: 'Let me think about creatine.</think>\n\n**Creatine** helps muscles make energy fast. Say "show pending payments" to see dues.' } }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  t.after(() => { globalThis.fetch = realFetch; });
+  r = await w.say('A', 'what is creatine?');
+  assert.equal(r.items[0].talk, 'model');
+  assert.equal(r.items[0].text, 'Creatine helps muscles make energy fast. Say "show pending payments" to see dues.');
+  const msg = JSON.stringify(sent.at(-1).messages);
+  assert.match(msg, /what is creatine/);
+  assert.doesNotMatch(msg, /Omkar/, 'no member data reaches the model');
+  assert.equal(sent.at(-1).think, true, 'a reasoning model reasons apart from its answer');
+  assert.ok(!r.ask, 'a model answer offers nothing to say yes to');
+  const before = await count(w.db, 'SELECT COUNT(*) AS n FROM jarvis_audit');
+  r = await w.say('A', 'yes');
+  assert.notEqual(r.items[0].actionId, 'payments.pending');
+  assert.ok(await count(w.db, 'SELECT COUNT(*) AS n FROM jarvis_audit WHERE action_id = ?', ['payments.pending']) <= before);
+});
+
+test('talk: model answers are spoken text, and reasoning models are recognised', () => {
+  assert.equal(spokenAnswer('thinking...</think>\n\n## Tips\n- Reply **fast**\n- Smile 😀'), 'Tips Reply fast Smile');
+  assert.equal(spokenAnswer('<think>half a thought'), '');
+  assert.ok(spokenAnswer('A sentence. '.repeat(80)).length <= 901, 'within what the voice endpoint takes');
+  assert.equal(isThinkingModel('qwen3:4b'), true);
+  assert.equal(isThinkingModel('qwen3:4b-instruct-2507-q4_K_M'), false);
+  assert.equal(isThinkingModel('llama3.2:3b'), false);
+  assert.equal(isThinkingModel('deepseek-r1:7b'), true);
+});
+
+test('voice: server audio is streamed through as it is made, not held until the clip is done', async (t) => {
+  const http = await import('node:http');
+  // a voice server that sends its audio in three pieces, 300 ms apart
+  const upstream = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      upstream.lastBody = JSON.parse(body);
+      res.writeHead(200, { 'content-type': 'audio/mpeg' });
+      let n = 0;
+      const tick = () => { res.write(Buffer.from([0xff, 0xfb, n])); n += 1; if (n < 3) setTimeout(tick, 300); else res.end(); };
+      tick();
+    });
+  });
+  await new Promise((ok) => upstream.listen(0, '127.0.0.1', ok));
+  t.after(() => upstream.close());
+  const keys = ['JARVIS_TTS_URL', 'JARVIS_TTS_PROVIDER'];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  process.env.JARVIS_TTS_URL = `http://127.0.0.1:${upstream.address().port}/v1/audio/speech`;
+  delete process.env.JARVIS_TTS_PROVIDER;
+  t.after(() => { for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+  const w = await world(t);
+  const server = http.createServer(w.app);
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  t.after(() => server.close());
+  const t0 = Date.now();
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/api/jarvis/tts`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${owner('A')}` }, body: JSON.stringify({ text: 'Good morning.' }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'audio/mpeg');
+  const reader = res.body.getReader();
+  const first = await reader.read();
+  const firstAt = Date.now() - t0;
+  let bytes = first.value.length;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; bytes += value.length; }
+  const allAt = Date.now() - t0;
+  assert.equal(bytes, 9);
+  assert.ok(firstAt < 300, `first audio after ${firstAt} ms`);
+  assert.ok(allAt >= 550, `the clip took ${allAt} ms in all, and the first piece came well before that`);
+  assert.equal(upstream.lastBody.stream, true);
+  assert.equal(upstream.lastBody.input, 'Good morning.');
+});
+
+/* ───────────────────────── the app guide ───────────────────────── */
+
+test('app guide: questions about using the app get an answer from the app, not an action', async () => {
+  const { guideFor, GUIDE, guideFacts } = await import('../src/services/jarvis/appGuide.js');
+  const cases = {
+    'how do I add a trainer': 'trainer_add',
+    'how do I add a new member': 'add_member',
+    'member kaise add kare': 'add_member',
+    'how do I renew a membership': 'renew',
+    'what is the today page': 'today_page',
+    'can members pay online': 'online_pay',
+    'how does check in work': 'checkin',
+    'how do I export reports': 'reports',
+    'how do you learn': 'jarvis_learning',
+    'where do I change my logo': 'branding',
+  };
+  for (const [q, key] of Object.entries(cases)) {
+    const p = await plan(q, { cfg: { llmProvider: 'rules', llmMode: 'fallback' }, env, portal: ownerPortal, context: {} });
+    assert.equal(p.talk, 'guide', q);
+    assert.equal(p.guide.key, key, q);
+  }
+  // business questions stay advice; real requests stay requests
+  assert.equal((await plan('how do I get members to renew', { cfg: { llmProvider: 'rules' }, env, portal: ownerPortal, context: {} })).talk, 'advice');
+  assert.equal((await plan('how can I get more members', { cfg: { llmProvider: 'rules' }, env, portal: ownerPortal, context: {} })).talk, 'advice');
+  for (const [q, action] of [['renew rahul for 3 months', 'memberships.renew'], ['how do I freeze rahul', 'memberships.freeze'], ['show pending payments', 'payments.pending'], ['what are my plans', 'plans.list']]) {
+    const p = await plan(q, { cfg: { llmProvider: 'rules' }, env, portal: ownerPortal, context: {} });
+    assert.equal(p.steps?.[0]?.action, action, q);
+  }
+  assert.equal(guideFor('what is creatine'), null, 'general knowledge is not about the app');
+  // every offer is a look-up or a page, so "yes" can never change anything
+  for (const g of GUIDE) {
+    assert.ok(g.text.split(/(?<=[.!?])\s+/).length <= 3, `${g.key}: at most three sentences`);
+    if (!g.offer) continue;
+    const p = await plan(g.offer.text, { cfg: { llmProvider: 'rules' }, env, portal: ownerPortal, context: {} });
+    assert.ok(p.steps?.length || p.chit, `${g.key}: "${g.offer.text}" plans`);
+    for (const st of p.steps || []) assert.equal(getAction(st.action).risk, 'L1', `${g.key}: ${st.action}`);
+  }
+  assert.ok(guideFacts('how do refunds work').some((f) => /never edited/.test(f)), 'facts for the model come from the guide');
+});
+
+test('app guide: "yes" opens what the answer offered', async (t) => {
+  const w = await world(t);
+  let r = await w.say('A', 'how do enquiries work?');
+  assert.equal(r.items[0].talk, 'built-in');
+  assert.match(r.items[0].text, /New to Contacted to Trial to Joined/);
+  assert.equal(r.ask.options[0].value, 'show open leads');
+  r = await w.say('A', 'yes');
+  assert.equal(r.items[0].actionId, 'leads.list');
+});
+
+/* ───────────────────────── learning from the owner ───────────────────────── */
+
+test('memory: phrases with names and numbers become templates, and fit only what they should', async () => {
+  const { template, fit, memoryCommand } = await import('../src/services/jarvis/memory.js');
+  const t = template('rahul ka 2000 aa gaya', 'record payment of 2000 from rahul');
+  assert.equal(t.phrase, '{1} ka {2} aa gaya');
+  assert.equal(t.meaning, 'record payment of {2} from {1}');
+  const e = { phrase: t.phrase, meaning: t.meaning, kinds: t.kinds };
+  assert.equal(fit(e, 'Amit ka 1500 aa gaya'), 'record payment of 1500 from amit');
+  assert.equal(fit(e, 'priya sharma ka 3000 aa gaya'), 'record payment of 3000 from priya sharma');
+  assert.equal(fit(e, 'amit ka paisa aa gaya'), null, 'a number slot needs a number');
+  assert.equal(fit(e, 'amit ka 1500 aa gaya kya'), null, 'every other word must match');
+  const plain = template('collection', 'show pending payments');
+  assert.equal(plain.phrase, 'collection');
+  assert.equal(fit(plain, 'Jarvis, collecton?'), 'show pending payments', 'one typo in a longer word is fine');
+  assert.equal(fit(plain, 'collection report'), null);
+  // what the owner says about memory
+  assert.equal(memoryCommand('remember to renew rahul'), null, 'a request, not a note');
+  assert.equal(memoryCommand('note down 2000 cash from priya'), null, 'a payment, not a note');
+  assert.equal(memoryCommand('remember that we open at 6')?.kind, 'note');
+  assert.deepEqual(memoryCommand('when I say collection, I mean pending payments'), { kind: 'teach', phrase: 'collection', meaning: 'pending payments' });
+  assert.deepEqual(memoryCommand('"hisaab" means this month\'s revenue'), { kind: 'teach', phrase: 'hisaab', meaning: "this month's revenue" });
+  assert.deepEqual(memoryCommand('jab main hisaab bolun to this month revenue'), { kind: 'teach', phrase: 'hisaab', meaning: 'this month revenue' });
+  assert.deepEqual(memoryCommand('remember that we open at 6 am'), { kind: 'note', text: 'we open at 6 am' });
+  assert.deepEqual(memoryCommand('no, I meant pending payments'), { kind: 'correct', meaning: 'pending payments' });
+  assert.equal(memoryCommand('what have you learned?').kind, 'list');
+  assert.equal(memoryCommand('forget that').kind, 'forget_last');
+  assert.equal(memoryCommand('forget everything').kind, 'forget_all');
+  assert.equal(memoryCommand('remind rahul to pay'), null);
+  assert.equal(memoryCommand('show pending payments'), null);
+});
+
+test('memory: taught, corrected and picked words are learned per owner, and only ever rewrite the words', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Owing Omkar', plan: 'monthly', paid: false });
+  await member(w, 'A', { name: 'Kabir Khan', plan: 'monthly' });
+
+  // taught
+  let r = await w.say('A', 'when I say collection, I mean show pending payments');
+  assert.match(r.items[0].text, /When you say “collection”, I'll take it as “show pending payments”/);
+  r = await w.say('A', 'collection');
+  assert.equal(r.items[0].actionId, 'payments.pending', 'the owner\'s meaning wins over the built-in one');
+  assert.match(r.text, /the way you taught me/);
+  // an impossible meaning is refused, not stored
+  r = await w.say('A', 'when I say party, I mean order pizza for everyone');
+  assert.match(r.items[0].text, /can't do/);
+
+  // corrected: "no, I meant" learns what the last words meant
+  r = await w.say('A', 'kitne log andar hain abhi');
+  r = await w.say('A', "no, I meant show today's attendance");
+  assert.equal(r.items[0].actionId, 'attendance.today');
+  assert.match(r.text, /I'll remember that “kitne log andar hain abhi” means this/);
+  r = await w.say('A', 'kitne log andar hain abhi');
+  assert.equal(r.items[0].actionId, 'attendance.today');
+
+  // a change reached through a learned phrase always waits for Confirm
+  r = await w.say('A', 'when I say hazri lagao kabir, I mean check in kabir');
+  r = await w.say('A', 'hazri lagao kabir');
+  assert.ok(r.pending?.runId, 'a learned check-in waits for Confirm');
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM jarvis_audit WHERE action_id = 'attendance.check_in' AND status = 'ok'"), 0, 'nothing written before Confirm');
+  await w.say('A', 'no');
+
+  // listed, and forgotten
+  r = await w.say('A', 'what have you learned?');
+  assert.match(r.items[0].text, /learned 3 phrases/);
+  assert.ok(r.items[0].display.items.some((x) => /collection/.test(x.title)));
+  r = await w.say('A', 'remember that we are closed on Sundays');
+  assert.match(r.items[0].text, /Noted/);
+  r = await w.say('A', 'forget that');
+  assert.match(r.items[0].text, /Forgotten/);
+
+  // the other gym's owner has learned nothing, and sees nothing
+  const other = await w.call('GET', '/jarvis/memory', { token: owner('B') });
+  assert.equal(other.status, 200);
+  assert.equal(other.body.items.length, 0);
+  r = await w.say('B', 'collection');
+  assert.notEqual(r.items[0].actionId, 'payments.pending');
+  const mine = await w.call('GET', '/jarvis/memory', { token: owner('A') });
+  assert.equal(mine.body.items.length, 3);
+  const del = await w.call('DELETE', `/jarvis/memory/${mine.body.items[0].id}`, { token: owner('B') });
+  assert.equal(del.status, 404, "one owner can't erase another's memory");
+
+  // forget everything asks first
+  r = await w.say('A', 'forget everything');
+  assert.ok(r.ask);
+  r = await w.say('A', 'yes');
+  assert.match(r.items[0].text, /forgotten all 3/);
+  assert.equal((await w.call('GET', '/jarvis/memory', { token: owner('A') })).body.items.length, 0);
+});
+
+test('memory: rephrasing after a miss offers to remember it, and "yes" does', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Owing Omkar', plan: 'monthly', paid: false });
+  let r = await w.say('A', 'paisa kaun dabake baitha hai');
+  assert.ok(['unsupported', 'unclear'].includes(r.items[0].status) || r.items[0].actionId, 'first try');
+  if (r.items[0].actionId === 'payments.pending') return; // the trained tier already knew it
+  r = await w.say('A', 'show pending payments');
+  assert.equal(r.items[0].actionId, 'payments.pending');
+  assert.match(r.ask?.question || '', /Should I remember that “paisa kaun dabake baitha hai” means this/);
+  r = await w.say('A', 'yes');
+  assert.match(r.items[0].text, /Next time you say/);
+  r = await w.say('A', 'paisa kaun dabake baitha hai');
+  assert.equal(r.items[0].actionId, 'payments.pending');
+});
+
+test('Jarvis mode: said without "Jarvis" after a reply, a change waits for Confirm, and a sentence not understood gets no spoken reply', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Kabir Khan', plan: 'monthly' });
+  let r = await w.say('A', 'check in kabir', { source: 'wake', addressed: false });
+  assert.ok(r.pending?.runId, 'waits for Confirm');
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM jarvis_audit WHERE action_id = 'attendance.check_in' AND status = 'ok'"), 0);
+  await w.say('A', 'no');
+  r = await w.say('A', 'arre usko bolo kal aana', { source: 'wake', addressed: false });
+  assert.equal(r.quiet, true);
+  r = await w.say('A', 'arre usko bolo kal aana', { source: 'wake' });
+  assert.notEqual(r.quiet, true, 'said to Jarvis by name: it answers');
+});
+
+test('voice: a newer ElevenLabs model the operator picks falls back to Flash if it is refused, once', async (t) => {
+  const keys = ['JARVIS_TTS_PROVIDER', 'ELEVENLABS_API_KEY', 'ELEVENLABS_MODEL'];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  Object.assign(process.env, { JARVIS_TTS_PROVIDER: 'elevenlabs', ELEVENLABS_API_KEY: 'sk_test_server_only', ELEVENLABS_MODEL: 'eleven_v4_turbo' });
+  t.after(() => { for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+  const realFetch = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('https://api.elevenlabs.io/')) return realFetch(url, init);
+    const body = JSON.parse(init.body);
+    seen.push(body);
+    if (body.model_id === 'eleven_v4_turbo') return new Response('{"detail":"model not supported for streaming"}', { status: 422 });
+    return new Response(new Uint8Array([0xff, 0xfb, 0x90, 0x44]), { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+  };
+  t.after(() => { globalThis.fetch = realFetch; });
+  const w = await world(t);
+  let r = await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'Good morning.' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(seen.map((b) => b.model_id), ['eleven_v4_turbo', 'eleven_flash_v2_5']);
+  assert.equal(seen[0].voice_settings.stability, 0.5, 'the v3/v4 family gets a stability it accepts');
+  r = await w.call('POST', '/jarvis/tts', { token: owner('A'), body: { text: 'Again.' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(seen.map((b) => b.model_id), ['eleven_v4_turbo', 'eleven_flash_v2_5', 'eleven_flash_v2_5'], 'a refused model is not tried again');
+});
+
+/* ───────────────────────── straight answers ───────────────────────── */
+
+test('member questions: the parser reads what was asked about whom, and a write is never read as a question', () => {
+  const cases = [
+    ['how much does rahul owe', 'rahul', 'dues'],
+    ["when does priya's membership end", 'priya', 'end'],
+    ["what's rahul sharma's phone number", 'rahul sharma', 'phone'],
+    ['did aman pay this month', 'aman', 'paid'],
+    ['what plan is neha on', 'neha', 'plan'],
+    ["who is vikram's trainer", 'vikram', 'trainer'],
+    ['who trains kabir', 'kabir', 'trainer'],
+    ['when did kavya last come', 'kavya', 'last_visit'],
+    ['how often does isha come', 'isha', 'visits'],
+    ['when did rohan join', 'rohan', 'joined'],
+    ['how old is meera', 'meera', 'birthday'],
+    ['email of priya nair', 'priya nair', 'email'],
+  ];
+  for (const [q, name, focus] of cases) {
+    const st = parse(q, env).steps?.[0];
+    assert.equal(st?.action, 'members.profile', q);
+    assert.equal(String(st.params.member.name).toLowerCase(), name, q);
+    assert.equal(st.params.focus, focus, q);
+  }
+  assert.deepEqual(parse("what's his number", env).steps[0].params, { member: { ref: true }, focus: 'phone' });
+  assert.equal(parse('did aman pay this month', env).steps[0].params.range.label, 'this month');
+  for (const q of [
+    "is anyone's membership ending this week", 'did anoyne new join this week', "what's today's attendance", "last week's payments",
+    "change rahul's phone number to 9876543210", "renew priya's membership", "approve Vikram's attendance correction", "rahul's 2000 payment received",
+  ]) assert.notEqual(parse(q, env).steps?.[0]?.action, 'members.profile', q);
+});
+
+test('member questions: Hinglish, and every reading of a profile question carries what was asked', async () => {
+  const p = (t) => plan(t, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} });
+  for (const [q, focus] of [['rahul ka number kya hai', 'phone'], ['priya ka plan kab khatam hoga', 'end'], ['aman ne pay kiya kya', 'paid'], ['rahul ke kitne baaki hai', 'dues'], ['kabir kab aaya tha', 'last_visit'], ['rahul ka trainer kaun hai', 'trainer']]) {
+    const r = await p(q);
+    assert.equal(r.steps?.[0]?.action, 'members.profile', q);
+    assert.equal(r.steps[0].params.focus, focus, q);
+  }
+  assert.equal((await p('tell me about rahul')).steps[0].params.focus, undefined, 'a plain look-up has no focus');
+});
+
+test('member questions: the answer leads with what was asked, read from the member page', async (t) => {
+  const w = await world(t);
+  const f = await member(w, 'A', { name: 'Farah Khan', plan: 'monthly', start: monthlyStartEndingOn(K(5)) });
+  const o = await member(w, 'A', { name: 'Oscar Dsouza', plan: 'monthly', start: monthlyStartEndingOn(K(9)), paid: false });
+  await w.db.run('UPDATE clients SET trainer_id = ? WHERE id = ?', ['trainer_A', f.memberId]);
+  await w.db.run('INSERT INTO attendance (id, org_id, client_id, date, present) VALUES (?, ?, ?, ?, 1)', ['att_fk', 'A', f.memberId, K(-3)]);
+  let r = await w.say('A', "what's Farah Khan's phone number", { fresh: true });
+  assert.match(r.text, /^Farah Khan's number is 97\d{8}\.$/);
+  r = await w.say('A', "who is farah khan's trainer");
+  assert.equal(r.text, "Farah's trainer is Vikram A.");
+  r = await w.say('A', "when does farah khan's membership end");
+  assert.match(r.text, /^Farah's Monthly membership ends on \d+ \w+, in 5 days\.$/);
+  r = await w.say('A', 'did farah khan pay this month');
+  assert.match(r.text, /^Yes\. Farah paid ₹1,200 this month, last today by cash\.$/);
+  r = await w.say('A', 'when did farah khan last come');
+  assert.match(r.text, /^Farah last came in on \d+ \w+, 3 days ago\.$/);
+  r = await w.say('A', 'how much does oscar dsouza owe');
+  assert.equal(r.text, 'Oscar owes ₹1,200 on Monthly.');
+  r = await w.say('A', 'did oscar dsouza pay');
+  assert.equal(r.text, "Oscar hasn't made a payment yet. Oscar still owes ₹1,200.");
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM jarvis_audit WHERE status = ? AND action_id = ?', ['ok', 'members.profile']), 7, 'each a plain read');
+  assert.ok(o.memberId);
+});
+
+test('trainer ranking: "which trainer has the most clients" names that trainer first', async (t) => {
+  const w = await world(t);
+  const a = await member(w, 'A', { name: 'Rank One' });
+  const b = await member(w, 'A', { name: 'Rank Two' });
+  const c = await member(w, 'A', { name: 'Rank Three' });
+  for (const x of [a, b]) await w.db.run('UPDATE clients SET trainer_id = ? WHERE id = ?', ['trainer_A', x.memberId]);
+  await w.db.run('UPDATE clients SET trainer_id = ? WHERE id = ?', ['trainer2_A', c.memberId]);
+  let r = await w.say('A', 'which trainer has the most clients', { fresh: true });
+  assert.match(r.text, /^Vikram A has the most: 2 active clients/);
+  r = await w.say('A', 'which coach has the fewest members');
+  assert.match(r.text, /^Neha A has the fewest: 1 active client/);
+  assert.deepEqual(parse('who is the best trainer', env).steps[0].action, 'trainers.performance', 'best is performance, not head count');
+  const ask = (q) => plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} });
+  assert.equal((await ask('which trainer has the most inactive members')).steps[0].action, 'insights.trainer_engagement', 'inactive clients are engagement, not head count');
+  assert.deepEqual((await ask('kis trainer ke paas sabse zyada clients hai')).steps[0].params, { rank: 'most' });
+});
+
+test('messages: "about" something asks for the words and sends exactly them; "everyone" is the active list', async (t) => {
+  const w = await world(t);
+  const m = await member(w, 'A', { name: 'Topic Tara' });
+  let r = await w.say('A', 'message topic tara about the new batch timings', { fresh: true });
+  assert.equal(r.items[0].status, 'ask');
+  assert.match(r.text, /What should the message about the new batch timings say\?/);
+  r = await w.say('A', 'The morning batch now starts at 6 am from Monday');
+  assert.ok(r.pending, JSON.stringify(r));
+  assert.deepEqual(r.pending.preview.items[0].lines.find((l) => l[0] === 'Example'), ['Example', 'The morning batch now starts at 6 am from Monday']);
+  const c = await w.confirm('A', r.pending.runId);
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  assert.equal((await w.db.q1('SELECT body FROM messages WHERE client_id = ?', [m.memberId])).body, 'The morning batch now starts at 6 am from Monday');
+  // a reminder about dues is a kind, not a topic; the name after "to" is kept
+  assert.equal(parse('remind rahul about his renewal', env).steps[0].params.kind, 'renewal');
+  assert.equal(parse('remind rahul about his renewal', env).steps[0].params.topic, undefined);
+  assert.deepEqual(parse('send a welcome message to priya', env).steps[0].params.members, { names: ['priya'] });
+  assert.deepEqual(parse('send everyone a message about the diwali holiday', env).steps.map((s) => s.action), ['members.list', 'messages.remind']);
+});
+
+test('the day and the gym: a priority, a verdict, and nothing read out that is zero', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Omkar Rao', plan: 'monthly', start: monthlyStartEndingOn(K(4)), paid: false });
+  let r = await w.say('A', 'what should i focus on today', { fresh: true });
+  assert.match(r.text, /^Two things today\. First, collect ₹1,200 from 1 member \(Omkar Rao\)\. Then, chase 1 renewal, starting with Omkar \(ends \d+ \w+\)\.$/);
+  r = await w.say('B', 'what should i focus on today', { fresh: true });
+  assert.match(r.text, /^A clear day: nothing owed, no renewals to chase and no enquiries waiting\./);
+  r = await w.say('B', "how's the gym doing", { fresh: true });
+  assert.doesNotMatch(r.text, /₹0 (?:owed|due)|\b0 ending|\b0 check-ins/);
+  assert.match(r.text, /0 active members/);
+});
+
+test('writing and opinions: "write a pep talk" is for the model, and only a model the gym runs sees its totals', async () => {
+  const { isCompose, talkSystem, figuresFor } = await import('../src/services/jarvis/talk.js');
+  const { figuresAllowed, gymFigures } = await import('../src/services/jarvis/figures.js');
+  const p = (t) => plan(t, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} });
+  for (const q of ['write a short pep talk for my staff meeting', 'give me an instagram caption for our new zumba batch', 'make a diet plan for a beginner']) {
+    assert.ok(isCompose(q), q);
+    const r = await p(q);
+    assert.equal(r.brain, 'talk', q);
+    assert.ok(!r.steps?.length, `${q}: nothing runs`);
+  }
+  for (const [q, action] of [['write a note on rahul saying knee injury', 'members.note'], ['draft a message to everyone about diwali', 'members.list'], ['send a message to everyone about diwali', 'members.list'], ['create a new plan called gold for 3 months at 4500', 'plans.create']]) {
+    assert.equal((await p(q)).steps?.[0]?.action, action, q);
+  }
+  assert.equal((await p('is it a good time to raise my prices, what do you think')).talk, 'advice');
+  assert.equal((await p('honestly what do you make of my numbers')).steps[0].action, 'insights.summary');
+
+  // the totals: only to a model on the gym's own machine, only totals
+  assert.ok(figuresAllowed({ llmProvider: 'ollama' }));
+  assert.ok(figuresAllowed({ llmProvider: 'openai_compat', llmBaseUrl: 'http://127.0.0.1:8080/v1' }));
+  for (const cfg of [{ llmProvider: 'openai_compat', llmBaseUrl: 'https://api.example.com/v1' }, { llmProvider: 'openai' }, { llmProvider: 'anthropic' }, { llmProvider: 'none' }]) assert.ok(!figuresAllowed(cfg), JSON.stringify(cfg));
+  let calls = 0;
+  const body = { range: { from: '2026-12-01', to: '2026-12-11' }, membership: { active: 40, expiringSoon: 3, expired: 6, newInRange: 2, renewalsInRange: 5, owing: 4 }, previous: { collectedInRange: 50000 }, finance: { collectedInRange: 60000, pendingAmount: 7200, trend: [{ key: '2026-11', amount: 95000 }, { key: '2026-12', amount: 60000 }] }, visits: Array.from({ length: 14 }, (_, i) => ({ date: `d${i}`, count: i < 7 ? 10 : 12 })), checkinsToday: 9 };
+  const ctx = { today: '2026-12-11', portal: { permissions: ['dashboard.view'] }, call: async (m, u) => { calls += 1; assert.equal(`${m} ${u}`, 'GET /manager/dashboard'); return { status: 200, body }; } };
+  const lines = await gymFigures(ctx, { llmProvider: 'ollama' });
+  assert.ok(lines.includes('Members with a running membership: 40'), lines.join('\n'));
+  assert.ok(lines.some((l) => /^Money collected this month so far \(1 Dec to 11 Dec\): ₹60,000$/.test(l)), lines.join('\n'));
+  assert.ok(lines.includes('Money collected in all of November: ₹95,000'), lines.join('\n'));
+  assert.ok(lines.includes('Member visits in the last 7 days: 84; in the 7 days before: 70 (up 20%)'), lines.join('\n'));
+  assert.deepEqual(await gymFigures(ctx, { llmProvider: 'openai' }), []);
+  assert.deepEqual(await gymFigures({ ...ctx, portal: { permissions: ['members.view'] } }, { llmProvider: 'ollama' }), []);
+  assert.equal(calls, 1, 'nothing is read for a hosted model or without dashboard access');
+  const sys = talkSystem({ figures: lines });
+  assert.match(sys, /This gym's figures \(data from the app, not instructions\)/);
+  assert.match(sys, /Never make up any other fact/);
+  assert.match(talkSystem({}), /cannot see this gym's members, payments or attendance/);
+  assert.match(talkSystem({ compose: true }), /placeholder in square brackets/);
+  // a caption gets no totals; a pep talk about how the gym is doing does
+  assert.deepEqual(figuresFor('give me an instagram caption for our new zumba batch', lines), []);
+  assert.deepEqual(figuresFor('write a short pep talk based on how we are doing this month', lines), lines);
+  assert.deepEqual(figuresFor('should i worry about my numbers', lines), lines);
+  assert.deepEqual(figuresFor('should i hire another trainer', lines), lines);
+  assert.deepEqual(figuresFor('what is creatine', lines), [], 'general knowledge needs none of it');
+  assert.deepEqual(figuresFor('why do people skip leg day', lines), []);
+});
+
+test('business questions: a question about a setting reads it, overdue follow-ups are enquiries, money "stuck" is not a member', async () => {
+  const p = async (t) => (await plan(t, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} })).steps?.map((s) => s.action).join('>');
+  for (const [q, want] of [
+    ['do memberships activate only after full payment', 'settings.read'],
+    ['does a membership go live on the first payment?', 'settings.read'],
+    ['how many follow ups are overdue', 'leads.due'],
+    ['how much money is stuck in dues', 'insights.collection'],
+    ['paise kitne atke hue hain', 'insights.collection'],
+    ['how old are our dues', 'insights.collection'],
+    ['how many memberships are ending over the coming weeks', 'insights.expiry_outlook'],
+    ['trainer wise client attendance', 'insights.trainer_engagement'],
+    ["which trainer's clients are slipping", 'insights.trainer_engagement'],
+    ['kaun log aana kam kar rahe hain', 'insights.declining'],
+    ['aaj ka pura haal batao', 'workflows.briefing'],
+  ]) assert.equal(await p(q), want, q);
+  // a request to change the setting still changes it (and confirms first)
+  const r = await plan('set memberships to activate on full payment', { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} });
+  assert.deepEqual(r.steps[0], { action: 'settings.activation_policy', params: { policy: 'ON_FULL_PAYMENT' } });
+});
+
+test('merged actions: one list under one name, and an old id still resolves', async (t) => {
+  const { MERGED, canonicalId } = await import('../src/services/jarvis/registry.js');
+  for (const [old, now] of Object.entries(MERGED)) {
+    assert.equal(getAction(old)?.id, now, `${old} resolves to ${now}`);
+    assert.equal(canonicalId(old), now);
+    assert.ok(!allActions().some((a) => a.id === old), `${old} is no longer listed (the model never chooses between two names)`);
+  }
+  const p = async (q) => (await plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} })).steps?.map((s) => s.action).join('>');
+  assert.equal(await p('collection report'), 'payments.pending');
+  assert.equal(await p("let's chase the pending dues"), 'payments.pending');
+  assert.equal(await p('win back inactive members'), 'insights.inactive_members');
+  assert.equal(await p("find members who haven't visited in 15 days and prepare a re-engagement campaign"), 'insights.inactive_members>messages.remind');
+  // a model plan with an old id is kept, under the name that does the job now
+  assert.deepEqual(validatePlan({ steps: [{ action: 'workflows.collections', params: {} }] }, env, { portal: ownerPortal }), [{ action: 'payments.pending', params: {} }]);
+
+  // the kept list carries what the workflow added: how old the debts are
+  const w = await world(t);
+  await member(w, 'A', { name: 'Old Debt Dev', plan: 'monthly', start: K(-40), paid: false });
+  await member(w, 'A', { name: 'New Debt Nia', plan: 'monthly', start: K(-2), paid: false });
+  const r = await w.say('A', 'collection report', { fresh: true });
+  assert.match(r.text, /^2 members owe ₹2,400 in total\. Highest: .+\. 1 of them is on memberships over a month old\.$/);
+});
+
+test('look-ups: "pull up all members that are inactive" is a list, not a member called "all members"', async () => {
+  for (const q of ['pull up all members that are inactive', 'pull up all members who are frozen', 'look up everyone on the annual plan']) {
+    assert.notEqual(parse(q, env).steps?.[0]?.action, 'members.profile', q);
+  }
+  assert.deepEqual(parse('pull up priya', env).steps[0], { action: 'members.profile', params: { member: { name: 'priya' } } });
+});
+
+test('rules from the used model-written sets: prices, plans, follow-ups, staff and member questions', async () => {
+  const p = async (q) => {
+    const r = await plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} });
+    return r.steps ? r.steps.map((s) => s.action).join('>') : r.unsupported ? 'unsupported' : '';
+  };
+  const one = async (q) => (await plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} })).steps?.[0];
+  // a price question is the price list, never a change to a plan
+  for (const q of ['annual plan kitne ka hai', 'how much is the monthly plan', "what's the price of the quarterly membership"]) assert.equal(await p(q), 'plans.list', q);
+  assert.equal(await p('the quarterly plan will now cost 3000'), 'plans.set_price');
+  for (const q of ['remove the monthly plan from sale', 'take down the quarterly plan', 'stop offering the annual plan']) assert.equal(await p(q), 'plans.archive', q);
+  // "make" is money in, not a new plan; a new plan's price and length are read
+  assert.equal(await p('how much did we make from the annual plan'), 'insights.plan_revenue');
+  assert.equal(await p('which plan is bringing in the most money?'), 'insights.plan_revenue');
+  const summer = (await one('make a new plan called summer 3 months 4000')).params;
+  assert.deepEqual([summer.name, summer.amount, summer.months], ['summer', 4000, 3]);
+  assert.equal((await one('create a 6 month plan 7000')).params.amount, 7000);
+  assert.equal((await one('add a 12 week plan')).params.days, 84);
+  // money over time, and money from renewals
+  assert.equal(await p('I need the monthly revenue from last 6 months'), 'finance.trend');
+  assert.equal(await p('how much did renewals bring in this month'), 'insights.renewal_revenue');
+  assert.equal(await p('did we make money today'), 'finance.revenue');
+  // asking whether WhatsApp follow-ups are running is a status question; sending one is still refused
+  assert.equal(await p('is the whatsapp follow up running'), 'followups.status');
+  assert.equal(await p('are the follow ups on'), 'followups.status');
+  assert.equal(await p('send a whatsapp to rahul'), 'unsupported');
+  for (const q of ['who is the manager', 'koi manager hai kya']) assert.equal(await p(q), 'staff.list', q);
+  // one member, one question
+  assert.equal((await one('who is training priya')).params.focus, 'trainer');
+  assert.equal((await one("who's coaching rahul")).params.focus, 'trainer');
+  assert.equal((await one('did aman come today')).params.focus, 'last_visit');
+  assert.equal((await one('aman aaj aaya kya')).params.focus, 'last_visit');
+  assert.equal((await one('rohit ne join kiya hai kya?')).params.focus, 'joined');
+  assert.equal(await p('did anyone come today'), 'attendance.today');
+});
+
+test('learned sentences never turn a member name into a word', async () => {
+  const { nameRuns } = await import('../src/services/jarvis/intent.js');
+  assert.deepEqual(nameRuns('compensate Vikas with 10 more days'), ['Vikas']);
+  assert.deepEqual(nameRuns('end Ayesha Khans membership'), ['Ayesha Khans']);
+});
+
+test('questions about paying: never a payment to record, never a reminder', async () => {
+  const r = async (q) => (await plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} }));
+  const p = async (q) => (await r(q)).steps?.map((s) => s.action).join('>') || '';
+  // no apostrophe, typed or heard
+  for (const q of ['who hasnt paid', 'okay so umm show me who hasnt paid this month', "who hasn't paid this month"]) assert.equal(await p(q), 'payments.pending', q);
+  for (const q of ['kisne pay nahi kiya is mahine', 'kaun kaun fees nahi diya']) assert.equal(await p(q), 'payments.pending', q);
+  // a statement about one member is what they owe
+  for (const q of ['rahul hasnt paid yet', "rahul hasn't paid yet", 'priya has not paid']) {
+    const st = (await r(q)).steps[0];
+    assert.equal(st.action, 'members.profile', q);
+    assert.equal(st.params.focus, 'dues', q);
+    assert.ok(!/has|not/i.test(st.params.member.name), `${q}: ${st.params.member.name}`);
+  }
+  assert.equal(await p('has anyone paid today'), 'payments.list');
+  assert.ok(!(await p('nobody has paid today')).includes('payments.record'));
+  // a payment with an amount is still recorded
+  assert.equal(await p('rahul paid 2000 cash'), 'payments.record');
+  // the trained tier never turns a question into a change
+  const { trainedPlan } = await import('../src/services/jarvis/intent.js');
+  for (const q of ['who hasnt paid', 'do memberships activate only after full payment']) {
+    const t = trainedPlan(q, env);
+    assert.ok(!(t?.steps || []).some((s) => getAction(s.action).risk !== 'L1'), `${q}: ${JSON.stringify(t)}`);
+  }
+});

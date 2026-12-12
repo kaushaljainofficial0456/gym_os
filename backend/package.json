@@ -20,7 +20,8 @@
     "pg:validate": "node scripts/pg-validate.js",
     "smoke:food-ai": "node scripts/food-ai-smoke.js",
     "bench": "node scripts/food-benchmark.js --engine v1",
-    "loadtest": "node scripts/loadtest.mjs"
+    "loadtest": "node scripts/loadtest.mjs",
+    "eval:jarvis": "node scripts/jarvis-eval.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1127.0",

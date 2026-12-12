@@ -31,7 +31,7 @@ import { requireAuth, invalidateUserActive } from '../auth.js';
 import { validate } from '../validate.js';
 import { rateLimit } from '../rateLimit.js';
 import { id, now } from '../ids.js';
-import { dayKey, shiftDayKey } from '../utils/time.js';
+import { dayKey, shiftDayKey, dayStartUtc, localDayOf } from '../utils/time.js';
 import { track } from '../services/events.js';
 import { notify, notifyOwners } from '../services/enterprise/notifications.js';
 import { syncPrimaryMembership } from '../services/enterprise/gymMemberships.js';
@@ -1086,8 +1086,9 @@ export default function managerRoutes(db) {
     const qs = req.query;
     const conds = ['p.org_id = ?'];
     const params = [req.orgId];
-    if (isDayKey(qs.from)) { conds.push('p.paid_at >= ?'); params.push(qs.from); }
-    if (isDayKey(qs.to)) { conds.push('p.paid_at < ?'); params.push(`${shiftDayKey(qs.to, 1)}`); }
+    // Gym days, not UTC days: paid_at is a UTC timestamp.
+    if (isDayKey(qs.from)) { conds.push('p.paid_at >= ?'); params.push(dayStartUtc(qs.from, req.tz)); }
+    if (isDayKey(qs.to)) { conds.push('p.paid_at < ?'); params.push(dayStartUtc(shiftDayKey(qs.to, 1), req.tz)); }
     if (PAYMENT_METHODS.includes(qs.method)) { conds.push('p.method = ?'); params.push(qs.method); }
     const rows = await scoped(req, (q) => q.q(
       `SELECT p.*, u.name AS member_name, s.plan_name, i.invoice_number, o.provider, ru.name AS recorded_by_name,
@@ -1169,19 +1170,20 @@ export default function managerRoutes(db) {
     const to = isDayKey(req.query.to) ? req.query.to : t;
     return from <= to ? { from, to } : { from: to, to: from };
   }
-  const inRange = (iso, { from, to }) => { const d = String(iso || '').slice(0, 10); return d >= from && d <= to; };
+  // Which gym day a stored UTC timestamp fell on (not its UTC date).
+  const inRange = (iso, { from, to }, tz) => { const d = localDayOf(iso, tz); return d >= from && d <= to; };
 
   /** Net money in a window: payments by paid date, adjustments by date made. */
   async function moneyIn(q, req, rg) {
     const [pays, adjs] = await Promise.all([
       q.q(`SELECT p.amount, p.method, p.paid_at, s.package_id, s.plan_name FROM payments p LEFT JOIN subscriptions s ON s.id = p.subscription_id
-            WHERE p.org_id = ? AND p.status = 'paid' AND p.paid_at >= ? AND p.paid_at < ?`, [req.orgId, rg.from, shiftDayKey(rg.to, 1)]),
+            WHERE p.org_id = ? AND p.status = 'paid' AND p.paid_at >= ? AND p.paid_at < ?`, [req.orgId, dayStartUtc(rg.from, req.tz), dayStartUtc(shiftDayKey(rg.to, 1), req.tz)]),
       q.q(`SELECT a.amount, a.method, a.created_at, s.package_id, s.plan_name FROM payment_adjustments a LEFT JOIN subscriptions s ON s.id = a.subscription_id
-            WHERE a.org_id = ? AND a.created_at >= ? AND a.created_at < ?`, [req.orgId, rg.from, shiftDayKey(rg.to, 1)]),
+            WHERE a.org_id = ? AND a.created_at >= ? AND a.created_at < ?`, [req.orgId, dayStartUtc(rg.from, req.tz), dayStartUtc(shiftDayKey(rg.to, 1), req.tz)]),
     ]);
     const rows = [
-      ...pays.map((p) => ({ paise: toPaise(p.amount), method: p.method || 'other', day: String(p.paid_at).slice(0, 10), plan: p.plan_name || 'No plan', refund: false })),
-      ...adjs.map((a) => ({ paise: toPaise(a.amount), method: a.method || 'other', day: String(a.created_at).slice(0, 10), plan: a.plan_name || 'No plan', refund: true })),
+      ...pays.map((p) => ({ paise: toPaise(p.amount), method: p.method || 'other', day: localDayOf(p.paid_at, req.tz), plan: p.plan_name || 'No plan', refund: false })),
+      ...adjs.map((a) => ({ paise: toPaise(a.amount), method: a.method || 'other', day: localDayOf(a.created_at, req.tz), plan: a.plan_name || 'No plan', refund: true })),
     ];
     const group = (keyFn) => {
       const m = new Map();
@@ -1214,8 +1216,8 @@ export default function managerRoutes(db) {
         expiringSoon: live.filter((m) => m.status === 'EXPIRING').length,
         inactive: rows.filter((m) => INACTIVE.has(m.status)).length,
         pendingPayment: live.filter((m) => m.status === 'PENDING_PAYMENT').length,
-        newInRange: rows.filter((m) => inRange(m.registeredAt, rg)).length,
-        renewalsInRange: allViews.filter((v) => v.kind === 'RENEWAL' && inRange(v.createdAt, rg)).length,
+        newInRange: rows.filter((m) => inRange(m.registeredAt, rg, req.tz)).length,
+        renewalsInRange: allViews.filter((v) => v.kind === 'RENEWAL' && inRange(v.createdAt, rg, req.tz)).length,
         owing: live.filter((m) => m.outstanding > 0).length,
       };
       // The same-length window just before this one, so each headline number
@@ -1224,8 +1226,8 @@ export default function managerRoutes(db) {
       const prev = { from: shiftDayKey(rg.from, -days), to: shiftDayKey(rg.from, -1) };
       const previous = {
         range: prev,
-        newInRange: rows.filter((m) => inRange(m.registeredAt, prev)).length,
-        renewalsInRange: allViews.filter((v) => v.kind === 'RENEWAL' && inRange(v.createdAt, prev)).length,
+        newInRange: rows.filter((m) => inRange(m.registeredAt, prev, req.tz)).length,
+        renewalsInRange: allViews.filter((v) => v.kind === 'RENEWAL' && inRange(v.createdAt, prev, req.tz)).length,
       };
       const openViews = allViews.filter((v) => !['CANCELLED', 'REFUNDED'].includes(v.status));
       const nameOf = new Map(rows.map((m) => [m.id, m.name]));
@@ -1301,7 +1303,7 @@ export default function managerRoutes(db) {
     const renewed = ended.filter((v) => (byMember.get(v.clientId) || []).some((o) => o.id !== v.id && o.status !== 'CANCELLED'
       && o.startDate > v.startDate && o.startDate <= shiftDayKey(v.endDate, 30)));
     const regByMonth = new Map();
-    for (const m of rows) if (inRange(m.registeredAt, rg)) { const k = String(m.registeredAt).slice(0, 7); regByMonth.set(k, (regByMonth.get(k) || 0) + 1); }
+    for (const m of rows) if (inRange(m.registeredAt, rg, req.tz)) { const k = localDayOf(m.registeredAt, req.tz).slice(0, 7); regByMonth.set(k, (regByMonth.get(k) || 0) + 1); }
     const activeNow = rows.filter((m) => m.active && (m.status === 'ACTIVE' || m.status === 'EXPIRING'));
     const planDist = new Map();
     for (const m of activeNow) { const k = m.current?.planName || 'No plan'; planDist.set(k, (planDist.get(k) || 0) + 1); }
@@ -1310,7 +1312,7 @@ export default function managerRoutes(db) {
       range: rg,
       members: {
         total: rows.length, active: activeNow.length,
-        newRegistrations: rows.filter((m) => inRange(m.registeredAt, rg)).length,
+        newRegistrations: rows.filter((m) => inRange(m.registeredAt, rg, req.tz)).length,
         expirations: ended.length, renewals: renewed.length,
         renewalRate: ended.length ? Math.round((renewed.length / ended.length) * 1000) / 10 : null,
       },
@@ -1360,10 +1362,10 @@ export default function managerRoutes(db) {
            FROM payments p LEFT JOIN clients c ON c.id = p.client_id LEFT JOIN users u ON u.id = c.user_id
            LEFT JOIN subscriptions s ON s.id = p.subscription_id LEFT JOIN payment_orders o ON o.id = p.external_ref
            LEFT JOIN invoices i ON i.order_id = o.id LEFT JOIN users ru ON ru.id = p.recorded_by
-          WHERE p.org_id = ? AND p.status = 'paid' AND p.paid_at >= ? AND p.paid_at < ? ORDER BY p.paid_at`, [req.orgId, rg.from, shiftDayKey(rg.to, 1)]));
+          WHERE p.org_id = ? AND p.status = 'paid' AND p.paid_at >= ? AND p.paid_at < ? ORDER BY p.paid_at`, [req.orgId, dayStartUtc(rg.from, req.tz), dayStartUtc(shiftDayKey(rg.to, 1), req.tz)]));
       return sendCsv(res, `payments-${rg.from}-to-${rg.to}.csv`,
         ['Date', 'Member', 'Plan', 'Amount (INR)', 'Method', 'Reference', 'Receipt', 'Recorded by'],
-        rows.map((p) => [String(p.paid_at).slice(0, 10), p.name, p.plan_name, n(p.amount), p.method, p.reference, p.invoice_number, p.recorded_by]));
+        rows.map((p) => [localDayOf(p.paid_at, req.tz), p.name, p.plan_name, n(p.amount), p.method, p.reference, p.invoice_number, p.recorded_by]));
     }
     if (kind === 'dues') {
       const { rows } = await scoped(req, (q) => loadGym(q, req));

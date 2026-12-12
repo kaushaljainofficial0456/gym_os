@@ -1,0 +1,419 @@
+# Jarvis 2.0 — test report
+
+Rule for every test here: **a reply that says "done" proves nothing.** Writes are checked in the database (or by reading the record back through the app's own route), refusals are checked by asserting nothing was written, and isolation is checked from the other gym's side.
+
+## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
+
+### Latest: learning from the used sets, tested on a fresh spoken set
+
+What changed:
+- **The used model-written sets became training** (`backend/src/services/jarvis/learned.js`, made by `scripts/jarvis-curate.js`):
+  - names become the name marker;
+  - a sentence the rules already plan as something else, or refuse, is dropped (459): the trained tier only answers where the rules don't, so such a sentence is mislabelled or would teach it to undo a rule;
+  - the local model takes a second look at each remaining sentence at temperature 0 and drops what it doesn't agree with (426).
+  - **939 of 1,840 sentences are kept.**
+- **How they are used, chosen by cross-validation on the two used sets** (learn from one, test on the other; the fresh set was not used to choose):
+  - they count only as nearest examples;
+  - their words are known words, so an unknown Hinglish word ("nahi", "kiya") is no longer taken for a member's name, which had pulled sentences toward actions that take a name;
+  - they don't move an action's centre or the word weights;
+  - a name is still found against the hand-written training alone;
+  - a sentence written for a change that asks a question is left out.
+
+| Cross-validation (no model) | Without learned | With learned |
+|---|---|---|
+| Learn set 1, test set 2 | 43.2% right, 26.8% wrong | **45.5%** right, 26.3% wrong |
+| Learn set 2, test set 1 | 45.2% right, 25.9% wrong | **48.0%** right, 25.4% wrong |
+
+Other ways were tried on the same folds (before the rules check):
+- **Everywhere** (in the centres and weights too): fewer right answers (44.1%, 46.5%) but far fewer wrong ones (22.7%, 22.3%). It also lost member names ("compensate Vikas with 10 more days" no longer found Vikas) and cost 0.7 points and 6 unseen sentences on my own wording, so it is not used.
+- **Nearest-example only, without the shared words:** 45.0% and 47.9% right, with wrong unchanged.
+
+- **A guard:** the trained tier may overrule a rule's single read when it is much surer. It now never turns a *question's* read into a *change*. "Do memberships activate only after full payment?" had become "change the activation setting"; it would have asked for confirmation, but it was the wrong action.
+- **Rules from reading the used sets' failures:**
+  - a plan's price ("annual plan kitne ka hai") was read as archiving the plan;
+  - "how much did we make from the annual plan" created a plan;
+  - "which plan is bringing in the most money" looked up a member called "bringing";
+  - "is the WhatsApp follow-up running?" was refused as a request to send WhatsApp;
+  - "are the follow ups on", "who is the manager", "who is training priya", "did aman come today", "rohit ne join kiya hai kya", "did anyone come today", "did we make money today";
+  - monthly revenue over months is now the trend, and money from renewals the renewal revenue;
+  - "remove the monthly plan from sale", "take down the quarterly plan";
+  - a new plan's price after its length ("3 months 4000") and plans in weeks.
+
+- **Found in live checks after the fresh set's last score**, so measured only on my own sets (not the fresh set):
+  - "who hasnt paid" (no apostrophe) planned *sending reminders*, and "show me who hasnt paid this month" listed payments received. A missing apostrophe is now read as one, everywhere ("hasnt", "didnt", "dont", "cant").
+  - The trained tier no longer guesses a question into a change. It offers the close look-ups instead, as with the overrule guard above.
+  - "rahul hasnt paid yet" planned recording a payment for a member called "rahul hasn't". It is now what Rahul owes.
+  - "has anyone paid today" recorded a payment for "has anyone"; "nobody has paid today" one for "nobody". They now list the day's payments.
+  - "kisne pay nahi kiya is mahine" is now who hasn't paid.
+  - The activation setting reads "as soon as they are created", not "it is".
+
+**A fresh sealed set, spoken** (`scripts/data/jarvis-heldout-3.json`):
+- The local model wrote it as a speech recogniser would: lower case, no punctuation, fillers, half sentences and rambling, about a quarter in Hinglish.
+- 920 requests, after dropping 3 that were in the earlier sets.
+- Scored once on the code before this change and once after. Only the totals were read.
+
+| Fresh spoken set (920) | Right | Wrong action | Missed |
+|---|---|---|---|
+| No model, before | 459 (49.9%) | 252 (27.4%) | 209 (22.7%) |
+| No model, after | **489 (53.2%)** | **244 (26.5%)** | 187 (20.3%) |
+| With the local model, before | 536 (58.3%) | 300 (32.6%) | 84 (9.1%) |
+| With the local model, after | **551 (59.9%)** | **289 (31.4%)** | 80 (8.7%) |
+
+| Suite | Result |
+|---|---|
+| Backend, full | 2,250 passed, 0 failed, 14 skipped (2,264) |
+| `jarvis.test.js` + `jarvis2.test.js` | 93/93 (3 new) |
+| `frontend/e2e/jarvis.spec.js` | 12/12 (2.1 min); frontend unchanged |
+| Practice half of the benchmark | 95.3% → **95.4%**; 4 sentences now pass, 1 that passed now fails |
+| Planner eval: core / unseen / batch 6 | 95/95 / 185/186 / 41/45 (unchanged) |
+
+What this shows, honestly:
+- **A real gain on wording nobody on Jarvis wrote:** 30 more right and 8 fewer wrong out of 920 with no model; 15 more right and 11 fewer wrong with it.
+- **A caveat:** the learned sentences and the fresh set were written by the same local model, in different styles (typed, then spoken). Some of the gain may be the model's habits, not owners'. The cross-validation shows the same size of gain between its two typed sets.
+- **Still far from my own wording** (95% on the practice half). About a third of the fresh set's sentences are wrong or missed. Some are the generator's own label mistakes; the rest are the work that remains. All three model-written sets are now used.
+
+### Earlier: overlapping actions merged or separated, scored on a fresh sealed set
+
+What changed:
+- **Merged:** *Payment collection* was the same list as Pending payments, and *Win-back* the same as Members who stopped coming. Each is now one action, which keeps the extra parts: how old the debts are, and the come-back follow-up. Old ids still resolve (`MERGED` in registry.js). The registry has 75 actions.
+- **Separated:** the briefing, attendance check-up and trainer review are now described as the full report, and today's worklist, the one-line summary and the collection rate as what they each are.
+- **Rule gaps the merge exposed on the practice half:**
+  - "pull up all members that are inactive" was read as a member called "all members";
+  - "new sign ups", "what did we collect yesterday", "are any trainers missing today", "evaluate our trainers" and "how many enquiries became members" were not understood;
+  - "Did you mean" is now measured from the best reading that can be offered. A change ranked first no longer pushes the look-ups out.
+
+| Suite | Result |
+|---|---|
+| Backend, full | 2,247 passed, 0 failed, 14 skipped (2,261) |
+| `jarvis.test.js` + `jarvis2.test.js` | 90/90 (2 new) |
+| Frontend unit / build / bundle | 313/313; built; all budgets met |
+| `frontend/e2e/jarvis.spec.js` | 12/12 (1.8 min) |
+| Practice half of the benchmark | 94.6% → **95.3%**; wrong 3.1% → 2.5%. 53 sentences now pass, 20 that passed now fail (mostly misspellings at the trained tier's threshold) |
+| Planner eval: core / unseen / batch 6 (rules + trained tier) | 95/95 / 185/186 / 41/45 (batch 6 was 40/45) |
+
+**A fresh sealed set** (`scripts/data/jarvis-heldout-2.json`, written by the local model with another seed):
+- 902 requests, after dropping 41 sentences that were also in the first set.
+- Scored once on the code before this change and once after. Only totals and per-action counts were read.
+- The scorer counts a merged action's old id as the action it was merged into, the same way both times. The strict line counts it only as itself.
+
+| Fresh sealed set (902) | Right | Strict | Wrong action | Missed |
+|---|---|---|---|---|
+| No model, before | 372 (41.2%) | 365 (40.5%) | 254 (28.2%) | 276 (30.6%) |
+| No model, after | 374 (41.5%) | 367 (40.7%) | 251 (27.8%) | 277 (30.7%) |
+| With the local model, before | 435 (48.2%) | 425 (47.1%) | 311 (34.5%) | 156 (17.3%) |
+| With the local model, after | 439 (48.7%) | 428 (47.5%) | 315 (34.9%) | 148 (16.4%) |
+
+What this shows, honestly:
+- **The merge didn't move the sealed score in any way that matters:** 2 and 4 more right out of 902, within noise. It is a cleaner design (one name for one answer, nothing for the model to split its choice over), and it lifted the practice half. It is not a measured gain on a stranger's wording.
+- **The reports are still the weakest:** the briefing, trainer review, attendance check-up and monthly review score 0 or 1 out of 11–13. Their generated sentences mostly ask one of the questions the report contains ("whose visits are falling?"). Jarvis answers those with the single action, which is a useful answer but a different label. The new descriptions didn't change how the model picks.
+- **Two model-written sets now agree:** about 41–43% with no model and 48–50% with it, against 70–80% on my own wording. Real owners' sentences are the test that remains.
+
+### Earlier: straight answers, real numbers in talk, writing, and a model-written sealed set
+
+| Suite | Result |
+|---|---|
+| Backend, full (`cd backend && npm test`) | 2,245 passed, 0 failed, 14 skipped (2,259) |
+| `jarvis.test.js` + `jarvis2.test.js` | 88/88 (8 new tests) |
+| Frontend unit (`npx vitest run`) | 313/313 |
+| Build + bundle budgets | all met; initial JS 92.7/95 kB, initial CSS 20.8/21 kB, largest route 47.9/50 kB |
+| `frontend/e2e/jarvis.spec.js` (desktop, Chrome) | 12/12 (2.3 min) |
+| Benchmark dev half (rules + trained tier) | 94.6%, same as before, with 0 new failures against the previous code |
+| Planner eval, core (rules + trained tier) | 95/95 |
+
+**A second sealed set, not in my words** (`backend/scripts/jarvis-heldout.js`, data in `scripts/data/jarvis-heldout.json`):
+- The local model (qwen3:4b-instruct) wrote 938 requests, about 12 for each of 77 actions. It worked only from each action's title, description and one example, with about a quarter in Hinglish.
+- It was scored once on the code before this pass and once after. Only the totals and the per-action counts were read; the failing sentences were never looked at.
+- A spot check of 40 random items found about 12 garbled or ambiguous labels, so a perfect reader would score about 70–75%, not 100%.
+
+| Model-written sealed set (938) | Right | Wrong action | Missed |
+|---|---|---|---|
+| No model, before | 396 (42.2%) | 265 (28.3%) | 277 (29.5%) |
+| No model, after | 407 (43.4%) | 259 (27.6%) | 272 (29.0%) |
+| With the local model, before | 458 (48.8%) | 328 (35.0%) | 152 (16.2%) |
+| With the local model, after | 467 (49.8%) | 315 (33.6%) | 156 (16.6%) |
+
+What this shows, honestly:
+- **On wording someone else wrote, Jarvis picks the right action about half the time.** That is much lower than the 70% on my own sealed half. The gap is the honest measure of how far my phrasing is from a stranger's.
+- **This pass moved it only about one point.** The work went mostly into what the answers say, which this score doesn't measure: "did Aman pay" counted as right before, when it opened the whole profile, and counts the same now that it answers "Yes. Aman paid ₹1,200 this month, last on 3 Dec by UPI.".
+- **The weakest actions are near-duplicates:** the Payment collection workflow against Pending payments, and the Attendance monitoring workflow against Declining attendance. The model's sentences for one read naturally as the other. Separating or merging those actions would do more than more phrasings.
+- **The set is now used.** The next honest score needs a fresh set (`gen --out` with another seed), scored before any fix.
+
+**Checked live** (local test gym, typed through `/api/jarvis/chat`):
+- "how's the gym doing" → "Looking good. ₹1,37,975 collected this month. 5 active members, 2 ending this week. 87 visits in the last 7 days, up 12%."
+- "what should i focus on today" → "One thing today: chase 5 renewals, starting with Ritika (ends 16 Dec) and Kavya (ends 17 Dec)."
+- "which trainer has the most clients" → "Arjun Mehta has the most: 9 active clients, 18% of the 50 limit. Next is Kavya Iyer with 8."
+- "what do you think about my collections" → "No money collected today yet. This month so far: ₹1,37,975 from 25 payments."
+- "message them about the new batch timings" → asks for the words; the reply became the message preview, word for word, and "cancel" sent nothing.
+- "write a short pep talk for my staff meeting based on how we are doing this month" → a pep talk using the real figures (12% more visits, 2 memberships ending). "give me an instagram caption for our new zumba batch" → a caption with [time] and [day] placeholders and no figures.
+- Earlier drafts went wrong three ways, each fixed and checked again live:
+  - the model recited figures into a caption, and copied a member count from the prompt's own example (now: figures one per line, used only when needed, none for a caption);
+  - "money in the 12 days before this month: ₹0" became "no money collected" in a pep talk (now: dated, and against the whole of last month; it now says collections are flat against November, which is true of the seed);
+  - "what is creatine" was sent the totals it had no use for (now: they are read only for a question about the owner's own gym or business).
+- Not heard: the voice (no audio in the pane).
+
+### Earlier: knows the app, learns, an open conversation, and a 6,200-request benchmark
+
+| Suite | Result |
+|---|---|
+| Backend, full (`cd backend && npm test`) | 2,237 passed, 0 failed, 14 skipped (2,251) |
+| `jarvis.test.js` + `jarvis2.test.js` | 80/80 |
+| Frontend unit (`npx vitest run`) | 311/313 with the backend suite and the model running on the same machine; the two failures were the Google-button file timing out, which passes 4/4 alone (it has nothing to do with Jarvis) |
+| `jarvisMode.test.jsx` + Jarvis unit tests | 20/20 |
+| Build + bundle budgets | all met; initial JS 92.7/95 kB, initial CSS 20.8/21 kB, largest route 47.9/50 kB |
+| `frontend/e2e/jarvis.spec.js` (desktop, Chrome) | 12/12 (2.0 min) |
+| Planner eval, core / batches 1–5 / batch 6 (rules + trained tier) | 95/95 / 185/186 / 40/45 |
+
+**The benchmark** (`backend/scripts/jarvis-bench.js`, patterns in `bench.js`): 261 phrasing patterns, written in their own words with their own names and amounts. They expand into 6,210 requests, with noise: no punctuation, fillers, one typo, a trailing "jarvis". The split is by pattern. The dev half (4,701 requests) is also training data for the trained tier. The test half (1,509) is sealed: it was scored once before any fix and once after, and nothing was tuned on it.
+
+| Sealed test half | Right | Wrong action | Missed | Right action, wrong detail |
+|---|---|---|---|---|
+| Rules + trained tier, before | 951 (63.0%) | 231 (15.3%) | 264 | 63 |
+| Rules + trained tier, after | 1,058 (70.1%) | 195 (12.9%) | 205 | 51 |
+| With the local model as fallback (`--hybrid`, qwen3:4b-instruct), after | 1,200 (79.5%) | 203 (13.5%) | 55 | 51 |
+
+What this does and doesn't show:
+- **On the dev half Jarvis went from 69.4% to 94.6%.** Most of that is learning those phrasings, so it is not a measure of quality. The sealed half is: about 70% of phrasings it has never seen, with no model, and 79.5% with the local model. A whole unseen phrasing of an intent can still fail every time (several intents score 0% on the sealed half for that reason).
+- **Wrong is counted apart from missed.** A miss asks again. A wrong action is a read of the wrong thing, or a change that stops at Confirm. Among the dev half's 4,701 requests, 21 planned a wrong *change* after the fixes, all still stopped at Confirm.
+- **Not given to the model as a before/after:** the hybrid run was scored once, after the fixes.
+- **One author.** The benchmark, the training text and the fixes were written by the same hand. Real owners' words are the next honest test, and per-owner learning is how Jarvis adapts to them.
+- **One regression in the older sets.** In batches 1–5, "kabir is continuing for one more month, took cash" now scores 0.393 against the 0.40 bar and isn't acted on (it was before). It was left alone rather than fixed by tuning on that set.
+
+**Checked live in the browser pane** (local test gym, typed):
+- "how do I add a trainer?" → the app guide's answer.
+- "when I say collection, I mean pending payments" → Learned. Then "collection" → pending payments.
+- "remember that we open at 6 am" → Noted.
+- "what have you learned" → 1 phrase and 1 note.
+- *What Jarvis has learned* lists both; Forget removed the note (DELETE 200). No console errors.
+- Not heard: the voice (no audio in the pane, no ElevenLabs key on the test API).
+
+### Earlier: smarter reading, talk, and a voice that flows
+
+| Suite | Result |
+|---|---|
+| Backend, full (`cd backend && npm test`) | 2,230 passed, 0 failed, 14 skipped (2,244) |
+| `jarvis.test.js` + `jarvis2.test.js` | 73/73 |
+| Planner eval, labelled core | rules + trained tier 95/95 |
+| Batches 1–5 (all now tuned on, so **not** an honest score) | 186/186 |
+| **Batch 6, sealed, scored once as the honest number** | **40/45 (88.9%)**, up from 35/45 before this pass; without near-copies of training text 30/35, up from 27/37 |
+| Batch 5, before fixing anything from it | 25/43; after: 43/43 |
+| Frontend unit (`npx vitest run`) | 309/309 (two Google-button tests timed out while the backend suite ran on the same machine; that file alone passes 4/4) |
+| Build + bundle budgets | all met; initial JS 92.7/95 kB, initial CSS 20.8/21 kB |
+| `frontend/e2e/jarvis.spec.js` (desktop, Chrome) | 12/12 (2.5 min) |
+
+What changed in reading:
+- **Long requests are read part by part.** A part nobody understood is said back instead of dropped. Example: "show today's revenue and tell me a joke" shows the revenue and says the rest wasn't understood.
+- **Typos and mishearings are fixed, and the fix is said back:**
+  - "pendng paymnts", "chek in amit" and "frezze neha";
+  - "chicken priya" → check in Priya; "spending payments" → pending payments.
+  - Names are never "corrected": tested on "rahul sharma", "kamal" and "kabir".
+- **Hindi amounts and payment sentences:** "do hazaar", "dedh hazaar", "saadhe teen hazaar"; "rahul ne do hazaar cash diye" records ₹2,000 cash from Rahul.
+- **Devanagari**, spelt the way owners type it: "आज कितने लोग आए" → today's attendance.
+
+Talk (tested in `jarvis2.test.js`, and by typing on the local test gym):
+- Small talk works, aware of the time and the owner's name.
+- Gym advice comes with an offer, and "yes" runs it. Example: "how do I get more members?" → advice, then "yes" → open enquiries.
+- General questions go to the local model, labelled as not from the gym's data. The model is sent only the owner's words.
+
+Voice, measured:
+- **Streaming premium voice, in the browser pane.** A fake voice service sent a 1.3 MB MP3 in 16 KB pieces, 120 ms apart (about 10 s for the whole file). Playback started **0.27 s** in; before, Jarvis waited for the whole clip. On the server side, a test checks the first piece arrives in under 300 ms while the clip takes over 550 ms.
+- **Spoken text.** One utterance per reply where the voice allows it; it was one per sentence before. Recorded in the pane: "who expires this week" → one utterance, "2 memberships end in the next 7 days: Ritika Jain and Kavya Menon."
+- **The local model.**
+  - Planning: the first call after loading takes 5.4 s, then about 0.7 s, on the RTX 4050. Jarvis now loads it when it opens (`/jarvis/warm` → 202, seen in the pane).
+  - Talk: `qwen3:4b` is a reasoning model. Even with thinking off it reasons first, taking 2–25 s per answer, and two of six test questions got no answer within the limit. A non-thinking chat model is the fix (JARVIS_SETUP.md §2b). It was not downloaded without asking.
+- **Not verified here:** how it actually sounds.
+  - The pane has no speakers I can hear, and only Windows' old voices; the ElevenLabs key isn't set on the test API.
+  - The "one moment" cue and the faster turn-taking are covered by unit tests with a fake recogniser and speaker, not by a person talking.
+
+### Earlier: after the trained tier and the hearing work
+
+| Suite | Result |
+|---|---|
+| Backend, full (`cd backend && node --test`) | 2,222 passed, 0 failed, 14 skipped (2,236) |
+| `jarvis.test.js` + `jarvis2.test.js` | 65/65 (33 + 32; 7 new) |
+| Planner eval, labelled core | rules 95/95; rules + trained tier 95/95 |
+| Frontend unit (`npx vitest run`) | 305/305 (31 files; 2 new) |
+| Build + bundle budgets | all met; initial JS 92.7/95 kB, initial CSS 20.8/21 kB (unchanged) |
+| `frontend/e2e/jarvis.spec.js` (desktop, Chrome) | 12/12 (57 s). The direct check-in test still runs straight away: the rules plan it, so it is not a guess |
+| In the browser (local test gym, typed) | "trainer stuff" → "Did you mean this?"; "tell me about reetika" → Ritika Jain; "iss mahine ki kamai kitni hai" → this month's revenue; "log a visit for gaurav" → waited for Confirm (cancelled, nothing changed) |
+
+Earlier runs (2026-12-11):
+
+| Suite | Result |
+|---|---|
+| Backend, full (`cd backend && node --test`) | 2,208 passed, 2 failed, 14 skipped (2,224). The two failures were timing checks (`demoSystem` concurrent start, `foodBenchmarkGate` p95) while the model eval ran on the same machine; both files re-run alone: 40/40 |
+| `backend/test/jarvis.test.js` (Jarvis 1) | 33/33 |
+| `backend/test/jarvis2.test.js` (Jarvis 2.0) | 20/20, then 25/25 with Jarvis mode and the voice (Jarvis 1 + 2 together: 58/58) |
+| Planner eval (`npm run eval:jarvis`) | rules 95/95 (100%), p95 3 ms |
+| Planner eval with a real local model (Ollama `qwen3:4b`, see below) | rules first, model as fallback: 95/95 labelled, 46/51 unseen |
+| Frontend unit (`cd frontend && npx vitest run`) | 293/293, then 303/303 (31 files) with Jarvis mode |
+| Build + bundle budgets (`npm run build && npm run check:bundle`) | all met; initial JS 92.7/95 kB, initial CSS 20.8/21 kB, largest route chunk 47.9/50 kB |
+| `frontend/e2e/jarvis.spec.js` (desktop, Chrome) | 12/12, before and after Jarvis mode (the conversation-mode test became the Jarvis-mode test) |
+| After Jarvis mode: jarvis + a11y (WCAG 2.2 AA, owner and client screens) + layout width + responsive (320–1440 px, tap targets) + dialogs + error states | 115/115 (6.6 min) |
+| Full desktop e2e (`npx playwright test --project=desktop`, Chrome, ports 4310/4311) | 143/143 passed (5.6 min), before Jarvis mode; not re-run in full after it (the suites that touch the owner workspace's layout, dialogs and accessibility were, above) |
+
+## The trained tier and better hearing (2026-12-12)
+
+The owner said Jarvis still wasn't good, and asked for better hearing and a smarter Jarvis, trained on whatever data it takes. Production runs on Vercel and can't reach a model on a laptop, and the budget is ₹0. So the new brain is a small intent model trained inside the backend: no service, no key, no download. It sits between the rules and the optional local model:
+
+1. **Rules** (unchanged first pass). A clean plan from the rules still wins, unless the rules planned one look-up and the trained tier is sure of something else by a clear margin (score ≥ 0.6 and 0.15 ahead). A rule's write is never swapped this way.
+2. **Second readings through the same rules:** the sentence in plain English (Hinglish and texting shorthand, `hinglish.js`), and the recogniser's other guesses (voice only). A sentence that looks Hinglish is read in English first.
+3. **The trained tier** (`intent.js`, data in `training.js`). 493 patterns over 80 labels expand to 9,183 example sentences: every registry action, two common chains (find who owes and remind them; find who is expiring and remind them), and a "not something Jarvis does" class. The patterns include Hinglish, shorthand and spoken phrasing. Features are stemmed words, word pairs and letter triples, so typos still land. It fills names, amounts, methods, days, plans and reasons from the sentence, and a word it doesn't know becomes a name.
+4. **The optional local model** (unchanged), then **"did you mean"**: up to three close readings, only look-ups, never one that needs a name the owner didn't say. Otherwise a plain "that's outside what I do".
+
+Any change the trained tier proposes is marked as a guess and always waits for Confirm. That holds even for actions that normally run at once, like a check-in.
+
+### Scores (no model; `npm run eval:jarvis -- --brain rules|trained --set …`)
+
+The honest numbers are the **first runs**, before anything was fixed from them:
+
+| Set | Cases | Rules alone | Rules + trained tier, first run |
+|---|---|---|---|
+| Batch 3 (written before the training data) | 58 | 25 | 51 (87.9%) |
+| Batch 3, cases with no near-copy in the training data | 37 | 16 | 31 |
+| **Batch 4 (written after batch 3's scores, never tuned on before this run)** | **34** | **16** | **25 (73.5%)** |
+| Batch 4, cases with no near-copy in the training data | 26 | 9 | 16 |
+
+**What to expect on new wording: about 3 in 4 understood, against about 1 in 2 for the rules alone.** Batch 4 is the best guide. The rest get "did you mean" choices or a plain "I can't". The first run's 25 counts two batch-4 labels corrected after scoring, both my labelling mistakes, and the report says which. With the original labels it was 24.
+
+Batch 3 overstates the gain. I wrote the training patterns straight after batch 3, so 21 of its 58 cases have a near-copy in the training data. The eval now flags those itself: the nearest training sentence scores ≥ 0.8 and carries the same label. It reports the score with and without them. Batch 3 also exposed two rule bugs, both fixed:
+- "help me …" read as the help request;
+- "how much did we spend on electricity" read as revenue.
+
+After fixing every miss in every set (each fix a general rule or pattern, not a copy of the test sentence):
+
+| Set | Cases | Rules alone | Rules + trained tier |
+|---|---|---|---|
+| Labelled core | 95 | 95 | 95 |
+| Batches 1–2 | 51 | 37 | 51 |
+| Batch 3 | 58 | 33 | 58 |
+| Batch 4 | 34 | 25 | 34 |
+
+These are tuning scores now, not test scores: every set has been used to fix misses. The next honest number needs wording nobody here wrote. Real owners' requests are the best source.
+
+Speed: p50 4–5 ms, p95 8–20 ms per request on the development laptop. The model builds on the first request that needs it: about 0.3 s alone, about 1 s on a busy machine. That is once per server instance.
+
+What the trained tier is not: it is a classifier with a slot filler, not a language model. It can't follow a new multi-step instruction it has no label for. It plans one action, or one of the two chains, and leaves anything longer to the rules or the local model.
+
+### Hearing
+
+- **The recogniser's other guesses.** Jarvis mode and the mic button ask for 4 guesses instead of 1. If the best guess missed "Jarvis" and another caught it, Jarvis wakes. The other guesses go to the server, which uses the first one the rules understand and says "I took that as …". Typed text never uses them.
+- **Near misses of "Jarvis"** ("jarvus", "garvis", "jarvees"): one letter off, or two when it starts like "jar", and only at the start of what was said. "service", "travel" and "harvest" don't wake it.
+- **Names by sound.** "Raul" finds Rahul, and Preeya, Kabeer, Wikram, Bavna and Sreya work the same way; Asha and Usha stay apart. The server tries this only when the normal search finds nobody. It compares against the gym's own members, read once per request through the same members route. Checked in the browser: "tell me about reetika" opened Ritika Jain.
+- **A cleaner microphone where the browser allows it** (Chrome and Edge on a computer): an echo-cancelled, noise-suppressed track for Jarvis mode, so it hears the owner over music and not its own voice. Phones keep the plain microphone. If the browser refuses the track, Jarvis drops it for the session.
+- **Hints for the gym's own words** ("renew", "UPI", "PhonePe", "freeze"…) through the browser's contextual biasing, where supported. Only fixed words, never member names. If the browser refuses the hints, Jarvis drops them for the session.
+
+Not tested on a real microphone in this pass: the tests drive a fake recogniser. The cleaner track and the hints depend on the browser version. Both are detected and dropped when absent, so they can't break hearing, but their benefit is unmeasured.
+
+### Tests added
+
+- `backend/test/jarvis2.test.js` (7 new):
+  - the training data is deterministic and every label is a real action;
+  - the core set stays 95/95 with the trained tier on, with floors for batches 1–4;
+  - slots come from the sentence;
+  - out-of-scope requests get no plan;
+  - the Hinglish readings;
+  - sound-alike names, and different names kept apart;
+  - through the chat route:
+    - a guessed payment and a guessed check-in wait for Confirm, and nothing is written until then (checked in the database);
+    - the audit records the trained tier;
+    - a misheard name is found by sound;
+    - voice alternatives are used, typed ones ignored;
+    - "did you mean" offers only look-ups the rules understand;
+    - a vague write ("members stuff") is never planned.
+- `frontend/test/jarvisMode.test.jsx` (2 new):
+  - near misses of the wake word, and words that must not wake it;
+  - a second guess that heard "Jarvis" wakes it, and the other guesses reach the server.
+
+## What the master prompt asked to be covered, and where
+
+| Requirement | Test(s) |
+|---|---|
+| Every action / module / risk level | `registry 2.0: every action is complete…` (fields, risk, L3 confirms, pages exist on both sides); the matrix is generated from the same registry |
+| Missing parameters | J1: `renew: missing payment is asked for, the answer continues the request`; J2: an invalid email is asked about instead of saved |
+| Invalid names | J1: `cross-gym: names, lists and pronouns never reach another gym` (another gym's member's name is not found); `parser: honest about what it cannot do` |
+| Ambiguous and duplicate members | J1: `two members with the same name: Jarvis asks, and the tapped option picks exactly that one`; `duplicate member: an existing email is refused before anything is written` |
+| Workflows | renewal desk → keep paid → remind (only the paid member gets a message; gym B untouched); briefing and monthly review are reports that write nothing |
+| Context | `follow-up in a real conversation`; planner follow-up units (no follow-up without context; writes never repeated) |
+| Confirm / cancel / idempotency | Jarvis 1: confirm once under concurrency, expiry, cancel, other gym; Jarvis 2: plan create needs the tap, nothing before it |
+| Failed requests | Jarvis 1: refused overpayment writes no rows; daily cap refuses with a reason |
+| Failure mid-plan | J1: `a failed write stops the writes after it`. (The "could not confirm it saved" path for an unverified write has no dedicated test.) |
+| Undo | check-in (J1); enquiry stage, plan create (archives), member phone (J2) — each checked in the stored record |
+| Isolation | J1: cross-gym runs, undo, trainer roster; J2: stop from gym B → 404, renewal desk ignores gym B, gym B has its own daily cap, trainer_id from gym B → 422 |
+| Unauthorised access | J1: non-owners refused (403, never 401); J2: a coach cannot reassign (403), members never reach the route |
+| LLM failure | `model: unreachable model falls back to the rules and says so` |
+| LLM safety | `model: Ollama gets a JSON schema limited to this person's actions…`: a refund and a fake `sql.run` from the model are dropped |
+| Stop | waiting run → cancelled, can't be confirmed after, finished → 409, other gym → 404 |
+| Parallel reads | both steps `parallel`, both audited |
+| Estimates vs actual | at-risk labelled estimate; collection labelled actual with the real owed amount |
+| Route hardening | trainer_id (gym, role, active, owner-only, audit, null), money on the gym's day (01:00 IST counts today) |
+| Voice failure | UI: mic-permission, site-policy and no-speech messages (J1 e2e covers the switched-off and text-fallback paths) |
+| Voice settings | e2e: the Voice sheet says where audio goes and shows the Jarvis mode switch |
+| Spoken answers to questions | J2 `dialogue: the add-member conversation from the owner's screenshots, spoken` replays the owner's real conversation: "His name is." is asked again; spoken digits and email; a 15-digit number queried; "I don't know his email" explained; "Yeah, sure" re-asked with the choices. The preview is checked, and nothing is written before Confirm. `dialogue: "keep it"…`: one answer fills name, phone and email |
+| Premium voice | J2 `voice: ElevenLabs…` with a stubbed ElevenLabs: key only in the header and never in `/status`; voice and model as configured; an unknown voice id ignored; 401 → 503 `tts_bad_key`; per-gym daily cap → 429 |
+| Jarvis mode | vitest `jarvisMode.test.jsx`, with a fake recogniser: wake word and mishearings; chatter ignored; "Jarvis" alone waits; follow-up answer without the name; its own voice ignored while it talks; "Jarvis, stop"; barge-in with a new request; "go to sleep" sends nothing; a blocked mic turns it off with a fix. e2e: switch on, chatter ignored, an answer in the panel, "open payments" moves to the Manager Portal and keeps listening, the history tags the turns, "go to sleep" turns it off and frees the mic |
+| Voice choice | vitest `jarvisSpeech.test.js`: natural voices first, Windows' robotic voices and novelty voices last, non-English dropped; a reply is spoken as its first sentence, then the rest |
+| Browser compatibility | e2e on Chrome (and Edge in J1); no sideways scroll 320–1440 px; Firefox has no speech recognition, so the page offers typing (documented) |
+
+## Local model
+
+With the owner's OK, Ollama 0.40 and `qwen3:4b` (2.5 GB, 4-bit) were installed on the development laptop (RTX 4050, 6 GB) and the planner was scored against it. Two sets, both in `backend/src/services/jarvis/evalset.js`:
+
+- **labelled (95)**: the requests the rules were built and tested against. A test keeps the rules at 100% on it.
+- **unseen (51)**: phrasings the rules were not written for, including slang, Hinglish, indirect requests, and five things Jarvis cannot do (which must plan nothing). Written in two batches: 29 from the first round, and 22 (batch 2) written before the second round of rule fixes.
+
+| Planner | labelled 95 | unseen 51 | latency (unseen) |
+|---|---|---|---|
+| rules only (the default) | 95 (100%) | 31 (61%) | p95 3 ms |
+| model only (`JARVIS_LLM_MODE=primary`) | 75 (79%) | 43 (84%) | p50 0.9 s, p95 1.7 s |
+| **rules, then the model when they don't understand (`fallback`)** | **95 (100%)**, model asked 0 times | **46 (90%)**, model asked 15 times | p50 1 ms, p95 1.5 s, max 1.9 s |
+
+The first call after the model loads takes a few seconds (up to 30 s the very first time after a download); after that it stays loaded for 5 minutes, or as long as `OLLAMA_KEEP_ALIVE` says.
+
+### Round 1: what the first scores changed
+- The model's context window is set to 8,192 tokens. Ollama's default of 4,096 would cut the start of the ~4k-token prompt.
+- The prompt tells the model to plan nothing rather than substitute an action, and to prefer a workflow for overviews and reviews. Labelled-set accuracy went from 70 to 73 (of 89 at the time).
+- The rules now refuse "erase X from the system", "after costs", "margins" and "net income" (they had answered "how much did we make after costs" with plain revenue).
+- A reminder with nobody worked out, in a sentence that clearly said who, gets a model try in fallback mode instead of only "who should I remind?".
+
+### Round 2: the five fallback misses
+In round 1, fallback mode missed five unseen requests. Fixing the rules against those sentences would have turned the unseen set into a second labelled set, so the order was:
+
+1. **Batch 2 was written first**: 22 new phrasings, mostly different words for the same five requests, plus a few others. It was scored before any fix: rules 7/22, fallback 11/22.
+2. **The five sentences (plus "after costs", fixed in round 1) moved to the labelled set**, where a test now holds the rules to them.
+3. **The rules were fixed as patterns, not sentences**:
+   - "give kabir another 3 months, he paid cash" is a renewal for 3 months paid in cash, not a payment. "N more / another / extra months, quarter or year" after give, add or get is a renewal; free days for a closure stay an extension. ", he paid cash" is no longer split off as a second request.
+   - "how did we do last month money wise" / "financially" opens the finance report for that range.
+   - Leads that have not been called, contacted or followed up yet are the due list, not every lead (and not the "contacted" stage).
+   - Trainers, coaches or staff who didn't turn up, show up or come in is staff attendance, unless the sentence is about their clients.
+   - "the guys / folks / clients whose plans end tomorrow" is a group, so a reminder to them finds them first.
+4. **Batch 2 was scored again**: rules 13/22, fallback 17/22.
+
+One label changed, and it raised the scores, so it is called out here: "how did we do last month money wise" and the two batch-2 sentences like it were labelled *revenue* when written. They are now labelled *finance report*, because "how did we do" asks how the month went, and the report has the total plus refunds, dues and the split by plan. The model had picked the report every time.
+
+I wrote batch 2 myself, after seeing the five misses. It catches a fix that only matches one sentence, but it is not an independent test. The independent test is real owners' wording.
+
+### What still misses
+In fallback mode, 5 of the 51 unseen requests, all from batch 2:
+- "sign asha up for another quarter, card payment" lists payments: "payment" wins over the renewal.
+- "who should I call back today from the enquiries" is refused as a phone call, so the model is never asked.
+- "message everyone whose plan finishes in the next 3 days to renew": "finishes" is not an expiry word to the rules.
+- "nudge members expiring tomorrow" shows the list but sends nothing: "nudge" is not a reminder word.
+- "what does revenue look like over the last 6 months" gives one total instead of the month-by-month trend.
+
+These are left for the same reason as before: fixing them needs a batch 3 written first.
+
+Alone, the model still answers workflow requests with a single read, and still substitutes for things Jarvis can't do ("what is our profit" → the finance report, "send a whatsapp to Rahul" → an in-app reminder). In fallback mode the rules refuse those before the model is asked, which is why fallback is the only recommended mode.
+
+Run it yourself: `cd backend`, set `JARVIS_LLM_PROVIDER=ollama JARVIS_LLM_MODEL=qwen3:4b JARVIS_LLM_TIMEOUT_MS=30000`, then `node scripts/jarvis-eval.js --brain hybrid --set all` (or `--brain model`, `--brain rules`; `--set core|unseen|all`).
+
+## Not covered by automated tests (and why)
+
+- **A real local model in CI.** CI has no model. The model path is tested with a stubbed Ollama response; the real-model numbers above are from a manual run on the laptop.
+- **Real microphone audio.** Headless browsers have no microphone, and the Claude browser pane blocks it. Jarvis mode was driven by a scripted recogniser in vitest, in Playwright and in the dev browser, which exercises everything after speech becomes text. Untested:
+  - how well Chrome's or Edge's own recogniser hears "Jarvis" in a noisy gym;
+  - the push-to-talk silence detection.
+
+  Both need a person in a real browser.
+- **ElevenLabs for real.** No key was available, so the provider was tested against a stubbed API with the documented request shape (`xi-api-key` header, `/v1/text-to-speech/{voice}`, `model_id`, `voice_settings`). The first real call happens when the owner adds a key.
+- **Postgres.** The Jarvis tests ran on SQLite. Their database helper supports Postgres through `TEST_DATABASE_URL`, but CI runs only a few named files on Postgres and these were not run on Postgres in this session. Jarvis SQL uses portable statements with explicit `org_id` filters.
+- **Visual baselines.** 14 screens were already stale on `main`; not regenerated here (see JARVIS_2_ROADMAP.md).

@@ -6,6 +6,38 @@
 // takes precedence when available (stored in organizations.timezone).
 export const DEFAULT_TZ = process.env.TIMEZONE || 'Asia/Kolkata';
 
+/** How far `tz` is ahead of UTC at instant `ts` (ms; negative behind). */
+function tzOffsetMs(ts, tz) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(new Date(ts));
+  const v = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return Date.UTC(+v.year, +v.month - 1, +v.day, +v.hour % 24, +v.minute, +v.second) - Math.floor(ts / 1000) * 1000;
+}
+
+/**
+ * The UTC instant (ISO string) at which the local day `key` (YYYY-MM-DD)
+ * begins in `tz`. Stored timestamps are UTC ISO text, so a window of gym
+ * days must be compared against these instants, not against the bare day
+ * keys: '2026-12-11' as a lower bound would leave out a payment made at
+ * 01:00 IST on the 11th (19:30Z on the 10th) and count it the day before.
+ */
+export function dayStartUtc(key, tz = DEFAULT_TZ) {
+  const [y, m, d] = String(key).split('-').map(Number);
+  const guess = Date.UTC(y, m - 1, d);
+  let ts = guess - tzOffsetMs(guess, tz);
+  ts = guess - tzOffsetMs(ts, tz); // settle across a DST change
+  return new Date(ts).toISOString();
+}
+
+/** The gym-local day of a stored timestamp. A bare day key is already local. */
+export function localDayOf(stamp, tz = DEFAULT_TZ) {
+  const s = String(stamp || '');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? s.slice(0, 10) : dayKey(d, tz);
+}
+
 // Format a date as YYYY-MM-DD in the given timezone.
 // Uses native Intl — no external dependencies.
 export function dayKey(d = new Date(), tz = DEFAULT_TZ) {

@@ -3715,3 +3715,88 @@ CREATE TABLE IF NOT EXISTS gym_leads (
   updated_at          TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_gym_leads_org ON gym_leads(org_id, status, next_follow_up);
+
+-- ============================================================
+-- GYM OS JARVIS -- the owner's voice and text assistant (JARVIS_ARCHITECTURE.md).
+-- Jarvis never writes business rows itself: every operation goes through the
+-- existing routes. These tables hold only its own conversation, the plans
+-- waiting for the owner's confirmation, and an audit row per step.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS jarvis_conversations (
+  id            TEXT PRIMARY KEY,
+  org_id        TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title         TEXT,
+  context_json  TEXT,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jarvis_conv_user ON jarvis_conversations(org_id, user_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS jarvis_messages (
+  id               TEXT PRIMARY KEY,
+  conversation_id  TEXT NOT NULL REFERENCES jarvis_conversations(id) ON DELETE CASCADE,
+  org_id           TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role             TEXT NOT NULL CHECK (role IN ('user','assistant')),
+  text             TEXT NOT NULL,
+  data_json        TEXT,
+  created_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jarvis_msg_conv ON jarvis_messages(conversation_id, created_at);
+
+-- A plan stopped at a step that needs the owner's confirmation. The browser
+-- can only answer confirm/cancel for this id; the parameters (and, for money,
+-- the idempotency key the route will use) are held here.
+CREATE TABLE IF NOT EXISTS jarvis_runs (
+  id               TEXT PRIMARY KEY,
+  conversation_id  TEXT NOT NULL REFERENCES jarvis_conversations(id) ON DELETE CASCADE,
+  org_id           TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','cancelled','expired','done','failed')),
+  plan_json        TEXT NOT NULL,
+  preview_json     TEXT,
+  result_json      TEXT,
+  created_at       TEXT NOT NULL,
+  expires_at       TEXT NOT NULL,
+  decided_at       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_jarvis_runs_user ON jarvis_runs(org_id, user_id, status);
+
+CREATE TABLE IF NOT EXISTS jarvis_audit (
+  id               TEXT PRIMARY KEY,
+  org_id           TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id          TEXT REFERENCES users(id) ON DELETE SET NULL,
+  conversation_id  TEXT,
+  run_id           TEXT,
+  action_id        TEXT NOT NULL,
+  risk             TEXT NOT NULL,
+  params_json      TEXT,
+  confirmation     TEXT NOT NULL DEFAULT 'none' CHECK (confirmation IN ('none','confirmed','cancelled','required')),
+  status           TEXT NOT NULL CHECK (status IN ('ok','unverified','error','refused','unsupported','pending','undone')),
+  result_json      TEXT,
+  error            TEXT,
+  brain            TEXT,
+  duration_ms      INTEGER,
+  created_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jarvis_audit_org ON jarvis_audit(org_id, created_at);
+
+-- What Jarvis has learned from one owner: phrases ("when I say X, I mean
+-- Y", with names and numbers as slots) and notes ("remember that ..."). It
+-- only ever rewrites the owner's words into a request that is planned and
+-- permission-checked as usual; it never authorises anything. The owner can
+-- list and erase it.
+CREATE TABLE IF NOT EXISTS jarvis_memory (
+  id          TEXT PRIMARY KEY,
+  org_id      TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL CHECK (kind IN ('phrase','note')),
+  phrase      TEXT NOT NULL,
+  meaning     TEXT,
+  source      TEXT,
+  uses        INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jarvis_memory_user ON jarvis_memory(org_id, user_id, kind);

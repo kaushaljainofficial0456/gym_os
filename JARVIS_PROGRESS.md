@@ -1,0 +1,285 @@
+# Jarvis — progress
+
+Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
+
+## Learning from the used sets (2026-12-12)
+
+- `learned.js`: 939 sentences from the two used model-written sets, kept where the rules don't plan something else and a second look by the local model agrees. They are nearest examples for the trained tier, used the way cross-validation between the two sets chose. `JARVIS_LEARNED=0` leaves them out. Regenerate with `node scripts/jarvis-curate.js --in a.json,b.json` (needs Ollama).
+- The trained tier never overrules a question's read with a change.
+- Rule gaps found in the used sets are fixed (JARVIS_TEST_REPORT.md lists them).
+- A third sealed set, spoken style (`jarvis-heldout-3.json`, 920), was scored once before and once after:
+  - no model: 49.9% → 53.2% right, 27.4% → 26.5% wrong;
+  - with the model: 58.3% → 59.9% right, 32.6% → 31.4% wrong.
+
+### Remaining (exact)
+1. The first section below still stands (operator `db:init`, the owner's ElevenLabs key, Ollama in production).
+2. All three model-written sets are used. The next honest test is real owners' sentences: corrections recorded by per-owner learning could become a sealed set, with the owner's consent. Or a fourth generated set, with another model if one is downloaded.
+3. Adding the third set to `learned.js` would add about 500 more sentences, but only once something else is ready to test on.
+
+## Overlapping actions merged or separated (2026-12-12)
+
+- *Payment collection* is merged into Pending payments, and *Win-back* into Members who stopped coming. They were the same lists. The kept actions show the debts' age and offer the come-back message. Old ids still resolve (`MERGED`, registry.js). 75 actions.
+- The full reports (briefing, attendance check-up, trainer review) are described as reports, apart from the single questions they contain.
+- Fixed on the way:
+  - "pull up all members that are inactive" read as a member called "all members";
+  - "new sign ups", "what did we collect yesterday", "are any trainers missing today", "evaluate our trainers" and "how many enquiries became members" were missed;
+  - "Did you mean" lost its look-ups when a change ranked first.
+- Scores (JARVIS_TEST_REPORT.md):
+  - practice half 94.6% → 95.3%;
+  - a fresh model-written sealed set 41.2% → 41.5% (no model) and 48.2% → 48.7% (with the model), which is no real change.
+
+### Remaining (then)
+1. The first section below still stands (operator `db:init`, the owner's ElevenLabs key, Ollama in production).
+2. Both model-written sets are used. The reports (briefing, trainer review, attendance check-up, monthly review) score about 0 on them because their sentences ask one part of the report. Whether a one-part question should get the whole report is a product decision, not a reading fix.
+3. The honest next measure is real owners' sentences: per-owner learning records corrections, and those could become a sealed set with the owner's consent.
+
+## Straight answers, real numbers in talk, writing (2026-12-12)
+
+The owner: "keep going make it even smarter".
+
+- **Straight answers about a member.** "What's Rahul's number", "did Aman pay this month", "when does Priya's membership end", "who is Vikram's trainer", "when did Kavya last come", "how often does Isha come", "when did Rohan join", "how old is Meera". Before, these opened the whole profile. Now the answer comes first, in one line, with a next step when there is one ("ended 3 days ago. Want me to renew it?"). Hinglish works too ("rahul ka number kya hai", "aman ne pay kiya kya"). `memberAnswers.js`, the `focus` slot on members.profile.
+- **Answers that lead with what matters.**
+  - "How's the gym doing" opens with a verdict (Looking good / Slower than usual / Mixed / Steady), from money and visits against the period before.
+  - "What should I focus on today" puts collecting money first, says who owes the most, then the renewals ending soonest.
+  - "Today's revenue" with nothing in yet adds the month so far.
+  - "Which trainer has the most clients" names that trainer and the next one ("kis trainer ke paas sabse zyada clients hai" too).
+- **The talk model sees the gym's totals**, only when it runs on the gym's own machine (about ten lines, no names; JARVIS_SECURITY_AUDIT.md §22). "Write a pep talk for my staff meeting based on how we're doing" uses the real month.
+- **It writes on request:** captions, announcements, a pep talk, a beginner's diet plan. Unknown details become [brackets]. A message to members is still a request that confirms.
+- **"Message them about the new batch timings"** asks for the words and sends exactly those. "Send a message to everyone" lists every active member instead of looking for a member called "everyone".
+- **Fixes found by asking my own way:** a question about the activation setting no longer plans a change to it, "overdue follow-ups" are enquiries and not dues, and "how much money is stuck in dues" is no longer read as a member called "stuck".
+- **A second sealed set, written by the local model** (`scripts/jarvis-heldout.js`, 938 requests over the 77 actions there were then), so the test isn't my own wording. Scored once before this pass and once after (JARVIS_TEST_REPORT.md).
+
+### Remaining (exact)
+Done in the section above: a fresh sealed set, and the near-duplicate actions merged or separated.
+
+## Knows the app, learns from the owner, an open conversation (2026-12-12)
+
+- **App guide (`appGuide.js`):** about 45 answers written from what each page really does ("how do I add a trainer?", "what is the Today page?", "plans kahan hain?"), each with an offer to open the page. The same text grounds the talk model, with a paragraph on the whole app.
+- **Learning (`memory.js`, table `jarvis_memory`):** corrections, "did you mean" picks, confirmed rephrasings and taught phrases ("when I say X, I mean Y"), with names and numbers as slots; notes ("remember that…"). Per owner and gym; listed and erasable in *What Jarvis has learned*; changes reached through it always confirm.
+- **One fast local model:** `qwen3:4b-instruct-2507-q4_K_M` (downloaded with the owner's yes) both plans and talks: about a second an answer, in the owner's language, never inventing gym facts.
+- **Jarvis mode, an open conversation:** after each reply it keeps listening for ~8 s with no "Jarvis" needed (changes then always confirm; misheard chatter gets no reply); the name works at the end; no deaf gap after it speaks; "stop" alone interrupts.
+- **ElevenLabs:** Eric by default, eight stock voices, Flash v2.5, and a safe fallback from a newer model.
+- **The benchmark (`bench.js`, ~6,200 requests, sealed test half):** see JARVIS_TEST_REPORT.md. Sealed: 63.0% → 70.1% (rules + trained tier, no model).
+
+### Remaining (exact)
+1. **Operator:** `DATABASE_URL=<production url> npm run db:init` before deploying (adds `jarvis_memory` with the other Jarvis tables).
+2. **Owner:** add the ElevenLabs key on the backend (JARVIS_SETUP.md §2a) to hear Eric; without it the browser's voice is used. Not heard in this pass: the pane has no audio I can hear.
+3. **Owner:** for the local model in production, run Ollama on a machine the backend can reach and set `JARVIS_LLM_PROVIDER=ollama`; without it Jarvis runs on rules + trained tier (scores above) and its own talk text.
+4. **Next accuracy step:** the sealed half shows what generalises: about 70% of unseen phrasings with no model. Real owners' words (learned per owner), and a fresh sealed set written by someone else, are the honest way up from here; the test half is now used and should not be tuned on.
+
+## Smarter, and hears better (2026-12-12)
+
+The owner: "its not good now also increase its hearing power also make it as smart as you can… train it on any data you want".
+
+Done (scores and how honest they are: JARVIS_TEST_REPORT.md, "The trained tier and better hearing"):
+- **A trained intent model inside the backend.** `intent.js` and `training.js`: 493 patterns, 9,183 generated sentences, 80 labels. It costs ₹0, runs on Vercel and needs no download. On wording nobody had tuned on (batch 4), it took Jarvis from 16/34 to 25/34.
+- **Hinglish and texting shorthand.** `hinglish.js` turns "iss mahine ki kamai kitni hai" into a request the rules know.
+- **Did you mean.** Close but unsure gets up to three look-up choices. Outside Gym OS gets a plain "that's outside what I do".
+- **Any change the trained tier guesses waits for Confirm.**
+- **Hearing:**
+  - the recogniser's other guesses are used, voice only;
+  - near misses of "Jarvis" wake it;
+  - names are matched by sound;
+  - an echo-cancelled microphone on desktop Chrome and Edge;
+  - hints for the gym's own words.
+- **Rule fixes from the new sets:**
+  - "help me …" and expense questions;
+  - signups;
+  - "who should I call back from the enquiries" (a list, not a phone call);
+  - "nudge" and plans that "finish" or "run out";
+  - "how many people came today" (visits, not members);
+  - trainers who are in or didn't come;
+  - "the defaulters list";
+  - "take her off hold" (was read as freeze);
+  - "keep X going for one more month";
+  - "add a week to X's membership";
+  - "pull up X's details";
+  - "note down 2000 cash from X";
+  - "X is back, take her off hold": a name in one clause fills "her" in the next.
+
+Not done:
+- Hearing was tested with a fake recogniser only, not a real microphone. The echo-cancelled track and the word hints are browser-dependent, and their benefit is unmeasured.
+- The next honest score needs requests written by real owners.
+
+## Jarvis mode and the voice (2026-12-11)
+
+The owner's feedback: it felt like a plain chatbot, the voice was bad, and the screen was weak. Their add-member conversation went wrong:
+- "His name is." became a member called "His".
+- A 15-digit phone number was accepted.
+- "I don't know his email" got "Sorry, I didn't get that".
+- "Yeah, sure" to "How did he pay?" got the same.
+
+Built:
+- **Jarvis mode.**
+  - One switch: in the sidebar, the phone top bar, the Jarvis page and Voice settings.
+  - A spoken welcome. It listens on every page, including the Manager Portal, and acts only on "Jarvis …". It speaks a summary of each result.
+  - A floating panel: what it heard, the answer, choices as buttons, and the app's confirm sheet.
+  - Follow-up answers without the name for 12 s. "Jarvis, stop" interrupts.
+  - Commands handled on the device: sleep, repeat, mute and unmute, slower and faster, open the chat.
+  - It pauses on a hidden tab and needs one tap after a reload.
+  - One shared conversation: everything said lands in the Jarvis page's history, tagged "Jarvis mode".
+  - Code: `wake.js`, `JarvisHost.jsx` (mounted once in `App.jsx` for owners, lazy), and `useJarvis.js`, now a shared store.
+- **Answers that sound like speech.**
+  - A `name` slot type: "his name is kabir singh" → "Kabir Singh"; "His name is." is asked again.
+  - Spoken digits ("nine eight… double four") and spoken emails ("kabir at gmail dot com").
+  - One answer can fill name, phone and email together.
+  - A wrong-length mobile is queried once, and "keep it" keeps it.
+  - Helpful re-asks instead of "Sorry, I didn't get that".
+  - Plan choices no longer repeat the plan name.
+- **The voice.**
+  - The ElevenLabs provider: opt-in, server-side key, Daniel or George stock voices, Flash model, a daily cap, browser fallback.
+  - One shared speaker (`speech.js`) that starts on the first sentence while the rest is made.
+  - Browser voices ranked natural-first; Windows' robotic voices last.
+  - Chimes made with WebAudio.
+- **The Jarvis page, redesigned.**
+  - A reactor orb with a voice-reactive ring. It shrinks to a bar once a conversation starts.
+  - Grouped starter commands; each one is tested to plan with the rules alone.
+  - The Jarvis-mode switch and a call-to-action.
+  - A live Jarvis-mode panel next to Activity, and a conversations rail on wide screens.
+  - Composited animations only while active.
+
+Owner action: add an ElevenLabs key to the backend for the premium voice (JARVIS_SETUP.md §2a). Without it, the browser's best voice is used.
+
+## Smarter, talks, and sounds less robotic (2026-12-12)
+
+- **Reading:** part-by-part reading of long requests, typo and mishearing correction, Hindi amounts and payment sentences, and Devanagari. Sealed batch 6: 35/45 → 40/45.
+- **Talk (`talk.js`):**
+  - built-in small talk;
+  - gym-business advice with an offer that "yes" runs;
+  - general questions answered by the local model, which gets only the owner's words and whose answers can never run anything.
+- **Voice:**
+  - the premium voice streams;
+  - replies are written for the ear;
+  - fewer, longer browser utterances;
+  - faster turn-taking in Jarvis mode;
+  - "one moment" when slow;
+  - the model is warmed when Jarvis opens;
+  - a hint when the browser only has robotic voices.
+
+### Remaining (exact)
+1. **Owner decision: download a non-thinking chat model** (`qwen3:4b-instruct-2507-q4_K_M`, 2.5 GB) and set `JARVIS_TALK_MODEL` to it. Until then conversation uses `qwen3:4b`, which is slow (2–25 s) and sometimes gives no answer.
+2. **Owner: add the ElevenLabs key** (JARVIS_SETUP.md §2a), or use Microsoft Edge, for a natural voice. The desktop app's browser pane only has Windows' robotic voices.
+3. Hear it with a person talking: the "one moment" cue, the 0.45 s turn-taking, and the streamed premium voice with a real key.
+
+## Jarvis 2.0 (this pass)
+
+All thirteen phases of the 2.0 brief are built (JARVIS_2_ROADMAP.md has the table, JARVIS_2_ARCHITECTURE.md the design):
+
+- **Registry:** 77 actions in 19 modules, up from 44. New:
+  - 11 analytics actions from real data
+  - 7 read-only workflows
+  - staff corrections and roster
+  - enquiries
+  - plan create and archive
+  - member contact edits and invites
+  - unread messages and alerts
+  - refining the list on screen
+- **Feature matrix:** JARVIS_2_FEATURE_MATRIX.md is generated from the registry, with routes read from each action's source.
+- **Planning:**
+  - The rules now handle more dates, multi-intent sentences, list refinements and follow-ups ("what about last month?").
+  - An optional local model is called with a JSON schema of the owner's allowed actions, and its plan is re-validated, including permissions.
+  - `npm run eval:jarvis` scores the rules at 95/95 labelled; with the local model as fallback, 46/51 on unseen phrasings.
+- **Engine:**
+  - Parallel safe reads, with one retry on a server error; writes never retry.
+  - Stop between steps and inside bulk sends.
+  - Named lists in memory with a 30-minute expiry; they are never used as authorisation.
+- **Voice:**
+  - Opt-in conversation mode (no wake word).
+  - Interrupt by tapping the orb.
+  - Silence detection measured against the room's noise floor.
+  - Voice and speed choice.
+  - A plain statement of where audio goes.
+- **Navigation:** 35 pages, with the filters and tabs each page reads from its address.
+- **Security:** JARVIS_SECURITY_AUDIT.md (18 areas). Fixed:
+  - `PATCH /clients/:id` `trainer_id`: same gym, active coach, owner-only, audited.
+  - Money counted on the gym's day.
+  - Model plans filtered by permission.
+  - A per-gym daily reminder cap.
+  - Visit reads inside row security.
+- **Tests:** JARVIS_TEST_REPORT.md. Backend 2,208 passed, 2 timing failures that pass alone (14 skipped); Jarvis 2.0 tests 20/20; rules eval 95/95; frontend unit 293/293; full desktop e2e 143/143; bundle budgets met.
+
+### Remaining work (exact)
+1. **Owner decision: a model in production.** Done on the laptop: Ollama + `qwen3:4b` installed and scored (JARVIS_TEST_REPORT.md, "Local model"). Fallback mode keeps 95/95 and gets 46/51 unseen phrasings (rules alone 31); primary mode is worse (75/95) and must not be used. Production needs an always-on box running Ollama; until then it stays on the rules. Five batch-2 misses are listed in the report; fix them only after writing batch 3.
+2. **Owner decision: server speech** (Speaches), to support Firefox or keep audio off the browser makers' services.
+3. **Product work, not Jarvis:**
+   - expenses, before any profit question can be answered;
+   - the followups overview route, which writes on read.
+4. **After merge:** one deliberate visual-baseline update (14 screens were stale on `main` before this work).
+5. **Next features** (JARVIS_2_ROADMAP.md):
+   - Hindi and Hinglish
+   - scheduled briefings
+   - manager accounts
+   - bulk extensions
+   - an opt-in on-device wake word
+
+## Jarvis 1
+
+## Done
+- **Phase 0 docs:**
+  - JARVIS_ARCHITECTURE.md (§6 lists the decisions made while building)
+  - JARVIS_IMPLEMENTATION_PLAN.md
+  - JARVIS_FEATURE_INVENTORY.md
+  - JARVIS_OPEN_SOURCE_RESEARCH.md
+- **Setup doc:** JARVIS_SETUP.md covers deployment, environment switches, free-tier limits and running it locally.
+- **Storage:** four org-scoped tables with row-level security (`jarvis_conversations`, `jarvis_messages`, `jarvis_runs`, `jarvis_audit`).
+- **Registry:** 44 actions across these modules:
+  - members, memberships, payments, finance
+  - trainers, attendance, reminders, follow-ups
+  - insights, plans, settings, staff, leads, navigation
+
+  Each action has permissions, a risk level (L1/L2/L3), a confirmation rule, slots, read-back verification, and an undo where one is safe.
+- **Planning:** the deterministic rule parser costs ₹0 and needs no key. An optional model planner is off by default and re-validated, so it can never add ids or skip a confirmation.
+- **Executor:** bounded steps, per-step timeouts, confirmation checkpoints, a stop after any failed write, and an audit row for every attempt.
+- **API:** `/api/jarvis`.
+  - Owner only, with a recursion guard and rate limits.
+  - A kill switch returns 503.
+  - Endpoints: chat, confirm/cancel, undo, history, audit, and optional server STT/TTS.
+  - Refusals are never 401.
+- **Owner UI:** `frontend/src/pages/jarvis/`, one lazy chunk of about 13 kB JS and 4 kB CSS gzipped.
+  - Orb with listening, thinking, executing, done and error states, plus a waveform.
+  - Text input, push-to-talk voice using the browser's speech (or server speech if configured), and muted voice replies remembered on the device.
+  - Result cards labelled Actual or Estimate.
+  - Confirmation sheet; L3 needs a tap.
+  - Undo, an activity panel, persistent history, suggestions and follow-up chips.
+  - Mic-permission and site-policy messages.
+  - Reduced motion, keyboard use (Esc stops; ⌘/Ctrl+J opens), and screen-reader live announcements.
+- **Entry points:**
+  - "Ask Jarvis" in the owner sidebar
+  - a sparkle button in the phone top bar
+  - More → Assistant
+  - ⌘/Ctrl+J
+- **Microphone:** `vercel.json` now allows the microphone for the site itself (`microphone=(self)`).
+
+## Tests
+- `backend/test/jarvis.test.js`: 33 tests, all passing. They cover the 15 required scenarios, access control, cross-gym isolation, validation, confirmation (once only, expiry, cancel, other gym), duplicate members, a refused overpayment with no rows written, an L3 refund that needs the button, multi-step plans across modules, same-name members, undo, audit rows, prompt injection and model-plan re-validation.
+- Full backend suite after merging main: 2,203 tests, 2,189 passed, 14 skipped, 0 failed.
+- Frontend vitest: 293/293 after merging main. `workspaceNav.test.js` now expects Jarvis on More.
+- `frontend/e2e/jarvis.spec.js`: 7 tests, all passing:
+  - the sidebar opens Jarvis
+  - a sourced answer
+  - Cancel changes nothing
+  - a check-in that is recorded and then undone
+  - ⌘/Ctrl+J
+  - the switched-off state
+  - no sideways scroll from 320 to 1440 px
+  - a trainer is refused
+- Full desktop e2e: 141/141 passed before and after merging main (Edge, then installed Chrome; ports 4310/4311).
+- Visual baselines (`test:visual`, not part of CI): 15 pass and 14 differ. The 9 owner screens now show the "Ask Jarvis" entry. All 14, including 5 client screens this change does not touch, were already out of date on main: they predate gym branding, the floating tab bar and the owner More redesign. They were not regenerated here (see Problems found).
+- Bundle (`check:bundle`), after merging main: all budgets met. Initial JS is 92.6/95 kB and the Jarvis chunk is 12.9 kB JS and 4.3 kB CSS gzipped.
+
+## Decisions taken (owner asleep; authorised)
+See JARVIS_ARCHITECTURE.md §6. In short:
+- **Confirmation:** a spoken "yes" confirms L2 only. Undo lasts 15 minutes. Money is never reversed automatically.
+- **Reminders** are in-app messages, up to 50 recipients. Calls, SMS and WhatsApp stay in AI Communication.
+- **Layout:** an in-page dark stage with the app's own sheets, not a full-screen layer.
+
+## Problems found (pre-existing)
+- **Fixed in 2.0:** Manager Portal reports compared a UTC `paid_at` with gym-day keys, so a payment made between 00:00 and 05:30 IST counted as the previous day. Every range now uses `dayStartUtc` (commit 3d8f28f).
+- **Fixed in 2.0:** `PATCH /clients/:id` stored any `trainer_id`, including another gym's user, and a coach could set it. Now the trainer must be an active coach of the same gym, only the owner may change it, and the change is audited (c535ade and the security commit).
+- **Open — the followups overview endpoint** has side effects when read. Jarvis uses `/followups/rules`.
+- **Visual baselines** in `frontend/e2e/__screenshots__` (last updated 10 Nov) are out of date on main for 14 owner and client screens. They need one deliberate `npm run test:visual -- --update-snapshots` run with installed Chrome after this merges.
+
+## Not in scope
+- Jarvis for managers
+- a wake word
+- Hindi intents

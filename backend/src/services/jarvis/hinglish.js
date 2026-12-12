@@ -1,0 +1,236 @@
+// ============================================================
+// HINGLISH AND SHORTHAND -> PLAIN ENGLISH, before planning.
+//
+// Owners in India say "kitne log aaye aaj", "rahul ka plan renew karo 3
+// mahine", and type "hw many ppl r active rn". This rewrites the common
+// Hindi (in Latin script) and texting words into the English the planner
+// knows. It only ever adds a second reading: the planner tries the
+// original first, so an English sentence is never changed under it.
+//
+// Words that are also English ("do", "me", "log", "band") are rewritten
+// only inside phrases that make the Hindi meaning certain.
+// ============================================================
+
+/* ── Hindi in Devanagari -> the Latin spelling owners type ──
+   A recogniser set to Hindi writes "आज कितने लोग आए". Letters map to the
+   usual Hinglish spelling (aa, ee -> i, ph -> f), and the silent "a" Hindi
+   drops in speech is dropped here too (कितने -> kitne, not kitane). */
+const V_INDEP = { 'अ': 'a', 'आ': 'aa', 'इ': 'i', 'ई': 'i', 'उ': 'u', 'ऊ': 'u', 'ऋ': 'ri', 'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au', 'ऑ': 'o', 'ऍ': 'e' };
+const V_SIGN = { 'ा': 'aa', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'ृ': 'ri', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o', 'ॅ': 'e' };
+const CONS = {
+  'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'ङ': 'n', 'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh', 'ञ': 'n',
+  'ट': 't', 'ठ': 'th', 'ड': 'd', 'ढ': 'dh', 'ण': 'n', 'त': 't', 'थ': 'th', 'द': 'd', 'ध': 'dh', 'न': 'n',
+  'प': 'p', 'फ': 'f', 'ब': 'b', 'भ': 'bh', 'म': 'm', 'य': 'y', 'र': 'r', 'ल': 'l', 'व': 'v', 'श': 'sh', 'ष': 'sh', 'स': 's', 'ह': 'h',
+  'क़': 'k', 'ख़': 'kh', 'ग़': 'g', 'ज़': 'z', 'ड़': 'r', 'ढ़': 'rh', 'फ़': 'f', 'य़': 'y',
+};
+const NUKTA = { 'क': 'क़', 'ख': 'ख़', 'ग': 'ग़', 'ज': 'ज़', 'ड': 'ड़', 'ढ': 'ढ़', 'फ': 'फ़', 'य': 'य़' };
+const DIGIT = '०१२३४५६७८९';
+// English words heard in Hindi and written in Devanagari, as spelt back
+const LOANS = {
+  plaan: 'plan', plaanon: 'plans', rinyu: 'renew', rinyoo: 'renew', rinyuu: 'renew', menbar: 'member', membar: 'member', menbars: 'members', menbaron: 'members', membaron: 'members',
+  menbarship: 'membership', membarship: 'membership', pement: 'payment', pemant: 'payment', pements: 'payments', kaish: 'cash', kesh: 'cash', yupiaai: 'upi', yupiai: 'upi',
+  trenar: 'trainer', treinar: 'trainer', trenaron: 'trainers', riport: 'report', chek: 'check', chaik: 'check', atendens: 'attendance', aitendens: 'attendance',
+  friz: 'freeze', frij: 'freeze', rifand: 'refund', rifaind: 'refund', kalekshan: 'collection', rivinyu: 'revenue', revenyu: 'revenue', limt: 'limit', jim: 'gym', aid: 'add', aiд: 'add',
+  kalaint: 'client', klaint: 'client', kalainṭ: 'client', inkvaayari: 'enquiry', inkvaari: 'enquiry', lid: 'lead', lids: 'leads', sheyar: 'share', mesej: 'message', mainejar: 'manager',
+};
+
+export const hasDevanagari = (t) => /[\u0900-\u097F]/.test(String(t || ''));
+
+function wordToLatin(w) {
+  // units: { c: consonant latin, v: vowel latin | '' (virama) | null (inherent a) } or { v } for a lone vowel
+  const units = [];
+  const chars = [...w.replace(/[\u200c\u200d]/g, '')];
+  for (let i = 0; i < chars.length; i += 1) {
+    let ch = chars[i];
+    if (chars[i + 1] === '\u093C' && NUKTA[ch]) { ch = NUKTA[ch]; i += 1; }
+    if (CONS[ch]) { units.push({ c: CONS[ch], v: null }); continue; }
+    const last = units[units.length - 1];
+    if (V_SIGN[ch] && last?.c !== undefined && last.v === null) { last.v = V_SIGN[ch]; continue; }
+    if (ch === '्' && last?.c !== undefined) { last.v = ''; continue; }
+    if (ch === 'ं' || ch === 'ँ') { if (last) last.nasal = true; continue; }
+    if (ch === 'ः') { if (last) last.tail = 'h'; continue; }
+    if (V_INDEP[ch]) {
+      // ए after a vowel is written "ye": दिए -> diye, आए -> aaye
+      const prevVowel = last && (last.c === undefined || last.v !== '');
+      units.push({ v: ch === 'ए' && prevVowel && units.length ? 'ye' : V_INDEP[ch] });
+      continue;
+    }
+    if (DIGIT.includes(ch)) { units.push({ raw: String(DIGIT.indexOf(ch)) }); continue; }
+    units.push({ raw: ch === '।' ? '.' : ch });
+  }
+  const hasVowel = (u) => u && (u.c === undefined ? !!u.v : u.v !== '');
+  // the silent "a": at the end of a word of more than one letter...
+  const last = units[units.length - 1];
+  if (units.length > 1 && last?.c !== undefined && last.v === null && !last.nasal) last.v = '';
+  // ...and between a vowel and a consonant with its own vowel (कितने -> kitne)
+  for (let i = units.length - 2; i >= 1; i -= 1) {
+    const u = units[i];
+    if (u.c === undefined || u.v !== null || u.nasal) continue;
+    if (hasVowel(units[i - 1]) && units[i + 1]?.c !== undefined && hasVowel(units[i + 1])) u.v = '';
+  }
+  let out = units.map((u) => (u.raw !== undefined ? u.raw : `${u.c || ''}${u.v === null ? 'a' : u.v}${u.nasal ? 'n' : ''}${u.tail || ''}`)).join('');
+  // a final long "aa" is typed "a": का -> ka, कितना -> kitna
+  if (out.length > 2) out = out.replace(/([^a])aa$/, '$1a');
+  return LOANS[out] || out;
+}
+
+/** "आज कितने लोग आए" -> "aaj kitne log aaye"; other text is left as it is. */
+export function devanagariToLatin(text) {
+  return String(text || '').replace(/[\u0900-\u097F\u200c\u200d]+/g, (w) => wordToLatin(w));
+}
+
+/* ── Hindi numbers: "do hazaar" -> 2000, "dedh hazaar" -> 1500 ── */
+const HNUM = {
+  ek: 1, do: 2, teen: 3, tin: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, chhah: 6, che: 6, saat: 7, aath: 8, nau: 9, das: 10,
+  gyarah: 11, barah: 12, terah: 13, chaudah: 14, pandrah: 15, solah: 16, satrah: 17, atharah: 18, unnis: 19, bees: 20, pachees: 25, pachchis: 25,
+  tees: 30, chalis: 40, chaalis: 40, pachaas: 50, pachas: 50, sattar: 70, assi: 80,
+  sava: 1.25, savaa: 1.25, dedh: 1.5, derh: 1.5, dhai: 2.5, dhaai: 2.5, adhai: 2.5, dhaee: 2.5,
+};
+const MULT = { sau: 100, so: 100, hazaar: 1000, hazar: 1000, hajar: 1000, hajaar: 1000, hazaar: 1000, lakh: 100000, lac: 100000, lakh: 100000 };
+const NUMW = `(?:${Object.keys(HNUM).join('|')}|\\d+(?:\\.\\d+)?)`;
+const AMOUNT_RE = new RegExp(`\\b(?:(saadhe|sadhe|saade|paune)\\s+)?(${NUMW})\\s+(sau|hazaar|hazar|hajar|hajaar|lakh|lac)\\b(?:\\s+(?:aur\\s+)?(${NUMW})\\s+sau\\b)?`, 'g');
+function hindiAmount(m, pre, n, mult, n2) {
+  let v = Number(HNUM[n] ?? n);
+  if (pre && /^sa/.test(pre)) v += 0.5;
+  if (pre === 'paune') v -= 0.25;
+  let total = v * MULT[mult];
+  if (n2) total += Number(HNUM[n2] ?? n2) * 100;
+  return String(Math.round(total));
+}
+
+const METHOD_W = '(?:cash|nakad|nakd|naqad|upi|gpay|google pay|phonepe|phone pe|paytm|card|online|bank transfer|cheque)';
+const PAID_V = '(?:diye|diya|de diye|de diya|dediye|dediya|jama kiye|jama kiya|jama kar diye|jama kar diya|bhare|bhara|pay kiye|pay kiya|pay kar diye|pay kar diya)';
+const GOT_V = '(?:mila|mile|mil gaye|mil gaya|mil gayi|liye|liya|le liye|le liya|aaye|aaya|aa gaye|aa gaya|aa gayi|aaya hai|aa chuka)';
+const methodOf = (s) => { const m = String(s || '').match(new RegExp(`\\b${METHOD_W}\\b`)); return m ? m[0].replace(/^(nakad|nakd|naqad)$/, 'cash') : ''; };
+const amountOf = (s) => { const m = String(s || '').match(/\b\d[\d,]*(?:\.\d+)?\b/); return m ? m[0] : ''; };
+const NAMEW = "([a-z][a-z'-]*(?:\\s+[a-z][a-z'-]*)?)";
+const NOT_NAME = /^(?:aaj|kal|maine|mujhe|humne|hum|main|unhone|usne|sab|sabhi|kisne|kaun|kon)$/;
+
+// Phrases first (order matters: longer before shorter).
+const PHRASES = [
+  // "kisne pay nahi kiya is mahine", "kaun kaun fees nahi diya" -> "who has not paid (this month)"
+  [/^(?:kisne|kis kis ne|kaun kaun|kaun|kon)\s+(?:ne\s+)?(?:abhi tak\s+)?(?:pay|payment|fees?|paise|paisa)\s+nahi\s+(?:kiya|kiye|ki|diya|diye|di|bhara|bhari|bhare|jama kiya)\b(?:\s+(?:hai|hain))?((?:\s+(?:is|iss|es)\s+(?:mahine|month))?)\s*[?.!]*$/, (m, mo) => `who has not paid${mo ? ' this month' : ''}`],
+  // "trainers kholo", "payments page khol do" -> "open trainers"
+  [/^(.{2,40}?)\s+(?:kholo|khol do|kholdo|kholiye|khol)[?.!]*$/g, (m, what) => `open ${what}`],
+  // "rahul ne 2000 cash diye" -> "rahul paid 2000 cash"
+  [new RegExp(`\\b${NAMEW}\\s+ne\\s+(.{1,40}?)\\s+${PAID_V}\\b`, 'g'), (m, who, mid) => (NOT_NAME.test(who) || !amountOf(mid) ? m : `${who} paid ${amountOf(mid)} ${methodOf(mid)}`.trim())],
+  // "priya se 1500 upi mein mila" / "1500 cash priya se mila" -> "received 1500 upi from priya"
+  [new RegExp(`\\b${NAMEW}\\s+se\\s+(.{1,40}?)\\s+${GOT_V}\\b`, 'g'), (m, who, mid) => (NOT_NAME.test(who) || !amountOf(mid) ? m : `received ${amountOf(mid)} ${methodOf(mid)} from ${who}`.replace(/\s+/g, ' '))],
+  [new RegExp(`\\b(\\d[\\d,]*(?:\\.\\d+)?)\\s+((?:${METHOD_W}\\s+(?:mein\\s+|me\\s+)?)?)${NAMEW}\\s+se\\s+${GOT_V}\\b`, 'g'), (m, amt, meth, who) => (NOT_NAME.test(who) ? m : `received ${amt} ${methodOf(meth)} from ${who}`.replace(/\s+/g, ' '))],
+  // "kabir ko 500 wapas karo" -> "refund 500 to kabir"
+  [new RegExp(`\\b${NAMEW}\\s+ko\\s+(.{1,30}?)\\s+(?:wapas|vapas|vaapas|refund)\\s+(?:karo|kar do|kardo|kar dijiye|do|de do|dedo|kar)\\b`, 'g'), (m, who, mid) => (NOT_NAME.test(who) || !amountOf(mid) ? m : `refund ${amountOf(mid)} to ${who}`)],
+  // A question about one member. "rahul ka number kya hai", "priya ka plan
+  // batao" -> "what is rahul's number"; "rahul ka plan kab khatam hoga" ->
+  // "when does rahul's membership end"; "aman ne pay kiya?" -> "did aman pay";
+  // "rahul ke kitne baaki hai" -> "how much does rahul owe"; "kabir kab aaya
+  // tha" -> "when did kabir last come"; "rahul ka trainer kaun hai".
+  [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+(?:ka|ki|ke)\\s+(?:plan|membership|package)\\s+kab\\s+(?:khatam|khtm|khatm|end|expire|over)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `when does ${who}'s membership end`)],
+  [new RegExp(`^${NAMEW}\\s+(?:ka|ki|ke)\\s+(trainer|coach)\\s+(?:kaun|kon)\\b.*$`), (m, who, f) => (NOT_NAME.test(who) ? m : `who is ${who}'s ${f}`)],
+  [new RegExp(`^${NAMEW}\\s+(?:ka|ki|ke)\\s+(phone number|phone|number|mobile number|mobile|contact number|email id|email|e-mail|plan|trainer|coach|address|birthday|dues|balance|attendance|joining date|expiry date|expiry)\\s*(?:kya hai|kya he|kya h|kya|batao|bata do|bata|bataiye|dikhao|dikha do|do|dena|bhejo|send karo|chahiye)?[?.!]*$`), (m, who, f) => (NOT_NAME.test(who) ? m : `what is ${who}'s ${f}`)],
+  [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+ne\\s+(?:pay|payment|fees?|fee|paise|paisa)\\s+(?:kiya|kiye|kar diya|kar diye|de diya|de diye|diya|diye|bhara|bhari|bhar diya|jama kiya|jama kar diya)((?:\\s+(?:kya|hai|ki nahi|ya nahi))*)((?:\\s+(?:is|iss|es)\\s+(?:mahine|month))?)(?:\\s+(?:kya|hai|ki nahi|ya nahi))*[?.!]*$`), (m, who, q, mo) => (NOT_NAME.test(who) ? m : `did ${who} pay${mo ? ' this month' : ''}`)],
+  [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+ne\\s+(?:is|iss|es)\\s+(?:mahine|month)\\s+(?:pay|payment|fees?|fee|paise|paisa)\\s+(?:kiya|kiye|kar diya|de diya|diya|diye|bhara|bhari|bhar diya|jama kiya)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `did ${who} pay this month`)],
+  [new RegExp(`^${NAMEW}\\s+(?:ka|ki|ke)\\s+(?:kitna|kitne|kitni)\\s+(?:paise\\s+|paisa\\s+|rupaye\\s+)?(?:baaki|baki|pending|bacha|bache|due|udhaar|udhar)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `how much does ${who} owe`)],
+  [new RegExp(`^${NAMEW}\\s+(?:last\\s+)?kab\\s+(?:last\\s+)?(?:aaya|aayi|aaye|aya|ayi|aye)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `when did ${who} last come`)],
+  [new RegExp(`^${NAMEW}\\s+(?:ne\\s+)?kab\\s+(?:join|joined)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `when did ${who} join`)],
+  // "rohit ne join kiya hai kya" -> "did rohit join"; "aman aaj aaya kya" -> "did aman come today"
+  [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+ne\\s+(?:join|gym join)\\s+(?:kiya|kar liya|kar li|kiya tha)(?:\\s+(?:hai|tha|kya|ki nahi|ya nahi))*[?.!]*$`), (m, who) => (NOT_NAME.test(who) ? m : `did ${who} join`)],
+  [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+(aaj|kal)\\s+(?:aaya|aayi|aaye|aya|ayi|aye)(?:\\s+(?:tha|thi|hai|kya|ki nahi|ya nahi))*[?.!]*$`), (m, who, d) => (NOT_NAME.test(who) ? m : `did ${who} come ${d === 'aaj' ? 'today' : 'yesterday'}`)],
+  // "priya ka phone number badal ke 98765... kar do" -> "change priya phone number to 98765..."
+  [/\b(.+?)\s+(?:badal|badlo|change)\s*(?:ke|kar|karke|kar ke|karkе)\s+(\S+)\s+(?:kar do|karo|kardo|kar dijiye|kar)\b/g, (m, what, to) => `change ${what} to ${to}`],
+  [/\b(?:aaj|aj)\s+(?:ka|ke)\s+(?:kaam|kam|kaam kaaj|tasks?)\b/g, () => "today's tasks"],
+  // "2 hafte se nahi aaye" -> "have not visited in 2 weeks"
+  // "2 hafte se nahi aaye" -> "have not visited in 2 weeks"
+  [/\b(\d+|ek|do|teen|char|paanch|das|pandrah|bees|tees)\s+(din|dino|hafte|hafton|hafta|mahine|mahina|mahino)\s+se\s+nahi\s+(?:aaye|aaya|aayi|aa rahe|aa raha|aa rahi|aate|aata|aati|aaye hai|aaye hain)\b/g, (m, n, u) => `have not visited in ${num(n)} ${unit(u)}`],
+  [/\bnahi\s+(?:aaye|aaya|aayi|aa rahe|aate)\b/g, () => 'have not visited'],
+  [/\bdo\s+(?=(?:din|dino|hafte|hafta|mahine|mahina|saal|days?|weeks?|months?|years?)\b)/g, () => '2 '],
+  [/\b(?:iss|is|es|isi)\s+(?:mahine|mahina)\b/g, () => 'this month'],
+  [/\b(?:iss|is|es|isi)\s+(?:hafte|hafta)\b/g, () => 'this week'],
+  [/\b(?:pichle|pichhle|picchle|last)\s+(?:mahine|mahina)\b/g, () => 'last month'],
+  [/\b(?:pichle|pichhle|picchle|last)\s+(?:hafte|hafta)\b/g, () => 'last week'],
+  [/\b(?:agle|next)\s+(?:hafte|hafta)\b/g, () => 'next week'],
+  // "paise kitne atke hue hain", "kitna paisa fansa hai": money stuck in dues
+  [/^.*\b(?:paise?|paisa|paison|fees?|payment)\b.*\b(?:atk\w*|fans\w*|phans\w*|ruk[ae]? hu[ae]|baaki pad\w*)\b.*$/g, () => 'how much money is stuck in dues'],
+  // "kaun log aana kam kar rahe hain", "kaun kam aa raha hai"
+  [/^.*\bkaun\b.*\b(?:aana kam|kam aa (?:raha|rahe|rahi)|kam aate|aana band|aana chhod)\w*\b.*$/g, () => 'which members are coming less than before'],
+  // "aaj ka pura haal batao", "aaj ki report do"
+  [/^(?:jarvis\s+)?aaj\s+(?:ka|ki)\s+(?:pura\s+|poora\s+|sara\s+|saara\s+)?(?:haal|hal|report|update|status|scene)\b.*$/g, () => 'give me a full rundown of today'],
+  // "kis trainer ke paas sabse zyada clients hain" -> "... the most clients"
+  [/\bsabse\s+(?:zyada|jyada|zyaada|jada|zada|adhik|jaada)\b/g, () => 'the most'],
+  [/\bsabse\s+(?:kam|kum)\b/g, () => 'the fewest'],
+  [/\b(?:kitne|kitni|kitna)\s+log\b/g, () => 'how many people'],
+  [/\bsab\s+log\b/g, () => 'everyone'],
+  [/\b(?:kitna|kitni|kitne)\s+(?:paisa|paise|kamai|kamaai|collection|revenue)\b/g, () => 'how much revenue'],
+  [/\b(?:kamai|kamaai|collection)\s+(?:kitni|kitna|kitne)\b/g, () => 'how much revenue'],
+  [/\b(?:paise|paisa|fees?|payment)\s+(?:baaki|baki|pending|bacha|bache)\b|\b(?:baaki|baki)\s+(?:paise|paisa|payment|fees?)\b|\budhaar\b|\budhar\b/g, () => 'pending payments'],
+  [/\b(?:kal)\s+(?:kitne|kaun|kon|kisne)?\s*(?:aaye|aaya|aayi|aate)\b/g, (m) => m.replace(/\bkal\b/, 'yesterday')],
+  [/\bkal\s+(?:hua|hui|tha|thi|the|gaya|gaye)\b/g, (m) => m.replace(/\bkal\b/, 'yesterday')],
+  [/\b(?:band|bandh)\s+(?:kar do|kardo|karo|kar dijiye|karna)\b/g, () => 'cancel'],
+  [/\b(?:add|renew|freeze|cancel|check in|record|refund|extend|assign|update|change|remind|send|delete|remove)\s+(?:kar do|kardo|karo|kar dijiye|kariye|karna|kar)\b/g, (m) => m.split(/\s+(?:kar|karo|kardo)/)[0]],
+  [/\b(?:report|list|summary|details|update)\s+(?:do|dedo|de do|dikhao|batao|bhejo)\b/g, (m) => `show ${m.split(/\s+/)[0]}`],
+  [/\b(?:badal do|badlo|change karo|badal dijiye)\b/g, () => 'change'],
+  [/\b(?:ke liye|ki liye)\b/g, () => 'for'],
+  [/\bse\s+(?:mila|mile|aaya|aaye|liya|liye)\b/g, () => 'received from'],
+  [/\b(?:kya|kia)\s+(?:haal|hal)\b/g, () => 'how is'],
+  [/\b(?:kaun|kon)\s+(?:kaun|kon)\b/g, () => 'who'],
+];
+
+export const WORDS = {
+  // questions and people
+  kitne: 'how many', kitni: 'how many', kitna: 'how much', kaun: 'who', kon: 'who', kisne: 'who', kiske: 'whose', kiska: 'whose', kiski: 'whose',
+  jinka: 'whose', jinki: 'whose', jinke: 'whose', jo: 'who', kab: 'when', kya: 'what', kyun: 'why', kyon: 'why', kaise: 'how', kahan: 'where',
+  sab: 'all', sabhi: 'all', sabko: 'everyone', log: null, logo: 'people', logon: 'people', sadasya: 'members', grahak: 'members',
+  // time
+  aaj: 'today', aj: 'today', mujhe: 'me', humein: 'us', hume: 'us', kaam: 'tasks', nakad: 'cash', nakd: 'cash', naqad: 'cash', aae: 'came', aaen: 'came', khatm: 'ending', parso: 'day after tomorrow', abhi: 'now', subah: 'morning', shaam: 'evening', raat: 'night',
+  hafte: 'week', hafta: 'week', hafton: 'weeks', mahine: 'months', mahina: 'month', mahino: 'months', saal: 'year', din: 'days', dino: 'days',
+  // things
+  paisa: 'money', paise: 'money', kamai: 'revenue', kamaai: 'revenue', baaki: 'pending', baki: 'pending', bakaya: 'dues',
+  naya: 'new', naye: 'new', nayi: 'new', purana: 'old', purane: 'old',
+  // verbs
+  dikhao: 'show', dikha: 'show', dikhado: 'show', batao: 'tell me', bata: 'tell me', bhejo: 'send', bhej: 'send', bhejdo: 'send',
+  jama: 'paid', diya: 'paid', diye: 'paid', aaye: 'came', aaya: 'came', aayi: 'came', aate: 'come', gaye: 'went', gaya: 'went',
+  khatam: 'ending', khtm: 'ending', roko: 'freeze', rok: 'freeze', chalu: 'resume', shuru: 'start', wapas: 'back', vapas: 'back',
+  hatao: 'remove', kholo: 'open', jodo: 'add', daalo: 'add', dalo: 'add', badhao: 'extend', badha: 'extend', badlo: 'change',
+  // fillers: dropped
+  hai: '', hain: '', ho: '', tha: '', thi: '', ka: '', ki: '', ke: '', ko: 'to', mein: 'in', mai: '', main: null, ne: '', se: '', aur: 'and', liye: 'for', chahiye: '', hu: '', hoon: '',
+  karo: '', kardo: '', karte: '', karta: '', karti: '', hota: '', hote: '', hoga: '', hogi: '', honge: '', hua: '', hui: '', raha: '', rahe: '', rahi: '', iss: 'this', pichle: 'last', agle: 'next', kijiye: '', kariye: '', karna: '', karni: '', karne: '', zara: '', jara: '', bhai: '', ji: '', yaar: '', na: '', toh: '',
+  wala: '', wale: '', wali: '',
+  // numbers
+  ek: '1', teen: '3', char: '4', chaar: '4', paanch: '5', panch: '5', chhe: '6', saat: '7', aath: '8', nau: '9', das: '10', pandrah: '15', bees: '20', tees: '30',
+  // texting shorthand
+  hw: 'how', r: 'are', u: 'you', ur: 'your', ppl: 'people', pls: 'please', plz: 'please', rn: 'right now', wat: 'what', wht: 'what',
+  whos: 'who is', thx: 'thanks', msg: 'message', msgs: 'messages', mem: 'members', mems: 'members', membrs: 'members', pymt: 'payment', pmt: 'payment',
+  amt: 'amount', yday: 'yesterday', tmrw: 'tomorrow', tmr: 'tomorrow', tomo: 'tomorrow', '2day': 'today', wk: 'week', mnth: 'month', b4: 'before',
+  gonna: 'going to', wanna: 'want to', gimme: 'give me', lemme: 'let me',
+};
+
+const num = (n) => ({ ek: '1', do: '2', teen: '3', char: '4', paanch: '5', das: '10', pandrah: '15', bees: '20', tees: '30' }[n] || n);
+const unit = (u) => (/^(din|dino)$/.test(u) ? 'days' : /^haft/.test(u) ? 'weeks' : 'months');
+
+/** A second, plain-English reading of a Hinglish or texted request (or the same text). */
+export function normalizeHinglish(text) {
+  let t = devanagariToLatin(String(text || '')).toLowerCase().replace(/[’‘]/g, "'");
+  t = t.replace(AMOUNT_RE, hindiAmount);
+  for (const [re, fn] of PHRASES) t = t.replace(re, fn);
+  // "kal" alone: tomorrow, unless the sentence is in the past
+  t = t.replace(/\bkal\b/g, () => (/\b(aaye|aaya|aayi|hua|hui|tha|thi|gaya|gaye|kiya|diya|mila)\b/.test(t) ? 'yesterday' : 'tomorrow'));
+  t = t.split(/\s+/).map((w) => {
+    const bare = w.replace(/[.,!?]+$/, '');
+    const tail = w.slice(bare.length);
+    if (!Object.prototype.hasOwnProperty.call(WORDS, bare)) return w;
+    const to = WORDS[bare];
+    if (to === null) return w;
+    return to ? to + tail : tail;
+  }).join(' ');
+  return t.replace(/\s+([.,!?])/g, '$1').replace(/\s+/g, ' ').trim();
+}
+
+/** Does this read as Hinglish or texting shorthand at all? (cheap pre-check) */
+export function looksHinglish(text) {
+  if (hasDevanagari(text)) return true;
+  const t = String(text || '').toLowerCase();
+  AMOUNT_RE.lastIndex = 0;
+  if (AMOUNT_RE.test(t)) return true;
+  let hits = 0;
+  for (const w of t.split(/[^a-z0-9']+/)) if (w && Object.prototype.hasOwnProperty.call(WORDS, w) && WORDS[w] !== null) hits += 1;
+  return hits > 0 || PHRASES.some(([re]) => { re.lastIndex = 0; return re.test(t); });
+}
