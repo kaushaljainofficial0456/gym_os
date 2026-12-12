@@ -4,7 +4,50 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
-### Latest: knows the app, learns, an open conversation, and a 6,200-request benchmark
+### Latest: straight answers, real numbers in talk, writing, and a model-written sealed set
+
+| Suite | Result |
+|---|---|
+| Backend, full (`cd backend && npm test`) | 2,245 passed, 0 failed, 14 skipped (2,259) |
+| `jarvis.test.js` + `jarvis2.test.js` | 88/88 (8 new tests) |
+| Frontend unit (`npx vitest run`) | 313/313 |
+| Build + bundle budgets | all met; initial JS 92.7/95 kB, initial CSS 20.8/21 kB, largest route 47.9/50 kB |
+| `frontend/e2e/jarvis.spec.js` (desktop, Chrome) | 12/12 (2.3 min) |
+| Benchmark dev half (rules + trained tier) | 94.6%, same as before, with 0 new failures against the previous code |
+| Planner eval, core (rules + trained tier) | 95/95 |
+
+**A second sealed set, not in my words** (`backend/scripts/jarvis-heldout.js`, data in `scripts/data/jarvis-heldout.json`):
+- The local model (qwen3:4b-instruct) wrote 938 requests, about 12 for each of 77 actions. It worked only from each action's title, description and one example, with about a quarter in Hinglish.
+- It was scored once on the code before this pass and once after. Only the totals and the per-action counts were read; the failing sentences were never looked at.
+- A spot check of 40 random items found about 12 garbled or ambiguous labels, so a perfect reader would score about 70–75%, not 100%.
+
+| Model-written sealed set (938) | Right | Wrong action | Missed |
+|---|---|---|---|
+| No model, before | 396 (42.2%) | 265 (28.3%) | 277 (29.5%) |
+| No model, after | 407 (43.4%) | 259 (27.6%) | 272 (29.0%) |
+| With the local model, before | 458 (48.8%) | 328 (35.0%) | 152 (16.2%) |
+| With the local model, after | 467 (49.8%) | 315 (33.6%) | 156 (16.6%) |
+
+What this shows, honestly:
+- **On wording someone else wrote, Jarvis picks the right action about half the time.** That is much lower than the 70% on my own sealed half. The gap is the honest measure of how far my phrasing is from a stranger's.
+- **This pass moved it only about one point.** The work went mostly into what the answers say, which this score doesn't measure: "did Aman pay" counted as right before, when it opened the whole profile, and counts the same now that it answers "Yes. Aman paid ₹1,200 this month, last on 3 Dec by UPI.".
+- **The weakest actions are near-duplicates:** the Payment collection workflow against Pending payments, and the Attendance monitoring workflow against Declining attendance. The model's sentences for one read naturally as the other. Separating or merging those actions would do more than more phrasings.
+- **The set is now used.** The next honest score needs a fresh set (`gen --out` with another seed), scored before any fix.
+
+**Checked live** (local test gym, typed through `/api/jarvis/chat`):
+- "how's the gym doing" → "Looking good. ₹1,37,975 collected this month. 5 active members, 2 ending this week. 87 visits in the last 7 days, up 12%."
+- "what should i focus on today" → "One thing today: chase 5 renewals, starting with Ritika (ends 16 Dec) and Kavya (ends 17 Dec)."
+- "which trainer has the most clients" → "Arjun Mehta has the most: 9 active clients, 18% of the 50 limit. Next is Kavya Iyer with 8."
+- "what do you think about my collections" → "No money collected today yet. This month so far: ₹1,37,975 from 25 payments."
+- "message them about the new batch timings" → asks for the words; the reply became the message preview, word for word, and "cancel" sent nothing.
+- "write a short pep talk for my staff meeting based on how we are doing this month" → a pep talk using the real figures (12% more visits, 2 memberships ending). "give me an instagram caption for our new zumba batch" → a caption with [time] and [day] placeholders and no figures.
+- Earlier drafts went wrong three ways, each fixed and checked again live:
+  - the model recited figures into a caption, and copied a member count from the prompt's own example (now: figures one per line, used only when needed, none for a caption);
+  - "money in the 12 days before this month: ₹0" became "no money collected" in a pep talk (now: dated, and against the whole of last month; it now says collections are flat against November, which is true of the seed);
+  - "what is creatine" was sent the totals it had no use for (now: they are read only for a question about the owner's own gym or business).
+- Not heard: the voice (no audio in the pane).
+
+### Earlier: knows the app, learns, an open conversation, and a 6,200-request benchmark
 
 | Suite | Result |
 |---|---|

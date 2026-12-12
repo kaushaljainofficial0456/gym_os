@@ -2,6 +2,27 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
 
+## Straight answers, real numbers in talk, writing (2026-12-12)
+
+The owner: "keep going make it even smarter".
+
+- **Straight answers about a member.** "What's Rahul's number", "did Aman pay this month", "when does Priya's membership end", "who is Vikram's trainer", "when did Kavya last come", "how often does Isha come", "when did Rohan join", "how old is Meera". Before, these opened the whole profile. Now the answer comes first, in one line, with a next step when there is one ("ended 3 days ago. Want me to renew it?"). Hinglish works too ("rahul ka number kya hai", "aman ne pay kiya kya"). `memberAnswers.js`, the `focus` slot on members.profile.
+- **Answers that lead with what matters.**
+  - "How's the gym doing" opens with a verdict (Looking good / Slower than usual / Mixed / Steady), from money and visits against the period before.
+  - "What should I focus on today" puts collecting money first, says who owes the most, then the renewals ending soonest.
+  - "Today's revenue" with nothing in yet adds the month so far.
+  - "Which trainer has the most clients" names that trainer and the next one ("kis trainer ke paas sabse zyada clients hai" too).
+- **The talk model sees the gym's totals**, only when it runs on the gym's own machine (about ten lines, no names; JARVIS_SECURITY_AUDIT.md §22). "Write a pep talk for my staff meeting based on how we're doing" uses the real month.
+- **It writes on request:** captions, announcements, a pep talk, a beginner's diet plan. Unknown details become [brackets]. A message to members is still a request that confirms.
+- **"Message them about the new batch timings"** asks for the words and sends exactly those. "Send a message to everyone" lists every active member instead of looking for a member called "everyone".
+- **Fixes found by asking my own way:** a question about the activation setting no longer plans a change to it, "overdue follow-ups" are enquiries and not dues, and "how much money is stuck in dues" is no longer read as a member called "stuck".
+- **A second sealed set, written by the local model** (`scripts/jarvis-heldout.js`, 938 requests over 77 actions), so the test isn't my own wording. Scored once before this pass and once after (JARVIS_TEST_REPORT.md).
+
+### Remaining (exact)
+1. Everything in the section below still stands (operator `db:init`, the owner's ElevenLabs key, Ollama in production).
+2. The model-written sealed set is now used. A fresh one is needed for the next honest score: `node scripts/jarvis-heldout.js gen --out <new file>` with a different seed, scored once before any fix.
+3. Its weakest actions are the near-duplicates (the Payment collection workflow against Pending payments, the Attendance monitoring workflow against Declining attendance). Merging or clearly separating those actions would help more than more phrasings.
+
 ## Knows the app, learns from the owner, an open conversation (2026-12-12)
 
 - **App guide (`appGuide.js`):** about 45 answers written from what each page really does ("how do I add a trainer?", "what is the Today page?", "plans kahan hain?"), each with an offer to open the page. The same text grounds the talk model, with a paragraph on the whole app.

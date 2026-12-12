@@ -19,7 +19,7 @@ Classification: **Full** = Jarvis does the whole job through the real feature. *
 | `members.list` | List members | L1 | No | members.view | GET /manager/members<br>GET /manager/plans | — | — | — | show expired members |
 | `members.joined` | New members | L1 | No | members.view | GET /manager/members | — | — | — | how many new members this month |
 | `members.expiring` | Memberships ending soon | L1 | No | members.view, dashboard.view | GET /manager/members<br>GET /manager/today | — | — | — | who expires tomorrow |
-| `members.profile` | Look up a member | L1 | No | members.view | GET /manager/members/:id<br>GET /manager/search | — | — | — | tell me about Rahul Sharma |
+| `members.profile` | Look up a member | L1 | No | members.view | GET /admin/trainers<br>GET /manager/members/:id<br>GET /manager/search | — | — | — | tell me about Rahul Sharma |
 | `members.add` | Register a new member | L2 | Always | members.create | POST /manager/members<br>GET /manager/members/:id<br>GET /manager/plans<br>GET /manager/search | ✓ | — | — | add a new member Rahul Sharma, 9876543210, rahul@example.com, quarterly plan, paid by UPI |
 | `members.note` | Add a note to a member | L2 | No | members.edit | POST /manager/members/:id/notes<br>GET /manager/members/:id<br>GET /manager/search | ✓ | — | — | add a note to Rahul: wants morning slots |
 | `members.deactivate` | Deactivate a member | L3 | Always | members.deactivate | POST /manager/members/:id/deactivate<br>GET /manager/members/:id<br>GET /manager/search | ✓ | — | — | deactivate Rahul Sharma, moved city |

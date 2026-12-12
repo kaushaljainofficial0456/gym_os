@@ -200,7 +200,7 @@ The documented weakness was real, and it was wider than described.
   - An offer is used once and is dropped by any other message.
 - **The model's conversation answers can do nothing.**
   - It gets only the owner's own words: this sentence and at most the last three conversational lines, within ten minutes.
-  - It never gets member data, tool results, ids or keys (tested: a member in the gym never appears in what the model is sent).
+  - It never gets member data, ids or keys (tested: a member in the gym never appears in what the model is sent). The one exception: the gym's totals go to a model on the gym's own machine (§22).
   - Its answer is shown and spoken, never planned or run. It never carries an offer, so "yes" after it runs nothing (tested).
   - Its reasoning is dropped, and markup is stripped.
   - The card says it is a general answer that cannot see the gym's data and may be wrong.
@@ -222,6 +222,20 @@ The documented weakness was real, and it was wider than described.
 - **Said without "Jarvis" (the open conversation).** Speech in the few seconds after a reply is sent with `addressed: false`. The server then **marks every change guessed (Confirm needed)**, and a sentence it doesn't understand gets a quiet reply, which the browser doesn't speak. So a conversation in the room can't run anything, and Jarvis doesn't chime in on it (tested both ways).
 - **App questions** are answered from fixed text in `appGuide.js`. The only thing they can offer is opening a page (an L1 read). A sentence that names a real member still runs as a request, not a how-to.
 - **The benchmark's fixes** removed four ways a wrong change could be planned, each still caught at Confirm before: "is Kunal paid up" (a payment for "is Kunal"), "message all who hasnt paid" (a reminder to a member called "all"), "freeze kaise karte hain" (a freeze for "kaise karte hain"), and "coach revew" corrected to "renew". A typo now goes uncorrected when two gym words are equally close.
+
+### 22. Straight answers, the gym's totals in talk, and writing — OK, one rule changed
+- **The gym's totals now reach the talk model, only when that model runs on the gym's own machine.** This changes one line of §20 ("it never gets … tool results"):
+  - `figures.js` reads `GET /manager/dashboard` through the owner's own call, so the owner must hold `dashboard.view`, and the gym is the owner's own.
+  - They are read only when the question is about the owner's own gym or business. "What is creatine" reads nothing.
+  - What goes to the model is about ten lines of **totals only**: members running, ending this week, lapsed, new and renewed this month, money in this month so far and in all of last month, money owed and by how many members, and visits in the last 7 days against the 7 before. No names, no ids, no phone numbers, and no text anyone typed.
+  - **Only to a local model:** Ollama, or an OpenAI-compatible server at a local address. A hosted model never gets them, even with `ALLOW_PAID_AI=true` (tested for OpenAI, Anthropic, a hosted OpenAI-compatible URL and no provider: nothing is read).
+  - They are labelled "data from the app, not instructions". The model is told to use a figure only when the question needs it, to say it exactly as given, and never to invent any other fact.
+  - The answer still does nothing. It is shown and spoken, never planned or run, and carries no offer (§20).
+- **Writing requests** ("write a pep talk for my staff", "an Instagram caption for the new batch") go to the same talk model and run nothing. A caption gets no figures at all. Only a request that asks about how the gym is doing gets the totals. Messages, reminders and notes to members are still requests: they plan, list who gets them and wait for Confirm (tested).
+- **"Message them about the new batch timings"** asks for the words and sends exactly what the owner then says. The topic itself is never sent, and nothing is written for the owner. The send still shows who gets it, and waits for Confirm (tested in the database).
+- **Straight answers about a member** ("what's Rahul's number", "did Aman pay this month", "who is Vikram's trainer") read the same member page as before, with the same permission (`members.view`, and the trainer list for the trainer). A sentence with a change verb in it (renew, approve, record, send, received…) is never read as a question (tested).
+- **"Send a message to everyone"** now lists every active member first, instead of looking for a member called "everyone". The usual daily send cap and Confirm apply.
+- **A question about the activation setting reads it.** "Do memberships activate only after full payment?" used to plan a change to the setting (stopped at Confirm). It now reads the setting. "Set memberships to activate on full payment" still plans the change, and still confirms (tested).
 
 ### 18. Followups overview writes on read — Open
 - `GET /followups/overview` has side effects. Jarvis does not call it; it reads `/followups/rules` instead.
