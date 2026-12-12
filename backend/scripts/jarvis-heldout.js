@@ -8,7 +8,7 @@
  * from nothing but each action's title, description and one example, and
  * scores Jarvis on it.
  *
- *   node scripts/jarvis-heldout.js gen [--per 12] [--seed 4242] [--out file]   # needs Ollama
+ *   node scripts/jarvis-heldout.js gen [--per 12] [--seed 4242] [--style typed|spoken] [--out file]   # needs Ollama
  *   node scripts/jarvis-heldout.js score [--in file] [--hybrid] [--show 0]
  *
  * Rules for an honest number: generate, score once, and do not read the
@@ -34,6 +34,8 @@ const file = opt(mode === 'gen' ? 'out' : 'in', path.join(here, 'data', 'jarvis-
 
 const NAMES = ['Rahul', 'Priya Nair', 'Aman', 'Sneha', 'Imran Khan', 'Pooja', 'Vikas Yadav', 'Anjali', 'Rohit', 'Meera', 'Farhan', 'Kiran Rao', 'Deepak', 'Nisha Gupta', 'Arjun', 'Simran'];
 const TRAINERS = ['Rohan', 'Neha', 'Vikram', 'Sameer'];
+// typed (default) or spoken: what a speech recogniser writes down
+const STYLE = opt('style', 'typed');
 
 async function generate() {
   const base = process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434';
@@ -47,7 +49,9 @@ async function generate() {
     const names = [0, 1, 2, 3].map((i) => NAMES[(k * 5 + i * 3) % NAMES.length]);
     const prompt = [
       'You are writing test data for a voice assistant built into gym management software in India.',
-      'The gym owner speaks to it in everyday words, the way people really talk: short or long, casual, sometimes with a typo, sometimes in Hinglish (Hindi written in English letters, mixed with English).',
+      STYLE === 'spoken'
+        ? 'The gym owner talks to it out loud, busy at the front desk, and a speech recogniser writes down what was said: all lowercase, no punctuation, sometimes starting with a filler ("okay", "so", "hey", "umm", "acha"), sometimes a half sentence, sometimes rambling with extra words, sometimes in Hinglish (Hindi written in English letters, mixed with English).'
+        : 'The gym owner speaks to it in everyday words, the way people really talk: short or long, casual, sometimes with a typo, sometimes in Hinglish (Hindi written in English letters, mixed with English).',
       '',
       `Task the owner wants done: ${a.title}.`,
       `What it does: ${a.description}`,
@@ -80,7 +84,7 @@ async function generate() {
     console.log(`${String(k).padStart(2)}/${actions.length} ${a.id}: ${lines.length} (${Date.now() - t0} ms)`);
   }
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify({ written: new Date().toISOString(), model, per, note: 'Written by a local model from each action\'s title, description and one example. Labels are the action it was asked to write for.', cases }, null, 1));
+  writeFileSync(file, JSON.stringify({ written: new Date().toISOString(), model, per, style: STYLE, note: 'Written by a local model from each action\'s title, description and one example. Labels are the action it was asked to write for.', cases }, null, 1));
   console.log(`wrote ${cases.length} requests to ${file}`);
 }
 
