@@ -27,7 +27,7 @@ import { catalogue, getAction } from '../services/jarvis/registry.js';
 import { llmAvailable } from '../services/jarvis/llm.js';
 import { ActionError } from '../services/jarvis/errors.js';
 import { isLocalUrl } from '../services/jarvis/llm.js';
-import { smallTalk, modelTalk, warmModel, figuresFor, NO_MODEL_TALK } from '../services/jarvis/talk.js';
+import { smallTalk, modelTalk, warmModel, figuresFor, needsFigures, NO_MODEL_TALK } from '../services/jarvis/talk.js';
 import { gymFigures } from '../services/jarvis/figures.js';
 import * as memory from '../services/jarvis/memory.js';
 
@@ -453,7 +453,8 @@ export default function jarvisRoutes(db) {
       try {
         const org = await db.q1('SELECT name FROM organizations WHERE id = ?', [req.orgId]).catch(() => null);
         // the gym's totals, so "should I run a discount?" is answered for this gym
-        const figures = env?.ctx ? await gymFigures(env.ctx, cfg).catch(() => []) : [];
+        // the gym's totals, read only when the question is about the gym
+        const figures = env?.ctx && needsFigures(text) ? await gymFigures(env.ctx, cfg).catch(() => []) : [];
         const answer = await modelTalk(cfg, text, { history, owner: req.user?.name, gym: org?.name, notes: c.notes || [], figures });
         if (answer) r = { text: answer, model: true, saw: figuresFor(text, figures).length ? 'totals' : undefined };
       } catch (e) { log('jarvis_talk_failed', e.message); }

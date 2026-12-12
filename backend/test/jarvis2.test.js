@@ -1121,11 +1121,12 @@ test('writing and opinions: "write a pep talk" is for the model, and only a mode
   assert.ok(figuresAllowed({ llmProvider: 'openai_compat', llmBaseUrl: 'http://127.0.0.1:8080/v1' }));
   for (const cfg of [{ llmProvider: 'openai_compat', llmBaseUrl: 'https://api.example.com/v1' }, { llmProvider: 'openai' }, { llmProvider: 'anthropic' }, { llmProvider: 'none' }]) assert.ok(!figuresAllowed(cfg), JSON.stringify(cfg));
   let calls = 0;
-  const body = { range: { from: '2026-12-01', to: '2026-12-11' }, membership: { active: 40, expiringSoon: 3, expired: 6, newInRange: 2, renewalsInRange: 5, owing: 4 }, previous: { collectedInRange: 50000 }, finance: { collectedInRange: 60000, pendingAmount: 7200 }, visits: Array.from({ length: 14 }, (_, i) => ({ date: `d${i}`, count: i < 7 ? 10 : 12 })), checkinsToday: 9 };
+  const body = { range: { from: '2026-12-01', to: '2026-12-11' }, membership: { active: 40, expiringSoon: 3, expired: 6, newInRange: 2, renewalsInRange: 5, owing: 4 }, previous: { collectedInRange: 50000 }, finance: { collectedInRange: 60000, pendingAmount: 7200, trend: [{ key: '2026-11', amount: 95000 }, { key: '2026-12', amount: 60000 }] }, visits: Array.from({ length: 14 }, (_, i) => ({ date: `d${i}`, count: i < 7 ? 10 : 12 })), checkinsToday: 9 };
   const ctx = { today: '2026-12-11', portal: { permissions: ['dashboard.view'] }, call: async (m, u) => { calls += 1; assert.equal(`${m} ${u}`, 'GET /manager/dashboard'); return { status: 200, body }; } };
   const lines = await gymFigures(ctx, { llmProvider: 'ollama' });
   assert.ok(lines.includes('Members with a running membership: 40'), lines.join('\n'));
-  assert.ok(lines.includes('Money collected in the 11 days before this month\'s: ₹50,000 (up 20%)'), lines.join('\n'));
+  assert.ok(lines.some((l) => /^Money collected this month so far \(1 Dec to 11 Dec\): ₹60,000$/.test(l)), lines.join('\n'));
+  assert.ok(lines.includes('Money collected in all of November: ₹95,000'), lines.join('\n'));
   assert.ok(lines.includes('Member visits in the last 7 days: 84; in the 7 days before: 70 (up 20%)'), lines.join('\n'));
   assert.deepEqual(await gymFigures(ctx, { llmProvider: 'openai' }), []);
   assert.deepEqual(await gymFigures({ ...ctx, portal: { permissions: ['members.view'] } }, { llmProvider: 'ollama' }), []);
@@ -1139,6 +1140,9 @@ test('writing and opinions: "write a pep talk" is for the model, and only a mode
   assert.deepEqual(figuresFor('give me an instagram caption for our new zumba batch', lines), []);
   assert.deepEqual(figuresFor('write a short pep talk based on how we are doing this month', lines), lines);
   assert.deepEqual(figuresFor('should i worry about my numbers', lines), lines);
+  assert.deepEqual(figuresFor('should i hire another trainer', lines), lines);
+  assert.deepEqual(figuresFor('what is creatine', lines), [], 'general knowledge needs none of it');
+  assert.deepEqual(figuresFor('why do people skip leg day', lines), []);
 });
 
 test('business questions: a question about a setting reads it, overdue follow-ups are enquiries, money "stuck" is not a member', async () => {

@@ -22,6 +22,9 @@ export function figuresAllowed(cfg) {
 
 const change = (a, b) => { const d = pct(a, b); const r = d == null ? null : Math.round(d); return r == null ? '' : r > 0 ? ` (up ${r}%)` : r < 0 ? ` (down ${Math.abs(r)}%)` : ' (level)'; };
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const monthName = (key) => MONTHS[Number(String(key).slice(5, 7)) - 1] || key;
+
 /** A few lines of totals, or [] when they can't be read or shouldn't be. */
 export async function gymFigures(ctx, cfg) {
   if (!figuresAllowed(cfg) || !ctx?.portal?.permissions?.includes('dashboard.view')) return [];
@@ -39,9 +42,13 @@ export async function gymFigures(ctx, cfg) {
   out.push(`Renewals this month: ${m.renewalsInRange ?? 0}`);
   const f = r.finance;
   if (f) {
-    const days = r.range ? Math.round((Date.parse(`${r.range.to}T00:00:00Z`) - Date.parse(`${r.range.from}T00:00:00Z`)) / 86_400_000) + 1 : null;
-    out.push(`Money collected this month so far: ${inr(f.collectedInRange ?? 0)}`);
-    if (days) out.push(`Money collected in the ${days} days before this month's: ${inr(r.previous?.collectedInRange ?? 0)}${change(f.collectedInRange ?? 0, r.previous?.collectedInRange ?? 0)}`);
+    // Dated, and against the whole of last month: "the 12 days before"
+    // read to a small model as "nothing was collected".
+    const span = r.range?.from && r.range?.to ? ` (${dayText(r.range.from, ctx.today)} to ${dayText(r.range.to, ctx.today)})` : '';
+    out.push(`Money collected this month so far${span}: ${inr(f.collectedInRange ?? 0)}`);
+    const trend = Array.isArray(f.trend) ? f.trend : [];
+    const last = trend.length >= 2 ? trend[trend.length - 2] : null;
+    if (last) out.push(`Money collected in all of ${monthName(last.key)}: ${inr(last.amount ?? 0)}`);
     out.push(`Money owed to the gym: ${inr(f.pendingAmount ?? 0)}, by ${m.owing ?? 0} members`);
   }
   if (Array.isArray(r.visits) && r.visits.length >= 14) {

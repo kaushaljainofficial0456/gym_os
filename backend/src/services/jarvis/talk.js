@@ -213,12 +213,16 @@ export function isCompose(text) {
   return !!t && COMPOSE.test(t) && !COMPOSE_NOT.test(t);
 }
 
-/** The gym's totals this request needs: a caption or a diet plan doesn't
- *  need the month's money; a pep talk "based on how we are doing" does. */
-export function figuresFor(text, figures = []) {
-  if (isCompose(text) && !/\b(how we(?:'re| are) doing|numbers|figures|results|progress|performance|growth|based on|this month'?s?|so far)\b/i.test(String(text))) return [];
-  return figures;
+/** The gym's totals this request needs. "What is creatine" and a caption
+ *  need none; "should I hire another trainer" and a pep talk "based on how
+ *  we are doing" do. Nothing is sent that the question has no use for. */
+export function needsFigures(text) {
+  const t = String(text || '').toLowerCase();
+  if (isCompose(t)) return /\b(how we(?:'re| are) doing|numbers|figures|results|progress|performance|growth|based on|this month'?s?|so far)\b/.test(t);
+  // about their own gym or business, not general knowledge
+  return /\b(i|i'm|im|i've|my|me|we|we're|our|us|mera|meri|mere|hum|hamara|hamari|apna|apni)\b|\b(the gym|this gym|business|members?|clients?|revenue|collections?|renewals?|attendance|footfall|fees|prices?|pricing|staff|trainers?|profit|growth|growing|shrinking)\b/.test(t);
 }
+export const figuresFor = (text, figures = []) => (needsFigures(text) ? figures : []);
 
 /** Does this read as talk -- advice, opinion, general knowledge -- rather than a gym request? */
 export function looksConversational(text) {
