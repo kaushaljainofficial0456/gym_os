@@ -187,6 +187,19 @@ export function signToken(user) {
   );
 }
 
+// A short-lived token for work the server does for a user while they are
+// away (Jarvis's morning briefing). Same claims, signature and checks as a
+// sign-in token, so every route re-checks the account, the gym and the
+// permissions as usual. It never leaves the process: it is not stored,
+// logged, or sent anywhere.
+export function signShortToken(user, seconds = 120) {
+  return jwt.sign(
+    { sub: user.id, role: user.role, org: user.org_id, name: user.name, email: user.email },
+    config.jwtSecret,
+    { expiresIn: Math.max(10, Math.min(600, Math.round(seconds))), algorithm: JWT_ALGORITHM }
+  );
+}
+
 // A demo session's token. Same signature, same algorithm, same
 // verification path as every other token in this app -- it is an
 // ORDINARY session for an ordinary user, with two extra claims:

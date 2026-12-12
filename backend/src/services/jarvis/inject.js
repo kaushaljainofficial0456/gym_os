@@ -128,10 +128,22 @@ const qs = (query) => {
  * reports as a refusal instead.
  */
 export function makeCaller(req, { timeoutMs = 15_000, onCall } = {}) {
-  const app = req.app;
-  const token = credentialOf(req);
+  return makeTokenCaller(req.app, credentialOf(req), { timeoutMs, onCall, ip: req.ip });
+}
+
+/**
+ * The same caller for a credential the server holds itself (the morning
+ * briefing runs while the owner is away). readOnly refuses anything but
+ * GET before it reaches a route, so such a caller can never change data.
+ */
+export function makeTokenCaller(app, token, { timeoutMs = 15_000, onCall, ip, readOnly = false } = {}) {
   return async function call(method, path, { body, query } = {}) {
     if (!path.startsWith('/')) throw new Error('jarvis: path must start with /');
+    if (readOnly && String(method).toUpperCase() !== 'GET') {
+      const e = new Error('This only reads: it cannot change anything.');
+      e.code = 'jarvis_read_only';
+      throw e;
+    }
     const started = Date.now();
     const out = await inject(app, {
       method,
@@ -142,7 +154,7 @@ export function makeCaller(req, { timeoutMs = 15_000, onCall } = {}) {
         'user-agent': 'gym-os-jarvis',
       },
       body,
-      ip: req.ip || '127.0.0.1',
+      ip: ip || '127.0.0.1',
       timeoutMs,
     });
     if (onCall) onCall({ method, path, status: out.status, ms: Date.now() - started });
