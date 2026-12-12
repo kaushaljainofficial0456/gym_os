@@ -1194,3 +1194,69 @@ test('look-ups: "pull up all members that are inactive" is a list, not a member 
   }
   assert.deepEqual(parse('pull up priya', env).steps[0], { action: 'members.profile', params: { member: { name: 'priya' } } });
 });
+
+test('rules from the used model-written sets: prices, plans, follow-ups, staff and member questions', async () => {
+  const p = async (q) => {
+    const r = await plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} });
+    return r.steps ? r.steps.map((s) => s.action).join('>') : r.unsupported ? 'unsupported' : '';
+  };
+  const one = async (q) => (await plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} })).steps?.[0];
+  // a price question is the price list, never a change to a plan
+  for (const q of ['annual plan kitne ka hai', 'how much is the monthly plan', "what's the price of the quarterly membership"]) assert.equal(await p(q), 'plans.list', q);
+  assert.equal(await p('the quarterly plan will now cost 3000'), 'plans.set_price');
+  for (const q of ['remove the monthly plan from sale', 'take down the quarterly plan', 'stop offering the annual plan']) assert.equal(await p(q), 'plans.archive', q);
+  // "make" is money in, not a new plan; a new plan's price and length are read
+  assert.equal(await p('how much did we make from the annual plan'), 'insights.plan_revenue');
+  assert.equal(await p('which plan is bringing in the most money?'), 'insights.plan_revenue');
+  const summer = (await one('make a new plan called summer 3 months 4000')).params;
+  assert.deepEqual([summer.name, summer.amount, summer.months], ['summer', 4000, 3]);
+  assert.equal((await one('create a 6 month plan 7000')).params.amount, 7000);
+  assert.equal((await one('add a 12 week plan')).params.days, 84);
+  // money over time, and money from renewals
+  assert.equal(await p('I need the monthly revenue from last 6 months'), 'finance.trend');
+  assert.equal(await p('how much did renewals bring in this month'), 'insights.renewal_revenue');
+  assert.equal(await p('did we make money today'), 'finance.revenue');
+  // asking whether WhatsApp follow-ups are running is a status question; sending one is still refused
+  assert.equal(await p('is the whatsapp follow up running'), 'followups.status');
+  assert.equal(await p('are the follow ups on'), 'followups.status');
+  assert.equal(await p('send a whatsapp to rahul'), 'unsupported');
+  for (const q of ['who is the manager', 'koi manager hai kya']) assert.equal(await p(q), 'staff.list', q);
+  // one member, one question
+  assert.equal((await one('who is training priya')).params.focus, 'trainer');
+  assert.equal((await one("who's coaching rahul")).params.focus, 'trainer');
+  assert.equal((await one('did aman come today')).params.focus, 'last_visit');
+  assert.equal((await one('aman aaj aaya kya')).params.focus, 'last_visit');
+  assert.equal((await one('rohit ne join kiya hai kya?')).params.focus, 'joined');
+  assert.equal(await p('did anyone come today'), 'attendance.today');
+});
+
+test('learned sentences never turn a member name into a word', async () => {
+  const { nameRuns } = await import('../src/services/jarvis/intent.js');
+  assert.deepEqual(nameRuns('compensate Vikas with 10 more days'), ['Vikas']);
+  assert.deepEqual(nameRuns('end Ayesha Khans membership'), ['Ayesha Khans']);
+});
+
+test('questions about paying: never a payment to record, never a reminder', async () => {
+  const r = async (q) => (await plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} }));
+  const p = async (q) => (await r(q)).steps?.map((s) => s.action).join('>') || '';
+  // no apostrophe, typed or heard
+  for (const q of ['who hasnt paid', 'okay so umm show me who hasnt paid this month', "who hasn't paid this month"]) assert.equal(await p(q), 'payments.pending', q);
+  for (const q of ['kisne pay nahi kiya is mahine', 'kaun kaun fees nahi diya']) assert.equal(await p(q), 'payments.pending', q);
+  // a statement about one member is what they owe
+  for (const q of ['rahul hasnt paid yet', "rahul hasn't paid yet", 'priya has not paid']) {
+    const st = (await r(q)).steps[0];
+    assert.equal(st.action, 'members.profile', q);
+    assert.equal(st.params.focus, 'dues', q);
+    assert.ok(!/has|not/i.test(st.params.member.name), `${q}: ${st.params.member.name}`);
+  }
+  assert.equal(await p('has anyone paid today'), 'payments.list');
+  assert.ok(!(await p('nobody has paid today')).includes('payments.record'));
+  // a payment with an amount is still recorded
+  assert.equal(await p('rahul paid 2000 cash'), 'payments.record');
+  // the trained tier never turns a question into a change
+  const { trainedPlan } = await import('../src/services/jarvis/intent.js');
+  for (const q of ['who hasnt paid', 'do memberships activate only after full payment']) {
+    const t = trainedPlan(q, env);
+    assert.ok(!(t?.steps || []).some((s) => getAction(s.action).risk !== 'L1'), `${q}: ${JSON.stringify(t)}`);
+  }
+});

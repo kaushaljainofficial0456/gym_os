@@ -108,6 +108,8 @@ const NOT_NAME = /^(?:aaj|kal|maine|mujhe|humne|hum|main|unhone|usne|sab|sabhi|k
 
 // Phrases first (order matters: longer before shorter).
 const PHRASES = [
+  // "kisne pay nahi kiya is mahine", "kaun kaun fees nahi diya" -> "who has not paid (this month)"
+  [/^(?:kisne|kis kis ne|kaun kaun|kaun|kon)\s+(?:ne\s+)?(?:abhi tak\s+)?(?:pay|payment|fees?|paise|paisa)\s+nahi\s+(?:kiya|kiye|ki|diya|diye|di|bhara|bhari|bhare|jama kiya)\b(?:\s+(?:hai|hain))?((?:\s+(?:is|iss|es)\s+(?:mahine|month))?)\s*[?.!]*$/, (m, mo) => `who has not paid${mo ? ' this month' : ''}`],
   // "trainers kholo", "payments page khol do" -> "open trainers"
   [/^(.{2,40}?)\s+(?:kholo|khol do|kholdo|kholiye|khol)[?.!]*$/g, (m, what) => `open ${what}`],
   // "rahul ne 2000 cash diye" -> "rahul paid 2000 cash"
@@ -130,6 +132,9 @@ const PHRASES = [
   [new RegExp(`^${NAMEW}\\s+(?:ka|ki|ke)\\s+(?:kitna|kitne|kitni)\\s+(?:paise\\s+|paisa\\s+|rupaye\\s+)?(?:baaki|baki|pending|bacha|bache|due|udhaar|udhar)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `how much does ${who} owe`)],
   [new RegExp(`^${NAMEW}\\s+(?:last\\s+)?kab\\s+(?:last\\s+)?(?:aaya|aayi|aaye|aya|ayi|aye)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `when did ${who} last come`)],
   [new RegExp(`^${NAMEW}\\s+(?:ne\\s+)?kab\\s+(?:join|joined)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `when did ${who} join`)],
+  // "rohit ne join kiya hai kya" -> "did rohit join"; "aman aaj aaya kya" -> "did aman come today"
+  [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+ne\\s+(?:join|gym join)\\s+(?:kiya|kar liya|kar li|kiya tha)(?:\\s+(?:hai|tha|kya|ki nahi|ya nahi))*[?.!]*$`), (m, who) => (NOT_NAME.test(who) ? m : `did ${who} join`)],
+  [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+(aaj|kal)\\s+(?:aaya|aayi|aaye|aya|ayi|aye)(?:\\s+(?:tha|thi|hai|kya|ki nahi|ya nahi))*[?.!]*$`), (m, who, d) => (NOT_NAME.test(who) ? m : `did ${who} come ${d === 'aaj' ? 'today' : 'yesterday'}`)],
   // "priya ka phone number badal ke 98765... kar do" -> "change priya phone number to 98765..."
   [/\b(.+?)\s+(?:badal|badlo|change)\s*(?:ke|kar|karke|kar ke|karkе)\s+(\S+)\s+(?:kar do|karo|kardo|kar dijiye|kar)\b/g, (m, what, to) => `change ${what} to ${to}`],
   [/\b(?:aaj|aj)\s+(?:ka|ke)\s+(?:kaam|kam|kaam kaaj|tasks?)\b/g, () => "today's tasks"],

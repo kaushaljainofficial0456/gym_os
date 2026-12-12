@@ -6,7 +6,7 @@ import { NAV_PAGES, navPage, cleanNavParams } from '../nav.js';
 import { get, send } from './_util.js';
 
 const POLICY_WORDS = {
-  ON_CREATE: 'as soon as it is created',
+  ON_CREATE: 'as soon as they are created',
   ON_ANY_PAYMENT: 'once any payment comes in',
   ON_FULL_PAYMENT: 'only when fully paid',
 };
