@@ -30,6 +30,8 @@ import { isLocalUrl } from '../services/jarvis/llm.js';
 import { smallTalk, modelTalk, warmModel, figuresFor, needsFigures, NO_MODEL_TALK } from '../services/jarvis/talk.js';
 import { gymFigures } from '../services/jarvis/figures.js';
 import * as memory from '../services/jarvis/memory.js';
+import * as briefing from '../services/jarvis/briefing.js';
+import * as fuEngine from '../services/followups/engine.js';
 
 const AWAIT_TTL_MS = 15 * 60_000;
 const log = (...a) => console.warn('[jarvis]', ...a);
@@ -305,6 +307,9 @@ export default function jarvisRoutes(db) {
           out = { items: [{ status: 'cancelled', actionId: null, title: 'Kept', text: 'Okay, I kept everything.' }] };
         }
       }
+      // The morning briefing: set it up, change it, stop it, send it now
+      const bc = !out ? briefing.briefingCommand(text) : null;
+      if (bc) out = await briefingReply(req, bc);
       const mc = !out ? memory.memoryCommand(text) : null;
       if (mc && mc.kind !== 'correct') out = await memoryReply(req, c, mc, penv);
       if (mc?.kind === 'correct') {
@@ -452,6 +457,121 @@ export default function jarvisRoutes(db) {
     }
     return null;
   }
+
+  /* ---------------- the morning briefing ---------------- */
+
+  const BRIEF_WHAT = "memberships ending, money due, enquiries to call, members not seen in a week, and yesterday's money and check-ins";
+  const LANG = { en: 'English', hi: 'Hindi' };
+  const cardDisplay = (card) => ({ type: 'list', label: card.greeting, items: card.rows.map((x) => ({ title: x.title, sub: x.sub || undefined })) });
+  const ownerOf = (req) => db.q1('SELECT id, name, phone FROM users WHERE id = ? AND org_id = ?', [req.user.sub, req.orgId]);
+
+  /** Send today's briefing to the owner's WhatsApp now, from the owner's own request. */
+  async function briefNow(req, setting) {
+    const user = await ownerOf(req);
+    const { ctx } = context(req, null);
+    const { job } = await briefing.sendBriefing(db, { orgId: req.orgId, user, ctx, setting });
+    return job;
+  }
+
+  /** What the owner says about the briefing (briefing.briefingCommand). */
+  async function briefingReply(req, bc) {
+    const ids = { orgId: req.orgId, userId: req.user.sub };
+    const address = await memory.addressOf(db, ids).catch(() => null);
+    const sir = address ? `, ${address}` : '';
+    const say = (text, title, extra = {}) => ({ items: [{ status: 'ok', actionId: null, title, text, talk: 'built-in', ...extra }] });
+    const setting = await briefing.briefingSetting(db, ids);
+    const user = await ownerOf(req);
+    const wa = (s) => fuEngine.ownerWhatsApp(db, req.orgId, { phone: user?.phone, language: s.language });
+    const approvalHint = (w) => (w.mode !== 'off' && (!w.template || ['draft', 'rejected'].includes(w.template.status)) && /approval|turned/.test(w.why || '')
+      ? ' Say "ask WhatsApp to approve my briefing" and I\'ll send the message for approval.' : '');
+    if (bc.kind === 'off') {
+      if (!setting.on) return say('The morning briefing is already off.', 'Briefing');
+      await briefing.setBriefing(db, { ...ids, on: false });
+      return say(`Okay${sir}. No more morning briefings. Say "send me a morning briefing at 8" to start again.`, 'Briefing off');
+    }
+    if (bc.kind === 'template') {
+      const lang = bc.language || setting.language;
+      try {
+        const t = await fuEngine.requestBriefingTemplate(db, req.orgId, { language: lang });
+        // test mode approves at once: say so, never pass it off as WhatsApp's answer
+        if (t.status === 'approved' && (await wa(setting)).mode === 'test') return say(`Test mode: WhatsApp's approval of the briefing message (${LANG[t.language]}) was simulated. On the live server WhatsApp reviews it first.`, 'Briefing message');
+        if (t.status === 'approved') return say(`WhatsApp has approved the briefing message in ${LANG[t.language]}.${setting.on ? '' : ' Say "send me a morning briefing on WhatsApp at 8" to start it.'}`, 'Briefing message');
+        if (t.status === 'rejected') return say(`WhatsApp turned the briefing message down${t.rejection_reason ? `: ${t.rejection_reason}` : ''}.`, 'Briefing message', { status: 'refused' });
+        return say(`Done${sir}. I've asked WhatsApp to approve the briefing message, in ${LANG[t.language]}. That takes from a few minutes to a day. The briefing starts going to your WhatsApp once it's approved.`, 'Sent for approval');
+      } catch (e) {
+        return say(`I couldn't ask WhatsApp: ${e.message}.`, 'Not sent', { status: 'refused' });
+      }
+    }
+    if (bc.kind === 'status') {
+      if (!setting.on) return say('The morning briefing is off. Say "send me a morning briefing on WhatsApp at 8" to start it.', 'Briefing');
+      if (setting.via === 'app') return say(`Your briefing is ready here in the app every morning from ${briefing.timeText(setting.time)}.`, 'Briefing');
+      const w = await wa(setting);
+      return say(`Every morning at ${briefing.timeText(setting.time)} on WhatsApp${setting.language !== 'en' ? `, in ${LANG[setting.language]}` : ''}. ${w.canSend ? `It goes to your number ending ${w.to.slice(-4)}.` : `It can't go to your WhatsApp yet: ${w.why}. Until then it's here in the app.${approvalHint(w)}`}`, 'Briefing');
+    }
+    if (bc.kind === 'set') {
+      let s;
+      try { s = await briefing.setBriefing(db, { ...ids, on: true, time: bc.time, via: bc.via, language: bc.language }); } catch (e) { return say(`${e.message}.`, 'Briefing', { status: 'refused' }); }
+      const when = briefing.timeText(s.time);
+      if (s.via === 'app') return say(`Okay${sir}. Every morning from ${when} your briefing is ready here: ${BRIEF_WHAT}.`, 'Briefing on');
+      const w = await wa(s);
+      const inLang = s.language !== 'en' ? `, in ${LANG[s.language]}` : '';
+      if (w.canSend) return say(`Okay${sir}. Every morning at ${when} I'll send you the briefing on WhatsApp${inLang}: ${BRIEF_WHAT}. It uses one WhatsApp message a day from your AI Communication balance.`, 'Briefing on');
+      return say(`Okay${sir}. Every morning from ${when} your briefing will be ready here. It can't go to your WhatsApp yet: ${w.why}.${approvalHint(w)}`, 'Briefing on');
+    }
+    // "send me today's briefing on WhatsApp"
+    const w = await wa(setting);
+    if (!w.canSend) {
+      const { ctx } = context(req, null);
+      const card = briefing.briefingCard(await briefing.briefingFacts(ctx), { address, tz: req.tz });
+      return say(`I can't send it to your WhatsApp yet: ${w.why}. Here it is.${approvalHint(w)}`, 'Briefing', { display: cardDisplay(card) });
+    }
+    try {
+      const job = await briefNow(req, setting);
+      if (['failed', 'skipped'].includes(job.status)) return say(`It didn't go: ${job.error || 'WhatsApp did not take it'}.`, 'Not sent', { status: 'error' });
+      return say(job.simulated ? "Test mode: today's briefing to your WhatsApp was simulated, not really sent." : `Done${sir}. Sent today's briefing to your WhatsApp, number ending ${w.to.slice(-4)}.`, 'Briefing sent');
+    } catch (e) {
+      return say(`I couldn't send it: ${e.message}.`, 'Not sent', { status: 'refused' });
+    }
+  }
+
+  const briefLimit = rateLimit({ windowMs: 60_000, max: 20, keyFn: (req) => `jarvis-brief:${byUser(req)}` });
+  /* Today's briefing for the card at the top of the Jarvis page, and how it is set. */
+  r.get('/briefing', live, briefLimit, async (req, res, next) => {
+    try {
+      const ids = { orgId: req.orgId, userId: req.user.sub };
+      const [setting, address, user] = await Promise.all([briefing.briefingSetting(db, ids), memory.addressOf(db, ids).catch(() => null), ownerOf(req)]);
+      const { ctx } = context(req, null);
+      const card = briefing.briefingCard(await briefing.briefingFacts(ctx), { address, tz: req.tz });
+      const w = await fuEngine.ownerWhatsApp(db, req.orgId, { phone: user?.phone, language: setting.language });
+      const sent = await db.q1('SELECT status, error, created_at FROM followup_jobs WHERE org_id = ? AND dedupe_key = ?', [req.orgId, `briefing:${req.user.sub}:${ctx.today}`]);
+      res.json({
+        card, setting,
+        whatsapp: { canSend: w.canSend, why: w.why, mode: w.mode, template: w.template, phoneEnd: w.to ? w.to.slice(-4) : null },
+        sentToday: sent ? { status: sent.status, error: sent.error || null, at: sent.created_at } : null,
+      });
+    } catch (e) { next(e); }
+  });
+  r.put('/briefing/settings', live, briefLimit, validate(z.object({
+    on: z.boolean(),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+    via: z.enum(['whatsapp', 'app']).optional(),
+    language: z.enum(['en', 'hi']).optional(),
+  })), async (req, res, next) => {
+    try { res.json({ setting: await briefing.setBriefing(db, { orgId: req.orgId, userId: req.user.sub, ...req.body }) }); } catch (e) { if (e.status) refuse(res, e); else next(e); }
+  });
+  r.post('/briefing/template', live, briefLimit, validate(z.object({ language: z.enum(['en', 'hi']).optional() })), async (req, res) => {
+    try {
+      const language = req.body.language || (await briefing.briefingSetting(db, { orgId: req.orgId, userId: req.user.sub })).language;
+      const t = await fuEngine.requestBriefingTemplate(db, req.orgId, { language });
+      res.json({ template: { id: t.id, status: t.status, language: t.language, reason: t.rejection_reason || null } });
+    } catch (e) { refuse(res, e); }
+  });
+  r.post('/briefing/send', live, briefLimit, async (req, res) => {
+    try {
+      const job = await briefNow(req, await briefing.briefingSetting(db, { orgId: req.orgId, userId: req.user.sub }));
+      res.json({ job: { status: job.status, error: job.error || null, simulated: !!job.simulated } });
+    } catch (e) { refuse(res, e); }
+  });
 
   /* What Jarvis has learned, for the settings screen: list and remove. */
   r.get('/memory', async (req, res, next) => {

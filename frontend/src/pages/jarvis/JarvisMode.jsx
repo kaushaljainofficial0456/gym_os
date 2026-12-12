@@ -25,6 +25,8 @@ import { hrefFor } from './navRegistry.js';
 import './jarvis.css';
 
 const Memory = lazy(() => import('./Memory.jsx'));
+const BriefingCard = lazy(() => import('./Briefing.jsx').then((m) => ({ default: m.BriefingCard })));
+const BriefingSettings = lazy(() => import('./Briefing.jsx').then((m) => ({ default: m.BriefingSettings })));
 
 /** One-tap follow-ups after a list of members. */
 const FOLLOW_UPS = {
@@ -97,6 +99,7 @@ export default function JarvisMode() {
   const [activityOpen, setActivityOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [briefOpen, setBriefOpen] = useState(false);
   const [announce, setAnnounce] = useState('');
   const inputRef = useRef(null);
   const endRef = useRef(null);
@@ -311,6 +314,11 @@ export default function JarvisMode() {
           {empty && (
             <div className="jv-empty">
               <p className="jv-greet">{timeOfDay()}. Ask about members, money or attendance — or tell me what to do.</p>
+              {!j.disabled && (
+                <Suspense fallback={null}>
+                  <BriefingCard onAsk={(s) => j.send(s, 'suggestion')} onSettings={() => setBriefOpen(true)} disabled={j.busy} />
+                </Suspense>
+              )}
               {mode.supported && !mode.on && !j.disabled && (
                 <button type="button" className="jv-mode-cta" onClick={() => turnOn()}>
                   <span className="jv-mode-cta-icon" aria-hidden="true"><JIcon name="mic" size={18} /></span>
@@ -507,6 +515,9 @@ export default function JarvisMode() {
           <button type="button" className="btn-secondary jv-test-voice" onClick={() => { setVoiceOpen(false); setMemoryOpen(true); }}>
             What Jarvis has learned
           </button>
+          <button type="button" className="btn-secondary jv-test-voice" onClick={() => { setVoiceOpen(false); setBriefOpen(true); }}>
+            Morning briefing
+          </button>
           <div className="jv-set-note">
             <p><strong>Where your voice goes.</strong> {audioRoute(voice.provider === 'server')} Tap to talk hears nothing before you tap. Jarvis mode hears the room while it's on (your browser's speech service turns it into text), and acts only on what follows “Jarvis”.</p>
             {voice.engine === 'elevenlabs' && <p>Jarvis's replies are spoken by ElevenLabs: the reply text goes to them through this gym's server. Your microphone audio never does.</p>}
@@ -517,6 +528,10 @@ export default function JarvisMode() {
 
       <Sheet open={memoryOpen} onClose={() => setMemoryOpen(false)} title="What Jarvis has learned" sub="Kept on this gym's server, for you only.">
         {memoryOpen && <Suspense fallback={<p className="jv-set-sub">Loading…</p>}><Memory /></Suspense>}
+      </Sheet>
+
+      <Sheet open={briefOpen} onClose={() => setBriefOpen(false)} title="Morning briefing" sub="What needs you today, every morning.">
+        {briefOpen && <Suspense fallback={<p className="jv-set-sub">Loading…</p>}><BriefingSettings /></Suspense>}
       </Sheet>
 
       <Sheet open={activityOpen} onClose={() => setActivityOpen(false)} title="Activity">

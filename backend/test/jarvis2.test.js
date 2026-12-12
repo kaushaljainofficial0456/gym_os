@@ -1432,6 +1432,8 @@ test('Hindi: payments said with ne, a payment asked about, balances, last visits
 import { recordConsent } from '../src/services/followups/consent.js';
 import * as fuWallet from '../src/services/followups/wallet.js';
 import * as fuEngine from '../src/services/followups/engine.js';
+// These tests are about Jarvis, not delivery: no simulated 1-in-20 failures.
+process.env.FOLLOWUP_TEST_WA_FAIL_RATE = '0';
 
 test('WhatsApp: said in English, Hinglish and Hindi script, it plans a WhatsApp in the member\'s language', async () => {
   const p = async (text) => (await plan(text, { cfg: { llmProvider: 'rules' }, env, portal: ownerPortal, context: {}, alts: [] })).steps || [];
@@ -1596,4 +1598,116 @@ test('situations: leaving, cancelling, a walk-in with details, a new member with
   // a question is still a question
   assert.notEqual((await p('Rahul ke saath renewal ke liye kitni paisa aaya hai?')).at(-1)?.action, 'memberships.renew');
   assert.notEqual((await p('who is moving to another city')).at(-1)?.action, 'members.deactivate');
+});
+
+/* ---------------- the morning briefing ---------------- */
+import * as jvBriefing from '../src/services/jarvis/briefing.js';
+import { makeTokenCaller } from '../src/services/jarvis/inject.js';
+const istAt = (day, hhmm) => new Date(`${day}T${hhmm}:00+05:30`);
+
+test('morning briefing: its commands never take a request meant for something else', () => {
+  const caught = [EVALSET, EVALSET_UNSEEN, EVALSET_BATCH3, EVALSET_BATCH4, EVALSET_BATCH5].flat().filter((c) => jvBriefing.briefingCommand(c.text));
+  assert.deepEqual(caught.map((c) => c.text), []);
+  for (const t of ['subah ki report do', 'give me the full daily update please', 'morning briefing', 'daily report of revenue', 'remind rahul about his plan on whatsapp']) assert.equal(jvBriefing.briefingCommand(t), null, t);
+  assert.deepEqual(jvBriefing.briefingCommand('roz subah 8 baje whatsapp pe briefing bhejo'), { kind: 'set', time: '08:00', via: 'whatsapp', language: null });
+  assert.deepEqual(jvBriefing.briefingCommand('morning briefing band karo'), { kind: 'off' });
+  assert.deepEqual(jvBriefing.briefingCommand("send me today's briefing on whatsapp"), { kind: 'now' });
+});
+
+test('morning briefing: the card, the setting by voice, and an honest "not on WhatsApp yet"', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Kavya Rao', paid: false });
+  await member(w, 'A', { name: 'Ishaan Mehta', plan: 'monthly', start: monthlyStartEndingOn(shiftDayKey(today, 2)) });
+  let r = await w.call('GET', '/jarvis/briefing', { token: owner('A') });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const keys = r.body.card.rows.map((x) => x.key);
+  assert.deepEqual(keys, ['ending', 'owing', 'enquiries', 'inactive', 'yesterday']);
+  assert.match(r.body.card.rows[0].title, /^1 membership ends this week$/);
+  assert.match(r.body.card.rows[1].title, /^1 member owes ₹/);
+  assert.equal(r.body.setting.on, false);
+  assert.equal(r.body.whatsapp.canSend, false);
+  assert.match(r.body.whatsapp.why, /no mobile number/);
+
+  let reply = await w.say('A', 'send me a morning briefing on whatsapp every day at 8');
+  assert.match(reply.text, /^Okay\. Every morning from 8 am your briefing will be ready here\. It can't go to your WhatsApp yet: your profile has no mobile number\./, reply.text);
+  assert.deepEqual(await jvBriefing.briefingSetting(w.db, { orgId: 'A', userId: 'owner_A' }), { on: true, time: '08:00', via: 'whatsapp', language: 'en' });
+  const mem = await w.call('GET', '/jarvis/memory', { token: owner('A') });
+  assert.ok(mem.body.items.some((m) => /morning briefing at 8 am on WhatsApp/.test(m.phrase)), 'shown with what Jarvis has learned, where it can be removed');
+  reply = await w.say('A', 'send me a daily summary at 9 pm');
+  assert.match(reply.text, /^The briefing is a morning one: pick a time between 4 am and 12:30 pm\./, 'its WhatsApp says "Good morning"');
+  reply = await w.say('A', 'change my briefing time to 7:30');
+  assert.match(reply.text, /from 7:30 am/);
+  reply = await w.say('A', 'when do i get my briefing');
+  assert.match(reply.text, /^Every morning at 7:30 am on WhatsApp\. It can't go to your WhatsApp yet/);
+  // "morning briefing" alone is still the briefing itself
+  reply = await w.say('A', 'morning briefing');
+  assert.equal(reply.items[0].actionId, 'workflows.briefing');
+  reply = await w.say('A', 'stop the morning briefing');
+  assert.match(reply.text, /No more morning briefings/);
+  assert.equal((await jvBriefing.briefingSetting(w.db, { orgId: 'A', userId: 'owner_A' })).on, false);
+
+  // the owner's own: a trainer is refused (never 401), another gym sees its own
+  const tr = await w.call('GET', '/jarvis/briefing', { token: tokenFor({ sub: 'trainer_A', role: 'TRAINER', org: 'A' }) });
+  assert.equal(tr.status, 403);
+  await w.say('A', 'send me a morning briefing at 8');
+  const b = await w.call('GET', '/jarvis/briefing', { token: owner('B') });
+  assert.equal(b.status, 200);
+  assert.equal(b.body.setting.on, false, "gym B does not see gym A's setting");
+  assert.ok(!b.body.card.text.includes('Kavya'), "nor gym A's members");
+  const put = await w.call('PUT', '/jarvis/briefing/settings', { token: owner('A'), body: { on: true, time: '25:00' } });
+  assert.equal(put.status, 422, 'a time that does not exist is refused');
+});
+
+test("morning briefing on WhatsApp: approved through AI Communication, once a day at the owner's time, read-only, simulated in test mode", async (t) => {
+  const w = await world(t);
+  await waGym(w, 'A', { template: false });
+  await member(w, 'A', { name: 'Kavya Rao', paid: false });
+  await w.db.run("UPDATE users SET phone = '9876500001' WHERE id = 'owner_A'");
+
+  let reply = await w.say('A', 'send me a morning briefing on whatsapp every day at 8');
+  assert.match(reply.text, /can't go to your WhatsApp yet: the briefing message hasn't been sent to WhatsApp for approval yet\. Say "ask WhatsApp to approve my briefing"/, reply.text);
+  reply = await w.say('A', 'ask whatsapp to approve my briefing');
+  assert.match(reply.text, /^Test mode: WhatsApp's approval of the briefing message \(English\) was simulated\./, 'never passed off as WhatsApp\'s real answer');
+  const tpl = await w.db.q1("SELECT * FROM followup_templates WHERE org_id = 'A' AND purpose = 'owner_briefing'");
+  assert.equal(tpl.status, 'approved');
+  assert.equal(tpl.category, 'UTILITY');
+  assert.match(tpl.body, /^Good morning \{owner\}\. .* Open \{app_link\} to act on them\.$/, 'starts and ends with words, as WhatsApp requires');
+
+  // the scheduler: not before the time, once at it, never twice a day
+  const day = shiftDayKey(today, 1);
+  let out = await jvBriefing.runBriefings(w.app, w.db, { at: istAt(day, '07:59') });
+  assert.equal(out.sent, 0);
+  out = await jvBriefing.runBriefings(w.app, w.db, { at: istAt(day, '08:05') });
+  assert.equal(out.sent, 1, JSON.stringify(out));
+  out = await jvBriefing.runBriefings(w.app, w.db, { at: istAt(day, '08:10') });
+  assert.equal(out.sent, 0, 'once a day');
+  const job = await w.db.q1("SELECT * FROM followup_jobs WHERE org_id = 'A' AND cycle_key = 'briefing'");
+  assert.equal(job.client_id, null);
+  assert.equal(job.to_number, '+919876500001', "the owner's own number");
+  assert.equal(job.dedupe_key, `briefing:owner_A:${day}`);
+  assert.ok(['sent', 'delivered', 'read'].includes(job.status), job.status);
+  assert.match(job.message_text, /^Good morning Owner\. Here is .* today\. Memberships ending this week: \d+\. Members who owe: 1 \(₹[\d,]+\)\. Enquiries to call: \d+\. Not seen in a week: \d+\. Yesterday: ₹[\d,]+ collected, \d+ check-ins\./, job.message_text);
+  out = await jvBriefing.runBriefings(w.app, w.db, { at: istAt(shiftDayKey(day, 1), '11:30') });
+  assert.equal(out.due, 0, 'more than three hours late is not a morning briefing');
+
+  // "Call me sir" reaches the WhatsApp too; "send it now" is honest about test mode
+  await w.say('A', 'call me sir');
+  reply = await w.say('A', "send me today's briefing on whatsapp");
+  assert.match(reply.text, /^Test mode: today's briefing to your WhatsApp was simulated, not really sent\.$/, reply.text);
+  const now1 = await w.db.q1("SELECT message_text FROM followup_jobs WHERE org_id = 'A' AND dedupe_key LIKE 'briefing-now:%'");
+  assert.match(now1.message_text, /^Good morning sir\./);
+  for (let i = 0; i < 2; i += 1) assert.equal((await w.call('POST', '/jarvis/briefing/send', { token: owner('A') })).status, 200);
+  const fourth = await w.call('POST', '/jarvis/briefing/send', { token: owner('A') });
+  assert.equal(fourth.status, 409, 'three "send it now" a day');
+
+  // the scheduled caller can only read
+  const call = makeTokenCaller(w.app, owner('A'), { readOnly: true });
+  await assert.rejects(call('POST', '/manager/members', { body: { name: 'X' } }), (e) => e.code === 'jarvis_read_only');
+  assert.equal((await call('GET', '/manager/today')).status, 200);
+
+  // a switched-off owner gets nothing; nor does anyone when Jarvis is off
+  await w.db.run("UPDATE users SET active = 0 WHERE id = 'owner_A'");
+  out = await jvBriefing.runBriefings(w.app, w.db, { at: istAt(shiftDayKey(day, 2), '08:05') });
+  assert.deepEqual([out.sent, out.not_ready], [0, 1]);
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM followup_jobs WHERE org_id = 'B' AND cycle_key = 'briefing'"), 0);
 });
