@@ -105,6 +105,8 @@ The documented weakness was real, and it was wider than described.
   - a sentence the rules refuse ("send a WhatsApp to …") is dropped, so learning can't route around a refusal;
   - whatever the trained tier picks still goes through permissions, preview and confirmation (a change it guesses is marked `guessed` and always confirms);
   - it never overrules a question's read with a change.
+- **A question is never planned as a change**, by the rules, the trained tier or the model ("did rahul renew", "how much did we get from renewals"). When nothing reads it as a question, the change is kept but marked `guessed`, so it can only happen after Confirm. A polite request ("kya aap rahul ko remind kar sakte ho") is still a request and goes through the usual checks.
+- **The model's hint** (the trained tier's closest actions, added to the request) is a list of action ids from the registry and nothing else: no member, money or gym data. The model's plan is validated exactly as before, and a list filter with no list on screen is dropped.
 
 ### 11. Memory used as authorisation — OK, by design
 - Memory holds named lists, the last member, trainer and question, and expires after 30 minutes.

@@ -2,6 +2,33 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
 
+## Questions never become changes, Hindi word order, a hint for the model (2026-12-12)
+
+The owner: "keep going make it even smarter".
+
+- **A question is never planned as a change**, by the rules, the trained tier or the model. A question the rules had planned as a change is read again with changes ruled out. If nothing reads it as a question, the change only waits for Confirm. Questions about one member ("did rahul renew", "can you check if rahul paid") open the profile with the answer first. Polite requests still run.
+- **Hindi word order keeps the member:** "rahul ko remind karo", "priya ko freeze kar do", "rahul ko 5 din extend kar do", "rahul ko rohan ke under assign karo".
+- **The model gets the trained tier's closest actions as a hint.** Every change it proposes now waits for Confirm, and it never narrows a list that isn't on screen.
+- **Rules from the used spoken set:**
+  - members added with phone and email;
+  - days added to someone's plan;
+  - pausing automatic messages;
+  - a freeze for a trip;
+  - reports said other ways;
+  - incoming calls as enquiries;
+  - "remind me";
+  - "what is creatine".
+- **Learned sentences from all three used sets:** 1,484 of 2,760.
+- **A fresh phone-style sealed set:**
+  - no model: 43.0% → 44.8% right, 282 → 272 wrong;
+  - with the model: 51.4% → 56.1% right, 324 → 337 wrong (JARVIS_TEST_REPORT.md).
+
+### Remaining (exact)
+1. The first section below still stands (operator `db:init`, the owner's ElevenLabs key, Ollama in production).
+2. **Product call:** with the model, the hint gives more right answers and far fewer misses but a few more wrong ones; `JARVIS_LLM_SHORTLIST=0` turns it off.
+3. The reports (briefing, trainer review, attendance check-up, monthly review) still score low on the generated sets, as before: their sentences mostly ask one part of the report.
+4. The next honest measure is real owners' sentences. Set 4 can serve as a before-and-after test once more: its failures are unread and it is not in the learned sentences.
+
 ## Learning from the used sets (2026-12-12)
 
 - `learned.js`: 939 sentences from the two used model-written sets, kept where the rules don't plan something else and a second look by the local model agrees. They are nearest examples for the trained tier, used the way cross-validation between the two sets chose. `JARVIS_LEARNED=0` leaves them out. Regenerate with `node scripts/jarvis-curate.js --in a.json,b.json` (needs Ollama).
@@ -11,7 +38,7 @@ Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is
   - no model: 49.9% → 53.2% right, 27.4% → 26.5% wrong;
   - with the model: 58.3% → 59.9% right, 32.6% → 31.4% wrong.
 
-### Remaining (exact)
+### Remaining (then)
 1. The first section below still stands (operator `db:init`, the owner's ElevenLabs key, Ollama in production).
 2. All three model-written sets are used. The next honest test is real owners' sentences: corrections recorded by per-owner learning could become a sealed set, with the owner's consent. Or a fourth generated set, with another model if one is downloaded.
 3. Adding the third set to `learned.js` would add about 500 more sentences, but only once something else is ready to test on.

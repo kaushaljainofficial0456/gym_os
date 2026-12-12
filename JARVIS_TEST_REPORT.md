@@ -4,7 +4,66 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
-### Latest: learning from the used sets, tested on a fresh spoken set
+### Latest: questions never become changes, Hindi word order, a hint for the model, tested on a fresh phone-style set
+
+What changed:
+- **A question is never planned as a change, by the rules either.** Before, the rules planned:
+  - "vikram can you tell me how much revenue we got from renewals" as a payment from a member called "renewals";
+  - "how do I add a new member like pooja" as adding a member called "like pooja";
+  - "what happens when a new member joins" as adding a member called "joins";
+  - "did rahul renew" as a renewal with nobody named.
+  - **The fix:** when the rules plan nothing but changes for a sentence that asks, they read it again with changes ruled out. "Asks" means it starts like a question, asks inside a request ("tell me how much", "check if", "wants to know if"), or is a Hinglish "…kiya kya". Then the guide, the trained tier and the model get a try, and none of them may answer with a change. If nothing reads it as a question, the change stays but always waits for Confirm.
+  - A plan with a look-up in it ("who owes? remind them") keeps its change. A polite request is still a request ("kya aap rahul ko remind kar sakte ho", "do a renewal for Deepika").
+  - Questions about one member now open their profile with the answer first: "did rahul renew", "has priya paid", "can you check if rahul paid 1500", "check whether priya has renewed".
+- **Hindi word order keeps the member.** "rahul ko remind karo" planned a reminder to nobody, and "priya ko freeze kar do" froze nobody. My practice set checked only the action for these, so it never caught it. Now these are read in English order first: "X ko … remind/renew/freeze/extend/check in karo", "X ko payment reminder bhejo", "X ko payment yaad dilao", "X ko Y ke under assign karo", "sab ko remind karo".
+- **A hint for the model.** When the rules and the trained tier can't place a sentence, the model now also gets the trained tier's eight closest actions as a hint. For those sentences the right action is in that list 76% of the time, while the model alone picked right 53% of the time.
+  - Measured on the used spoken set (learned sentences off, same code):
+    - hint off: 576 right, 261 wrong, 83 missed;
+    - hint on: **592 right**, 270 wrong, **58 missed**.
+  - Most of the 9 extra wrong answers are fair readings of badly labelled sentences, but 3 were changes. So **every change the model proposes now waits for Confirm**, as the trained tier's do.
+  - The model no longer narrows a list when none is on screen. `JARVIS_LLM_SHORTLIST=0` turns the hint off.
+- **Rules from reading the used spoken set's failures:**
+  - a new member given with phone and email ("add Priya Nair, 9988776655, priya@…, monthly plan, she paid 1500 in UPI") was a new plan or a payment;
+  - "add 7 days to rahul's plan" created a plan;
+  - "pause the weekly updates", "resume the reminder calls" and "pause the onboarding messages" froze a membership or added a member called "onboarding messages";
+  - "are the reminder calls on" sent a reminder;
+  - "stop deepak's membership, he's on a business trip" is now a freeze ("for good" stays a cancel);
+  - "morning report", "full daily update", "monthly report … compared to last month", "members dropping out", "collection status", "how many joined from enquiries", "check-in time needs fixing" and "how membership gets activated";
+  - "got a call from Rohan 98… wants to join" is a new enquiry, not a refused phone call;
+  - "remind me to collect fees" is not a message to members;
+  - "i want nisha to go with rohan" assigns a trainer;
+  - "what is creatine" is talk, not a member called "Creatine";
+  - "acha" at the start is a filler.
+- **Learned sentences from all three used sets:** 1,484 of 2,760 kept (687 the rules plan otherwise or refuse, 570 dropped by the model's second look).
+
+**A fresh sealed set, phone-style** (`scripts/data/jarvis-heldout-4.json`):
+- The local model wrote it as an owner types on a phone in a hurry: short forms, typos, and often the situation rather than the task ("rahul just paid 1500 cash").
+- 920 requests, after dropping 3 that were in the earlier sets.
+- Scored once on the code before this change and once after. Only the totals were read.
+
+| Fresh phone-style set (920) | Right | Wrong action | Missed |
+|---|---|---|---|
+| No model, before | 396 (43.0%) | 282 (30.7%) | 242 (26.3%) |
+| No model, after | **412 (44.8%)** | **272 (29.6%)** | 236 (25.7%) |
+| With the local model, before | 473 (51.4%) | 324 (35.2%) | 123 (13.4%) |
+| With the local model, after | **516 (56.1%)** | 337 (36.6%) | 67 (7.3%) |
+
+| Suite | Result |
+|---|---|
+| Backend, full | 2,255 pass, 0 fail, 14 skipped |
+| `jarvis.test.js` + `jarvis2.test.js` | 98/98 (5 new) |
+| `frontend/e2e/jarvis.spec.js` | 12/12 (frontend unchanged) |
+| Practice half of the benchmark | 95.4% (unchanged; 1 sentence now passes, none newly fails) |
+| Planner eval: core / unseen / batch 6 | 95/95 / 185/186 / 41/45 (unchanged) |
+
+What this shows, honestly:
+- **No model:** 16 more right and 10 fewer wrong out of 920. This set is the hardest so far, because it often describes a situation instead of naming a task.
+- **With the model:** 43 more right and 56 fewer missed, but **13 more wrong**, as the hint experiment predicted. Changes the model proposes now always wait for Confirm. Whether more answers with a few more wrong ones is the right trade is a product call; `JARVIS_LLM_SHORTLIST=0` undoes it.
+- **The same caveat as before:** one local model wrote the training sentences and every test set, in different styles.
+- **The Hindi word-order fix isn't measured here.** The model rarely wrote "X ko … karo", but owners say it all the time.
+- **All four model-written sets have now been scored.** Set 4's failures have not been read and it is not in the learned sentences, so it can still serve as a before-and-after test, though each use weakens it a little. The honest next step is real owners' sentences.
+
+### Earlier: learning from the used sets, tested on a fresh spoken set
 
 What changed:
 - **The used model-written sets became training** (`backend/src/services/jarvis/learned.js`, made by `scripts/jarvis-curate.js`):
