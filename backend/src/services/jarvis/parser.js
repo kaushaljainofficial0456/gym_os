@@ -438,15 +438,26 @@ export function inactiveDays(t) {
   return 15;
 }
 
-export function customText(o) {
+export function customText(o, { named = true } = {}) {
   const m = o.match(/\b(?:saying|that says|which says|with the message|message:|text:|telling (?:them|him|her))\s*[:"“']?\s*(.+?)["”']?\s*$/i);
   if (m) return { text: m[1].trim().slice(0, 1500), at: m.index };
   // "message everyone that the gym is closed tomorrow": what follows "that"
   // is the message -- when it reads as a sentence of its own, not "members
   // that owe money" (who it goes to)
   const t = o.match(/\b(?:everyone|everybody|all(?: (?:the|our|my))?(?: active)? (?:members|clients)|them|him|her|the gym)\s+(that|ki)\s+((?:the|we|we'?re|we'?ll|our|gym|tomorrow|today|from|there|it|it'?s|its|this|on|a|an|new|i|you|your|class|classes|timings?|diwali|holi|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b.{2,})$/i);
-  return t ? { text: t[2].trim().replace(/[.!]+$/, '').replace(/^./, (x) => x.toUpperCase()).slice(0, 1500), at: t.index + t[0].length - t[2].length - t[1].length - 1 } : null;
+  if (t) return { text: t[2].trim().replace(/[.!]+$/, '').replace(/^./, (x) => x.toUpperCase()).slice(0, 1500), at: t.index + t[0].length - t[2].length - t[1].length - 1 };
+  if (!named) return null;
+  // "send a message to Rahul that we are blocking his membership", "message
+  // priya ki kal gym band hai": one member named, then what to tell them --
+  // when it reads as a sentence of its own, not "Rahul's" ("message Rahul ki
+  // membership..." is his membership) or a who-clause. Found 2026-12-13 in
+  // the owner's own session: the words were dropped and a stock renewal
+  // reminder was prepared instead.
+  const n = o.match(new RegExp(`^(.*?\\b(?:message|msg|text|notify|ping|to)\\s+(?!(?:them|him|her|everyone|everybody|all|members?|people|those|these|us|me)\\b)[A-Za-z][\\w'-]*(?:\\s+(?!that\\b|ki\\b)[A-Za-z][\\w'-]*)?)\\s+(?:that|ki)\\s+(${SAID_START}\\b.{2,})$`, 'i'));
+  return n ? { text: n[2].trim().replace(/[.!]+$/, '').replace(/^./, (x) => x.toUpperCase()).slice(0, 1500), at: n[1].length } : null;
 }
+// how the words of a message start, after "that" / "ki": a sentence of its own
+const SAID_START = "(?:the|we|we'?re|we'?ll|we'?ve|our|ours|gym|tomorrow|today|tonight|from|there|it|it'?s|its|this|on|i|i'?m|i'?ll|you|you'?re|your|his|her|he|she|he'?s|she'?s|they|their|please|class|classes|timings?|diwali|holi|monday|tuesday|wednesday|thursday|friday|saturday|sunday|ham|hum|hamari|hamara|humne|hamne|aap|aapka|aapki|aapke|apka|apki|apke|tum|tumhara|tumhari|uska|uski|uske|unka|unki|unke|wo|woh|kal|aaj|abhi|parso|gym)";
 
 export function navTarget(t) {
   let best = null;
@@ -970,14 +981,14 @@ const RULES = [
     },
   },
   {
-    test: /\b(renewal reminders?|remind|reminder|broadcast|announce\w*|send (?:a |an )?(?:message|note|notification)|send\b.{1,80}\b(?:a|an)\s+(?:quick\s+)?(?:message|note|notification)\b|message (?:to )?|notify|ping|nudge|(?:come-?back|win-?back|welcome|re-?engagement) (?:message|note))\b/,
+    test: /\b(renewal reminders?|remind|reminder|broadcast|announce\w*|send (?:a |an )?(?:message|note|notification)|send\b.{1,80}\b(?:a|an)\s+(?:quick\s+)?(?:message|note|notification)\b|message (?:to )?|notify|ping|nudge|(?:come-?back|win-?back|welcome|re-?engagement) (?:message|note))\b|\bsend\s+[a-z][\w'-]*(?:\s+[a-z][\w'-]*)?\s+(?:message|msg)\s*[.!?]*$/,
     build(t0, o0, env) {
       const custom = customText(o0);
       const text = custom?.text || null;
       // "message them about the new batch timings": what it is about, not
       // what it says -- Jarvis asks for the words rather than send a
       // made-up or generic message. (About a renewal or dues is a kind.)
-      const about = custom ? null : o0.match(/\s+(?:about|regarding)\s+(?!(?:their|his|her|the|your|a|an)?\s*(?:renew\w*|payments?|dues|fees?|membership|plans?|balance|pending|money|expir\w*|coming back|come back)\b)(.{3,100}?)[.?!]*$/i);
+      const about = custom ? null : o0.match(/\s+(?:about|regarding)\s+(?!(?:their|there|his|her|the|your|a|an)?\s*(?:renew\w*|payments?|dues|fees?|membership|plans?|balance|pending|money|expir\w*|coming back|come back)\b)(.{3,100}?)[.?!]*$/i);
       const topic = about ? about[1].trim() : null;
       const cut = custom ? custom.at : about ? about.index : -1;
       // Everything after "saying ..." is the message: not names, not kinds.
@@ -985,6 +996,13 @@ const RULES = [
       const t = cut >= 0 ? t0.slice(0, cut) : t0;
       const out = this.steps(t, o, env, text);
       if (topic && out) for (const st of Array.isArray(out) ? out : [out]) if (st.action === 'messages.remind' && !st.params.text) st.params.topic = topic;
+      // "send Rahul a message", "message priya": a message, not a reminder,
+      // and nothing says what it is -- Jarvis asks for the words instead of
+      // sending its stock "we'd love to see you" (the owner's session,
+      // 2026-12-13: "send Rahul message" became a generic reminder)
+      if (out && !text && !topic && /\b(?:message|msg|text|note)\b/.test(t) && !/\b(?:remind\w*|nudge|ping|notify|notification|welcome|come-?back|win-?back|re-?engag\w*|miss(?:ed)? (?:you|them))\b/.test(t) && !remindKind(t)) {
+        for (const st of Array.isArray(out) ? out : [out]) if (st.action === 'messages.remind' && !st.params.text && !st.params.kind) st.params.ownWords = true;
+      }
       return out;
     },
     steps(t, o, env, text) {
@@ -1031,7 +1049,8 @@ const RULES = [
         if (names.length) return { action: 'messages.remind', params: { members: { names }, kind, text: preset } };
       }
       // "send Asha Verma a renewal reminder", "message Rahul and Ravi a reminder"
-      const indirect = o.match(/\b(?:send|give|drop)\s+(?!them\b|him\b|her\b|a\b|an\b|the\b)(.+?)\s+(?:a|an)\s+(?:quick\s+)?(?:(?:renewal|payment|welcome|come-?back)\s+)?(?:reminder|message|note)\b/i);
+      const indirect = o.match(/\b(?:send|give|drop)\s+(?!them\b|him\b|her\b|a\b|an\b|the\b)(.+?)\s+(?:a|an)\s+(?:quick\s+)?(?:(?:renewal|payment|welcome|come-?back)\s+)?(?:reminder|message|note)\b/i)
+        || o.match(/\bsend\s+(?!(?:them|him|her|a|an|the|this|that|my|our|your|his|their|payment|renewal|welcome|quick|whatsapp|bulk|group|broadcast|text|sms|reminder|everyone|everybody|all|new|one|some|another)\b)([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s+(?:message|msg)\s*[.!?]*$/i);
       if (indirect) {
         const names = indirect[1].split(/\s*(?:,|\band\b|&)\s*/).map(cutName).filter((n) => n && !PRONOUN_ONE.test(n)).slice(0, 10);
         if (names.length) return { action: 'messages.remind', params: { members: { names }, kind, text: preset } };
@@ -1516,7 +1535,7 @@ function whatsappClause(o, t, env, opts) {
   // "text rahul on whatsapp that the gym is closed tomorrow", "whatsapp
   // priya that her plan ends friday", "message rahul to come at 6"
   // ("to" only before what they should do: "send a reminder to all members…" is who)
-  const told = !customText(x) && x.match(/^(\s*(?:please\s+|pls\s+)?)(?:text|tell|inform|message|msg|send|remind|ping)\s+(?!(?:a|an|the)\s+(?:quick\s+)?(?:reminder|message|msg|text|note)\s+to\b)(.+?)\s+(?:that|to say|to(?=\s+(?:come|pay|renew|bring|call|visit|check|meet|attend|be|clear|join|start|stop|update|reply|confirm|collect|book|contact|get|share|submit|complete|finish|wear|carry|arrive|report|drop|pick|keep|try|not)\b))\s+(.{3,})$/i);
+  const told = !customText(x, { named: false }) && x.match(/^(\s*(?:please\s+|pls\s+)?)(?:text|tell|inform|message|msg|send|remind|ping)\s+(?!(?:a|an|the)\s+(?:quick\s+)?(?:reminder|message|msg|text|note)\s+to\b)(.+?)\s+(?:that|to say|to(?=\s+(?:come|pay|renew|bring|call|visit|check|meet|attend|be|clear|join|start|stop|update|reply|confirm|collect|book|contact|get|share|submit|complete|finish|wear|carry|arrive|report|drop|pick|keep|try|not)\b))\s+(.{3,})$/i);
   if (told) {
     const who = told[2].replace(/\s+(?:a|an|the)\s+(?:quick\s+)?(?:reminder|message|msg|text|note)$/i, '');
     const words = told[3].replace(/[.!]+$/, '');
@@ -1608,7 +1627,7 @@ export function parse(text, env, opts) {
       clauses.push({ text: clause, context: true });
       continue;
     }
-    if (r?.steps && r.steps.length === 1 && /\band\b|,/.test(clause) && !/^(members\.add|memberships\.|workflows\.|insights\.|lists\.|messages\.)/.test(r.steps[0].action)) {
+    if (r?.steps && r.steps.length === 1 && /\band\b|,/.test(clause) && !/^(members\.add|memberships\.|workflows\.|insights\.|lists\.|messages\.|settings\.branding)/.test(r.steps[0].action)) {
       const topics = splitTopics(clause, env, opts);
       if (topics && topics.length > 1) r = { steps: topics };
     }

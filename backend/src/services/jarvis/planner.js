@@ -10,7 +10,7 @@
 //      whose plan is used only if it validates;
 //   5. otherwise "did you mean …?" with the closest things Jarvis can do.
 // Any model failure falls back to what the rules and the trained tier had.
-import { parse, parseRange, parseDay, parseWithin, cutName, toInt, memberFocus } from './parser.js';
+import { parse, parseRange, parseDay, parseWithin, cutName, toInt, memberFocus, customText } from './parser.js';
 import { llmAvailable, llmPlan } from './llm.js';
 import { getAction } from './registry.js';
 import { normalizeHinglish, looksHinglish } from './hinglish.js';
@@ -205,14 +205,33 @@ export async function plan(text, opts) {
   // (a pending Confirm, an offer and a question are all answered first)
   const reply = confirmReply(said);
   if (reply === 'yes') return { noted: "There's nothing waiting for a yes right now. Tell me what you'd like to do.", brain: 'rules' };
-  if (reply === 'no' && !/\b(?:send|renew|extend|freeze|add|remove|delete|cancel|mark|record|assign|remind|message|charge)\b/i.test(said)) return { noted: 'Okay.', brain: 'rules' };
+  // ...and "no no, don't don't send": the verb is the one being refused
+  if (reply === 'no' && (!/\b(?:send|renew|extend|freeze|add|remove|delete|cancel|mark|record|assign|remind|message|charge)\b/i.test(said)
+    || /\b(?:don'?t|dont|do not)\s+(?:(?:don'?t|dont|do not)\s+)*(?:send|renew|extend|freeze|add|remove|delete|cancel|mark|record|assign|remind|message|charge)\s*(?:it|that|this|anything|them)?\s*[.!]*$/i.test(said))) return { noted: 'Okay.', brain: 'rules' };
   if (reply === 'wait') return { noted: "Sure, I'm here when you're ready.", brain: 'rules' };
+  // "do one thing", "listen", "ek kaam karo" on their own: the owner is about
+  // to say what -- not a request Jarvis failed to catch
+  if (LEAD_IN.test(said)) return { noted: "Sure, go ahead -- I'm listening.", brain: 'rules' };
+  // "send a message to Kiran about their membership -- don't don't do it,
+  // cancel it": the owner took it back before it was done
+  const back = said.match(TAKE_BACK);
+  if (back && back.index > 0 && said.slice(0, back.index).trim()) {
+    const own = customText(said);
+    if (!own || own.at >= back.index) return { noted: "Okay, I've dropped that. Nothing was changed.", brain: 'rules' };
+  }
   const no = await prohibition(said, opts);
   if (no) return no;
   const asked = await shouldIQuestion(said, opts);
   if (asked) return asked;
   return outsideTheGym(said, directly(appNounsAreNotNames(said, focused(said, subjectNamed(said, await planCore(said, opts)), opts?.env))));
 }
+
+/* Found 2026-12-13 in the owner's own session (Jarvis mode): "do one thing"
+   got "I didn't catch an action in that"; "send a message to Kiran about
+   there membership don't don't do it cancel it" asked "Did you mean Karan
+   Malhotra?" -- for a message the owner had already called off. */
+const LEAD_IN = /^(?:(?:ok|okay|so|and|jarvis|listen|haan|arre|bhai|yaar|hey)[,\s]+)*(?:do one thing|one (?:more )?thing|ek kaam karo|ek kaam kar(?:na|o)?|listen(?: to me)?|suno|sun(?:o)? na|i need (?:you to do )?something|i want you to do something|can you do something(?: for me)?|do me a favou?r|i have a (?:task|job|request|small task)(?: for you)?)[.!?,\s]*$/i;
+const TAKE_BACK = /(?:^|[\s,.;!-]+)(?:(?:no|nahi|wait|actually|sorry|arre)[,\s]+)*(?:(?:(?:don'?t|dont|do not)[,\s]+)+(?:do|send|make|run|go ahead with)\s+(?:it|that|this|anything)|never ?mind|forget (?:it|that)|rehne do|rahne do|jaane do)(?:[\s,.;!]+(?:(?:cancel|drop|leave|forget|scrap|stop)\s+(?:it|that|this)|never ?mind|please))*[\s.!]*$/i;
 
 /* Parts of the app are never a person's name: "show me the branding" is
    not a member called Branding, "send a broadcast about the diwali offer"
@@ -335,7 +354,11 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
     const p = parse(heard.text, env);
     if (clean(p)) { rules = keepNames(p.steps, heard.changes, text) && p; heardFirst = heard.text; ruledOn = heard.text; }
   }
-  if (!rules && looksHinglish(text)) {
+  // "send a message to Rahul that ... kyunki uska subscription khatam hone
+  // wala hai": English up to the owner's own words, which are Hinglish and
+  // must go as said -- only the request itself decides the reading
+  const own = customText(text);
+  if (!rules && looksHinglish(own ? text.slice(0, own.at) : text)) {
     const en = parse(normalizeHinglish(text), env);
     if (clean(en)) { rules = en; ruledOn = normalizeHinglish(text); }
   }

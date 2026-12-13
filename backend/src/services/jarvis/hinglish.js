@@ -140,6 +140,14 @@ const PHRASES = [
   // "unko whatsapp pe yaad dila do"
   [new RegExp(`^(?:kya\\s+)?(?:(?:aap|ap|tum|jarvis)\\s+)?${NAMEW}\\s+ko\\s+(?:${LANG_W}\\s+(?:mein|me|main)\\s+)?${WA_W}\\s*(?:pe|par|pr|se|mein|me)?\\s+(.*?)(?:\\s+${LANG_W}\\s+(?:mein|me|main))?[?.!]*$`), waHindi],
   [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+ko\\s+(?:${LANG_W}\\s+(?:mein|me|main)\\s+)?(.{2,60}?\\s+(?:ka|ki|ke)\\s+)${WA_W}\\s+(?:bhejo|bhej do|bhejdo|bhej dena|bhejna|kar do|karo|send karo)(?:\\s+(?:${LANG_W}\\s+(?:mein|me|main)))?[?.!]*$`), (m, who, l1, topic, l2) => waHindi(m, who, l1, topic, l2)],
+  // "rahul ko ek message bhejo ki hum uski membership block kar rahe hain",
+  // "sab ko message bhejo ki kal gym band hai": the words after "ki" are the
+  // owner's own and go as said (the owner's session, 2026-12-13: Jarvis
+  // looked for a member called "send ham uski")
+  [new RegExp(`^(?:kya\\s+)?(?:(?:aap|ap|tum|jarvis)\\s+)?${NAMEW}\\s+ko\\s+(?:ek\\s+|1\\s+|ye\\s+|yeh\\s+)?(?:message|msg|sandesh|text|note)\\s+(?:bhejo|bhej do|bhejdo|bhej dena|bhejna hai|bhejna|bhejiye|bhej dijiye|send karo|send kar do|send kardo|karo|kar do|kardo)\\s+(?:ki|that|ke)\\s+(.{3,300}?)[.!]*$`), (m, who, words) => {
+    const w = /^(?:sab|sabhi|saare|sare|sab members|sabhi members)$/.test(who) ? 'everyone' : WA_WHO[who] || (NOT_NAME.test(who) ? null : who);
+    return w ? `message ${w} saying "${words.trim().replace(/["“”]/g, '').replace(/^./, (x) => x.toUpperCase())}"` : m;
+  }],
   // "kisne pay nahi kiya is mahine", "kaun kaun fees nahi diya" -> "who has not paid (this month)"
   [/^(?:kisne|kis kis ne|kaun kaun|kaun|kon)\s+(?:ne\s+)?(?:abhi tak\s+)?(?:pay|payment|fees?|paise|paisa)\s+nahi\s+(?:kiya|kiye|ki|diya|diye|di|bhara|bhari|bhare|jama kiya)\b(?:\s+(?:hai|hain))?((?:\s+(?:is|iss|es)\s+(?:mahine|month))?)\s*[?.!]*$/, (m, mo) => `who has not paid${mo ? ' this month' : ''}`],
   // "trainers kholo", "payments page khol do" -> "open trainers"
@@ -275,15 +283,18 @@ export function normalizeHinglish(text) {
   t = t.replace(AMOUNT_RE, hindiAmount);
   // WhatsApp, reminder and message as Devanagari spells them
   t = t.replace(/\b[vw]h?(?:aa|a|o|au)ts[aeiy]{0,4}p\b/g, 'whatsapp').replace(/\bri?maa?i?nd\b/g, 'remind').replace(/\bri?maa?i?ndar\b/g, 'reminder').replace(/\bmai?s(?:e|ej|ij)\b/g, 'message');
-  for (const [re, fn] of PHRASES) t = t.replace(re, fn);
+  // The owner's own words for a message (in quotes) stay as they said them:
+  // set aside as soon as a phrase quotes them, so no later phrase or word
+  // rewrites them ("uski fees baaki hai" must not become "pending payments")
+  const kept = [];
+  const keep = () => { t = t.replace(/ saying "([^"\u0000][^"]*)"/g, (m, words) => { kept.push(words); return ` saying "\u0000${kept.length - 1}"`; }); };
+  for (const [re, fn] of PHRASES) { t = t.replace(re, fn); keep(); }
   // "Rahul ka membership ek mahine ke liye extend kar do": Hindi puts the
   // verb last. Only with these verbs is "X ka membership" reordered to
   // "extend X's membership ..." ("X ki attendance laga do" stays as it was)
   t = t.replace(/^(?:please\s+)?([a-z][\w'-]*(?: [a-z][\w'-]*)?) (?:ka|ki|ke) (membership|plan|package|subscription)\s+(.*?)\s*\b(extend|renew|freeze|unfreeze|cancel|pause|resume)\b(?:\s+(?:kar|karo|kardo|kar do|karna|kar dena|kijiye|karein))?(?:\s+(?:do|dena|na|please|yaar))*[.!]?\s*$/,
     (m, who, what, rest, verb) => (/^(?:sab|sabhi|in|un|is|us|mera|meri|mere|apna|apni|gym|kis|kaun|kon|kya)$/.test(who) ? m : `${verb} ${who}'s ${what}${rest ? ` ${rest}` : ''}`));
-  // The owner's own words for a message (in quotes) stay as they said them.
-  const kept = [];
-  t = t.replace(/ saying "([^"]*)"/g, (m, words) => { kept.push(words); return ` saying "\u0000${kept.length - 1}"`; });
+  keep();
   // "kal" alone: tomorrow, unless the sentence is in the past
   t = t.replace(/\bkal\b/g, () => (/\b(aaye|aaya|aayi|hua|hui|tha|thi|gaya|gaye|kiya|diya|mila)\b/.test(t) ? 'yesterday' : 'tomorrow'));
   t = t.split(/\s+/).map((w) => {

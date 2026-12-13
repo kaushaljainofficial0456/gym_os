@@ -39,6 +39,25 @@ export function reminderText(kind, m, today, custom) {
   return `Hi ${first}, a reminder from the gym: we'd love to see you this week. Reply here if you need anything.`;
 }
 
+/* "write yourself", "you decide", "khud likh do": the owner hands the
+   writing to Jarvis. Found 2026-12-13 in the owner's own session -- the
+   answer "write yourself" became the message ("write yourself" would have
+   gone to Rahul). Jarvis writes only what it can write honestly: a fixed
+   message for a missed-visit, payment, renewal, welcome or birthday note;
+   anything else, it asks for the words. The words are on the card before
+   anything is sent. */
+export const OWN_DRAFT = /^(?:(?:ok|okay|just|please|jarvis|arre|yaar|no|nahi|so)[,\s]+)*(?:(?:you|u|aap|ap|tum|tu)\s+)?(?:(?:can|could|should|just|please|go ahead and)\s+)*(?:(?:write|draft|compose|frame|make|create|type)(?:\s+(?:it|one|something|that|the (?:message|text|words)|a (?:message|good one|nice one|short one)))?(?:\s+(?:yourself|your ?self|by yourself|on your own|for me|yourself only|whatever you (?:think|like|want)))?|(?:you\s+)?decide|(?:it'?s\s+)?up to you|your (?:choice|call|wish)|whatever you (?:think|like|want)(?: to (?:write|say))?|anything(?: (?:is fine|works|good|you like))?|(?:khud|apne aap|apne se|apni taraf se|aap hi|tum hi)\s+(?:likh|likho|likh do|likh dena|likh dijiye|bana do|banao|dekh lo)|(?:likh|likho|likh do)\s+(?:khud|do|dena|na)|kuch bhi(?:\s+likh do)?)[.!\s]*$/i;
+const ABOUT_ONLY = /^(?:(?:it'?s|its|it is|the message is|that'?s)\s+)?(?:about|regarding|re)\s+(.{3,100}?)[.!\s]*$/i;
+const DRAFTS = [
+  [/\b(?:not (?:been )?(?:coming|come|came|showing up|attending|visiting|regular)|isn'?t coming|hasn'?t (?:come|been)|haven'?t (?:seen|come)|absent|absence|missing|miss(?:ed|es|ing)?|stopped coming|nahi aa\w*|gayab|irregular|skipp\w*|inactive|away|where (?:he|she) (?:is|has been))\b/i,
+    { text: "Hi {name}, we haven't seen you at the gym for a while -- is everything okay? We'd love to have you back. Reply here if there's anything we can do to help." }],
+  [/\b(?:pay|paid|payment|dues?|fees?|owe\w*|balance|pending|outstanding|paise|baaki|baki)\b/i, { kind: 'payment' }],
+  [/\b(?:renew\w*|expir\w*|ending|ends|end date|membership|subscription|plan|khatam|khatm|validity)\b/i, { kind: 'renewal' }],
+  [/\b(?:welcome|joined|joining|new member|swagat)\b/i, { text: "Welcome to the gym, {name}! We're glad you joined -- message us here any time you need help." }],
+  [/\b(?:birthday|bday|janamdin|janmdin)\b/i, { text: 'Happy birthday, {name}! Wishing you a great year ahead from all of us at the gym.' }],
+];
+export const draftFor = (topic) => (DRAFTS.find(([re]) => re.test(String(topic || ''))) || [])[1] || null;
+
 /** Guess the reminder kind from what the list was. */
 function kindFrom(p, label) {
   if (KINDS.includes(p.kind)) return p.kind;
@@ -105,7 +124,22 @@ export default [
           ? `Jarvis has sent ${already} reminders for this gym today; the daily limit is ${cap}, so I can send ${left} more. Narrow the list, or send the rest tomorrow.`
           : `Jarvis has reached today's limit of ${cap} reminders for this gym. Try again tomorrow, or message members from the Messages page.`, { status: 422, code: 'daily_cap' });
       }
+      // "it's about his missed classes": what it is about, for Jarvis to write
+      const aboutOnly = p.text && !p.topic ? String(p.text).trim().match(ABOUT_ONLY) : null;
+      if (aboutOnly) { p.topic = aboutOnly[1]; p.text = 'write it'; }
+      if (p.text && OWN_DRAFT.test(String(p.text).trim())) {
+        const d = draftFor(p.topic);
+        if (!d && p.topic) return { ask: { slot: 'text', question: `I write messages myself only about missed visits, a payment, a renewal, a welcome or a birthday. What should the message about ${String(p.topic).trim().slice(0, 100)} say? I'll send your words as they are.` } };
+        if (!d) return { ask: { slot: 'topic', question: "Sure -- what's it about? I can write one about missed visits, a payment, a renewal, a welcome or a birthday." } };
+        p.text = d.text || null;
+        if (d.kind) p.kind = d.kind; else if (!KINDS.includes(p.kind)) p.kind = 'general';
+        p.drafted = true;
+      }
       const kind = kindFrom(p, r.label);
+      if (!p.text && !p.topic && p.ownWords && kind === 'general') {
+        const who = unique.length === 1 ? firstName(unique[0].name) : 'them';
+        return { ask: { slot: 'text', question: `What should the message to ${who} say? I'll send your words as they are -- or tell me what it's about and I'll write it.` } };
+      }
       if (!p.text && p.topic && kind === 'general') {
         const about = String(p.topic).trim().slice(0, 100);
         return { ask: { slot: 'text', question: `What should the message about ${about} say? I'll send your words as they are.` } };
@@ -124,11 +158,16 @@ export default [
       const lines = [
         ['To', recipients.length <= 6 ? nameList(recipients.map((m) => m.name), 6) : `${plural(recipients.length, 'member')}: ${nameList(recipients.map((m) => m.name), 5)}`],
         ['Type', { renewal: 'Renewal reminder', payment: 'Payment reminder', general: 'Message' }[kind]],
-        ['Example', recipients[0].body],
+        [p.drafted ? 'Written by Jarvis' : 'Example', recipients[0].body],
         ['Sent as', 'An in-app message and notification in their Barbell app. No SMS, WhatsApp or calls.'],
       ];
       const warnings = skipped.length ? [`Skipping ${nameList(p.skipped)} -- deactivated.`] : [];
-      return { preview: { title: recipients.length > 1 ? `Send ${plural(recipients.length, 'reminder')}` : `Send a reminder to ${recipients[0].name}`, lines, warnings, recipients: recipients.map((m) => ({ id: m.id, name: m.name })) } };
+      const noun = kind === 'general' ? 'message' : 'reminder';
+      // the owner's words, or the ones Jarvis wrote, are read back before
+      // anything is sent -- in Jarvis mode the card may not be looked at
+      const body = recipients[0].body;
+      const say = recipients.length === 1 && (p.text || p.drafted) && body.length <= 300 ? `${p.drafted ? "Here's what I wrote" : 'Sending'} to ${recipients[0].name}: “${body.replace(/[.!?]+$/, '')}”` : undefined;
+      return { preview: { title: recipients.length > 1 ? `Send ${plural(recipients.length, noun)}` : `Send a ${noun} to ${recipients[0].name}`, ...(say ? { say } : {}), lines, warnings, recipients: recipients.map((m) => ({ id: m.id, name: m.name })) } };
     },
     async run(ctx, p) {
       const sent = [];
@@ -198,7 +237,11 @@ export default [
       if (!ready.length) {
         // nothing true to remind them of: ask for the words, never make some up
         if (!p.text && blocked.every((m) => /^nothing to say/.test(m.blocked))) return { ask: { slot: 'text', question: `What should the WhatsApp to ${nameList(blocked.map((m) => firstName(m.name)), 3)} say? I'll send your words.` } };
-        throw new ActionError(`I can't WhatsApp ${nameList(blocked.map((m) => `${firstName(m.name)} (${m.blocked})`), 3)}.`, { status: 422, code: 'no_recipients' });
+        // say how to fix it: a number on the member's profile is all it takes
+        const noPhone = blocked.length === 1 && /no mobile number/.test(blocked[0].blocked);
+        throw new ActionError(noPhone
+          ? `I can't WhatsApp ${firstName(blocked[0].name)}: there's no mobile number on their profile. Add it there and ask me again -- the in-app message still works.`
+          : `I can't WhatsApp ${nameList(blocked.map((m) => `${firstName(m.name)} (${m.blocked})`), 3)}.`, { status: 422, code: 'no_recipients' });
       }
       p.recipients = ready.map((m) => ({ id: m.id, name: m.name, kind: m.kind, language: m.language, languageName: m.languageName, text: m.text, link: m.link, auto: !!m.canSend, why: m.why }));
       p.blocked = blocked.map((m) => ({ name: m.name, why: m.blocked }));

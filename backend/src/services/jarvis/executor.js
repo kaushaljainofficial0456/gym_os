@@ -273,7 +273,7 @@ export async function runSteps(env, steps, opts = {}) {
       if ((needsConfirm(action, params, ctx) || (step.guessed && action.risk !== 'L1')) && !covered) {
         pending = await checkpoint(env, limited, i, { action, params, preview: prep.preview, risk });
         await audit({ actionId: action.id, risk, params, confirmation: 'required', status: 'pending' });
-        items.push({ status: 'confirm', actionId: action.id, title: action.title, text: pending.preview.items.length > 1 ? `Here is the plan -- ${plural(pending.preview.items.length, 'step')}. Confirm to go ahead.` : `${pending.preview.title}. Confirm to go ahead.` });
+        items.push({ status: 'confirm', actionId: action.id, title: action.title, text: pending.preview.items.length > 1 ? `Here is the plan -- ${plural(pending.preview.items.length, 'step')}. Confirm to go ahead.` : `${prep.preview?.say || pending.preview.title}. Confirm to go ahead.` });
         break;
       }
 

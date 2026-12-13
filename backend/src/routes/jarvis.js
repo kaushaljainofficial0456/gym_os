@@ -22,7 +22,7 @@ import { makeCaller, JARVIS_CALL_HEADER } from '../services/jarvis/inject.js';
 import * as store from '../services/jarvis/store.js';
 import { plan } from '../services/jarvis/planner.js';
 import { runSteps, decide, undo, compose, pruneContext, requestStop } from '../services/jarvis/executor.js';
-import { isYes, isNo, parseSlotValue, looksLikeCommand, retryQuestion, KEEP, parsePhone, parseEmail, spokenDigits, spokenEmail, dropTask, LET_ME_FINISH, phoneInPieces, pickOption } from '../services/jarvis/parser.js';
+import { isYes, isNo, parseSlotValue, looksLikeCommand, retryQuestion, KEEP, parsePhone, parseEmail, spokenDigits, spokenEmail, dropTask, LET_ME_FINISH, phoneInPieces, pickOption, parse } from '../services/jarvis/parser.js';
 import { catalogue, getAction } from '../services/jarvis/registry.js';
 import { llmAvailable } from '../services/jarvis/llm.js';
 import { ActionError } from '../services/jarvis/errors.js';
@@ -121,6 +121,20 @@ export default function jarvisRoutes(db) {
   const voiceLimit = rateLimit({ windowMs: 60_000, max: 20, keyFn: byUser });
   // Spoken replies go sentence by sentence, so a reply is a few requests.
   const ttsLimit = rateLimit({ windowMs: 60_000, max: 90, keyFn: byUser });
+
+  // "okay so make a template ... name it Legs C and add front squat..." while
+  // Jarvis waited for the template's name: the whole request said again, not
+  // the name (the owner's own session, 2026-12-13 -- the sentence became a
+  // 100-letter template name). Read by the rules alone: the same action,
+  // naming who or what it is for.
+  function restatedRequest(text, aw, penv) {
+    if (!aw?.step?.action || String(text).trim().split(/\s+/).length < 5) return false;
+    if (aw.options?.length && pickOption(aw.options, text)) return false;
+    let again;
+    try { again = parse(text, penv); } catch { return false; }
+    const named = (p) => !!(p?.name || p?.member?.name || p?.members?.names?.length || p?.trainer?.name || p?.lead);
+    return !!again?.steps?.some((st) => st.action === aw.step.action && named(st.params));
+  }
 
   function context(req, conv) {
     const cfg = req.jarvisCfg;
@@ -277,7 +291,7 @@ export default function jarvisRoutes(db) {
           // "listen completely, then answer": the owner wasn't done
           aw.at = Date.now();
           out = { items: [{ status: 'ask', actionId: aw.step.action, title: action0?.title || 'Question', text: "Sorry. Go ahead, I'm listening." }], ask: { question: aw.question, options: aw.options || [] } };
-        } else if (Date.now() - (aw.at || 0) > AWAIT_TTL_MS || (looksLikeCommand(text, penv)
+        } else if (restatedRequest(text, aw, penv) || Date.now() - (aw.at || 0) > AWAIT_TTL_MS || (looksLikeCommand(text, penv)
           // "the one ending in 4521" names one of the choices offered, even
           // though "ending" alone reads like "memberships ending soon"
           && !(aw.options?.length && pickOption(aw.options, text))
