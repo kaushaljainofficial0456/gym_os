@@ -41,8 +41,10 @@ const AWAKE_EMPTY_MS = 8_000; // after a bare "Jarvis": time to say the request
 // finished ("show pending payments"), longer when it plainly isn't
 // ("renew Rahul for", "remind Priya and") -- so Jarvis neither waits
 // around nor cuts the owner off mid-thought.
-const FINAL_GAP_MS = 450;
-const FINAL_GAP_OPEN_MS = 1_150;
+// (Chrome's final result itself comes a second or so after the words stop.
+// 450 ms after it cut owners off -- "listen completely, then answer".)
+const FINAL_GAP_MS = 700;
+const FINAL_GAP_OPEN_MS = 1_400;
 const INTERIM_GAP_MS = 1_150;
 const INTERIM_GAP_OPEN_MS = 1_900;
 const OPEN_END = /\b(and|or|but|so|also|then|plus|to|for|of|with|by|from|in|on|at|about|than|the|a|an|my|his|her|their|our|this|that|these|those|who|whose|which|is|are|was|were|has|have|had|will|be|me|him|them|paid|pay|renew|remind|add|show|send|record|check|give|set|change|make|tell|find|get|list|move|update|ko|ka|ki|ke|se|aur|ya|rupees|rs|from|until|till|um+|uh+|er+|hmm+)$/i;
@@ -50,8 +52,12 @@ const OPEN_END = /\b(and|or|but|so|also|then|plus|to|for|of|with|by|from|in|on|a
 export function soundsUnfinished(command) {
   const c = String(command || '').toLowerCase().replace(/[.,!?]+$/, '').trim();
   if (!c) return true;
-  return OPEN_END.test(c) || /[,:-]$/.test(String(command).trim());
+  // "98375" -- a number said in groups, with a pause between them
+  return OPEN_END.test(c) || /[,:-]$/.test(String(command).trim()) || /\d$/.test(c);
 }
+// Said straight after a request, while Jarvis works on it: the rest of
+// what the owner meant ("…, her number is 98375 37472"), not chatter.
+const CONTINUE_MS = 4_000;
 const MAX_COMMAND_MS = 20_000;
 
 /* "Jarvis", and how speech services tend to mishear it. */
@@ -187,7 +193,8 @@ let turn = 0; // a newer turn (barge-in, stop) wins over an older reply still be
 let heardAlts = []; // the recogniser's other guesses at the request, for the server to choose from
 let addressed = true; // was the request being said started with "Jarvis" (or a tap)?
 let seenResults = 0; // how many results the recogniser has given in this session
-let queuedCmd = null; // { command, alts }: said while Jarvis was working
+let queuedCmd = null; // { command, alts, more? }: said while Jarvis was working
+let dispatchedAt = 0;
 let overTimer = 0;
 let heardSpeech = false; // this session: the recogniser noticed speech
 let trackProven = false; // the recorded track has given words at least once
@@ -442,8 +449,16 @@ function onResult(e) {
       return;
     }
     if (!woke) {
-      // chatter while Jarvis works: a fresh session once it's quiet, ready for "Jarvis, …"
-      if (final && s === 'working') { segStart = e.results.length; restartWhenQuiet(); }
+      if (final && s === 'working') {
+        segStart = e.results.length;
+        // The owner is still going ("add Ritika Singh … her number is …"):
+        // keep it for after the answer. Later, without "Jarvis", it's chatter.
+        if (text && (Date.now() - dispatchedAt < CONTINUE_MS || queuedCmd?.more) && (!queuedCmd || queuedCmd.more)) {
+          queuedCmd = { command: queuedCmd ? `${queuedCmd.command} ${text}` : text, alts: [], more: true };
+          set({ queued: queuedCmd.command });
+        }
+        restartWhenQuiet();
+      }
       return;
     }
     if (STOP.test(command || 'stop')) {
@@ -465,7 +480,7 @@ function onResult(e) {
     // Still working on the last one: this one is next (the latest wins).
     if (s === 'working' && final && command) {
       segStart = e.results.length;
-      queuedCmd = { command, alts: heardAlts };
+      queuedCmd = { command, alts: heardAlts, more: false };
       heardAlts = [];
       chime('wake');
       set({ queued: command });
@@ -543,6 +558,7 @@ function dispatch(command, others = []) {
   heardAlts = [];
   if (local(command)) return;
   set({ state: 'working' });
+  dispatchedAt = Date.now();
   // the request is complete: a fresh session for whatever comes next
   recycle();
   const alts = others.filter((a) => a && a !== command).slice(0, 4);
@@ -602,7 +618,9 @@ jarvis.onReply((reply, meta) => {
     queuedCmd = null;
     chime(failed ? 'error' : 'done');
     turn += 1;
-    addressed = true;
+    // the rest of the owner's sentence: an answer if Jarvis asked something,
+    // else "maybe for Jarvis" (a change waits for Confirm; not understood, quiet)
+    addressed = !q.more || !!reply.ask;
     // next tick: the last request has only just let go of the chat
     setTimeout(() => { if (snap.on) dispatch(q.command, q.alts); }, 0);
     return;

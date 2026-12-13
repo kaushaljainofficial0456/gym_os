@@ -40,6 +40,17 @@ function toTurn(m) {
   return { id: m.id, role: 'assistant', at: m.createdAt, reply: { text: m.text, items: d.items || [], ask: d.ask || null, pending: d.pending || null, navigate: d.navigate || null } };
 }
 
+/** Stored messages -> turns, without talk that wasn't for Jarvis: words
+ *  overheard in Jarvis mode that it let pass quietly leave no cards. */
+function visibleTurns(messages) {
+  const out = [];
+  for (const m of messages || []) {
+    if (m.role === 'assistant' && m.data?.quiet) { if (out.at(-1)?.role === 'user') out.pop(); continue; }
+    out.push(toTurn(m));
+  }
+  return out;
+}
+
 function errorTurn(e) {
   const offline = e?.network || (typeof navigator !== 'undefined' && navigator.onLine === false);
   const text = offline
@@ -107,7 +118,7 @@ async function start() {
       const c = await api(`/jarvis/conversations/${encodeURIComponent(last)}`);
       if (owner !== me) return;
       // Something said while this was loading stays on screen.
-      if (!state.turns.length) set({ conversationId: c.conversation.id, turns: c.messages.map(toTurn), pending: c.pending || null });
+      if (!state.turns.length) set({ conversationId: c.conversation.id, turns: visibleTurns(c.messages), pending: c.pending || null });
     } catch {
       try { localStorage.removeItem(LAST_KEY); } catch { /* */ }
     }
@@ -124,6 +135,13 @@ const remember = (id) => {
 function handleReply(res, meta) {
   const reply = res.reply;
   remember(res.conversationId);
+  if (reply.quiet) {
+    // Overheard, not understood, let pass: no card, and the words go too.
+    set((s) => { const i = s.turns.map((t) => t.role).lastIndexOf('user'); return { turns: i < 0 ? s.turns : s.turns.filter((_, k) => k !== i) }; });
+    setPhase('idle');
+    emit(reply, meta);
+    return;
+  }
   set((s) => ({ turns: [...s.turns, { id: uid(), role: 'assistant', at: new Date().toISOString(), reply, origin: meta.origin }], pending: reply.pending || null }));
   const items = reply.items || [];
   const failed = items.length > 0 && items.every((i) => ['error', 'refused'].includes(i.status));
@@ -249,7 +267,7 @@ export async function openConversation(id) {
   if (busy) return;
   const c = await api(`/jarvis/conversations/${encodeURIComponent(id)}`);
   remember(c.conversation.id);
-  set({ turns: c.messages.map(toTurn), pending: c.pending || null });
+  set({ turns: visibleTurns(c.messages), pending: c.pending || null });
   setPhase('idle');
 }
 

@@ -277,14 +277,16 @@ describe('Jarvis mode', () => {
     await wake.turnOn({ welcome: false });
     await settle(100);
     live().hear('jarvis show pending payments');
-    await settle(600);
+    // 700 ms of quiet after the final words ends a request (it was 450 ms,
+    // which cut owners off mid-sentence)
+    await settle(900);
     expect(chats.map((c) => c.text)).toEqual(['show pending payments']);
     await settle(1000);
     live().hear('jarvis renew rahul for');
     await settle(700);
     expect(chats.length).toBe(1);
     live().hear('3 months');
-    await settle(700);
+    await settle(900);
     expect(chats.at(-1).text).toBe('renew rahul for 3 months');
   });
 
@@ -294,7 +296,7 @@ describe('Jarvis mode', () => {
     chatDelay = 4000;
     synth.auto = false;
     live().hear('jarvis how do i get more members');
-    await settle(600);
+    await settle(900);
     expect(chats.length).toBe(1);
     await settle(1600);
     const said = synth.queue.map((u) => u.text);

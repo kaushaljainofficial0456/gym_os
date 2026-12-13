@@ -237,6 +237,53 @@ test.describe('Jarvis (owner)', () => {
     await expect(page.locator('.jv-hud-q')).toContainText('who are my trainers', { timeout: 20_000 });
   });
 
+  test('Jarvis mode hears the owner out: the rest of a request, said while it works, answers its question', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.addInitScript(() => {
+      class FakeSR {
+        constructor() { this.results = []; this.started = false; (window.__srs ||= []).push(this); }
+        start() { this.started = true; }
+        abort() { if (!this.started) return; this.started = false; setTimeout(() => this.onend?.(), 0); }
+        stop() { this.abort(); }
+      }
+      window.SpeechRecognition = FakeSR;
+      window.webkitSpeechRecognition = FakeSR;
+      window.__hear = (text) => {
+        const r = (window.__srs || []).filter((x) => x.started).at(-1);
+        if (!r) return false;
+        r.results.push(Object.assign([{ transcript: text }], { isFinal: true }));
+        r.onresult?.({ resultIndex: 0, results: r.results });
+        return true;
+      };
+      const synth = window.speechSynthesis;
+      if (synth) { synth.speak = (u) => setTimeout(() => u.onend?.(), 30); synth.cancel = () => {}; }
+    });
+    const hear = (text) => expect.poll(() => page.evaluate((t) => window.__hear(t), text)).toBe(true);
+    await page.goto('/app/trainer');
+    await page.locator('.ws-jmode').click();
+    const bar = page.locator('.jv-hud-bar');
+    await expect(bar).toContainText('Say “Jarvis…”');
+
+    // The owner pauses, Jarvis starts on it -- and the owner carries on.
+    let held = true;
+    await page.route('**/api/jarvis/chat', async (route) => {
+      if (held) { held = false; await new Promise((r) => setTimeout(r, 2500)); }
+      await route.continue();
+    });
+    const sent = page.waitForRequest('**/api/jarvis/chat');
+    await hear('Jarvis add a new member with name Ritika Singh age 16');
+    await sent; // taken after the pause; the answer held back
+    await hear('her number is 98375 37472');
+    await expect(bar).toContainText('Next: “her number is 98375 37472”');
+    // Jarvis asked for the number; what the owner went on to say answers it.
+    const answer = page.getByRole('region', { name: "Jarvis's answer" });
+    await expect(answer).toContainText("What's Ritika's email?", { timeout: 20_000 });
+
+    // "leave this work": dropped, and said so.
+    await hear('leave this work');
+    await expect(answer).toContainText("Okay, I've dropped that.");
+  });
+
   test('Jarvis mode says why when the microphone is blocked, right under its switch', async ({ page }) => {
     await page.addInitScript(() => {
       class FakeSR { start() {} abort() {} stop() {} }
