@@ -148,6 +148,24 @@ const PHRASES = [
     const w = /^(?:sab|sabhi|saare|sare|sab members|sabhi members)$/.test(who) ? 'everyone' : WA_WHO[who] || (NOT_NAME.test(who) ? null : who);
     return w ? `message ${w} saying "${words.trim().replace(/["“”]/g, '').replace(/^./, (x) => x.toUpperCase())}"` : m;
   }],
+  // "Amit aa gaya hai, attendance laga do", "neha pahunch gayi": the owner at
+  // the desk checking someone in ("rahul aaya tha" is the past: left alone)
+  [new RegExp(`^(?:(?:jarvis|acha|achha|accha|arre|bhai|sir|dekho|suno)\\s+)*${NAMEW}\\s+(?:aa gaya|aa gayi|aa gaye|aa chuka|aa chuki|aaya hai|aayi hai|aaye hain|pahunch gaya|pahunch gayi|pohoch gaya|pohoch gayi)(?:\\s+(?:hai|hain|he|h))?(?:[,\\s]+(?:(?:uski|uska|iski|iska|unki|unka)\\s+)?(?:attendance|haaziri|hazri|hajri)\\s+(?:laga do|lagao|lagado|laga dena|laga dijiye|lagaiye|mark kar do|mark karo|mark kardo|kar do|daal do|dal do))?[?.!]*$`), (m, who) => (NOT_NAME.test(who) || /\b(?:koi|kya|message|msg|payment|paisa|paise|fees?|sab|log)\b/.test(who) ? m : `${who} is here`)],
+  // "Anjali ki attendance laga do" -> "put attendance of anjali"
+  [new RegExp(`^${NAMEW}\\s+(?:ki|ka|ke)\\s+(?:attendance|haaziri|hazri|hajri)\\s+(?:laga do|lagao|lagado|laga dena|laga dijiye|lagaiye|mark kar do|mark karo|mark kardo|kar do|daal do|dal do)[?.!]*$`), (m, who) => (NOT_NAME.test(who) || /^(?:aaj|sab|sabhi|in sab|un sab)\b/.test(who) ? m : `put attendance of ${who}`)],
+  // "koi message aaya kya", "kisi ka message aaya hai" -> "any new messages"
+  [/^(?:kya\s+)?(?:koi|kisi ka|kisi ne|koi naya|naya|koi new|kisi member ka)\s+(?:message|msg|messages|chat|sandesh)\s+(?:aaya|aaye|aayi|bheja|kiya|hai)(?:\s+(?:hai|hain))?(?:\s+kya)?[?.!]*$/, () => 'any new messages'],
+  // "jinke paise baaki hai sabko yaad dilao" -> "remind everyone who owes"
+  [/^(?:jinke|jinka|jinki|jin logon ke|jin members ke|jin ke)\s+(?:paise|paisa|fees?|payment|dues?)\s+(?:baaki|baki|pending|bacha|bache)(?:\s+(?:hai|hain|he))?\s*,?\s*(?:un\s*(?:sab\s*)?ko|sab\s*ko|sabko|unko|un sabko|sabhi ko)\s+(?:yaad (?:dilao|dila do|dilado|dila dena)|remind (?:karo|kar do|kardo)|reminder (?:bhejo|bhej do)|message (?:bhejo|bhej do))[?.!]*$/, () => 'remind everyone who owes'],
+  // "Pooja ne kitna pay kiya hai ab tak" -> "how much has pooja paid"
+  [new RegExp(`^${NAMEW}\\s+ne\\s+(?:ab tak\\s+|abhi tak\\s+)?kitna\\s+(?:pay|payment|paisa|paise|fees?)\\s+(?:kiya|diya|diye|kari|bhara|bhari|jama kiya)(?:\\s+(?:hai|h|he))?(?:\\s+(?:ab tak|abhi tak))?[?.!]*$`), (m, who) => (NOT_NAME.test(who) ? m : `how much has ${who} paid`)],
+  // "gym mein zyada log kaise laaye" -> "how to bring more people to the gym"
+  [/^(?:(?:apne\s+)?gym\s+(?:mein|me|main)\s+)?(?:zyada|jyada|zyaada|aur|more|naye)\s+(?:log|logon ko|members?|clients?|customers?)\s+(?:kaise|kese|kaise kaise)\s+(?:laaye|laayein|laaun|laye|layein|laun|laaen|badhaye|badhayein|badhaun|laaye jaaye|laa sakte hain)(?:\s+(?:gym\s+(?:mein|me|main)))?[?.!]*$/, () => 'how to bring more people to the gym'],
+  // "kitne leads join hue" -> "how many leads joined"; "saare leads" -> "all leads"
+  // ("rohit ne join kiya hai kya" asks about rohit: left to the rules below)
+  [/\bjoin\s+(?:hue|huye|hui|ho gaye|ho gayi|ho gaya)\b/g, () => 'joined'],
+  [/\b(?:saare|sare|saari|sari)\s+(?=(?:leads?|enquir\w*|members?|payments?|plans?|trainers?|staff|clients?)\b)/g, () => 'all '],
+  [/\b(?:unka|unki|unke)\s+(?=(?:price|prices|rate|rates|daam|fees?|number|numbers|plan|plans)\b)/g, () => 'their '],
   // "kisne pay nahi kiya is mahine", "kaun kaun fees nahi diya" -> "who has not paid (this month)"
   [/^(?:kisne|kis kis ne|kaun kaun|kaun|kon)\s+(?:ne\s+)?(?:abhi tak\s+)?(?:pay|payment|fees?|paise|paisa)\s+nahi\s+(?:kiya|kiye|ki|diya|diye|di|bhara|bhari|bhare|jama kiya)\b(?:\s+(?:hai|hain))?((?:\s+(?:is|iss|es)\s+(?:mahine|month))?)\s*[?.!]*$/, (m, mo) => `who has not paid${mo ? ' this month' : ''}`],
   // "trainers kholo", "payments page khol do" -> "open trainers"

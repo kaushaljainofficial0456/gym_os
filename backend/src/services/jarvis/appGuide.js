@@ -310,7 +310,9 @@ export function guideFor(text) {
   // "How do I…", "how does X work", "explain…", "kaise": the owner wants to
   // know how, not the data -- this beats a plain look-up. "Where is…" and
   // "what are…" may want the data itself, so a look-up wins those.
-  const strong = /^(?:how (?:do|can|should) (?:i|we)|how to|how does|how do (?:\w+ ){1,3}work|explain|teach me|show me how|what (?:is|does) (?:the |a |an )?[\w ]{2,30}(?:page|screen|tab|section|portal|feature|for|mean)\b)/.test(t) || HOW_HI.test(t);
+  const strong = /^(?:how (?:do|can|should) (?:i|we)|how to|how does|how do (?:\w+ ){1,3}work|explain|teach me|show me how|what (?:is|does) (?:the |a |an )?[\w ]{2,30}(?:page|screen|tab|section|portal|feature|for|mean)\b)/.test(t)
+    // "kitne plans hai aur unka price kya hai" asks for the data, not how the page works
+    || (HOW_HI.test(t) && !/^(?:kitne|kitna|kitni|kaun|kon|kisne|kis kis|kab)\b/.test(t));
   return g ? { key: g.key, text: g.text, offer: g.offer || null, strong } : null;
 }
 

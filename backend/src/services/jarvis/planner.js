@@ -173,7 +173,7 @@ export function tidyRequest(text) {
   let out = t;
   for (let i = 0; i < 5; i += 1) {
     const next = out.replace(FILLER_HEAD, '').replace(WANT_TO, '').replace(SHELL_HEAD, '')
-      .replace(FILLER_TAIL, (m) => (/[?]$/.test(m) ? '?' : '')).replace(SHELL_TAIL, (m) => (/[?]$/.test(m) ? '?' : ''))
+      .replace(FILLER_TAIL, (m) => (/[?]$/.test(m) ? '?' : '')).replace(SHELL_TAIL, (m, at, all) => (/\b(?:a|an|my|our|big|quick|small|say|send)\s*$/i.test(all.slice(0, at)) && /^\W*\s*(?:thanks|thank you)\b/i.test(m) ? m : /[?]$/.test(m) ? '?' : ''))
       .replace(/\bmissing\b/i.test(out) ? /$^/ : NOW_TAIL, (m) => (/[?]$/.test(m) ? '?' : '')).trim();
     if (next === out || !next) break;
     out = next;
@@ -401,7 +401,10 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
   // "how do i add a new mmber": the question read with its typos fixed too
   const guide = !reallyNamed && (guideFor(text) || (() => { try { const f = correctTypos(text); return f.changes.length ? guideFor(f.text) : null; } catch { return null; } })());
   // "how should I price my plans?" is business advice that mentions a page: advice, unless it asks how to use the app
-  const advised = adviceFor(text);
+  // (a Hinglish question is also looked up as read: "gym mein zyada log kaise laaye")
+  const hiRead = looksHinglish(text) ? normalizeHinglish(text) : null;
+  const adviceOf = (x) => adviceFor(x) || (hiRead && hiRead !== x ? adviceFor(hiRead) : null);
+  const advised = adviceOf(text);
   if (guide && advised && !guide.strong && !named) return { talk: 'advice', advice: advised, brain: 'talk' };
   // "what are our gym timngs": a slip the typo reading fixes into a request
   // the rules can do -- that beats the guide's general answer
@@ -415,7 +418,7 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
     const g = guideTopic(text);
     if (g) return { talk: 'guide', guide: g, brain: 'talk' };
   }
-  const advice = adviceFor(text);
+  const advice = adviceOf(text);
   if (advice && !named) return { talk: 'advice', advice, brain: 'talk' };
   // "Write a pep talk for my staff meeting": writing, for the model -- not
   // the staff list because the sentence says "staff".

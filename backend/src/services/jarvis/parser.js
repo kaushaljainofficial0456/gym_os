@@ -380,6 +380,10 @@ function nameBefore(o, re) {
 }
 const AWAY_WHY = /\b(?:going to be (?:away|out|gone|travel\w*|on)|going (?:to (?!(?:pay|come|renew|join|bring|give|send|start|be|do|get|clear|train|call|check|ask|try|continue|stop|take|make|need|have|want|buy|switch|change|upgrade|leave|quit|cancel|pause|freeze)\b)|on |out of |home\b|abroad\b|back home\b|away\b)|off to\b|travel\w*|away\b|out of (?:town|station|the city|city|the country|country|india)|on (?:a |an )?(?:trip|vacation|holiday|leave|tour|break)\b|hurt\b|injured\b|broke\b|sprained\b|fractured\b|tore\b|sick\b|ill\b|unwell\b|down with\b|admitted\b|in (?:the )?hospital\b|having (?:a |an )?(?:surgery|operation)\b|had (?:a |an )?(?:surgery|operation|accident)\b|pregnant\b|getting married\b|has (?:her |his )?(?:exams|boards)\b|busy with (?:exams|work|a project)\b|visiting\b)/i;
 const AWAY_FOR = /\b(?:for (?:\d+|a|an|one|two|three|four|five|six|few|a few|couple(?: of)?|the next|next|some|a couple of)\s?(?:\w+\s)?(?:days?|weeks?|months?|time|while)|till|until|untill|(?:can'?t|cannot|won'?t|wont|will not|not able to|unable to|not going to be able to) (?:come|make it|train|attend|workout|work out|use)|next (?:week|month|\d+ (?:days|weeks))|this (?:whole )?month|rest of the month)\b/;
+// "amit is here", "rahul has arrived", "neha just walked in" (and, said on,
+// "check him in" / "mark her attendance"): a present-tense arrival, nothing else
+const ARRIVED_VERB = /\s(?:is here|is at the gym|has come(?: in)?|has arrived|has just arrived|just arrived|just came(?: in)?|just walked in|has walked in|walked in just now|came in just now|is here now)\b/i;
+const ARRIVED = /(?:(?:so|ok(?:ay)?|hey|jarvis|acha|achha|arre|listen|sir)[,\s]+)*[a-z][\w'-]*(?:\s+[a-z][\w'-]*)?\s+(?:is here|is at the gym|has come(?: in)?|has arrived|has just arrived|just arrived|just came(?: in)?|just walked in|has walked in|walked in just now|came in just now|is here now)(?:\s+now)?\s*(?:(?:[,.]|\band\b|\bso\b)\s*)*(?:(?:please\s+)?(?:mark (?:his|her|their|the) attendance|put (?:his|her|their) attendance|check (?:him|her|them) in|mark (?:him|her|them) (?:as )?present|sign (?:him|her|them) in)(?:\s+please)?)?\s*[.!]*$/;
 const CHECKIN_SAID = /\s(?:came|come|comes|was here|was in|is here|is in|has come|came in|walked in|arrived|aaya|aayi|aya|ayi|showed up|turned up|is at the gym|was at the gym)\b/i;
 // "…, name sunil", "her name is Kavya"
 const LEAD_NAMED = /\b(?:(?:his|her|their)\s+)?(?:name(?:'s| is|:)?|named|called)\s+([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)/i;
@@ -956,11 +960,15 @@ const RULES = [
         const name = (named && cutName(named[1])) || (who && !/^(?:call|phone|from|rs|number|no)$/i.test(who[1]) ? cutName(who[1]) : null);
         return { action: 'leads.add', params: { name, phone, interest } };
       }
-      if (!/\b(add|new|save|log|record|create|got a|had a)\b/.test(t) || /\b(which|show|list|due|follow|how many)\b/.test(t)) return null;
+      // "lead nikhil 98765…", "one enquiry came, name is Suresh, number 99880…": a number makes it a new lead
+      const said = /\b(add|new|save|log|record|create|got a|had a)\b/.test(t) || (parsePhone(o) && !/^(?:who|which|what|how|show|list|did|does|do|is|are|has|have|was|were|find|search)\b/.test(t));
+      if (!said || /\b(which|show|list|due|follow|how many)\b/.test(t)) return null;
       const m = o.match(/\b(?:enquiry|inquiry|lead|walk-?in|prospect)\b(?:\s+(?:from|for|named|called|by))?[:\s]+/i);
       const interest = (t.match(/\binterested in\s+([a-z ]{2,40}?)(?:[,.]|$)/) || [])[1] || null;
       const named = o.match(LEAD_NAMED);
-      return { action: 'leads.add', params: { name: (named && cutName(named[1])) || (m ? cutName(o.slice(m.index + m[0].length)) : null), phone: parsePhone(o), interest } };
+      // "lead nikhil 9765432109 weight loss": what they want comes after the number
+      const after = interest || (o.match(/\+?\d[\d\s-]{8,}\d\s*,?\s*(?:for\s+|wants?\s+|interested in\s+)?([A-Za-z][A-Za-z ]{2,30}?)\s*[.!]*$/) || [])[1] || null;
+      return { action: 'leads.add', params: { name: (named && cutName(named[1])) || (m ? cutName(o.slice(m.index + m[0].length)) : null), phone: parsePhone(o), interest: after && !/^(?:number|no|phone|mobile|please|thanks?)$/i.test(after) ? after.toLowerCase() : interest } };
     },
   },
   {
@@ -1173,7 +1181,7 @@ const RULES = [
     },
   },
   {
-    test: /\b(assign|allot|allocate)\b|\b(put|move|shift)\b.*\b(with|under|to)\b.*\b(trainer|coach)\b|\btrainer for\b|^[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*)?\s+(?:wants|would like|wishes|has asked|asked|is asking|needs)\s+(?:to\s+)?(?:train|work out|be trained|start training)\s+(?:with|under|by)\s+(?!(?:the|a|an|this|that|my|our|his|her|weights|machines|cardio|friends?|me|us|someone|somebody)\b)[a-z]|\bwants\s+[a-z]+\s+as\s+(?:his|her|their|a)\s+(?:trainer|coach|pt)\b|^(?:i want|i'd like|let)\s+(?!(?:to|me|us|him|her|them|it|everyone|all)\b)[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*)?\s+(?:to )?(?:go|be|train|work out)\s+(?:with|under)\s+(?!(?:the|a|an|this|that|my|our)\b)[a-z]/,
+    test: /\b(assign|allot|allocate)\b|\b(put|move|shift)\b.*\b(with|under|to)\b.*\b(trainer|coach)\b|\btrainer for\b|^[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*)?\s+(?:wants|would like|wishes|has asked|asked|is asking|needs)\s+(?:to\s+)?(?:train|work out|be trained|start training)\s+(?:with|under|by)\s+(?!(?:the|a|an|this|that|my|our|his|her|weights|machines|cardio|friends?|me|us|someone|somebody)\b)[a-z]|\bwants\s+[a-z]+\s+as\s+(?:his|her|their|a)\s+(?:trainer|coach|pt)\b|^[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*)?\s+(?:will|is going to|is gonna|shall|should|can)\s+(?:now\s+)?(?:train|work out|be trained|go)\s+(?:with|under|by)\s+(?!(?:the|a|an|this|that|my|our|his|her|weights|machines|cardio|friends?|me|us|someone|somebody)\b)[a-z]|^(?:i want|i'd like|let)\s+(?!(?:to|me|us|him|her|them|it|everyone|all)\b)[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*)?\s+(?:to )?(?:go|be|train|work out)\s+(?:with|under)\s+(?!(?:the|a|an|this|that|my|our)\b)[a-z]/,
     build: (t, o) => {
       // "assign a diet plan to Priya" is Coaching, not a trainer
       if (/\b(?:diet|meal|nutrition|workout|exercise|training|food)\s+(?:plan|chart|program(?:me)?|routine)s?\b/.test(t) && !/\b(?:trainer|coach)\b/.test(t)) return null;
@@ -1190,7 +1198,7 @@ const RULES = [
       // "simran wants to train with vikram", "aman wants neha as his trainer"
       const as = o.match(/\bwants\s+([A-Za-z][\w'-]*)\s+as\s+(?:his|her|their|a)\s+(?:trainer|coach|pt)\b/i);
       if (as) trainer = { name: as[1] };
-      if (!member) { const lead = nameBefore(o, /\s(?:wants|would like|wishes|has asked|asked|is asking|needs)\b/i); if (lead) member = { name: lead }; }
+      if (!member) { const lead = nameBefore(o, /\s(?:wants|would like|wishes|has asked|asked|is asking|needs|will|is going to|is gonna|shall|should|can)\s+(?:now\s+)?(?:to\s+)?(?:train|work out|be trained|go|start training|have)\b/i); if (lead) member = { name: lead }; }
       if (member?.name && trainer?.name && member.name.toLowerCase() === trainer.name.toLowerCase()) member = null;
       // "the available trainer", "whoever has room", "the least busy coach":
       // picked from the roster's real load when the step is prepared
@@ -1199,8 +1207,12 @@ const RULES = [
     },
   },
   {
-    test: /\b(add|write|put|leave|make)\s+(?:a\s+)?note\b|\bnote (?:to|on|for)\b/,
+    test: /\b(add|write|put|leave|make)\s+(?:a\s+)?note\b|\bnote (?:to|on|for)\b|^(?:(?:and|also|then|plus)\s+)*note(?:\s+down)?\s+(?:that\s+|:\s*)(?:he|she|they|his|her|their)\b/,
     build: (t, o) => {
+      // "check in Neha and note that she hurt her back": a note on the member just named
+      if (/^(?:(?:and|also|then|plus)\s+)*note(?:\s+down)?\s+(?:that\s+|:\s*)(?:he|she|they|his|her|their)\b/.test(t)) {
+        return { action: 'members.note', params: { member: { ref: true }, text: o.replace(/^(?:(?:and|also|then|plus)\s+)*note(?:\s+down)?\s+(?:that\s+|:\s*)/i, '').replace(/[.!]+$/, '') } };
+      }
       const m = o.match(/\b(?:to|on|for)\s+/i);
       const member = m ? memberAfter(o, m.index + m[0].length) : null;
       const text = (o.match(/(?:[:\-–—]|\bsaying\b|\bthat\b)\s*(.+)$/i) || [])[1] || null;
@@ -1213,6 +1225,28 @@ const RULES = [
       const name = o.replace(/^\s*(?:is|has|did)\s+/i, '').replace(/\s+(?:paid|pay)\b.*$/i, '').trim();
       if (/^(?:everyone|everybody|all|anyone|anybody|they|we|he|she|it)$/i.test(name)) return { action: 'payments.pending', params: {} };
       return { action: 'members.profile', params: { member: PRONOUN_ONE.test(name) ? { ref: true } : { name } } };
+    },
+  },
+  // "… and let him know": a message to the member just named, in the owner's
+  // words (Jarvis asks for them); "send him a thank you": those words
+  {
+    test: /^(?:(?:and|also|then|please|pls)\s+)*(?:let|tell)\s+(?:him|her|them)\s+know\s*[.!]*$|^(?:(?:and|also|then|please|pls)\s+)*(?:send|give)\s+(?:him|her|them)\s+(?:a\s+|my\s+|our\s+)?(?:big\s+|quick\s+|small\s+)?(?:thank you|thanks|thank-you)(?:\s+(?:note|message|msg))?\s*[.!]*$/,
+    build: (t) => (/\bthank/.test(t)
+      ? { action: 'messages.remind', params: { members: { ref: true }, text: 'Thank you!' } }
+      : { action: 'messages.remind', params: { members: { ref: true }, ownWords: true } }),
+  },
+  // "amit is here", "rahul has arrived, mark his attendance", "put attendance
+  // of Anjali", "mark Anjali's attendance": the owner at the desk, checking
+  // someone in. A question ("is rahul here", "who is here") asks instead.
+  {
+    test: new RegExp(`^${ARRIVED.source}|\\b(?:put|mark|add|take|enter|record)\\s+(?:the\\s+)?attendance\\s+(?:of|for)\\s+[a-z]|\\b(?:put|mark|add|take|enter|record)\\s+[a-z][\\w'-]*(?:\\s+[a-z][\\w'-]*)?'s\\s+attendance\\b`),
+    build: (t, o) => {
+      if (/^(?:who|which|how|what|is|are|was|were|did|does|has|have|can|could)\b/.test(t) || /\b(?:yesterday|last|ago|tomorrow)\b/.test(t)) return null;
+      let name = new RegExp(`^${ARRIVED.source}`).test(t) ? nameBefore(o, ARRIVED_VERB) : null;
+      if (!name) { const m = o.match(/\battendance\s+(?:of|for)\s+/i); if (m) name = cutName(o.slice(m.index + m[0].length)); }
+      if (!name) { const m = o.replace(/[’‘]/g, "'").match(/\b(?:put|mark|add|take|enter|record)\s+([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)'s\s+attendance\b/i); if (m) name = m[1]; }
+      if (!name || !namedOk(name)) return null;
+      return { action: 'attendance.check_in', params: { member: { name } } };
     },
   },
   {
@@ -1251,9 +1285,15 @@ const RULES = [
       if (m) member = memberAfter(o, m.index + m[0].length);
       if (!member) {
         m = o.match(/^(?:please\s+)?(?:record\s+(?:that\s+)?)?([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*){0,2}?)\s+(?:(?:has|have|had|just|now|already|also|today)\s+)*(?:paid|gave|given|deposited|cleared|transferred|submitted|handed over|sent)\b/i);
-        if (m && !/^(i|we|they|he|she|someone|everyone|everybody|anyone|anybody|nobody|none|who|member|client)$/i.test(m[1])) member = PRONOUN_ONE.test(m[1]) ? { ref: true } : { name: m[1] };
+        // "everyone who hasnt paid" asks who owes: no payment from "everyone who hasnt"
+        if (m && !/^(i|we|they|he|she|someone|everyone|everybody|anyone|anybody|nobody|none|who|member|client)$/i.test(m[1]) && !/\b(?:who|which|that|hasnt|havent|didnt|not|never|nobody|no|yet|everyone|everybody|all)\b/i.test(m[1])) member = PRONOUN_ONE.test(m[1]) ? { ref: true } : { name: m[1] };
       }
       if (!member && /\b(he|she|they)\s+(?:has\s+)?paid\b/.test(t)) member = { ref: true };
+      // "record a payment", "someone paid 1000 cash": a payment to record --
+      // Jarvis asks who paid (never a list of payments)
+      if (!member && (/^(?:(?:please|pls|jarvis|ok|okay|so)\s+)*(?:record|add|log|enter|note(?: down)?|take|make an? entry (?:of|for))\s+(?:a\s+|an\s+|new\s+|one\s+)*(?:(?:cash|upi|card|online|fee|fees)\s+)?payment\b/.test(t) || /^(?:(?:so|ok(?:ay)?)\s+)?(?:someone|somebody|a member|one member|a client|one client|a guy|a lady)\s+(?:just\s+)?(?:paid|gave|deposited)\b/.test(t))) {
+        return { action: 'payments.record', params: { amount: parseAmount(t, { bare: true }) || undefined, method: parseMethod(t) === 'unpaid' ? undefined : parseMethod(t) || undefined } };
+      }
       if (!member) return null;
       const method = parseMethod(t);
       return { action: 'payments.record', params: { member, amount: parseAmount(t, { bare: true }), method: method === 'unpaid' ? null : method } };
@@ -1287,7 +1327,7 @@ const RULES = [
 
   // ── reads ──
   // Workflows: one request, several reads, one report.
-  { test: /\b(expir\w*|ending|renewals?)\b.*\b(separate|split|divide|group|segregate)\b|\b(separate|split|segregate)\b.*\b(expir\w*|renewals?|ending)\b|\brenewal desk\b/, build: (t, o, env) => ({ action: 'workflows.renewal_desk', params: { within: parseWithin(t, env.today) ?? 7 } }) },
+  { test: /\b(expir\w*|ending|renewals?)\b.*\b(separate|split|divide|group|segregate)\b|\b(separate|split|segregate)\b.*\b(expir\w*|renewals?|ending)\b|\brenewal desk\b|\b(?:go|walk|run)\s+(?:me\s+)?through\s+(?:the\s+|today'?s\s+|this week'?s\s+|all\s+(?:the\s+)?)?(?:renewals|expiring (?:members|memberships|ones)|memberships ending)\b/, build: (t, o, env) => ({ action: 'workflows.renewal_desk', params: { within: parseWithin(t, env.today) ?? 7 } }) },
   {
     test: /\b(win[- ]?back|re-?engag\w*|bring (?:them |members |people )?back|come-?back (?:campaign|drive))\b/,
     build: (t) => {
@@ -1334,8 +1374,8 @@ const RULES = [
   { test: /^(?:(?:listen|so|ok|okay|umm|hey|jarvis|arre|acha)[,\s]+)*(?:who|whom|which (?:leads?|enquir\w*|people))\s+(?:should|do|shall|must|sould|shud|shld)\s+(?:i|we)\s+(?:call|ring|phone|follow up with)(?:\s+back)?(?:\s+(?:today|now|first|tomorrow))?\s*\??$/, build: () => ({ action: 'leads.due', params: {} }) },
   { test: /\b(enquir\w*|inquir\w*|leads?|prospects?|walk-?ins?)\b.*\b(haven'?t|have not|hasn'?t|has not|not yet|never|nobody|no one|yet to)\b.*\b(call\w*|contact\w*|follow\w*|reach\w*|got back|get back|spoken|spoke|talked)\b/, build: () => ({ action: 'leads.due', params: {} }) },
   {
-    test: /\b(open|lost|trial|contacted|converted|all)\s+(?:enquir\w*|inquir\w*|leads?)\b|\b(enquir\w*|inquir\w*|leads?)\b.*\b(on (?:a )?trial|lost|contacted|converted)\b|\b(list|show)\b.*\b(enquir\w*|inquir\w*|leads?|prospects?)\b(?!.*\b(due|follow))|\b(?:crm|sales pipeline|lead pipeline|enquiry pipeline|pipeline)\b/,
-    build: (t) => ({ action: 'leads.list', params: { stage: /\blost\b/.test(t) ? 'LOST' : /\btrial\b/.test(t) ? 'TRIAL' : /\bcontacted\b/.test(t) ? 'CONTACTED' : /\b(converted|joined)\b/.test(t) ? 'CONVERTED' : /\bnew\b/.test(t) ? 'NEW' : /\ball\b/.test(t) ? 'ALL' : 'OPEN' } }),
+    test: /^(?:who|which people|which (?:leads?|enquir\w*) have)\s+(?:all\s+)?(?:has\s+|have\s+)?(?:enquired|inquired|came to enquire|came for (?:an )?enquiry)\b|\bwhich\s+(?:leads?|enquir\w*|inquir\w*)\s+(?:did|have|had)\s+we\s+(?:lose|lost)\b|\b(open|lost|trial|contacted|converted|all)\s+(?:enquir\w*|inquir\w*|leads?)\b|\b(enquir\w*|inquir\w*|leads?)\b.*\b(on (?:a )?trial|lost|contacted|converted)\b|\b(list|show)\b.*\b(enquir\w*|inquir\w*|leads?|prospects?)\b(?!.*\b(due|follow))|\b(?:crm|sales pipeline|lead pipeline|enquiry pipeline|pipeline)\b/,
+    build: (t) => ({ action: 'leads.list', params: { stage: /\blos[te]\b/.test(t) ? 'LOST' : /\btrial\b/.test(t) ? 'TRIAL' : /\bcontacted\b/.test(t) ? 'CONTACTED' : /\b(converted|joined)\b/.test(t) ? 'CONVERTED' : /\bnew\b/.test(t) ? 'NEW' : /\ball\b/.test(t) ? 'ALL' : 'OPEN' } }),
   },
   { test: /\bunread\b|\b(?:any|new) (?:messages|chats?)\b|\bwho (?:has )?messaged\b|\bmessages? (?:from members|waiting)\b|\binbox\b/, build: () => ({ action: 'messages.unread', params: {} }) },
   { test: /\balerts?\b|\bred flags?\b/, build: () => ({ action: 'alerts.list', params: {} }) },
@@ -1347,9 +1387,10 @@ const RULES = [
     },
   },
   {
-    test: /\b(?:clients|members|trainees|people) (?:of|under|assigned to|trained by|with (?:trainer|coach)) [a-z]|\bwho does \w+ (?:train|coach)\b|['’]s (?:clients|trainees)\b/,
+    test: /\b(?:clients|members|trainees|people) (?:of|under|assigned to|trained by|with (?:trainer|coach)) [a-z]|\bwho does \w+ (?:train|coach|handle|look after)\b|['’]s (?:clients|trainees)\b|\bwho (?:is|are|all) (?:training|trained|being trained|working out) (?:under|with|by) [a-z]|\bhow many (?:people|members|clients|trainees) (?:does|is) \w+ (?:handle|handling|train|training|coach|coaching|have|has|look after)\b/,
     build: (t, o) => {
-      const m = o.match(/\b(?:clients|members|trainees|people) (?:of|under|assigned to|trained by|with (?:trainer|coach)) (?:trainer |coach )?([A-Za-z][\w-]*(?:\s+[A-Z][\w-]*)?)/i) || o.match(/\bwho does ([A-Za-z][\w-]*) (?:train|coach)\b/i) || o.match(/\b([A-Z][\w-]*(?:\s+[A-Z][\w-]*)?)['’]s (?:clients|trainees)\b/);
+      const m = o.match(/\b(?:clients|members|trainees|people) (?:of|under|assigned to|trained by|with (?:trainer|coach)) (?:trainer |coach )?([A-Za-z][\w-]*(?:\s+[A-Z][\w-]*)?)/i) || o.match(/\bwho does ([A-Za-z][\w-]*) (?:train|coach|handle|look after)\b/i) || o.match(/\b([A-Z][\w-]*(?:\s+[A-Z][\w-]*)?)['’]s (?:clients|trainees)\b/)
+        || o.match(/\bwho (?:is|are|all) (?:training|trained|being trained|working out) (?:under|with|by) (?:trainer |coach )?([A-Za-z][\w-]*(?:\s+[A-Z][\w-]*)?)/i) || o.match(/\bhow many (?:people|members|clients|trainees) (?:does|is) ([A-Za-z][\w-]*) (?:handle|handling|train|training|coach|coaching|have|has|look after)\b/i);
       const name = m ? cutName(m[1]) || m[1] : null;
       if (!name || /^(the|a|an|my|our|no|any|trainer|trainers|this|that)$/i.test(name)) return null;
       return { action: 'members.by_trainer', params: { trainer: { name } } };
@@ -1372,7 +1413,7 @@ const RULES = [
   // "how many follow-ups are overdue": enquiries to call back, not dues
   { test: /\bfollow[- ]?ups?\b.*\b(overdue|pending|due|missed|late|left)\b|\b(overdue|pending|missed)\s+follow[- ]?ups?\b/, build: (t) => (/\b(campaigns?|ai communication|auto(?:mated)? calls?)\b/.test(t) ? null : { action: 'leads.due', params: {} }) },
   {
-    test: /\b(pending|outstanding|unpaid|overdue|dues|owe|owes|owing|defaulters|balance due|money due|due payments?|didn'?t pa(?:y|id)|not (?:yet )?paid)\b|\b(?:nobody|no one|people|members|half (?:the )?(?:members|people|gym)|many|most|everyone)\b.*\b(?:paying|paid|pays?)\b.*\b(?:on time|late|yet)\b|\bpayments? (?:are|is) (?:late|delayed|stuck|overdue|pending)\b|\b(?:too many|lots of|so many) (?:people|members) (?:owe|haven'?t paid|have not paid)\b/,
+    test: /\b(pending|outstanding|unpaid|overdue|dues|owe|owes|owing|defaulters|balance due|money due|due payments?|didn'?t pa(?:y|id)|not (?:yet )?paid)\b|^(?:(?:show|list|tell me|give me)\s+(?:me\s+)?)?(?:everyone|everybody|all|members|people|those|the ones|anyone|who)\s+(?:who\s+|that\s+)?(?:has\s?n[o']?t|hasnt|have\s?n[o']?t|havent|did\s?n[o']?t|didnt|has not|have not|did not)\s+(?:yet\s+)?(?:paid|pay)\b|\b(?:nobody|no one|people|members|half (?:the )?(?:members|people|gym)|many|most|everyone)\b.*\b(?:paying|paid|pays?)\b.*\b(?:on time|late|yet)\b|\bpayments? (?:are|is) (?:late|delayed|stuck|overdue|pending)\b|\b(?:too many|lots of|so many) (?:people|members) (?:owe|haven'?t paid|have not paid)\b/,
     build: (t) => {
       if (/\b(how many)\b/.test(t) && /\bmembers?\b/.test(t)) return { action: 'members.count', params: { status: 'OWES' } };
       return { action: 'payments.pending', params: {} };
@@ -1480,7 +1521,10 @@ export function splitClauses(o) {
   const out = [];
   for (const piece of String(o).split(CLAUSE_SPLIT)) {
     if (!piece || !piece.trim()) continue;
-    for (const p2 of piece.split(new RegExp(`\\s*(?:\\band\\b|,|&)\\s+(?=${VERB}\\b)`, 'i'))) {
+    // "… and let him know on whatsapp"; "Karan paid 2000 by upi send him a
+    // thank you" (said without a pause: a payment, then a message to him)
+    const parts = piece.split(/\s*(?:\band\b|,|&)\s+(?=(?:let|tell)\s+(?:him|her|them)\s+know\b)|(?<=\b(?:cash|upi|card|online|gpay|paytm|phonepe|cheque|\d+))\s+(?=(?:and\s+)?(?:send|message|whatsapp|text)\s+(?:him|her|them)\b)/i);
+    for (const p2 of parts.flatMap((x) => x.split(new RegExp(`\\s*(?:\\band\\b|,|&)\\s+(?=${VERB}\\b)`, 'i')))) {
       if (p2 && p2.trim()) out.push(p2.trim());
     }
   }
@@ -1588,6 +1632,7 @@ export const isYes = (s) => YES.test(String(s || '').trim()) || confirmReply(s) 
 export const isNo = (s) => NO.test(String(s || '').trim()) || confirmReply(s) === 'no';
 export const isWait = (s) => confirmReply(s) === 'wait';
 
+const LEAD_SIT_NOT = /^(?:i|he|she|they|we|you|it|someone|somebody|everyone|nobody|the|a|an|this|that|who|which|what|member|members|client|clients|trainer|he's|she's)(?:\s|$)/i;
 const GREET = /^(hi|hello|hey|hii+|good (?:morning|afternoon|evening)|namaste|yo|jarvis|hey jarvis|ok jarvis)[!. ]*$/i;
 const THANKS = /^(thanks|thank you|thx|great|perfect|awesome|nice|cool|good job|well done)[!. ]*$/i;
 
@@ -1602,6 +1647,20 @@ export function parse(text, env, opts) {
     .replace(/^([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s+(?:came|walked|dropped)\s+in\s+(?:to\s+(?:enquire|inquire|ask)|asking\s+about\s+(?:the\s+)?(?:membership|joining|plans?|fees|the gym)|for\s+an?\s+(?:enquiry|inquiry))\s*[,.]?\s*(?:please\s+)?(?:add|save|log|note|record)\s+(?:it|that|the\s+(?:lead|enquiry|inquiry)|him|her|them)\b.*$/i, 'add a lead for $1')
     // "Imran's lead went cold, update it": lost or dead is LOST; cold names no stage, so Jarvis asks
     .replace(/^([A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*)?)(?:['’]s|s)\s+(?:lead|enquiry|inquiry)\s+(?:is|went|has gone|got)\s+(cold|lost|dead)\s*[,.]?\s*(?:please\s+)?(?:upd\w*|mark|change)\s+(?:it|that)\b.*$/i, (m, who, how) => (/cold/i.test(how) ? `update ${who}'s lead` : `mark ${who}'s lead as lost`))
+    // "rahul has arrived, mark his attendance": one check-in, not a check-in and a register
+    .replace(/^(.+?\s(?:is here|is at the gym|has come(?: in)?|has arrived|has just arrived|just arrived|just came(?: in)?|just walked in|has walked in)(?:\s+now)?)\s*(?:[,.]|\band\b|\bso\b)+\s*(?:please\s+)?(?:can you\s+|could you\s+)?(?:(?:mark|put|add|enter)\s+(?:his|her|their|the)\s+attendance|(?:check|sign)\s+(?:him|her|them)\s+in|mark\s+(?:him|her|them)\s+(?:as\s+)?(?:present|in))(?:\s+for me)?(?:\s+please)?\s*[.!?]*$/i, '$1')
+    // "what is the expiry date of Rohit", "when is the renewal date for priya": one member's end date
+    .replace(/^(?:what(?:'s| is)|when(?:'s| is)|tell me)\s+(?:the\s+)?(?:expiry|end|ending|renewal|due)\s+date\s+(?:of|for)\s+([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s*\??$/i, (m, who) => (LEAD_SIT_NOT.test(who) || /^(?:the|my|our|all|everyone|members?|plans?|this|next)\b/i.test(who) ? m : `when does ${who}'s membership expire`))
+    // "karan last came when", "rahul aakhri baar kab aaya" (read in English as said)
+    .replace(/^([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s+(?:last\s+came|came\s+last|last\s+visited|last\s+checked\s+in)\s+(?:when|on which day|which day)\s*\??$/i, (m, who) => (LEAD_SIT_NOT.test(who) ? m : `when did ${who} last come`))
+    // "spelling of Karan's name is wrong, it should be Karan Malhotra"
+    .replace(/^(?:the\s+)?(?:spelling of\s+([A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*)?)['’]s\s+name|([A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*)?)['’]s\s+name(?:\s+spelling)?)\s+(?:is\s+(?:wrong|incorrect|misspelt|misspelled|spelt wrong|spelled wrong)|is\s+not\s+(?:right|correct))\s*[,.]?\s*(?:(?:it\s+)?should\s+be|(?:please\s+)?(?:change|correct|fix|make)\s+it\s+(?:to|as)|correct\s+one\s+is|it'?s)\s+([A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*){0,2})\s*[.!]*$/i, (m, a, b, to) => `change ${a || b}'s name to ${to}`)
+    // "Tanya came for a trial today", "I spoke to Shreya, she'll come for a
+    // trial on friday", "Kavya isn't interested anymore, mark her lost": an
+    // enquiry moving on (Jarvis finds the enquiry by name, or says there's none)
+    .replace(/^(?:(?:so|ok(?:ay)?|acha|listen)[,\s]+)?([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s+(?:came|has come|come|is coming|will come|is here)\s+for\s+(?:a\s+|her\s+|his\s+|the\s+)?(?:free\s+)?trial(?:\s+(?:class|session|workout))?((?:\s+(?:today|now|just now|this morning|this evening))?)\s*[.!]*$/i, (m, who) => (LEAD_SIT_NOT.test(who) ? m : `mark ${who}'s lead as trial`))
+    .replace(/^(?:i\s+)?(?:spoke|talked|have spoken|just spoke|called)\s+(?:to\s+|with\s+)?([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s*[,.]?\s+(?:and\s+)?(?:she|he|they)(?:'ll|’ll|\s+will|\s+is going to|\s+is gonna|\s+wants to)\s+come\s+for\s+(?:a\s+)?(?:free\s+)?trial(?:\s+(?:class|session))?\s*(.*?)\s*[.!]*$/i, (m, who, when) => (LEAD_SIT_NOT.test(who) ? m : `mark ${who}'s lead as trial${when ? ` follow up ${when}` : ''}`))
+    .replace(/^(?:(?:so|ok(?:ay)?|acha|listen)[,\s]+)?([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s+(?:is\s*n[o']t|isnt|is no longer|is not|was\s*n[o']t|doesn'?t seem)\s+interested(?:\s+(?:any ?more|now|at all))?(?:\s*(?:[,.]|\band\b|\bso\b)?\s*(?:please\s+)?(?:mark|put|move|set)\s+(?:her|him|them|it|the lead|the enquiry)\s+(?:as\s+|to\s+)?lost)?\s*[.!]*$/i, (m, who) => (LEAD_SIT_NOT.test(who) ? m : `mark ${who}'s lead as lost - not interested`))
     // "add Rahul, put him on the three-month plan, ...": the plan is part of adding him
     .replace(/^((?:please\s+)?(?:add|register|enrol|enroll|onboard)\s+[A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s*(?:,|\band\b)\s*(?:then\s+)?(?:put|enrol|enroll|sign|start)\s+(?:him|her|them)\s+(?:up\s+)?(?:on|in|into|for|with)\s+((?:the\s+|a\s+)?[\w-]+(?:\s+[\w-]+)?\s+(?:plan|package))/i, '$1 on $2');
   if (!o) return { unknown: true };
