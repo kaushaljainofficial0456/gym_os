@@ -1887,3 +1887,65 @@ test('gym settings by voice: colours, opening hours and the gym phone -- each co
   assert.equal(r.items[0].actionId, 'attendance.crowd', JSON.stringify(r.items));
   assert.ok(!/\bundefined\b|NaN/.test(r.text), r.text);
 });
+
+/* ── Short replies, measured on real people's replies (2026-12-13) ──
+   Schema-Guided Dialogue's yes/no replies to an assistant's confirmation:
+   the old reader understood 0.5% of the yeses and 0.1% of the nos and set
+   the request aside. The sentences below are our own, not the dataset's. */
+test('replies: yes, no, wait and "that\'ll be all" to a pending Confirm -- and anything that adds a detail is never a yes', async () => {
+  const { confirmReply, closingKind } = await import('../src/services/jarvis/replies.js');
+  for (const t of ['yes please, go ahead', "Yes, that's correct.", 'sure, do that', 'okay send it', 'haan kar do', 'हाँ कर दो', 'yes, thank you, that is right', 'perfect, go ahead']) assert.equal(confirmReply(t), 'yes', t);
+  for (const t of ['no thanks', 'No, not right now, thanks though.', 'nahi rehne do', 'no, cancel it', "No, I don't.", 'never mind', 'no, that is fine, thanks']) assert.equal(confirmReply(t), 'no', t);
+  for (const t of ['wait', 'hold on a sec', 'ek minute ruko', 'let me think']) assert.equal(confirmReply(t), 'wait', t);
+  for (const t of ["okay thanks, that'll be all", "I'm fine, thank you", 'okay, thanks!', "that's it, thanks"]) assert.equal(confirmReply(t), 'ask', t);
+  // a detail, a name, a number, a question, or yes-and-no together: never a yes
+  for (const t of ['yes but make it 4 months', 'yes, change the plan to quarterly', 'yes for Rahul', 'yes for one', 'no no, go ahead', 'of course not', 'no problem, go ahead', "don't forget to send it", 'yes?', 'is it done?']) assert.notEqual(confirmReply(t), 'yes', t);
+  assert.equal(closingKind("Thanks for your help, that's all!"), 'bye');
+  assert.equal(closingKind('thank you so much'), 'thanks');
+  assert.equal(closingKind('thanks, show pending payments'), null, 'a request after thanks is still a request');
+});
+
+test('chat: "yes please, go ahead" confirms, "hold on" keeps it waiting, "okay thanks, that\'ll be all" asks, "yes but…" sets it aside', async (t) => {
+  const w = await world(t);
+  const m = await member(w, 'A', { name: 'Rahul Sharma' });
+  const phone = async () => (await w.call('GET', `/manager/members/${m.memberId}`, { token: owner('A') })).body.member.phone;
+  const before = await phone();
+  let r = await w.say('A', "change Rahul's phone to 9876500002");
+  assert.ok(r.pending, JSON.stringify(r.items));
+  r = await w.say('A', 'hold on a sec');
+  assert.ok(r.pending, 'still waiting');
+  assert.match(r.text, /take your time/i);
+  r = await w.say('A', "okay thanks, that'll be all");
+  assert.ok(r.pending, 'still waiting, and asked plainly');
+  assert.match(r.text, /yes or no/i);
+  assert.equal(await phone(), before, 'nothing changed yet');
+  r = await w.say('A', 'yes please, go ahead');
+  assert.equal(r.items[0].status, 'ok', JSON.stringify(r.items));
+  assert.match(await phone(), /9876500002/);
+  // a reply that adds something is not a yes
+  r = await w.say('A', "change Rahul's phone to 9876500003");
+  assert.ok(r.pending);
+  r = await w.say('A', 'yes but make it 9876500004');
+  assert.match(await phone(), /9876500002/, 'not confirmed by a "yes but"');
+  r = await w.say('A', "change Rahul's phone to 9876500005");
+  r = await w.say('A', 'no thanks, not now');
+  assert.match(r.text, /Cancelled|nothing was changed/i, r.text);
+  assert.match(await phone(), /9876500002/);
+});
+
+test('planner: the owner\'s own life is outside Gym OS -- and gym words keep a request', async () => {
+  const cfg = { llmProvider: 'none' };
+  const portal = { permissions: ALL_PERMISSIONS };
+  const read = async (t) => plan(t, { cfg, env, portal, context: {} });
+  for (const t of ['freeze my bank account', 'turn off the speakers', 'change my house lights to blue', 'share my location with Amit', 'set a reminder to pay my taxes', 'switch to whisper mode', 'resume my audiobook', 'how many calories in this chicken breast']) {
+    const r = await read(t);
+    assert.ok(!r.steps?.some((s) => s.action !== 'nav.open'), `${t} -> ${JSON.stringify(r.steps)}`);
+  }
+  assert.ok((await read('freeze my bank account')).none, 'said to be outside Gym OS');
+  for (const [t, a] of [["freeze Rahul's membership for 2 weeks", 'memberships.freeze'], ["change Rahul's phone to 9876500001", 'members.update'], ['Rahul paid 2000 by card', 'payments.record'],
+    ['chicken priya', 'attendance.check_in'], ['pause the win back campaign', 'followups.campaign'], ["what's on my agenda today", 'insights.today'], ['change the gym colours to red and black', 'settings.branding']]) {
+    assert.equal(((await read(t)).steps || []).map((s) => s.action).join('+'), a, t);
+  }
+  const thanks = await read("Thanks for your help, that's all!");
+  assert.equal(thanks.chit, 'bye', 'goodbye, not the help page');
+});

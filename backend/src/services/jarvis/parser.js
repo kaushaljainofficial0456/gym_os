@@ -12,6 +12,7 @@ import { monthStart, prevMonthStart, lastDayOfMonth } from './text.js';
 import { coloursIn } from './colours.js';
 import { parseHours, parseGymField } from './gymWords.js';
 import { NAV_PAGES } from './nav.js';
+import { confirmReply } from './replies.js';
 
 /* ─────────────── numbers, money, methods ─────────────── */
 
@@ -548,6 +549,9 @@ const THEME_VERB = /\b(?:change|set|make|update|switch|use|want|need|turn|paint|
 function themeRequest(t, o) {
   if (/^(?:what|which|how|where|why|is|are|does|do|can)\b/.test(t) && !/\b(?:change|set|make|reset)\b.*\bto\b/.test(t)) return null;
   if (/\b(?:plan|package|membership|member|t-?shirt|uniform|dumbbell|kit)\b/.test(t) && !/\b(?:theme|app|gym'?s?\s+(?:colou?rs?|look|theme)|branding)\b/.test(t)) return null;
+  // "brand new", "the lights' colour", "my hair colour": not the gym's colours
+  if (/\bbrand new\b/.test(t) && !/\b(?:theme|colou?rs?|branding)\b/.test(t)) return null;
+  if (/\b(?:lights?|lamps?|bulbs?|led|house|room|kitchen|hair|car|bike|phone case|wall|walls|paint job|dress|shirt|shoes|batti|bati)\b/.test(t) && !/\b(?:gym|app|theme|branding|brand)\b/.test(t)) return null;
   const colours = coloursIn(o).map((x) => x.hex);
   const reset = /\b(?:reset|restore|default|original|go back to|back to (?:the )?(?:barbell|default|normal|old)|remove (?:the |my )?(?:colou?rs?|theme))\b/.test(t) && (THEME_WORD.test(t) || /\bbarbell\b/.test(t));
   const about = THEME_WORD.test(t) || /\b(?:make|paint|turn)\s+(?:my |our |the )?(?:gym|app)\b/.test(t);
@@ -1502,8 +1506,11 @@ function splitTopics(o, env, opts) {
 
 const YES = /^(yes|yeah|yep|yup|ya|sure|ok|okay|confirm|confirmed|do it|go ahead|go on|proceed|please do|correct|right|haan|han|ha|theek hai|send it|send them|done)\b[.! ]*$/i;
 const NO = /^(no|nope|nah|cancel|stop|don'?t|do not|never ?mind|abort|forget it|nahi|leave it)\b[.! ]*$/i;
-export const isYes = (s) => YES.test(String(s || '').trim());
-export const isNo = (s) => NO.test(String(s || '').trim());
+// the bare words, and the way people really say them ("yes please, go
+// ahead", "no thanks, not now"): replies.js
+export const isYes = (s) => YES.test(String(s || '').trim()) || confirmReply(s) === 'yes';
+export const isNo = (s) => NO.test(String(s || '').trim()) || confirmReply(s) === 'no';
+export const isWait = (s) => confirmReply(s) === 'wait';
 
 const GREET = /^(hi|hello|hey|hii+|good (?:morning|afternoon|evening)|namaste|yo|jarvis|hey jarvis|ok jarvis)[!. ]*$/i;
 const THANKS = /^(thanks|thank you|thx|great|perfect|awesome|nice|cool|good job|well done)[!. ]*$/i;

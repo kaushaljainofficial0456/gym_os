@@ -68,7 +68,7 @@ export const GYM_FIELDS = {
   tagline: { label: 'tagline', words: /\b(?:tag ?line|slogan|motto)\b/, max: 80 },
   contact_phone: { label: 'gym phone number', words: /\bgym(?:'s)?\s+(?:phone|mobile|contact|whatsapp)(?:\s+number)?\b|\bgym(?:'s)?\s+number\b|\b(?:phone|contact)\s+number\s+of\s+(?:the|my|our)\s+gym\b/, max: 20 },
   contact_email: { label: 'gym email', words: /\bgym(?:'s)?\s+(?:e-?mail|mail(?: id)?)\b|\be-?mail\s+of\s+(?:the|my|our)\s+gym\b/, max: 120 },
-  address: { label: 'gym address', words: /\bgym(?:'s)?\s+(?:address|location)\b|\b(?:address|location)\s+of\s+(?:the|my|our)\s+gym\b|\b(?:our|my)\s+(?:address|location)\b/, max: 300 },
+  address: { label: 'gym address', words: /\bgym(?:'s)?\s+(?:address|location)\b|\b(?:address|location)\s+of\s+(?:the|my|our)\s+gym\b|\bour\s+(?:address|location)\b|\bmy\s+(?:gym\s+)?address\b/, max: 300 },
   city: { label: 'city', words: /\bgym(?:'s)?\s+city\b|\b(?:our|my)\s+city\b/, max: 80 },
   website: { label: 'website', words: /\b(?:web ?site|web page)\b/, max: 200 },
   instagram_url: { label: 'Instagram', words: /\b(?:instagram|insta)(?:\s+(?:page|handle|link|id|account))?\b/, max: 200 },

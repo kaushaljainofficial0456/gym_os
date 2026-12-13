@@ -16,6 +16,8 @@ import { getAction } from './registry.js';
 import { normalizeHinglish, looksHinglish } from './hinglish.js';
 import { correctTypos, keepNames, fixHeard, allVocab } from './spell.js';
 import { smallTalkKind, adviceFor, looksConversational, isCompose } from './talk.js';
+import { closingKind } from './replies.js';
+import { aboutEverydayLife } from './everyday.js';
 import { guideFor, guideTopic, SPECIFIC } from './appGuide.js';
 import { trainedPlan, classify, asksQuestion, asksAbout, ARBITRATE, ARBITRATE_GAP, COMMON } from './intent.js';
 
@@ -196,7 +198,7 @@ function subjectNamed(text, r) {
 
 export async function plan(text, opts) {
   const said = tidyRequest(text);
-  return directly(appNounsAreNotNames(said, focused(said, subjectNamed(said, await planCore(said, opts)), opts?.env)));
+  return outsideTheGym(said, directly(appNounsAreNotNames(said, focused(said, subjectNamed(said, await planCore(said, opts)), opts?.env))));
 }
 
 /* Parts of the app are never a person's name: "show me the branding" is
@@ -205,6 +207,14 @@ export async function plan(text, opts) {
    for every part of the app in an owner's words. */
 const APP_NOUN = /^(?:barbell|branding|brand|theme|logo|colou?rs?|referrals?|loyalty|points?|lockers?|templates?|broadcasts?|announcements?|diwali|holi|eid|christmas|festival|offers?|coupons?|invoices?|receipts?|bills?|billing|subscriptions?|pipeline|crm|tournaments?|workouts?|nutrition|diet|meals?|qr|doors?|crowd|community|feed|reports?|settings|pages?|app|excel|pdf|sheets?|csv|photos?|measurements?|progress|class(?:es)?|sessions?|tasks?|alarms?|weather|timings?|payouts?|dashboard|insights?|analytics|inbox|alerts?|notifications?|everyone|everybody|all)$/i;
 const namesIn = (st) => [st.params?.member?.name, ...(st.params?.members?.names || []), st.params?.trainer?.name, typeof st.params?.lead === 'string' ? st.params.lead : st.params?.lead?.name].filter(Boolean);
+/* "freeze my account", "turn off the speakers": the owner's own life, not
+   the gym. Any plan for it is dropped, and Jarvis says it's outside Gym OS
+   (everyday.js says how this was found and what it leaves alone). */
+function outsideTheGym(text, r) {
+  if (!r?.steps?.length || !aboutEverydayLife(text)) return r;
+  return { unknown: true, none: true, brain: r.brain };
+}
+
 function appNounsAreNotNames(text, r) {
   if (!r?.steps?.some((st) => namesIn(st).some((n) => String(n).split(/\s+/).some((w) => APP_NOUN.test(w.replace(/'s$/i, '')))))) return r;
   const g = guideTopic(text);
@@ -252,6 +262,10 @@ function focused(text, r, env) {
 }
 
 async function planCore(text, { cfg, env, portal, context, log = () => {}, alts = [] }) {
+  // "Thanks for your help, that's all!" is goodbye, not the help page:
+  // only when every word is thanks, goodbye or filler (replies.js)
+  const closing = closingKind(text);
+  if (closing) return { chit: closing, brain: 'talk' };
   // Hinglish is read in English first: the raw words can trip an English
   // rule on the one English word in them ("aaj kitne trainers aaye").
   // A phrase a recogniser mishears ("chicken priya", "spending payments")

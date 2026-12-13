@@ -28,6 +28,7 @@ import { llmAvailable } from '../services/jarvis/llm.js';
 import { ActionError } from '../services/jarvis/errors.js';
 import { isLocalUrl } from '../services/jarvis/llm.js';
 import { guideTopic, SPECIFIC } from '../services/jarvis/appGuide.js';
+import { confirmReply, closingKind } from '../services/jarvis/replies.js';
 import { smallTalk, modelTalk, warmModel, figuresFor, needsFigures, NO_MODEL_TALK } from '../services/jarvis/talk.js';
 import { gymFigures } from '../services/jarvis/figures.js';
 import * as memory from '../services/jarvis/memory.js';
@@ -245,6 +246,11 @@ export default function jarvisRoutes(db) {
             }
           } else if (isNo(text)) {
             try { out = await decide(env, run.id, 'cancel'); } catch (e) { if (!(e instanceof ActionError)) throw e; out = { items: [{ status: 'error', text: e.message }] }; }
+          } else if (['wait', 'ask'].includes(confirmReply(text))) {
+            // "hold on", "okay thanks, that'll be all": the request keeps
+            // waiting, and the owner is asked plainly -- never a guess
+            const what = (run.preview?.items || []).filter((x) => !x.read).map((x) => x.title).filter(Boolean)[0] || run.preview?.title || 'this';
+            out = { items: [{ status: 'ask', actionId: null, title: 'Still waiting', text: confirmReply(text) === 'wait' ? `Sure, take your time. ${what} is still waiting: say yes or no when you're ready.` : `Just to be sure: should I go ahead with ${String(what).replace(/^[A-Z]/, (ch) => ch.toLowerCase())}? Say yes or no.` }], pending: { runId: run.id, expiresAt: run.expires_at, preview: run.preview, voiceConfirm: run.preview?.risk !== 'L3' } };
           } else {
             await store.cancelOpenRuns(db, conv);
             delete c.pendingRunId;
@@ -264,7 +270,7 @@ export default function jarvisRoutes(db) {
           delete c.awaiting;
           extra.push("Okay, I've dropped that.");
           text = dropRest;
-        } else if (isNo(text) || drop) {
+        } else if (isNo(text) || drop || closingKind(text) === 'bye') {
           delete c.awaiting;
           out = dropped(aw.step?.action);
         } else if (LET_ME_FINISH.test(text)) {

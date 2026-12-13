@@ -15,7 +15,8 @@ import { WORDS as HINGLISH } from './hinglish.js';
 
 /* Whole phrases speech recognisers hear in place of gym words. */
 const HEARD = [
-  [/\bchicken(?:ed)?\b/g, 'check in'],
+  // ...but not the food: "calories in this chicken breast", "chicken curry"
+  [/(?<!\b(?:the|this|that|my|some|of|for|eat|ate|eating|cook|cooking|grilled|fried|butter|tandoori|raw|in|with|and)\s)\bchicken(?:ed)?\b(?!\s+(?:breast|breasts|curry|soup|noodles?|wings?|tikka|biryani|rice|salad|sandwich|burger|recipe|masala|fry|fried|legs?|thighs?|nuggets?|pizza|roll|was|is|and|or)\b)/g, 'check in'],
   [/\bcheck and\b(?=\s+[a-z])/g, 'check in'],
   [/\bspending\s+(?=(?:payments?|dues|fees|amounts?|money|balances?)\b)/g, 'pending '],
   [/\bbending\s+(?=(?:payments?|dues|fees)\b)/g, 'pending '],

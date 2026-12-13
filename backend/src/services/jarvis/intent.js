@@ -24,6 +24,7 @@ import { benchTraining } from './bench.js';
 import { LEARNED } from './learned.js';
 import { normalizeHinglish } from './hinglish.js';
 import { getAction } from './registry.js';
+import { hasGymWord, everydayWords } from './everyday.js';
 import {
   parseAmount, parseMethod, parsePlan, parseDay, parseRange, parseWithin, parsePhone, parseEmail, spokenDigits, spokenEmail,
   statusOf, reasonOf, remindKind, inactiveDays, daysIn, navTarget, planNameOf, refinement, toInt,
@@ -522,7 +523,15 @@ export function trainedPlan(text, env, { read = ACCEPT_READ, write = ACCEPT_WRIT
       // ("him", "her" count: the owner meant someone)
       const said = steps.some((s) => Object.values(s.params || {}).some((v) => v != null));
       const thin = isWrite && !top.label.includes('>') && top.score < WRITE_BARE && !said;
-      if (steps.length && !thin) return { steps, label: top.label, score: top.score };
+      // ...and something about the gym: a gym word, or a name that isn't
+      // everyday words. "switch to whisper mode" is not assigning a trainer
+      // to a member called "whisper mode" (measured on CLINC150/MASSIVE).
+      const offTopic = isWrite && !hasGymWord(text) && steps.every((s) => {
+        const names = namesOf(s);
+        const other = Object.entries(s.params || {}).some(([k, v]) => v != null && !['member', 'members', 'trainer', 'name', 'lead'].includes(k));
+        return !other && names.length && names.every((n) => everydayWords(n));
+      });
+      if (steps.length && !thin && !offTopic) return { steps, label: top.label, score: top.score };
     }
   }
   // "Did you mean" offers only look-ups that need no name, so the readings
@@ -536,3 +545,9 @@ export function trainedPlan(text, env, { read = ACCEPT_READ, write = ACCEPT_WRIT
 }
 
 export { toInt };
+
+// the people a step names: member, members, trainer, lead
+function namesOf(step) {
+  const p = step.params || {};
+  return [p.member?.name, ...(p.members?.names || []), p.trainer?.name, p.name, p.lead?.name].filter((n) => typeof n === 'string' && n.trim());
+}
