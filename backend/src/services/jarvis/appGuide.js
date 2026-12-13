@@ -188,6 +188,12 @@ export const GUIDE = [
     text: 'Members get their own app for their workouts, nutrition, progress, their membership and the gym community. I can send a member their app invite: "send Rahul his app invite".',
   },
   {
+    key: 'client_progress',
+    re: /\b(?:body )?measurements?\b|\b(?:body )?weight\b|\bbody fat\b|\bprogress (?:photos?|pics?|pictures?)\b|\b(?:his|her|their|\w+'s) progress\b|\bbmi\b/,
+    text: "A member's progress -- weight, body measurements and photos -- is logged from their own app, and you see it in Coaching, Clients, on their page.",
+    offer: { text: 'open clients', label: 'Coaching clients' },
+  },
+  {
     key: 'branding',
     re: /\b(?:brand\w*|logo|colou?rs?|theme|white ?label|own app|look of)\b/,
     text: "Branding, in Settings, sets your gym's two colours and logo, and gives you the join link that opens sign-up in your gym's look.",
@@ -201,7 +207,7 @@ export const GUIDE = [
   },
   {
     key: 'billing',
-    re: /\b(?:subscription|billing|barbell plan|my plan|invoice|upgrade|capacity|how many clients)\b/,
+    re: /\b(?:subscription|billing|barbell plan|my plan|invoice|upgrade|capacity|how many clients|barbell (?:bill|fees?|charges?|payment)|my bill)\b/,
     text: 'Plan and billing, in Settings, shows your Barbell plan: how many clients it covers, when it renews, and your receipts.',
     offer: { text: 'open billing', label: 'Plan & billing' },
   },
@@ -306,6 +312,23 @@ export function guideFor(text) {
   // "what are…" may want the data itself, so a look-up wins those.
   const strong = /^(?:how (?:do|can|should) (?:i|we)|how to|how does|how do (?:\w+ ){1,3}work|explain|teach me|show me how|what (?:is|does) (?:the |a |an )?[\w ]{2,30}(?:page|screen|tab|section|portal|feature|for|mean)\b)/.test(t) || HOW_HI.test(t);
   return g ? { key: g.key, text: g.text, offer: g.offer || null, strong } : null;
+}
+
+/**
+ * The part of the app a request is about, when nothing could do it:
+ * "change the logo", "I want to set up online payments". Not only "how"
+ * questions -- used only after the rules, the trained tier and the model
+ * all came up empty, so it never takes a request Jarvis can do.
+ */
+// A topic that names one part of the app beats a general one: "make a
+// workout plan" is Workouts, not membership plans.
+export const SPECIFIC = ['workouts', 'nutrition', 'client_progress', 'tournaments', 'client_reports', 'crowd', 'access', 'qr', 'branding', 'online_pay', 'billing', 'gym_settings', 'ai_comm', 'app_invite', 'managers'];
+export function guideTopic(text) {
+  const t = lower(text);
+  if (!t || t.length > 200 || ADVICE_LIKE.test(t)) return null;
+  const hits = GUIDE.filter((e) => e.re.test(t));
+  const g = hits.find((e) => SPECIFIC.includes(e.key)) || hits[0];
+  return g ? { key: g.key, text: g.text, offer: g.offer || null } : null;
 }
 
 const STOP = new Set('a an the and or of to in on at for with by from is are was be it this that my our your i we you me do does did how what where which who can could should would will there here about please tell show'.split(' '));

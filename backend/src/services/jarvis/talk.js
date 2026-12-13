@@ -59,6 +59,8 @@ const SMALL = [
   ['time', /^(what(?:'s| is) the time|what time is it|time please|time kya hai|kitne baje hai|time batao)$/],
   ['date', /^(what(?:'s| is) (?:the )?(?:date|day)(?: today)?|what day is (?:it|today)|today'?s date|aaj kya date hai|aaj kaun sa din hai)$/],
   ['love', /^(i love you|love you|do you love me|will you marry me)$/],
+  // the owner is fed up with Jarvis: own it, and get back to work
+  ['upset', /^(?:(?:you(?:'re| are)|ur|u r|jarvis(?: you(?:'re| are))?)\s+(?:so |really |totally |completely |absolutely )?(?:good for nothing|useless|stupid|dumb|an idiot|idiot|bad|terrible|horrible|worthless|pathetic|rubbish|bakwas|bekaar|bekar|not working|not listening|not helpful|no help|of no use|no use|wasting my time|slow|very slow|so slow)|(?:this is|that'?s|what a)\s+(?:so |really |totally )?(?:useless|stupid|rubbish|bakwas|bekaar|pathetic|terrible|nonsense|a waste)|(?:useless|bakwas|bekaar|bekar|stupid|idiot|nonsense|rubbish)(?: (?:hai|ho|jarvis|app))?|(?:tum|tu|aap) (?:kisi )?kaam ke nahi(?: ho)?|kuch kaam ka nahi|you don'?t (?:listen|understand|work)|you never (?:listen|understand|work)|you(?:'re| are) not (?:listening|understanding|working))$/],
 ];
 
 const JOKES = [
@@ -128,6 +130,8 @@ export function smallTalk(kind, { tz, name, said = '' } = {}) {
       return { text: `It's ${now.time}.` };
     case 'date':
       return { text: now.weekday ? `It's ${now.weekday}, the ${ordinal(now.day)} of ${now.month}.` : 'I could not read the date.' };
+    case 'upset':
+      return { text: pick(["Sorry, I got that wrong. Tell me once more what you need, in your own words, and I'll get it done.", "You're right, that wasn't good enough. Say it again and I'll do it properly.", "Sorry about that. What do you need? I'm listening."], seed) };
     case 'love':
       return { text: pick(["That's kind of you. I'm fully committed to this gym, though.", "I'm flattered. Let's keep our relationship strictly professional. And profitable."], seed) };
     default:

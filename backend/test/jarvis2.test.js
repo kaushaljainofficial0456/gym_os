@@ -12,6 +12,7 @@ import { NAV_IDS } from '../src/services/jarvis/nav.js';
 import { NAV_ROUTES } from '../../frontend/src/pages/jarvis/navRegistry.js';
 import { parse } from '../src/services/jarvis/parser.js';
 import { plan } from '../src/services/jarvis/planner.js';
+import { ALL_PERMISSIONS } from '../src/services/manager/permissions.js';
 import { planSchema, systemPrompt, validatePlan } from '../src/services/jarvis/llm.js';
 import { EVALSET } from '../src/services/jarvis/evalset.js';
 import { writeAudit } from '../src/services/jarvis/store.js';
@@ -363,6 +364,60 @@ test('money on the gym\'s day: a payment at 01:00 IST counts today, not yesterda
 });
 
 /* ───────────────────── spoken answers to questions ───────────────────── */
+
+test("dialogue: the owner's Jarvis-mode conversation of 2026-12-13, word for word", async (t) => {
+  const w = await world(t);
+  // the name in the request itself, with an age after it
+  let r = await w.say('A', 'add a new member with name Ritika Singh age 16', { fresh: true, source: 'wake' });
+  assert.equal(r.ask?.question, "What's Ritika's phone number?");
+  // "I told you" is never taken as a name or a number
+  r = await w.say('A', 'I told you', { source: 'wake', addressed: false });
+  assert.equal(r.text, "Sorry, I missed it. What's Ritika's phone number?");
+  // the start of the number, said with a pause after it, then the rest
+  r = await w.say('A', '98375', { source: 'wake', addressed: false });
+  assert.match(r.text, /^98375… and the rest\?$/);
+  // "listen completely then answer" (heard as "lesson"): the owner wasn't done
+  r = await w.say('A', 'lesson completely then answer okay', { source: 'wake', addressed: false });
+  assert.equal(r.text, "Sorry. Go ahead, I'm listening.");
+  r = await w.say('A', '37 472', { source: 'wake', addressed: false });
+  assert.match(r.ask?.question || '', /^What's Ritika's email\?/);
+  // "leave this work" drops it
+  r = await w.say('A', 'leave this work', { source: 'wake', addressed: false });
+  assert.equal(r.text, "Okay, I've dropped that.");
+  assert.equal(r.ask, null);
+  // dropping and asking something new in one breath: the new request, with its member
+  r = await w.say('A', 'add a new member named Ritika Singh', { source: 'wake' });
+  r = await w.say('A', 'I am saying leave this work we are going to do something else send a message to Aman Verma he is a client', { source: 'wake' });
+  assert.match(r.text, /dropped that/);
+  assert.doesNotMatch(r.text, /Which members\?/);
+  // nothing was registered
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM users WHERE name = 'Ritika Singh'"), 0);
+  // a wrong answer twice: a way out is offered
+  r = await w.say('A', 'add a new member named Kiran Rao', { fresh: true });
+  r = await w.say('A', 'membership');
+  r = await w.say('A', 'membership');
+  assert.match(r.text, /Or say "leave it" to stop\.$/);
+  // words that weren't for Jarvis, not understood: let pass, and left out of the history
+  r = await w.say('A', 'now', { fresh: true, source: 'wake', addressed: false });
+  assert.equal(r.quiet, true);
+  const stored = await w.db.q1("SELECT data_json FROM jarvis_messages WHERE role = 'assistant' ORDER BY created_at DESC, id DESC LIMIT 1");
+  assert.equal(JSON.parse(stored.data_json).quiet, true);
+});
+
+test('dropping a task never swallows a request that starts like one', async () => {
+  const { dropTask, phoneInPieces, parseSpokenName } = await import('../src/services/jarvis/parser.js');
+  for (const t of ["cancel Rahul's membership", 'cancel the membership of Rahul', 'stop the morning briefing', 'stop sending reminders to Rahul', 'cancel this membership', 'leave Rahul', 'stop that reminder']) assert.equal(dropTask(t), null, t);
+  for (const [t, rest] of [['leave this work', ''], ['forget it show pending payments', 'show pending payments'], ['never mind lets do something else show revenue', 'show revenue'], ['chhodo', ''], ['leave it, who owes money', 'who owes money']]) assert.deepEqual(dropTask(t), { rest }, t);
+  assert.deepEqual(phoneInPieces('', '99'), { partial: '99' });
+  assert.deepEqual(phoneInPieces('98375', 'three seven four seven two'), { phone: '9837537472' });
+  assert.equal(phoneInPieces('', 'membership'), null);
+  for (const n of ['I told you', 'listen completely then answer okay', 'what did you say', 'membership']) assert.equal(parseSpokenName(n), undefined, n);
+  assert.equal(parseSpokenName('Ritika Singh age 16'), 'Ritika Singh');
+  // these are requests to the planner, not drops
+  const said = async (t) => (await plan(t, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} })).steps?.map((x) => x.action) || [];
+  assert.notDeepEqual(await said("cancel Rahul's membership"), []);
+  assert.notDeepEqual(await said('stop sending reminders to Rahul'), []);
+});
 
 test('dialogue: the add-member conversation from the owner\'s screenshots, spoken', async (t) => {
   const w = await world(t);
@@ -1728,4 +1783,107 @@ test("morning briefing on WhatsApp: approved through AI Communication, once a da
   out = await jvBriefing.runBriefings(w.app, w.db, { at: istAt(shiftDayKey(day, 2), '08:05') });
   assert.deepEqual([out.sent, out.not_ready], [0, 1]);
   assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM followup_jobs WHERE org_id = 'B' AND cycle_key = 'briefing'"), 0);
+});
+
+/* ── Everywhere in the app, in an owner's words (2026-12-13) ──
+   Asked for every part of the app the way owners talk: before this, about
+   30 of 80 everyday requests did the wrong thing and 25 were "not
+   understood". Each now does the real thing, opens the right page, or says
+   plainly what Barbell doesn't do yet. */
+test('planner: every part of the app, in an owner\'s words -- the right action, the page, or an honest "not yet"', async () => {
+  const cfg = { llmProvider: 'none' };
+  const portal = { permissions: ALL_PERMISSIONS };
+  const read = async (t) => plan(t, { cfg, env, portal, context: {} });
+  const acts = async (t) => ((await read(t)).steps || []).map((s) => s.action).join('+');
+  // real actions, new
+  assert.equal(await acts('how many people are in the gym right now'), 'attendance.crowd');
+  assert.equal(await acts('abhi gym mein kitne log hain'), 'attendance.crowd');
+  assert.equal(await acts('how many members do we have'), 'members.count', 'the member count is still the member count');
+  assert.equal(await acts('what are the gym timings'), 'gym.hours');
+  assert.deepEqual((await read('change the gym timings to 6 am to 10 pm')).steps, [{ action: 'settings.hours', params: { open: '06:00', close: '22:00' } }]);
+  assert.deepEqual((await read('change the timings, open at 6 and close at 10')).steps, [{ action: 'settings.hours', params: { open: '06:00', close: '22:00' } }], 'one setting said in parts is one change');
+  assert.deepEqual((await read('change the gym phone number to 98765 43210')).steps, [{ action: 'settings.gym_details', params: { field: 'contact_phone', value: '9876543210' } }]);
+  assert.deepEqual((await read('do one thing go to settings in that go to branding and change the theme of the gym from Babar look to royal and white')).steps,
+    [{ action: 'settings.branding', params: { colours: ['#1D4ED8', '#FFFFFF'] } }], "the owner's own sentence: the change, not three pages first");
+  assert.deepEqual((await read('no I am saying go to branding in settings and change the colour of the app to black and yellow')).steps, [{ action: 'settings.branding', params: { colours: ['#111111', '#FACC15'] } }]);
+  // a broadcast keeps its words
+  const b = (await read('send a message to everyone that the gym is closed tomorrow')).steps;
+  assert.equal(b.at(-1).params.text, 'The gym is closed tomorrow', 'what follows "that" is the message, not lost');
+  assert.equal(await acts('Nikhil just gave 3000 via paytm'), 'payments.record');
+  // parts of the app are never a person's name, and a trained guess near a feature word gives way
+  for (const t of ['show me the branding', 'show my barbell subscription', 'send Rahul his invoice', 'give Rahul 100 loyalty points', 'approve leave for Sonal', 'show the CRM pipeline']) {
+    const r = await read(t);
+    const ids = (r.steps || []).map((s) => s.action);
+    assert.ok(!ids.some((id) => /^(?:members\.profile|memberships\.(?:cancel|extend)|members\.invite|staff\.correction_decide|insights\.expiry_outlook)$/.test(id)), `${t} -> ${ids.join('+')}`);
+  }
+  assert.equal(await acts('show the CRM pipeline'), 'leads.list');
+  // what Barbell doesn't have: said plainly, never a guess
+  for (const [t, re] of [['give Rahul 100 loyalty points', /loyalty points/], ['book a PT session for Rahul', /session booking/], ['show referrals', /referrals/],
+    ['lock the door', /can't open or lock doors/], ['remind me to call Rahul at 5 pm', /personal reminders/], ['mark Sonal absent today', /leave isn't tracked/]]) {
+    const r = await read(t);
+    assert.ok(!r.steps?.length && re.test(String(r.unsupported)), `${t}: ${JSON.stringify(r)}`);
+  }
+  // a part of the app with no action: what it does, and a way there
+  for (const [t, key] of [['create a tournament for this sunday', 'tournaments'], ['make a workout plan for Rahul', 'workouts'], ['upload a logo', 'branding'], ['set up online payments', 'online_pay'], ['show Priya\'s progress photos', 'client_progress']]) {
+    const r = await read(t);
+    assert.equal(r.talk, 'guide', t);
+    assert.equal(r.guide.key, key, t);
+  }
+});
+
+test('planner: what owners say around a request -- "do one thing", "no I am saying", "and tell me when it\'s done" -- changes nothing', async () => {
+  const cfg = { llmProvider: 'none' };
+  const portal = { permissions: ALL_PERMISSIONS };
+  const acts = async (t) => ((await plan(t, { cfg, env, portal, context: {} })).steps || []).map((s) => s.action).join('+');
+  for (const wrap of ['do one thing %', 'no I am saying %', 'I want you to %', 'can you please %', 'one more thing %', '% and tell me when it\'s done', '% okay', '% right now']) {
+    assert.equal(await acts(wrap.replace('%', 'renew Rahul for 3 months')), 'memberships.renew', wrap);
+    assert.equal(await acts(wrap.replace('%', 'show pending payments')), 'payments.pending', wrap);
+  }
+  assert.equal(await acts('which trainers are missing right now'), 'staff.attendance_today', '"right now" means something there');
+  assert.ok(!(await acts('can you hear me')), 'a question about Jarvis stays one');
+});
+
+test('gym settings by voice: colours, opening hours and the gym phone -- each confirmed, stored, and undone', async (t) => {
+  const w = await world(t);
+  // colours
+  let r = await w.say('A', 'change the theme of my gym to royal blue and white');
+  assert.ok(r.pending, JSON.stringify(r.items));
+  assert.match(JSON.stringify(r.pending.preview), /royal blue and white/);
+  let c = await w.confirm('A', r.pending.runId);
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  let brand = (await w.call('GET', '/branding', { token: owner('A') })).body.branding;
+  assert.deepEqual([brand.primary, brand.secondary], ['#1D4ED8', '#FFFFFF']);
+  let u = await w.call('POST', `/jarvis/undo/${c.body.reply.items[0].undo.auditId}`, { token: owner('A') });
+  assert.equal(u.status, 200, JSON.stringify(u.body));
+  brand = (await w.call('GET', '/branding', { token: owner('A') })).body.branding;
+  assert.deepEqual([brand.primary || null, brand.secondary || null], [null, null], 'back to the Barbell look');
+  // "I want to change the theme" with no colours: asked, nothing changed
+  r = await w.say('A', 'I want to change the theme of my gym');
+  assert.ok(r.ask && !r.pending, JSON.stringify(r));
+  assert.match(r.ask.question, /two colours/);
+  r = await w.say('A', 'black and yellow');
+  assert.ok(r.pending, JSON.stringify(r.items));
+  assert.match(JSON.stringify(r.pending.preview), /black and yellow/);
+  await w.say('A', 'cancel');
+  // opening hours
+  r = await w.say('A', 'gym timings 6 am to 10 pm');
+  assert.ok(r.pending, JSON.stringify(r.items));
+  c = await w.confirm('A', r.pending.runId);
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  const hours = (await w.call('GET', '/admin/access/settings', { token: owner('A') })).body.settings;
+  assert.deepEqual([hours.crowd_open_time, hours.crowd_close_time], ['06:00', '22:00']);
+  r = await w.say('A', 'what are the gym timings', { fresh: true });
+  assert.match(r.text, /6 am to 10 pm/);
+  // the gym's phone, and gym B untouched
+  r = await w.say('A', 'change the gym phone number to 98765 43210');
+  assert.ok(r.pending, JSON.stringify(r.items));
+  c = await w.confirm('A', r.pending.runId);
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  assert.equal(c.body.reply.items[0].status, 'ok', JSON.stringify(c.body.reply.items));
+  assert.equal((await w.db.q1("SELECT contact_phone FROM gym_settings WHERE org_id = 'A'")).contact_phone, '9876543210');
+  assert.ok(!(await w.db.q1("SELECT contact_phone FROM gym_settings WHERE org_id = 'B'"))?.contact_phone, 'gym B is untouched');
+  // live crowd answers with what the app knows, never a made-up number
+  r = await w.say('A', 'how many people are in the gym right now', { fresh: true });
+  assert.equal(r.items[0].actionId, 'attendance.crowd', JSON.stringify(r.items));
+  assert.ok(!/\bundefined\b|NaN/.test(r.text), r.text);
 });

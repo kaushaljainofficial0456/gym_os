@@ -53,7 +53,10 @@ reminders remind expiring expired expiry received record today todays yesterday 
 yearly active inactive report reports leads cancel extend deactivate reactivate balance balances outstanding overdue
 check show list profile details assign message messages notify invoice receipt receipts plan plans price prices
 summary briefing performance compare monthly weekly signups joined joining dashboard settings capabilities
-review status financial finance admissions coach coaches warnings alerts turnout roster discontinue absent campaign campaigns`.split(/\s+/);
+review status financial finance admissions coach coaches warnings alerts turnout roster discontinue absent campaign campaigns
+timings timing opening closing capacity rename colours theme branding logo crowd crowded occupancy busy
+khulta khulega locker lockers referrals loyalty broadcast announce announcement tournament tournaments
+workout workouts nutrition pipeline address instagram website tagline payouts subscription change update restore retire archive`.split(/\s+/);
 let VOCAB = null;
 function vocab() {
   if (VOCAB) return VOCAB;

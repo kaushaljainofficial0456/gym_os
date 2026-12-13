@@ -16,7 +16,7 @@ import { getAction } from './registry.js';
 import { normalizeHinglish, looksHinglish } from './hinglish.js';
 import { correctTypos, keepNames, fixHeard, allVocab } from './spell.js';
 import { smallTalkKind, adviceFor, looksConversational, isCompose } from './talk.js';
-import { guideFor } from './appGuide.js';
+import { guideFor, guideTopic, SPECIFIC } from './appGuide.js';
 import { trainedPlan, classify, asksQuestion, asksAbout, ARBITRATE, ARBITRATE_GAP, COMMON } from './intent.js';
 
 // "what about last month?", "and Asha?", "same for Neha", "now for 30 days"
@@ -115,6 +115,8 @@ function arbitrate(text, ruled, env) {
   try { k = classify(text); } catch { return null; }
   const top = k.ranked[0];
   const mine = k.ranked.find((x) => x.label === ruled.steps[0].action);
+  // an action the classifier has no examples of: it can't judge the rules' read
+  if (!mine) return null;
   if (!top || top.label === ruled.steps[0].action || top.score < ARBITRATE || top.score - (mine?.score || 0) < ARBITRATE_GAP) return null;
   if (top.label === 'none') return { unknown: true, none: true, brain: 'trained' };
   // nor is a question's read swapped for a change ("do memberships activate
@@ -139,11 +141,38 @@ const FILLER_TAIL = new RegExp(`(?:[,.]?\\s+(?:please|pls|${JARVIS}|yaar|quickly
 const CONTRACTED = /\b(has|have|had|did|does|do|is|are|was|were|could|would|should|must|need)nt\b/gi;
 const CONTRACTED_ODD = { cant: "can't", wont: "won't", aint: "ain't", shouldve: "should've" };
 
+// How owners start a request out loud, and nothing of the request: "do one
+// thing", "no I am saying", "I want you to", "can you please", "one more
+// thing". Measured on the benchmark's own requests, these alone lost up to
+// a third of what Jarvis otherwise read right (scratch wrap test, 2026-12-13).
+const SHELL_HEAD = new RegExp(`^(?:${[
+  'do (?:one|1) (?:thing|kaam)', 'one (?:more |last |other )?thing', 'another thing', 'next thing', 'first thing', 'ek kaam karo', 'ek kaam',
+  '(?:no[,.!]?\\s+)*(?:i am saying|i\'m saying|i was saying|i said|i say|i mean|what i (?:am saying|mean|want) is|what i want(?: you to do)? is)',
+  // ("and", "also", "now" stay: "and for 30 days" follows up the last question)
+  'no no', '(?:so )?basically', 'quickly', 'kindly', 'just', 'suno', 'dekho', 'look', 'see',
+  'i (?:want|need|would like|wanted) (?:you|u) to', 'i (?:want|need) (?:you|u)', 'i want', 'i need', 'i would like',
+  // a polite request, not a capability question ("can you hear me", "can you explain…" stay as they are)
+  '(?:can|could|would|will|can\'t) (?:you|u)(?: please| kindly| just| quickly)*(?!\\s+(?:hear|listen|understand|speak|talk|explain|tell me (?:about|something|a joke|a fact)|suggest|recommend|help|do\\b|write|draft|think|be\\b|remember|learn|sing|feel|see me)\\b)',
+].join('|')})[,.!:]?\\s+`, 'i');
+const SHELL_TAIL = /(?:[,.]?\s+(?:okay|ok|thanks|thank you|asap|immediately|fast|jaldi|abhi|na|then|and (?:then )?(?:tell|let|update|inform) me(?: know)?(?: (?:when|once|after|if) (?:it'?s|it is|its|you'?re|you are|that'?s|done|you'?ve)(?: (?:done|finished|complete|completed|sent))?)?|and confirm(?: (?:it|to me))?))+[.!?]*$/i;
+// "I want …" keeps the rest of a "want": "I want to change the theme" is
+// "change the theme", "I want the list of who owes" is "the list of who owes".
+// "right now" ends a request but means something in "who is missing right now"
+const NOW_TAIL = /[,.]?\s+(?:right )?now[.!?]*$/i;
+const WANT_TO = /^(?:i (?:want|need|would like|wanted) to|i wanna|i gotta|i have to|i've to)\s+(?!know\b|see\b|understand\b|learn\b|ask\b)/i;
+
 export function tidyRequest(text) {
   const t = String(text || '').replace(/\s+/g, ' ').trim()
     .replace(CONTRACTED, (m, w) => `${w}n't`)
     .replace(/\b(cant|wont|shouldve)\b/gi, (m) => CONTRACTED_ODD[m.toLowerCase()] || m);
-  const out = t.replace(FILLER_HEAD, '').replace(FILLER_TAIL, (m) => (/[?]$/.test(m) ? '?' : '')).trim();
+  let out = t;
+  for (let i = 0; i < 5; i += 1) {
+    const next = out.replace(FILLER_HEAD, '').replace(WANT_TO, '').replace(SHELL_HEAD, '')
+      .replace(FILLER_TAIL, (m) => (/[?]$/.test(m) ? '?' : '')).replace(SHELL_TAIL, (m) => (/[?]$/.test(m) ? '?' : ''))
+      .replace(/\bmissing\b/i.test(out) ? /$^/ : NOW_TAIL, (m) => (/[?]$/.test(m) ? '?' : '')).trim();
+    if (next === out || !next) break;
+    out = next;
+  }
   return out || t;
 }
 
@@ -167,7 +196,44 @@ function subjectNamed(text, r) {
 
 export async function plan(text, opts) {
   const said = tidyRequest(text);
-  return focused(said, subjectNamed(said, await planCore(said, opts)), opts?.env);
+  return directly(appNounsAreNotNames(said, focused(said, subjectNamed(said, await planCore(said, opts)), opts?.env)));
+}
+
+/* Parts of the app are never a person's name: "show me the branding" is
+   not a member called Branding, "send a broadcast about the diwali offer"
+   is not a reminder to Broadcast and Diwali. Found on 2026-12-13 by asking
+   for every part of the app in an owner's words. */
+const APP_NOUN = /^(?:barbell|branding|brand|theme|logo|colou?rs?|referrals?|loyalty|points?|lockers?|templates?|broadcasts?|announcements?|diwali|holi|eid|christmas|festival|offers?|coupons?|invoices?|receipts?|bills?|billing|subscriptions?|pipeline|crm|tournaments?|workouts?|nutrition|diet|meals?|qr|doors?|crowd|community|feed|reports?|settings|pages?|app|excel|pdf|sheets?|csv|photos?|measurements?|progress|class(?:es)?|sessions?|tasks?|alarms?|weather|timings?|payouts?|dashboard|insights?|analytics|inbox|alerts?|notifications?|everyone|everybody|all)$/i;
+const namesIn = (st) => [st.params?.member?.name, ...(st.params?.members?.names || []), st.params?.trainer?.name, typeof st.params?.lead === 'string' ? st.params.lead : st.params?.lead?.name].filter(Boolean);
+function appNounsAreNotNames(text, r) {
+  if (!r?.steps?.some((st) => namesIn(st).some((n) => String(n).split(/\s+/).some((w) => APP_NOUN.test(w.replace(/'s$/i, '')))))) return r;
+  const g = guideTopic(text);
+  return g ? { talk: 'guide', guide: g, brain: 'talk' } : { unknown: true, brain: r.brain };
+}
+
+/* Words that name a part of the app with no action of its own. A trained
+   guess near them is a guess about something else ("send Rahul his
+   invoice" is not an app invite, "show the CRM pipeline" is not the expiry
+   outlook): it gives way to the guide or a plain "I can't do that yet". */
+const SETUP = /^(?:set ?up|setup|connect|configure|integrate|link (?:my|the|a)|export)\b|\bgive (?:my |the |our )?(?:managers?|staff|desk|receptionists?)\w* (?:access|permission)|\b(?:to|in|as|into) (?:an? )?(?:excel|csv|pdf|spreadsheet|google sheets?)\b/;
+const FEATURE_WORD = /\b(?:barbell|branding|logo|theme|templates?|broadcast|announce\w*|tournaments?|workouts?|diet|nutrition|meal plans?|photos?|measurements?|pipeline|crm|community|feed|qr|payouts?|bank account|invoices?|receipts?|excel|pdf|csv|dark mode)\b/;
+const FEATURE_OWN = [[/\b(?:branding|logo|theme)\b/, /^(?:settings\.branding|nav\.open)$/], [/\b(?:pipeline|crm)\b/, /^(?:leads\.|nav\.open$)/]];
+function trainedFitsFeatures(text, steps) {
+  const t = String(text).toLowerCase();
+  if (!FEATURE_WORD.test(t)) return true;
+  const own = FEATURE_OWN.find(([w]) => w.test(t));
+  return !!own && steps.every((st) => own[1].test(st.action));
+}
+
+// "go to settings, in that go to branding and change the theme to royal and
+// white": the owner says how they'd do it by hand. Jarvis does the change
+// itself, and its result opens the page -- not three pages first.
+function directly(r) {
+  const steps = r?.steps;
+  if (!steps || steps.length < 2) return r;
+  const firstChange = steps.findIndex((st) => isChange(st.action));
+  if (firstChange <= 0 || !steps.slice(0, firstChange).every((st) => st.action === 'nav.open')) return r;
+  return { ...r, steps: steps.slice(firstChange) };
 }
 
 // "How much does Rahul owe?" read by the trained tier or a model is a
@@ -243,14 +309,24 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
   // "how should I price my plans?" is business advice that mentions a page: advice, unless it asks how to use the app
   const advised = adviceFor(text);
   if (guide && advised && !guide.strong && !named) return { talk: 'advice', advice: advised, brain: 'talk' };
-  if (guide && (rules.unknown || named || guide.strong || (rules.steps || []).every((st) => st.action === 'nav.open' || st.action === 'help.capabilities' || getAction(st.action)?.risk !== 'L1'))) {
+  // "what are our gym timngs": a slip the typo reading fixes into a request
+  // the rules can do -- that beats the guide's general answer
+  const slipFixed = guide && !guide.strong && rules.unknown && (() => { try { const f = correctTypos(text); return f.changes.length && clean(parse(f.text, env)); } catch { return false; } })();
+  if (guide && !slipFixed && (rules.unknown || named || guide.strong || (rules.steps || []).every((st) => st.action === 'nav.open' || st.action === 'help.capabilities' || getAction(st.action)?.risk !== 'L1'))) {
     return { talk: 'guide', guide, brain: 'talk' };
+  }
+  // "set up online payments", "give my manager access to payments", "export
+  // payments to excel": how it's done in the app, not the payments list
+  if (SETUP.test(String(text).toLowerCase().trim()) && !(rules.steps || []).some((st) => isChange(st.action))) {
+    const g = guideTopic(text);
+    if (g) return { talk: 'guide', guide: g, brain: 'talk' };
   }
   const advice = adviceFor(text);
   if (advice && !named) return { talk: 'advice', advice, brain: 'talk' };
   // "Write a pep talk for my staff meeting": writing, for the model -- not
   // the staff list because the sentence says "staff".
-  if (isCompose(text) && !reallyNamed) return { talk: llmAvailable(cfg) ? 'model' : 'none', brain: 'talk' };
+  const featureGuide = guideTopic(text);
+  if (isCompose(text) && !reallyNamed && !rules.unsupported && !(featureGuide && ['workouts', 'nutrition', 'tournaments', 'qr', 'branding', 'plans'].includes(featureGuide.key) && /^(?:make|create|build|set ?up|generate|design|prepare)\b/i.test(String(text).trim()))) return { talk: llmAvailable(cfg) ? 'model' : 'none', brain: 'talk' };
   const primary = cfg.llmMode === 'primary' && llmAvailable(cfg);
   if (!primary && !rules.unknown && !rules.partial && !rules.vague) return arbitrate(text, rules, env) || base;
 
@@ -311,6 +387,7 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
     // "what is creatine?" asks what a word means: talk, not a look-up of a
     // member called "Creatine"
     if (trained?.steps?.length === 1 && trained.steps[0].action === 'members.profile' && !trained.steps[0].params?.focus && DEFINE.test(text)) trained = { suggest: trained.suggest };
+    if (trained?.steps && !trainedFitsFeatures(text, trained.steps)) trained = { suggest: trained.suggest };
     if (trained?.steps && !primary) {
       return { steps: trained.steps, brain: 'trained', heardAs: trained.heard !== text ? trained.heard : undefined, confidence: Math.round(trained.score * 100) / 100 };
     }
@@ -331,7 +408,19 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
   // A general or opinion question ("what is creatine", "why do people
   // quit gyms") is talk: the local model answers it, if there is one.
   const talky = rules.unknown && !rules.unsupported && looksConversational(text);
+  // "what is my barbell bill" is about the app, not a general question
+  const appTopic = talky ? guideTopic(text) : null;
+  if (appTopic && SPECIFIC.includes(appTopic.key)) return { talk: 'guide', guide: appTopic, brain: 'talk' };
   if (talky) return { talk: llmAvailable(cfg) ? 'model' : 'none', brain: 'talk', suggest: trained?.suggest };
+  // Nothing could do it, but it's about a part of the app ("create a
+  // tournament", "upload a logo", "who came in through the door"): what that
+  // part does and a way there -- sooner and surer than a model's guess.
+  // ("trainer stuff" keeps its "did you mean" look-ups: only a part of the
+  // app with no action of its own is answered this way when there are some)
+  if (rules.unknown && !rules.unsupported && !trained?.steps && !primary) {
+    const g = guideTopic(text);
+    if (g && (!trained?.suggest?.length || SPECIFIC.includes(g.key))) return { talk: 'guide', guide: g, brain: 'talk' };
+  }
 
   // 5. A model, if one is configured.
   if (!llmAvailable(cfg)) return fallback;

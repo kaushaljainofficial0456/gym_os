@@ -22,11 +22,12 @@ import { makeCaller, JARVIS_CALL_HEADER } from '../services/jarvis/inject.js';
 import * as store from '../services/jarvis/store.js';
 import { plan } from '../services/jarvis/planner.js';
 import { runSteps, decide, undo, compose, pruneContext, requestStop } from '../services/jarvis/executor.js';
-import { isYes, isNo, parseSlotValue, looksLikeCommand, retryQuestion, KEEP, parsePhone, parseEmail, spokenDigits, spokenEmail } from '../services/jarvis/parser.js';
+import { isYes, isNo, parseSlotValue, looksLikeCommand, retryQuestion, KEEP, parsePhone, parseEmail, spokenDigits, spokenEmail, dropTask, LET_ME_FINISH, phoneInPieces } from '../services/jarvis/parser.js';
 import { catalogue, getAction } from '../services/jarvis/registry.js';
 import { llmAvailable } from '../services/jarvis/llm.js';
 import { ActionError } from '../services/jarvis/errors.js';
 import { isLocalUrl } from '../services/jarvis/llm.js';
+import { guideTopic, SPECIFIC } from '../services/jarvis/appGuide.js';
 import { smallTalk, modelTalk, warmModel, figuresFor, needsFigures, NO_MODEL_TALK } from '../services/jarvis/talk.js';
 import { gymFigures } from '../services/jarvis/figures.js';
 import * as memory from '../services/jarvis/memory.js';
@@ -157,7 +158,7 @@ export default function jarvisRoutes(db) {
     const reply = compose(out, opts);
     if (opts.quiet) reply.quiet = true;
     await store.saveContext(db, conv);
-    await store.addMessage(db, conv, { role: 'assistant', text: reply.text, data: { items: reply.items, ask: reply.ask, pending: reply.pending, navigate: reply.navigate } });
+    await store.addMessage(db, conv, { role: 'assistant', text: reply.text, data: { items: reply.items, ask: reply.ask, pending: reply.pending, navigate: reply.navigate, ...(reply.quiet ? { quiet: true } : {}) } });
     res.json({ conversationId: conv.id, reply, brain: opts.brain || 'rules' });
   }
 
@@ -218,13 +219,25 @@ export default function jarvisRoutes(db) {
       const extra = [];
       let brainNote;
       let setAside = null;
+      // "leave this work", "forget it, show pending payments": the owner
+      // drops what Jarvis was on; anything after it is a new request.
+      const drop = dropTask(text);
+      const dropRest = drop?.rest && looksLikeCommand(drop.rest, penv) ? drop.rest : '';
+      const dropped = (what) => ({ items: [{ status: 'cancelled', actionId: what || null, title: 'Dropped', text: "Okay, I've dropped that." }] });
 
       // 1. A pending confirmation: "yes" confirms (not L3 -- that needs the
       //    button), "no" cancels, anything else sets it aside.
       if (c.pendingRunId) {
         const run = await store.getRun(db, { orgId: req.orgId, userId: req.user.sub, runId: c.pendingRunId });
         if (run && run.status === 'pending' && Date.parse(run.expires_at) > Date.now()) {
-          if (isYes(text)) {
+          if (drop && dropRest) {
+            await store.cancelOpenRuns(db, conv);
+            delete c.pendingRunId;
+            extra.push("Okay, I've dropped that -- nothing was changed.");
+            text = dropRest;
+          } else if (drop) {
+            try { out = await decide(env, run.id, 'cancel'); } catch (e) { if (!(e instanceof ActionError)) throw e; out = { items: [{ status: 'error', text: e.message }] }; }
+          } else if (isYes(text)) {
             if (run.preview?.risk === 'L3') {
               out = { items: [{ status: 'ask', actionId: null, title: 'Confirm on screen', text: 'This one moves money, changes access or messages several members, so please tap Confirm on the card.' }], pending: { runId: run.id, expiresAt: run.expires_at, preview: run.preview, voiceConfirm: false } };
             } else {
@@ -246,9 +259,18 @@ export default function jarvisRoutes(db) {
       // 2. An answer to a question Jarvis asked ("Which plan?").
       if (!out && c.awaiting) {
         const aw = c.awaiting;
-        if (isNo(text)) {
+        const action0 = getAction(aw.step?.action);
+        if (drop && dropRest) {
           delete c.awaiting;
-          out = { items: [{ status: 'cancelled', actionId: aw.step?.action || null, title: 'Dropped', text: 'Okay, I dropped that.' }] };
+          extra.push("Okay, I've dropped that.");
+          text = dropRest;
+        } else if (isNo(text) || drop) {
+          delete c.awaiting;
+          out = dropped(aw.step?.action);
+        } else if (LET_ME_FINISH.test(text)) {
+          // "listen completely, then answer": the owner wasn't done
+          aw.at = Date.now();
+          out = { items: [{ status: 'ask', actionId: aw.step.action, title: action0?.title || 'Question', text: "Sorry. Go ahead, I'm listening." }], ask: { question: aw.question, options: aw.options || [] } };
         } else if (Date.now() - (aw.at || 0) > AWAIT_TTL_MS || (looksLikeCommand(text, penv)
           // the words of a message are taken as they are, unless they are
           // plainly a new request ("show pending payments")
@@ -258,12 +280,25 @@ export default function jarvisRoutes(db) {
           const action = getAction(aw.step?.action);
           const slotDef = action?.slots?.[aw.slot] || { type: 'text' };
           // "keep it" after Jarvis read a value back; otherwise the answer.
-          const value = aw.current !== undefined && KEEP.test(text.trim()) ? aw.current
+          let value = aw.current !== undefined && KEEP.test(text.trim()) ? aw.current
             : parseSlotValue(slotDef.type, text, penv, { options: aw.options || [], values: slotDef.values || [] });
-          if (value === undefined) {
+          // A number said in pieces, with pauses: "98375" … "37 472".
+          let piece = null;
+          if (slotDef.type === 'phone') {
+            if (value === undefined) piece = phoneInPieces(aw.partial, text);
+            if (piece?.phone) value = parsePhone(piece.phone) || undefined;
+            if (value !== undefined) delete aw.partial;
+          }
+          if (value === undefined && piece?.partial) {
             aw.at = Date.now();
+            aw.partial = piece.partial;
+            out = { items: [{ status: 'ask', actionId: aw.step.action, title: action?.title || 'Question', text: `${piece.partial.replace(/(\d{5})(?=\d)/, '$1 ')}… and the rest?` }], ask: { question: aw.question, options: aw.options || [] } };
+          } else if (value === undefined) {
+            aw.at = Date.now();
+            aw.tries = (aw.tries || 0) + 1;
+            delete aw.partial;
             const again = retryQuestion(slotDef.type, text, aw.question || '', { options: aw.options || [] });
-            out = { items: [{ status: 'ask', actionId: aw.step.action, title: action?.title || 'Question', text: again }], ask: { question: aw.question, options: aw.options || [] } };
+            out = { items: [{ status: 'ask', actionId: aw.step.action, title: action?.title || 'Question', text: aw.tries >= 2 ? `${again} Or say "leave it" to stop.` : again }], ask: { question: aw.question, options: aw.options || [] } };
           } else {
             delete c.awaiting;
             const params = { ...aw.step.params, [aw.slot]: value };
@@ -274,6 +309,14 @@ export default function jarvisRoutes(db) {
             out = await runSteps(env, [{ action: aw.step.action, params, guessed: aw.step.guessed }, ...(aw.rest || [])], { turnKey });
           }
         }
+      }
+
+      // Nothing pending: "leave it, show pending payments" is the request;
+      // a bare "leave it" is an okay -- but "forget that" is about what
+      // Jarvis learned (memory), so it goes on as before.
+      if (!out && drop && !c.awaiting && !c.pendingRunId && text === req.body.text) {
+        if (dropRest) text = dropRest;
+        else if (!/\bforget\b/i.test(text)) out = { items: [{ status: 'ok', actionId: null, title: 'Okay', text: 'Okay.' }] };
       }
 
       // 3. "Yes" to something Jarvis offered ("Want to see who owes money?"):
@@ -378,6 +421,10 @@ export default function jarvisRoutes(db) {
           out = await runSteps(env, p.steps, { turnKey });
           if (p.unsupported?.length) out.items.push(...p.unsupported.map((u) => ({ status: 'unsupported', actionId: null, title: 'Not supported', text: u })));
           if (p.partial) out.items.push({ status: 'unsupported', actionId: null, title: 'Partly understood', text: "I didn't understand all of that -- tell me the rest again if I missed something." });
+        } else if (!unaddressed && !p.unsupported && guideTopic(text) && (!p.suggest?.length || SPECIFIC.includes(guideTopic(text).key))) {
+          // Nothing could do it, but it's about a part of the app Jarvis
+          // knows ("change the logo"): what that part does, and a way there.
+          out = await talkReply(req, c, text, { talk: 'guide', guide: guideTopic(text) }, env);
         } else {
           await store.writeAudit(db, { orgId: req.orgId, userId: req.user.sub, conversationId: conv.id, actionId: 'unknown', risk: 'L1', params: {}, status: 'unsupported', brain });
           const options = p.unsupported ? [] : suggestions(p.suggest, req.portal);
