@@ -43,7 +43,7 @@ Before, 8% of them were lost, and "do one thing" lost a third. Now none are lost
   - Missed: 270 → 252.
   - Hinglish: 72.5% → 74.2%.
   - Against the last commit, item by item: 25 requests fixed. One new pattern variant fails: "reset the gyms? colros", a double typo.
-- **Core eval:** 96/96.
+- **Core eval:** 96/96. **Full backend:** 2,272 pass, 0 fail. **vitest:** 313/313. **e2e Jarvis:** 15/15. **Build:** ok.
 - **Backend Jarvis tests:** 115/115, with three new tests:
   - every part of the app;
   - the openers and endings;

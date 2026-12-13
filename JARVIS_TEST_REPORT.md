@@ -23,6 +23,7 @@ Against the last commit, request by request: 25 fixed. One new pattern variant f
 
 **Tests:**
 - **Core eval:** 96/96.
+- **Full backend suite:** 2,272 pass, 0 fail. **vitest:** 313/313 (the two Jarvis-mode timing tests now wait for the 700 ms pause). **e2e Jarvis:** 15/15. **Build:** ok.
 - **Backend Jarvis tests:** 115/115. New in `jarvis2.test.js`:
   - every part of the app;
   - the spoken openers and endings ("right now" is kept in "which trainers are missing right now"; "can you hear me" stays small talk);
