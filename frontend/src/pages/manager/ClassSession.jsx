@@ -14,6 +14,7 @@ import { ClassDot, cutoffLabel, dayLabel, durationLabel, errText, seatsText, tim
 import { useDebounced } from '../../components/documents/docShared.jsx';
 import Roster from '../../components/classes/Roster.jsx';
 import { SessionModal } from './ClassForms.jsx';
+import { classBranches } from './branchBits.jsx';
 
 export default function ClassSession() {
   const { id } = useParams();
@@ -83,7 +84,7 @@ export default function ClassSession() {
       {dialog === 'cancel' && <CancelSessionModal session={s} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.cancelBooking && <CancelBookingModal session={s} booking={dialog.cancelBooking} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === 'edit' && (opts.data ? (
-        <SessionModal session={s} classTypes={opts.data.classTypes} coaches={opts.data.coaches} branches={opts.data.branches}
+        <SessionModal session={s} classTypes={opts.data.classTypes} coaches={opts.data.coaches} {...classBranches(opts.data)}
           onClose={() => setDialog(null)} onDone={() => done('Class updated')} />
       ) : (
         <Modal open onClose={() => setDialog(null)} title="Edit this class">{opts.error ? <p className="field-error">{errText(opts.error)}</p> : <Spinner />}</Modal>

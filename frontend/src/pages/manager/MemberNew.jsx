@@ -16,6 +16,7 @@ import { api, downloadFile } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { Card, PageHeader, Button, Spinner, ErrorState, Empty } from '../../components/UI.jsx';
 import SaleFields, { emptySale, saleTotals, saleErrors, salePayload } from './SaleFields.jsx';
+import { needsHomeBranch } from './branchBits.jsx';
 import { usePortal, Field, Notice, inr, fmtDate, GENDER_LABEL, METHOD_LABEL, previewEndDate, useRequestId, errText, inviteNotice, Forbidden, LEAD_SOURCE_LABEL } from './portal.jsx';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -78,7 +79,8 @@ export default function MemberNew() {
   const totals = useMemo(() => saleTotals(sale, plan), [sale, plan]);
   const endDate = plan ? previewEndDate(sale.startDate, plan.durationCount, plan.durationUnit) : null;
   const dErr = touched ? detailErrors(d, today) : {};
-  const sErr = touched ? saleErrors(sale, plan, totals, today) : {};
+  const needsHome = needsHomeBranch(portal, plan, null);
+  const sErr = touched ? saleErrors(sale, plan, totals, today, needsHome) : {};
 
   if (!portal.can('members.create')) return <Forbidden what="member registration" />;
   if (loading) return <Spinner />;
@@ -98,7 +100,7 @@ export default function MemberNew() {
   const next = () => {
     setTouched(true);
     if (step === 1 && !Object.keys(detailErrors(d, today)).length) { setTouched(false); setStep(2); }
-    else if (step === 2 && !Object.keys(saleErrors(sale, plan, totals, today)).length) { setTouched(false); setStep(3); }
+    else if (step === 2 && !Object.keys(saleErrors(sale, plan, totals, today, needsHome)).length) { setTouched(false); setStep(3); }
   };
 
   const submit = async (confirmDuplicatePhone = false) => {
@@ -203,6 +205,7 @@ export default function MemberNew() {
             <div className="mp-section-title">Membership and payment</div>
             <dl className="mp-dl">
               <dt>Plan</dt><dd>{plan?.name} · {plan?.durationLabel}</dd>
+              {sale.homeBranchId && (<><dt>Home branch</dt><dd>{(portal.branches || []).find((b) => b.id === sale.homeBranchId)?.name}</dd></>)}
               <dt>Dates</dt><dd>{fmtDate(sale.startDate)} – {fmtDate(endDate)}</dd>
               <dt>Plan price</dt><dd>{inr(totals.list)}</dd>
               {totals.discount > 0 && (<><dt>Discount</dt><dd>− {inr(totals.discount)}</dd></>)}

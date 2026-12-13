@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api.js';
 import { Modal, Button } from '../../components/UI.jsx';
 import SaleFields, { emptySale, saleTotals, saleErrors, salePayload } from './SaleFields.jsx';
+import { needsHomeBranch } from './branchBits.jsx';
 import { Field, Notice, inr, fmtDate, METHOD_OPTIONS, METHOD_LABEL, GENDER_LABEL, KIND_LABEL, paise, useRequestId, errText, usePortal } from './portal.jsx';
 
 function Footer({ onClose, busy, label, onSubmit, danger, disabled }) {
@@ -119,13 +120,15 @@ export function SellModal({ member, kind, plans, onClose, onDone }) {
   }, [sale.planId, sale.startDate, kind, member.id]);
 
   const totals = useMemo(() => saleTotals(sale, plan, quote?.listPrice), [sale, plan, quote]);
-  const errors = touched ? saleErrors({ ...sale, startDate: sale.startDate || quote?.startDate || '' }, plan, totals, today) : {};
+  const currentHomeId = member.homeBranchId || null;
+  const needsHome = needsHomeBranch(portal, plan, currentHomeId);
+  const errors = touched ? saleErrors({ ...sale, startDate: sale.startDate || quote?.startDate || '' }, plan, totals, today, needsHome) : {};
   const set = (v) => { requestId.reset(); s.setError(''); setSale(v); };
 
   const submit = () => {
     setTouched(true);
     if (quoteErr || !quote) { s.setError(quoteErr || 'Choose a plan.'); return; }
-    if (Object.keys(saleErrors({ ...sale, startDate: quote.startDate }, plan, totals, today)).length) return;
+    if (Object.keys(saleErrors({ ...sale, startDate: quote.startDate }, plan, totals, today, needsHome)).length) return;
     s.run(() => api(`/manager/members/${member.id}/memberships`, {
       method: 'POST',
       body: JSON.stringify({ ...salePayload({ ...sale, startDate: sale.startDate || quote.startDate }, totals), kind, idempotencyKey: requestId.get() }),
@@ -139,7 +142,7 @@ export function SellModal({ member, kind, plans, onClose, onDone }) {
       {(kind === 'UPGRADE' || kind === 'DOWNGRADE') && (
         <p className="t-sub text-sm mb-4">The current membership is cancelled (with history) and the new plan starts on the date you choose.</p>
       )}
-      <SaleFields sale={sale} set={set} plans={plans} plan={plan} totals={totals} errors={errors} canPay={canPay} today={today}
+      <SaleFields sale={sale} set={set} plans={plans} plan={plan} totals={totals} errors={errors} canPay={canPay} today={today} currentHomeId={currentHomeId}
         startHint={quote ? `${fmtDate(quote.startDate)} – ${fmtDate(quote.endDate)}` : (kind === 'RENEWAL' ? 'Leave empty to start the day after the current one ends.' : null)} />
       {quote?.replaces && <p className="text-sm mt-3">Replaces <b>{quote.replaces.planName}</b> (ends {fmtDate(quote.replaces.endDate)}).</p>}
       {quote?.suggestedCredit > 0 && (

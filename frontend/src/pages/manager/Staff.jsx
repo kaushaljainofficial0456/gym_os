@@ -4,6 +4,10 @@
  * what each one can do, and deactivate or reactivate them. A permission
  * change applies on the manager's very next request: the server reads
  * permissions fresh every time, not from their sign-in token.
+ *
+ * At a gym with branches the owner can also limit a manager to some
+ * branches (their classes, bookings, branch details and home-branch
+ * changes). Members, memberships, payments and plans stay gym-wide.
  */
 import { useState } from 'react';
 import { api } from '../../api.js';
@@ -22,6 +26,8 @@ export default function Staff() {
 
   if (!portal.isOwner) return <Forbidden what="manager accounts" />;
   const catalogue = portal.catalogue.permissions.filter((p) => !p.ownerOnly);
+  const branched = (portal.branches || []).length > 0;
+  const branchName = (id) => (portal.branches || []).find((b) => b.id === id)?.name || 'a removed branch';
 
   const act = async (s, action) => {
     setNotice(null);
@@ -53,10 +59,12 @@ export default function Staff() {
                   <div className="t-sub text-sm">{s.email}{s.phone ? ` · ${s.phone}` : ''} · added {fmtDate(s.joinedAt)}</div>
                   <div className="t-sub mt-1" style={{ fontSize: '.78rem' }}>
                     {s.permissions.length ? `${s.permissions.length} of ${catalogue.length} permissions` : 'No permissions yet'}
+                    {branched && ` · ${s.branchIds ? s.branchIds.map((id) => branchName(id)).join(', ') : 'All branches'}`}
                   </div>
                 </div>
                 <div className="flex gap-2 flex-wrap">
                   <button className="btn-secondary btn-sm" onClick={() => setDialog({ t: 'perms', staff: s })}>Permissions</button>
+                  {branched && <button className="btn-secondary btn-sm" onClick={() => setDialog({ t: 'scope', staff: s })}>Branches</button>}
                   {!s.accountSetUp && s.status === 'ACTIVE' && <button className="btn-secondary btn-sm" onClick={() => act(s, 'invite')}>Resend invite</button>}
                   {s.status === 'ACTIVE'
                     ? <button className="btn-danger-quiet btn-sm" onClick={() => setDialog({ t: 'deactivate', staff: s })}>Deactivate</button>
@@ -85,6 +93,10 @@ export default function Staff() {
       {dialog?.t === 'perms' && (
         <PermsModal staff={dialog.staff} catalogue={catalogue} onClose={() => setDialog(null)}
           onDone={() => { setDialog(null); setToast('Permissions saved'); reload({ silent: true }); audit.reload({ silent: true }); }} />
+      )}
+      {dialog?.t === 'scope' && (
+        <ScopeModal staff={dialog.staff} branches={portal.branches} onClose={() => setDialog(null)}
+          onDone={() => { setDialog(null); setToast('Branches saved'); reload({ silent: true }); }} />
       )}
       {dialog?.t === 'deactivate' && (
         <Modal open onClose={() => setDialog(null)} title={`Deactivate ${dialog.staff.name}?`}
@@ -160,6 +172,37 @@ function PermsModal({ staff, catalogue, onClose, onDone }) {
     <Modal open onClose={onClose} title="Permissions" sub={staff.name}
       footer={<div className="flex gap-2 justify-end"><button className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button><Button loading={busy} onClick={save}>Save</Button></div>}>
       <PermissionList catalogue={catalogue} value={perms} onChange={setPerms} />
+      {error && <div className="mt-3"><Notice tone="bad">{error}</Notice></div>}
+    </Modal>
+  );
+}
+
+/** Which branches a manager looks after: all (the default) or some. */
+function ScopeModal({ staff, branches, onClose, onDone }) {
+  const [all, setAll] = useState(!staff.branchIds);
+  const [ids, setIds] = useState(staff.branchIds || []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const toggle = (id) => setIds(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
+  const save = async () => {
+    if (!all && !ids.length) { setError('Choose at least one branch, or all branches.'); return; }
+    setBusy(true); setError('');
+    try { await api(`/branches/staff/${staff.id}/scope`, { method: 'PUT', body: JSON.stringify({ branchIds: all ? null : ids }) }); onDone(); }
+    catch (e) { setError(errText(e)); setBusy(false); }
+  };
+  return (
+    <Modal open onClose={onClose} title="Branches" sub={staff.name}
+      footer={<div className="flex gap-2 justify-end"><button className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button><Button loading={busy} onClick={save}>Save</Button></div>}>
+      <div className="grid gap-3 text-sm">
+        <label className="flex items-start gap-2.5"><input type="radio" name="scope" className="mt-1" checked={all} onChange={() => setAll(true)} /><span><b>All branches</b><span className="t-sub block">Classes, bookings and home branches at every branch.</span></span></label>
+        <label className="flex items-start gap-2.5"><input type="radio" name="scope" className="mt-1" checked={!all} onChange={() => setAll(false)} /><span><b>Only these branches</b><span className="t-sub block">Classes, bookings, branch details and home-branch changes at the branches you tick. Members, payments and plans stay gym-wide.</span></span></label>
+        {!all && (
+          <div className="grid gap-2 pl-6">
+            {branches.map((b) => <label key={b.id} className="flex items-center gap-2.5"><input type="checkbox" checked={ids.includes(b.id)} onChange={() => toggle(b.id)} />{b.name}{b.status === 'ACTIVE' ? '' : ' (closed)'}</label>)}
+          </div>
+        )}
+        <p className="t-sub">What they can do at those branches still depends on their permissions.</p>
+      </div>
       {error && <div className="mt-3"><Notice tone="bad">{error}</Notice></div>}
     </Modal>
   );

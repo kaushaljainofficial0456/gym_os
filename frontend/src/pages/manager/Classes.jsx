@@ -14,6 +14,7 @@ import {
   WEEKDAYS, ClassDot, addDays, dayLabel, durationLabel, errText, relativeDay, seatsText, timeLabel,
 } from '../../components/classes/classShared.jsx';
 import { ScheduleModal, SessionModal, TypeModal } from './ClassForms.jsx';
+import { classBranches } from './branchBits.jsx';
 
 const TABS = [{ value: 'week', label: 'Week' }, { value: 'timetable', label: 'Timetable' }, { value: 'types', label: 'Class types' }];
 
@@ -43,8 +44,12 @@ function WeekView({ onToast, onSetUp }) {
   const nav = useNavigate();
   const [from, setFrom] = useState(null);
   const [coach, setCoach] = useState('');
+  const [branch, setBranch] = useState('');
   const [adding, setAdding] = useState(false);
-  const { data, loading, error, reload } = useFetch(() => api(`/classes/overview${from ? `?from=${from}&to=${addDays(from, 6)}` : ''}`), [from]);
+  const { data, loading, error, reload } = useFetch(() => {
+    const qs = new URLSearchParams({ ...(from ? { from, to: addDays(from, 6) } : {}), ...(branch ? { branchId: branch } : {}) }).toString();
+    return api(`/classes/overview${qs ? `?${qs}` : ''}`);
+  }, [from, branch]);
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading && !data) return <Spinner />;
   const days = Array.from({ length: 7 }, (_, i) => addDays(data.from, i));
@@ -67,6 +72,12 @@ function WeekView({ onToast, onSetUp }) {
         <button className="btn-secondary btn-sm" onClick={() => setFrom(addDays(data.from, 7))} aria-label="Next week">Next</button>
         {from && <button className="btn-ghost btn-sm" onClick={() => setFrom(null)}>Back to today</button>}
         <span className="flex-1" />
+        {data.branches.length > 1 && (
+          <select className="input" style={{ width: 'auto' }} value={branch} onChange={(e) => setBranch(e.target.value)} aria-label="Filter by branch">
+            <option value="">All branches</option>
+            {data.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        )}
         {data.coaches.length > 1 && (
           <select className="input" style={{ width: 'auto' }} value={coach} onChange={(e) => setCoach(e.target.value)} aria-label="Filter by coach">
             <option value="">All coaches</option>
@@ -92,7 +103,7 @@ function WeekView({ onToast, onSetUp }) {
         })}
       </div>
       {adding && (
-        <SessionModal classTypes={data.classTypes} coaches={data.coaches} branches={data.branches} defaultDate={data.from < data.today ? data.today : data.from}
+        <SessionModal classTypes={data.classTypes} coaches={data.coaches} {...classBranches(data)} defaultDate={data.from < data.today ? data.today : data.from}
           onClose={() => setAdding(false)} onDone={(s) => { setAdding(false); onToast('Class added'); nav(`/manager/classes/sessions/${s.id}`); }} />
       )}
     </div>
@@ -203,7 +214,7 @@ function TimetableView({ onToast, onSetUp }) {
         </section>
       ))}
       {editing && (
-        <ScheduleModal schedule={editing === 'new' ? null : editing} classTypes={data.classTypes} coaches={data.coaches} branches={data.branches}
+        <ScheduleModal schedule={editing === 'new' ? null : editing} classTypes={data.classTypes} coaches={data.coaches} {...classBranches(data)}
           onClose={() => setEditing(null)}
           onDone={(out) => {
             const wasNew = editing === 'new';

@@ -6,11 +6,18 @@
  * paise, so no float rounding); the server recomputes all of it and is
  * what is saved. The amount for "Paid in full" is not typed -- it is the
  * payable amount, so it cannot be mistyped.
+ *
+ * Multi-location: at a gym with open branches the form shows the branches
+ * the chosen plan covers and, for a member with no home branch yet, asks
+ * for one (required for a home-branch plan; the server refuses the sale
+ * without it). A member who already has a home branch keeps it here:
+ * moving them is done from their profile.
  */
-import { Field, inr, paise, rupees, METHOD_OPTIONS, fmtDate } from './portal.jsx';
+import { Field, inr, paise, rupees, METHOD_OPTIONS, fmtDate, usePortal } from './portal.jsx';
+import { myOpenBranches, needsHomeBranch, openBranches, ruleText } from './branchBits.jsx';
 
 export const emptySale = (today) => ({
-  planId: '', startDate: today, discount: '', status: 'PAID', amount: '', method: 'cash', paidOn: today, reference: '', notes: '',
+  planId: '', startDate: today, discount: '', status: 'PAID', amount: '', method: 'cash', paidOn: today, reference: '', notes: '', homeBranchId: '',
 });
 
 /** Totals the form shows and sends. */
@@ -22,10 +29,12 @@ export function saleTotals(sale, plan, priceOverride) {
   return { list: rupees(listP), discount: rupees(discP), payable: rupees(payableP), received: rupees(receivedP), outstanding: rupees(Math.max(0, payableP - receivedP)), payableP, receivedP, discP, listP };
 }
 
-/** Problems to fix before submitting -- the same rules the server applies. */
-export function saleErrors(sale, plan, totals, today) {
+/** Problems to fix before submitting -- the same rules the server applies.
+ *  `needsHome`: see branchBits.needsHomeBranch. */
+export function saleErrors(sale, plan, totals, today, needsHome = false) {
   const e = {};
   if (!plan) e.planId = 'Choose a plan.';
+  if (needsHome && !sale.homeBranchId) e.homeBranchId = 'Choose their home branch. This plan covers the home branch only.';
   if (!sale.startDate) e.startDate = 'Choose a start date.';
   if (sale.discount !== '' && (Number.isNaN(Number(sale.discount)) || Number(sale.discount) < 0)) e.discount = 'Enter a valid discount.';
   else if (totals.discP > totals.listP) e.discount = 'The discount cannot be more than the plan price.';
@@ -53,19 +62,37 @@ export function salePayload(sale, totals) {
       reference: sale.reference.trim() || null,
       notes: sale.notes.trim() || null,
     },
+    ...(sale.homeBranchId ? { homeBranchId: sale.homeBranchId } : {}),
   };
 }
 
-export default function SaleFields({ sale, set, plans, plan, totals, errors = {}, canPay, today, endDate, startLocked, startHint }) {
+export default function SaleFields({ sale, set, plans, plan, totals, errors = {}, canPay, today, endDate, startLocked, startHint, currentHomeId = null }) {
+  const portal = usePortal();
   const on = (k) => (e) => set({ ...sale, [k]: e.target.value });
+  const branched = openBranches(portal).length > 0;
+  const needsHome = needsHomeBranch(portal, plan, currentHomeId);
+  const covers = plan?.branchAccess ? ruleText(portal, plan.branchAccess) : null;
   return (
     <div className="mp-form">
-      <Field label="Membership plan" error={errors.planId}>
+      <Field label="Membership plan" error={errors.planId} hint={branched && covers ? `Covers: ${covers}` : null}>
         <select className="input" value={sale.planId} onChange={on('planId')} aria-invalid={!!errors.planId}>
           <option value="">Choose a plan…</option>
           {plans.map((p) => <option key={p.id} value={p.id}>{p.name} — {inr(p.price)} · {p.durationLabel}</option>)}
         </select>
       </Field>
+      {branched && (currentHomeId ? (
+        <Field label="Home branch" hint="To move this member, use Branches on their profile.">
+          <div className="input flex items-center">{(portal.branches || []).find((b) => b.id === currentHomeId)?.name || '—'}</div>
+        </Field>
+      ) : (
+        <Field label="Home branch" optional={!needsHome} error={errors.homeBranchId}
+          hint={needsHome ? 'This plan covers the home branch only.' : 'Where they mainly train.'}>
+          <select className="input" value={sale.homeBranchId} onChange={on('homeBranchId')} aria-invalid={!!errors.homeBranchId}>
+            <option value="">{needsHome ? 'Choose a branch…' : 'Not set'}</option>
+            {myOpenBranches(portal).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </Field>
+      ))}
       <Field label="Start date" error={errors.startDate} hint={startHint || (endDate ? `Ends ${fmtDate(endDate)}` : null)}>
         <input className="input" type="date" value={sale.startDate} onChange={on('startDate')} disabled={startLocked} aria-invalid={!!errors.startDate} />
       </Field>

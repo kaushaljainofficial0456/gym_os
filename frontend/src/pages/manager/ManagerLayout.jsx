@@ -47,6 +47,7 @@ const SECTIONS = [
   {
     title: 'Admin',
     items: [
+      { to: '/manager/branches', label: 'Branches', icon: 'globe', perm: ['branches.manage', 'branches.transfers'] },
       { to: '/manager/staff', label: 'Managers', icon: 'shield', owner: true },
       { to: '/manager/settings', label: 'Settings', icon: 'settings' },
     ],

@@ -68,7 +68,7 @@ export function TypeModal({ type, onClose, onDone }) {
 
 /* ─────────────── shared fields ─────────────── */
 
-function CoachBranch({ f, setF, coaches, branches, coachRequired }) {
+function CoachBranch({ f, setF, coaches, branches, coachRequired, wholeGym = true }) {
   return (
     <>
       <Field label="Coach" optional={!coachRequired}>
@@ -80,7 +80,8 @@ function CoachBranch({ f, setF, coaches, branches, coachRequired }) {
       {branches.length > 0 && (
         <Field label="Branch">
           <select className="input" value={f.branchId} onChange={(e) => setF({ ...f, branchId: e.target.value })}>
-            <option value="">Main gym</option>
+            {/* A manager limited to some branches cannot add whole-gym classes (the server refuses). */}
+            <option value="" disabled={!wholeGym}>{wholeGym ? 'Main gym' : 'Choose a branch'}</option>
             {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         </Field>
@@ -127,7 +128,7 @@ function placesError(f) {
 
 /* ─────────────── timetable entry ─────────────── */
 
-export function ScheduleModal({ schedule, classTypes, coaches, branches, onClose, onDone }) {
+export function ScheduleModal({ schedule, classTypes, coaches, branches, wholeGym, onClose, onDone }) {
   const active = classTypes.filter((t) => t.status === 'ACTIVE');
   const [f, setF] = useState(() => {
     const t = active[0];
@@ -186,7 +187,7 @@ export function ScheduleModal({ schedule, classTypes, coaches, branches, onClose
         <Field label="Starts at"><input className="input" type="time" value={f.startTime} onChange={(e) => setF({ ...f, startTime: e.target.value })} /></Field>
         <Field label="Length (minutes)"><input className="input" type="number" min={5} max={480} value={f.durationMin} onChange={(e) => setF({ ...f, durationMin: e.target.value })} /></Field>
         <Places f={f} setF={setF} />
-        <CoachBranch f={f} setF={setF} coaches={coaches} branches={branches} />
+        <CoachBranch f={f} setF={setF} coaches={coaches} branches={branches} wholeGym={wholeGym} />
         <Rules f={f} setF={setF} />
         {!schedule && <Field label="First week" optional hint="Leave empty to start this week."><input className="input" type="date" value={f.validFrom} onChange={(e) => setF({ ...f, validFrom: e.target.value })} /></Field>}
         <Field label="Last date" optional hint="Leave empty to run until you end it."><input className="input" type="date" value={f.validUntil} onChange={(e) => setF({ ...f, validUntil: e.target.value })} /></Field>
@@ -202,7 +203,7 @@ export function ScheduleModal({ schedule, classTypes, coaches, branches, onClose
 /* ─────────────── one session ─────────────── */
 
 /** Create a one-off class or PT appointment, or edit one session. */
-export function SessionModal({ session, classTypes, coaches, branches, defaultDate, onClose, onDone }) {
+export function SessionModal({ session, classTypes, coaches, branches, wholeGym, defaultDate, onClose, onDone }) {
   const active = classTypes.filter((t) => t.status === 'ACTIVE');
   const hasPeople = !!session && (session.booked > 0 || session.waitlisted > 0);
   const [f, setF] = useState(() => {
@@ -280,7 +281,7 @@ export function SessionModal({ session, classTypes, coaches, branches, defaultDa
         <Field label="Starts at"><input className="input" type="time" value={f.startTime} onChange={(e) => setF({ ...f, startTime: e.target.value })} disabled={fixedTime} /></Field>
         <Field label="Length (minutes)"><input className="input" type="number" min={5} max={480} value={f.durationMin} onChange={(e) => setF({ ...f, durationMin: e.target.value })} disabled={fixedTime} /></Field>
         {!pt && <Places f={f} setF={setF} />}
-        <CoachBranch f={f} setF={setF} coaches={coaches} branches={fixedTime ? [] : branches} coachRequired={pt} />
+        <CoachBranch f={f} setF={setF} coaches={coaches} branches={fixedTime ? [] : branches} coachRequired={pt} wholeGym={wholeGym} />
         <Rules f={f} setF={setF} />
         <div className="mp-span"><Field label="Note for members" optional><input className="input" maxLength={500} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field></div>
         {fixedTime && <div className="mp-span"><p className="t-sub text-sm">Members are booked into this class, so its time and place are fixed. To move it, cancel it and add a new one.</p></div>}

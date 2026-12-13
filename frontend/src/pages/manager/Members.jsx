@@ -31,7 +31,7 @@ export default function Members() {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') || '');
-  const [showFilters, setShowFilters] = useState(() => ['plan', 'payment', 'from', 'to'].some((k) => params.get(k)) || MORE_STATUSES.some(([v]) => v === params.get('status')));
+  const [showFilters, setShowFilters] = useState(() => ['plan', 'payment', 'from', 'to', 'branch'].some((k) => params.get(k)) || MORE_STATUSES.some(([v]) => v === params.get('status')));
   const { data: plans } = useFetch(() => api('/manager/plans').catch(() => ({ plans: [] })), []);
 
   // Search waits for typing to pause, so every keystroke is not a request.
@@ -54,7 +54,8 @@ export default function Members() {
   if (!portal.can('members.view')) return <Forbidden what="members" />;
   const sort = params.get('sort') || 'registered';
   const tab = params.get('owes') === '1' ? 'OWES' : (params.get('status') || '');
-  const extra = ['payment', 'plan', 'from', 'to'].filter((k) => params.get(k)).length + (MORE_STATUSES.some(([v]) => v === tab) ? 1 : 0);
+  const extra = ['payment', 'plan', 'from', 'to', 'branch'].filter((k) => params.get(k)).length + (MORE_STATUSES.some(([v]) => v === tab) ? 1 : 0);
+  const branches = portal.branches || [];
   const filtered = !!(tab || extra || params.get('q'));
   const counts = data?.counts || {};
 
@@ -90,6 +91,14 @@ export default function Members() {
                 <option value="">Any plan</option>
                 {(plans?.plans || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select></label>
+            {branches.length > 0 && (
+              <label className="field"><span className="field-label">Home branch</span>
+                <select className="input" value={params.get('branch') || ''} onChange={(e) => update({ branch: e.target.value, page: '' })}>
+                  <option value="">Any branch</option>
+                  {branches.map((b) => <option key={b.id} value={b.id}>{b.name}{b.status === 'ACTIVE' ? '' : ' (closed)'}</option>)}
+                  <option value="none">No home branch</option>
+                </select></label>
+            )}
             <label className="field"><span className="field-label">Payment</span>
               <select className="input" value={params.get('payment') || ''} onChange={(e) => update({ payment: e.target.value, page: '' })}>
                 {PAY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}

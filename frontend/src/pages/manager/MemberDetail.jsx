@@ -14,6 +14,7 @@ import { Card, PageHeader, PageSkeleton, ErrorState, Toast, Button, Modal, Avata
 import { EditMemberModal, ReasonModal, SellModal, PayModal, AdjustModal } from './MemberActions.jsx';
 import MemberDocumentsCard from '../../components/documents/MemberDocumentsCard.jsx';
 import MemberClassesCard from '../../components/classes/MemberClassesCard.jsx';
+import MemberBranchesCard from '../../components/branches/MemberBranchesCard.jsx';
 import {
   usePortal, inr, fmtDate, fmtDateTime, MemberStatus, PayStatus, Chip, Table, Notice, Forbidden,
   METHOD_LABEL, GENDER_LABEL, KIND_LABEL, actionText, errText, inviteNotice, ContactButtons, messages,
@@ -206,6 +207,10 @@ export default function MemberDetail() {
       )}
 
       {portal.can('bookings.manage', 'classes.manage') && <MemberClassesCard clientId={m.id} />}
+
+      {(portal.branches || []).length > 0 && (
+        <MemberBranchesCard clientId={m.id} memberships={data.memberships} onChanged={(msg) => { setToast(msg); reload({ silent: true }); }} />
+      )}
 
       <Card>
         <div className="mp-section-title">Payments</div>
