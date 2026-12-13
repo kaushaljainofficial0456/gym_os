@@ -4,7 +4,56 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
-### Latest (2026-12-13, later): the owner's own Jarvis session, and practice set 4
+### Latest (2026-12-13, evening): conversations -- changing a card, asking while it waits, undo by voice
+
+New this round: 45 practice conversations, several turns each, run against an
+in-memory test gym. They were read to make fixes, so they are not a score.
+- Before the fixes, 16 of the first 30 went right in every turn. After, all 30 do.
+  Two still end in a question, on purpose:
+  - "make it 6 months" in a gym with no 6-month plan asks which plan;
+  - a reminder to several members needs the Confirm button.
+- A second set of 15, written after those fixes, found 5 more slips:
+  - Hinglish card changes;
+  - "make it …" with nothing waiting;
+  - a note with "light" in it;
+  - "tell Rahul we have …";
+  - "by UPI" to "which plan?".
+  
+  These are fixed too.
+
+The owner's newest real turns were replayed on a copy of their database (a
+throwaway server on port 4321, stopped afterwards). Every one now does what was
+asked.
+
+| Measure | Before (1d0b3d8) | After |
+|---|---|---|
+| Benchmark, 6,963 | 92.3% right, 3.3% wrong | 92.3% / 3.3%: no request newly failing, none newly fixed (single-turn; this round was about conversations) |
+| Sealed test split, 1,199 (totals only) | 76.7% / 13.1%, 37 wrong changes | 76.7% / 13.1%, 37 (all wait for Confirm) |
+| External set, 913 (totals only) | 39.4% / 39.5% | 39.5% / 39.4%; wrong changes 164 (5 at once with Undo, unchanged) |
+| SGD replies at a Confirm card | yes 43.2%, no 37.4% | yes 43.2%, **no 37.6%**. The two other turns newly read as no are both real no's ("No, don't do that…") |
+| Not for Jarvis: CLINC150 + MASSIVE | 519 changes planned | 519 |
+| Practice set 4 | 93.8% | 93.8% |
+| Labelled core set | 96/96 | 96/96 |
+
+**Tests on the final code:**
+- Backend full suite: 2,305 tests, 2,291 pass, 0 fail, 14 skipped.
+- Jarvis backend tests: 134/134. The four new ones:
+  - card changes, about 30 cases, including what is *not* a change;
+  - "tell X that …", offers and reasons;
+  - stop words at a card;
+  - one chat test that changes a renewal card and checks the old card answers 409.
+    The same test asks a question while a card waits, then fixes the member on a
+    freeze before the yes (nothing frozen until then).
+    It also undoes a check-in by voice (checked in the database), and keeps "1 year"
+    given to the payment question (the new price, ₹10,000).
+    Finally, it checks "yes" is not a reason.
+- Jarvis e2e: see below.
+
+**Found while testing:** "inform everyone gym will open at 7 tomorrow" planned a change to the gym's hours (now a message; the hours rule ignores "message … saying"). "add a note to Amit: … light weights only" was refused as outside Gym OS (the words of a note no longer count).
+
+**Not measured:** a real microphone. Messaging staff is not an action yet.
+
+### 2026-12-13, later: the owner's own Jarvis session, and practice set 4
 
 The owner used Jarvis mode and pasted the session. Every failing turn was reproduced on a copy of the owner's own database (a throwaway server, never the owner's), fixed, and replayed: each one now does what was asked. Then a fresh practice set of 225 phone-style sentences was scored and fixed (80.9% → 93.8%; read to make fixes, so it is not a score).
 

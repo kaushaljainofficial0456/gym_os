@@ -27,7 +27,13 @@ setup and no extra cost.
 | A message in your words | "send a message to Rahul that the gym is closed on Sunday" · "Rahul ko message bhejo ki kal gym band hai". Your words go as you said them; Jarvis reads them back before sending. Say just "message Rahul" and Jarvis asks what to say. "You write it" works for missed visits, a payment, a renewal, a welcome or a birthday, and the card says Jarvis wrote it. |
 | A workout template | "make a template called Legs C with front squat, hip abduction, leg press and leg extension" (sets and reps: "4 sets of 12"; anything not in the library is kept by name and flagged) |
 | Two things at once | "check in Neha and note that she hurt her back" · "renew Rahul for 3 months cash and let him know" |
-| Changed your mind | "… no wait, don't do it" · "forget it" · "rehne do": nothing changes |
+| Changed your mind | "… no wait, don't do it" · "forget it" · "rehne do" · "I said don't do it": nothing changes |
+| Change what's waiting | While a card waits: "actually make it 6 months" · "no, not Rahul -- Priya" · "call it Push A" · "he paid by UPI" · "nahi 3 mahine". Only that changes; a new card shows it, and nothing runs until you say yes |
+| A question while a card waits | Ask it. Jarvis answers, and the card keeps waiting for your yes or no |
+| Undo by voice | "undo that" · "take it back": the last change in this chat, if it can be undone. Jarvis asks first when money or access was involved, and tells you how to reverse a change it can't undo |
+| The same again | "check in Amit" … "and Neha too" · "same for Priya" |
+| What did you do? | "what did you just do" · "abhi kya kiya" |
+| Tell members something | "tell Rahul that the gym is closed tomorrow" · "let everyone know we open at 7" · "message him to come at 6" |
 | A page | "open payments" · "go to settings" |
 | How the app works | "how do I add a trainer?" · "plans kahan hain?" |
 

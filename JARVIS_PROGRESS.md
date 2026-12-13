@@ -2,7 +2,74 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
 
-## The owner's own session, workout templates, practice set 4 (2026-12-13, latest)
+## Talking it through: change a card, ask while it waits, undo by voice (2026-12-13, latest)
+
+The owner's newest turns (11:15–11:17 that day) and 45 fresh practice
+conversations, several turns each, against a test gym. What went wrong, and
+what Jarvis does now:
+
+- **Calling it off at a card.** "no don't wait" and "I said don't do it" were
+  read as neither yes nor no ("do it" sounded like a yes). They cancel now.
+  "wait wait" and "no wait" hold the card. "… okay wait wait don't wait" at the end
+  of a request drops it.
+- **Changing a waiting card.** "actually make it 6 months", "no, not Rahul -- Priya",
+  "no, Neha" (the trainer), "call it Push A", "he paid by UPI", "cash not UPI",
+  "make it black and gold", "nahi 3 mahine" set the old card aside and started over. Now:
+  - only the thing named changes;
+  - the old card is cancelled, so its Confirm no longer works;
+  - a fresh card shows the new version, and nothing runs without a yes.
+  
+  The words the owner first said are kept with each card (`said` in the run's plan), so
+  a new plan sets its own price. A question, a new request, "okay" or a bare name is
+  never read as a change. Code: `amend.js`.
+- **A question while a card waits.** It cancelled the card. Now the question is answered
+  and the card keeps waiting ("… is still waiting -- say yes or no"). A new change still
+  sets the old card aside.
+- **"undo that"** said "nothing I learned to forget". Now it undoes the last change made
+  in this chat, if that change can be undone (check-in, trainer, template, colours …).
+  - A change at L3 risk is asked about first.
+  - A change with no undo says how to reverse it ("say "unfreeze Priya"").
+  - A sent message is never said to be taken back.
+- **"and Neha too", "same for Neha"** repeat the last change for another member, with a
+  fresh lookup and every check.
+- **"what did you just do"** (and "abhi kya kiya") lists the last changes.
+- **"this month?"** after a revenue question asks it again for this month.
+- **An answer to a different question.** Asked how it was paid, the owner said
+  "3 months": it was asked again. Now the plan is kept and the payment question comes
+  back with the right price. "by UPI" to "which plan?" was taken as a plan name; it is
+  kept as the payment now.
+- **Messages said plainly:**
+  - "tell Rahul that …", "let Priya know …", "tell everyone the gym is closed tomorrow"
+    and "message him to come at 6" were not understood or lost their words;
+  - "inform everyone gym will open at 7" planned a change of gym hours!;
+  - "message all of them that we have 10 percent off" was refused as a discount.
+  
+  All of these are messages now, in the owner's words. "tell Rahul his plan ends Friday"
+  is a renewal reminder Jarvis writes with the date.
+- **Smaller fixes:**
+  - "message Rahul about his membership expiry" is a renewal reminder ("expiry" was missed);
+  - "usko / isko … renew kar do" means him;
+  - "deactivate Kabir he moved to another city" keeps the reason;
+  - "yes" is no longer taken as a reason;
+  - "light weights only" in a note isn't "the lights at home".
+
+Checks:
+- Jarvis tests 134/134 (4 new);
+- backend 2,291 pass, 0 fail;
+- benchmark unchanged at 92.3% (0 newly failing);
+- sealed test 76.7% (unchanged), external 39.4% → 39.5%;
+- SGD "no" at a card 37.4% → 37.6%;
+- practice set 4 unchanged at 93.8%.
+
+Details: JARVIS_TEST_REPORT.md (Latest).
+
+### Remaining (exact)
+- The owner's running Jarvis API (port 4000) must be restarted to pick these up.
+- Messaging trainers or staff ("tell the trainers we have a meeting") isn't an action. It
+  still reads as a trainer list.
+- Not tried with a real microphone in a real browser.
+
+## The owner's own session, workout templates, practice set 4 (2026-12-13)
 
 The owner used Jarvis mode by voice and pasted the session. These turns went wrong, and each is now fixed:
 

@@ -46,6 +46,15 @@ The before/after on `external_test` is flat: **this round did not improve
 Jarvis on a new writing style.** That is the most honest single number in
 this report.
 
+## Conversations (2026-12-13, evening)
+
+This round fixed multi-turn behaviour: changing a waiting card, a question
+while it waits, undo by voice, "and Neha too", an answer to a different
+question. The benchmark is single-turn, so it doesn't measure any of that.
+It stayed at **92.3% right · 3.3% wrong**, with no request newly failing and
+none newly fixed. Sealed test 76.7% (unchanged); external 39.4% → 39.5%
+(totals only). The multi-turn checks are in JARVIS_TEST_REPORT.md.
+
 ## The next round: the owner's own session (2026-12-13, later)
 
 Measured the same way, from 9ea3911 to this round's head. The fixes came
