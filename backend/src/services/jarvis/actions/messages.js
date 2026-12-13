@@ -142,7 +142,9 @@ export default [
       }
       if (!p.text && p.topic && kind === 'general') {
         const about = String(p.topic).trim().slice(0, 100);
-        return { ask: { slot: 'text', question: `What should the message about ${about} say? I'll send your words as they are.` } };
+        return { ask: { slot: 'text', question: draftFor(p.topic)
+          ? `What should the message about ${about} say? I'll send your words as they are -- or say "you write it" and I'll write one.`
+          : `What should the message about ${about} say? I'll send your words as they are.` } };
       }
       const details = await mapLimit(unique, 5, async (m) => {
         const d = await memberDetail(ctx, m.id);

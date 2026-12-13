@@ -288,6 +288,14 @@ async function shouldIQuestion(said, opts) {
    (everyday.js says how this was found and what it leaves alone). */
 function outsideTheGym(text, r) {
   if (!r?.steps?.length || !aboutEverydayLife(text)) return r;
+  // the words of a note or a message are the owner's own: "light weights
+  // only" on Amit's profile is not about the lights at home
+  let rest = String(text);
+  for (const st of r.steps) for (const k of ['text', 'reason']) {
+    const w = st.params?.[k];
+    if (typeof w === 'string' && w.length >= 3) rest = rest.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' ');
+  }
+  if (rest !== String(text) && !aboutEverydayLife(rest)) return r;
   return { unknown: true, none: true, brain: r.brain };
 }
 

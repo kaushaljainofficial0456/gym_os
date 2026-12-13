@@ -355,7 +355,7 @@ export const parsePhone = (o) => {
 export const parseEmail = (o) => (String(o).match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/) || [null])[0];
 
 export function reasonOf(o) {
-  const m = o.match(/(?:\bbecause\b|\breason(?:\s+is)?[:\s]|\bsince\b|\bdue to\b|\bas (?:he|she|they)\b|[,–—-]\s+(?=(?:he|she|they|moving|moved|travel|injur|medical|sick|ill|exam|double|duplicate|charged|overcharged|wrong|mistake|left|relocat|personal|wedding|surgery|unhappy|not happy|gym (?:was )?closed)))\s*(.+)$/i);
+  const m = o.match(/(?:\bbecause\b|\breason(?:\s+is)?[:\s]|\bsince\b|\bdue to\b|\bas (?:he|she|they)\b|\s(?=(?:he|she|they)\s+(?:has\s+|have\s+|is\s+|are\s+|was\s+|had\s+)?(?:moved|moving|shifted|shifting|left|leaving|relocat\w*|quit|stopped|joined another|went|gone|travel\w*|injured|got|isn'?t|is not|won'?t|doesn'?t|does not|can'?t|cannot|passed away|no longer)\b)|[,–—-]\s+(?=(?:he|she|they|moving|moved|travel|injur|medical|sick|ill|exam|double|duplicate|charged|overcharged|wrong|mistake|left|relocat|personal|wedding|surgery|unhappy|not happy|gym (?:was )?closed)))\s*(.+)$/i);
   if (!m) return null;
   return m[1].replace(/^(?:is|that)\s+/i, '').trim().slice(0, 300) || null;
 }
@@ -411,7 +411,8 @@ export function remindKind(t) {
   if (/\brenewal reminders?\b/.test(t)) return 'renewal';
   if (/\bpayment reminders?\b/.test(t)) return 'payment';
   if (/\b(pay|payment|payments|due|dues|owe|owes|owing|outstanding|balance|fee|fees|pending)\b/.test(t)) return 'payment';
-  if (/\b(renew|renewal|renewals|expir|expiring|expires|ending|ends|end date)\b/.test(t)) return 'renewal';
+  // ("about his membership expiry": the owner's session, 2026-12-13, read as no kind at all)
+  if (/\b(renew|renewal|renewals|expir\w*|ending|ends|end date|validity|khatam)\b/.test(t)) return 'renewal';
   return null;
 }
 
@@ -542,7 +543,8 @@ const UNSUPPORTED = [
   [/\b(?:send|share|email|whatsapp|print|download|give)\b.*\b(?:receipts?|invoices?)\b|\b(?:receipts?|invoices?)\b.*\b(?:send|share|print|download)\b/, "I can't send receipts myself yet. Every payment has its own PDF receipt on the member's page, under Payments -- say \"show Rahul's payments\" and open it from there."],
   [/\b(?:dark|light|night) (?:mode|theme)\b|\bmake (?:the |my )?app (?:dark|light)\b(?!\s+and\b)/, "There's no dark mode switch. The app's look follows your gym's two colours -- say \"change the theme to black and gold\"."],
   [/\bmark (?:everyone|everybody|all(?: members)?)\s+(?:present|checked in|as present)\b|\bcheck (?:everyone|everybody|all members) in\b/, "I check members in one at a time -- say \"check in Rahul\". For many at once, the Check-in desk is quicker."],
-  [/\b(discount|coupon|offer code)\b|\b\d+\s*(?:%|percent|per cent)\s*off\b|\b(?:create|make|run|start|launch)\s+(?:an?\s+)?(?:\w+\s+)?offer\b/, 'I cannot apply discounts yet. Sell a discounted membership from the member\'s page in the Manager Portal.'],
+  // ("message everyone that we have 10 percent off" is a message, not a discount)
+  [/^(?!.*\b(?:message|msg|text|tell|inform|announce|whatsapp|let (?:\w+ )?know|broadcast)\b).*(?:\b(discount|coupon|offer code)\b|\b\d+\s*(?:%|percent|per cent)\s*off\b|\b(?:create|make|run|start|launch)\s+(?:an?\s+)?(?:\w+\s+)?offer\b)/, 'I cannot apply discounts yet. Sell a discounted membership from the member\'s page in the Manager Portal.'],
   [/^(?!.*\b(member|client|customer|assign|note)\b).*\b(add|create|invite|hire)\b.*\b(trainer|manager|staff)\b/,'Adding staff needs their consent through an invite. Open Manager Portal → Staff or Front desk → Join QR codes for that.'],
 ];
 
@@ -590,6 +592,8 @@ function crowdRequest(t) {
 const HOURS_WORD = /\b(?:timings?|opening hours|gym hours|working hours|business hours|hours of (?:the gym|operation)|open(?:ing)? time|closing time|opens? at|closes? at|khul\w*|band ho\w*)\b|\bwhen (?:do|does|will) (?:we|the gym|gym|it) (?:open|close)\b|\bkab (?:khul|band)\w*/;
 function hoursRequest(t, o) {
   if (/\b(?:plan|membership|member|trainer|staff|shift|class|batch)\b/.test(t)) return null;
+  // "message everyone saying we open at 7 tomorrow" tells them; it changes nothing
+  if (/^\s*(?:please\s+)?(?:message|remind|text|msg)\b.*\bsaying\b/.test(t)) return null;
   const h = parseHours(t);
   const asks = (/^(?:what|when|which|is|are|does|do|tell me|kab|kya)\b|\?\s*$|\b(?:kab|kitne baje|what time|when)\b/.test(t) && !h.open && !h.close)
     && !/\b(?:change|set|update|make|move|shift|badal\w*|kar\s*do|karo)\b/.test(t);
@@ -1009,7 +1013,13 @@ const RULES = [
       // sending its stock "we'd love to see you" (the owner's session,
       // 2026-12-13: "send Rahul message" became a generic reminder)
       if (out && !text && !topic && /\b(?:message|msg|text|note)\b/.test(t) && !/\b(?:remind\w*|nudge|ping|notify|notification|welcome|come-?back|win-?back|re-?engag\w*|miss(?:ed)? (?:you|them))\b/.test(t) && !remindKind(t)) {
-        for (const st of Array.isArray(out) ? out : [out]) if (st.action === 'messages.remind' && !st.params.text && !st.params.kind) st.params.ownWords = true;
+        // "send a message to Kiran about their membership": the owner said
+        // what it's about, so Jarvis asks for the words about that
+        const said = o0.match(/\s+(?:about|regarding)\s+((?:their|there|his|her|the|your)\s+)?(membership|plan|package|subscription)\b\s*[.?!]*$/i);
+        for (const st of Array.isArray(out) ? out : [out]) {
+          if (st.action !== 'messages.remind' || st.params.text || st.params.kind) continue;
+          if (said) st.params.topic = `${(said[1] || '').replace(/^there\s+$/i, 'their ')}${said[2]}`.toLowerCase(); else st.params.ownWords = true;
+        }
       }
       return out;
     },
@@ -1640,6 +1650,12 @@ const THANKS = /^(thanks|thank you|thx|great|perfect|awesome|nice|cool|good job|
  * Text -> { steps } | { chit } | { unknown } | { unsupported }.
  * env: { today, tz }
  */
+const TOLD_WHO = "(everyone|everybody|all(?:\\s+(?:the\\s+|my\\s+|our\\s+)?(?:members|clients))?|the members|them|him|her|(?!me\\b|us\\b|you\\b)[A-Za-z][\\w'-]*(?:\\s+(?!that\\b|to\\b|know\\b)[A-Za-z][\\w'-]*)?)";
+const TOLD_TO = '(?:come|pay|renew|bring|call|visit|check|meet|attend|be|clear|join|start|stop|update|reply|confirm|collect|book|contact|get|share|submit|complete|finish|wear|carry|arrive|report|drop|pick|keep|try|not|send|reach|wait|see|talk|speak|follow)';
+const TOLD_THAT = new RegExp(`^(\\s*(?:please\\s+|pls\\s+)?)(tell|inform|notify|let|text|message|msg|ping)\\s+${TOLD_WHO}\\s+(know\\s+(?:that\\s+)?|that\\s+|to say\\s+|to(?=\\s+${TOLD_TO}\\b)\\s+)(.{3,})$`, 'i');
+// "tell everyone the gym is closed tomorrow": to a whole group, the rest is the message
+const TOLD_ALL = /^(\s*(?:please\s+|pls\s+)?)(?:tell|inform|notify)\s+(everyone|everybody|all(?:\s+(?:the\s+|my\s+|our\s+)?(?:members|clients))|all|the members|(?!me\b|us\b|you\b|the\b|my\b|our\b)[A-Za-z][\w'-]*(?:\s+(?!we\b|our\b|the\b|gym\b|there|your\b|you\b|tomorrow\b|today\b)[A-Za-z][\w'-]*)?)\s+(?!(?:who|whose|that|about|to)\b)((?:the gym|gym|we|we're|we are|we've|our|tomorrow|today|there's|there is|there will|classes|from|starting|this|next|happy|your|you have|you can|you've)\b.{3,})$/i;
+
 /** opts.skip(steps): a reading to pass over for the next rule that fits. */
 export function parse(text, env, opts) {
   const o = String(text || '').replace(/\s+/g, ' ').trim().replace(/^(?:hey |ok |okay )?jarvis[,:]?\s+/i, '')
@@ -1649,6 +1665,20 @@ export function parse(text, env, opts) {
     .replace(/^([A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*)?)(?:['’]s|s)\s+(?:lead|enquiry|inquiry)\s+(?:is|went|has gone|got)\s+(cold|lost|dead)\s*[,.]?\s*(?:please\s+)?(?:upd\w*|mark|change)\s+(?:it|that)\b.*$/i, (m, who, how) => (/cold/i.test(how) ? `update ${who}'s lead` : `mark ${who}'s lead as lost`))
     // "rahul has arrived, mark his attendance": one check-in, not a check-in and a register
     .replace(/^(.+?\s(?:is here|is at the gym|has come(?: in)?|has arrived|has just arrived|just arrived|just came(?: in)?|just walked in|has walked in)(?:\s+now)?)\s*(?:[,.]|\band\b|\bso\b)+\s*(?:please\s+)?(?:can you\s+|could you\s+)?(?:(?:mark|put|add|enter)\s+(?:his|her|their|the)\s+attendance|(?:check|sign)\s+(?:him|her|them)\s+in|mark\s+(?:him|her|them)\s+(?:as\s+)?(?:present|in))(?:\s+for me)?(?:\s+please)?\s*[.!?]*$/i, '$1')
+    // "tell Rahul that the gym is closed tomorrow", "let everyone know we
+    // open at 7", "message him to come at 6": the words after are the message
+    .replace(TOLD_THAT, (m, lead, verb, who, how, words) => {
+      if (LEAD_SIT_NOT.test(who.trim()) && !/^(?:everyone|everybody|all|them|him|her)$/i.test(who.trim())) return m;
+      // "message rahul that …" already reads as a message, word for word
+      if (/^(?:message|msg|text|ping)$/i.test(verb) && !/^to\b/i.test(how)) return m;
+      const w = words.replace(/[.!]+$/, '');
+      // "tell Rahul his plan ends Friday": a renewal reminder Jarvis writes, with the date
+      const own = /\b(?:offer|off|discount|free|%|percent|per cent|new|batch|class|closed|open)\b/i.test(w);
+      if (/^(?:tell|inform|notify|let)$/i.test(verb) && !own && /\b(?:his|her|their|your)\s+(?:plan|membership|package|subscription)\b.*\b(?:ends?|ending|ended|expir\w*|is over|runs out)\b|\b(?:needs? to|should|has to|must|to)\s+renew\b|^renew\b/i.test(w)) return `${lead}remind ${who} about plan expiry`;
+      if (/^(?:tell|inform|notify|let)$/i.test(verb) && !own && /\b(?:pay|paid|dues?|fees?|balance|owes?|pending amount)\b/i.test(w)) return `${lead}remind ${who} about payment`;
+      return `${lead}message ${who} saying ${w}`;
+    })
+    .replace(TOLD_ALL, (m, lead, who, words) => `${lead}message ${who} saying ${words.replace(/[.!]+$/, '')}`)
     // "what is the expiry date of Rohit", "when is the renewal date for priya": one member's end date
     .replace(/^(?:what(?:'s| is)|when(?:'s| is)|tell me)\s+(?:the\s+)?(?:expiry|end|ending|renewal|due)\s+date\s+(?:of|for)\s+([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s*\??$/i, (m, who) => (LEAD_SIT_NOT.test(who) || /^(?:the|my|our|all|everyone|members?|plans?|this|next)\b/i.test(who) ? m : `when does ${who}'s membership expire`))
     // "karan last came when", "rahul aakhri baar kab aaya" (read in English as said)
@@ -1929,6 +1959,8 @@ export function parseSlotValue(type, text, env, { options = [], values = [] } = 
   switch (type) {
     case 'member': {
       if (PRONOUN_ONE.test(t)) return { ref: true };
+      // "cash" or "3 months" said back to "which member?" is another answer, not a name
+      if (/^(?:by\s+|in\s+|paid\s+(?:by\s+|in\s+)?)?(?:cash|upi|card|gpay|google pay|paytm|phonepe|bank transfer|online|cheque|neft|imps|yes|no|okay|ok|haan|nahi)$|^(?:for\s+)?(?:\d+|one|two|three|six|twelve)\s+(?:months?|years?|weeks?|days?)$|^\d[\d,]*$/.test(t) && !opt) return undefined;
       if (opt?.id) return { id: String(opt.id), name: String(opt.value) };
       return o.length >= 2 ? { name: opt ? String(opt.value) : o.replace(/^(?:it'?s|its|that'?s|i mean|the one called)\s+/i, '') } : undefined;
     }
@@ -1941,6 +1973,8 @@ export function parseSlotValue(type, text, env, { options = [], values = [] } = 
     case 'trainer': case 'campaign': return o.length >= 2 ? { name: opt ? String(opt.value) : o } : undefined;
     case 'plan': {
       if (opt) return { name: String(opt.value) };
+      // "by UPI" said back to "which plan?" answers a different question
+      if (/^(?:by\s+|in\s+|via\s+|paid\s+(?:by\s+|in\s+)?)?(?:cash|upi|card|gpay|google pay|paytm|phonepe|bank transfer|online|cheque|neft|imps)$/.test(t)) return undefined;
       const p = parsePlan(t, o);
       return p || (o.length >= 2 ? { name: o.replace(/\s+plan$/i, '') } : undefined);
     }

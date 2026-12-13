@@ -313,6 +313,10 @@ export function normalizeHinglish(text) {
   t = t.replace(/^(?:please\s+)?([a-z][\w'-]*(?: [a-z][\w'-]*)?) (?:ka|ki|ke) (membership|plan|package|subscription)\s+(.*?)\s*\b(extend|renew|freeze|unfreeze|cancel|pause|resume)\b(?:\s+(?:kar|karo|kardo|kar do|karna|kar dena|kijiye|karein))?(?:\s+(?:do|dena|na|please|yaar))*[.!]?\s*$/,
     (m, who, what, rest, verb) => (/^(?:sab|sabhi|in|un|is|us|mera|meri|mere|apna|apni|gym|kis|kaun|kon|kya)$/.test(who) ? m : `${verb} ${who}'s ${what}${rest ? ` ${rest}` : ''}`));
   keep();
+  // "usko 3 mahine ke liye renew kar do": the same, for him or them
+  t = t.replace(/^(?:please\s+)?(usko|isko|unko|inko|unhe|inhe|ise|usse|isse)\s+(.*?)\s*\b(renew|extend|freeze|unfreeze|check in|checkin|deactivate|activate|remind|message|whatsapp)\b(?:\s+(?:kar|karo|kardo|kar do|karna|kar dena|kijiye|karein))?(?:\s+(?:do|dena|na|please|yaar))*[.!]?\s*$/,
+    (m, who, rest, verb) => `${verb === 'checkin' ? 'check in' : verb} ${/^(?:un|in)/.test(who) ? 'them' : 'him'}${rest ? ` ${rest.replace(/^(\S+)\s+(mahine|mahina|mahino|din|dino|hafte|hafta|saal)\s+(?:ke|ki)\s+liye$/, 'for $1 $2')}` : ''}`);
+  keep();
   // "kal" alone: tomorrow, unless the sentence is in the past
   t = t.replace(/\bkal\b/g, () => (/\b(aaye|aaya|aayi|hua|hui|tha|thi|gaya|gaye|kiya|diya|mila)\b/.test(t) ? 'yesterday' : 'tomorrow'));
   t = t.split(/\s+/).map((w) => {
