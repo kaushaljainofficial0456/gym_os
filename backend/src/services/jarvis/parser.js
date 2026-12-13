@@ -609,7 +609,29 @@ function addShort(t, o, env) {
 }
 
 const NOT_A_NEW_NAME = /^(?:a|an|the|new|member|members|client|clients|plan|plans|package|payment|payments|note|notes|lead|leads|enquiry|inquiry|trainer|trainers|staff|manager|reminder|reminders|expense|expenses|discount|offer|it|this|that|him|her|them|me|money|amount|cash|days?|more|another|one|person|people|some|all|everyone|to|in|on|photo|photos|logo|task|tasks|item|items|entry|entries|attendance|check|checkin|batch|class|session|karo|kar|kardo|karna|kare|karein|kijiye|do|dena|de|please|pls|now|abhi|jaldi|again|too|also|bhi|yaar|na|my|your|our|his|their|email|emails|phone|number|opinion|birthday|comment|comments|feedback|review|song|songs|music|event|events|reminder|alarm|contact|contacts|milk|eggs|bread|water|dishes|groceries|list|stuff|things?)$/i;
+/* "make a template of a workout, name the template as Legs C and add front
+   Scott, hip abduction, leg press and leg extension in it" (the owner's own
+   session, 2026-12-13, by voice): a workout template. Message templates and
+   questions about templates ("how do I make a template") are not this. */
+const TEMPLATE_NAME = /\b(?:name(?:d)?|call(?:ed)?|title(?:d)?)\s+(?:(?:the|this|my)\s+)?(?:(?:workout\s+)?template\s+|it\s+|that\s+)?(?:as\s+)?["“]?([A-Za-z0-9][\w'-]*(?:\s+(?!(?:and|with|having|containing|add|adding|include|including|put|which|that|then|so)\b)[A-Za-z0-9][\w'-]*){0,3})["”]?(?=\s+(?:and|with|having|containing|add|adding|include|including|put|which|that|then|so)\b|\s*[,.:;]|\s*$)/i;
+const TEMPLATE_NAME_BEFORE = /\b(?:a|an|the|new|my)\s+(?!(?:new|workout|exercise|gym|training|template)\b)([A-Za-z0-9][\w'-]*(?:\s+(?!(?:workout|training|template)\b)[A-Za-z0-9][\w'-]*){0,2}?)\s+(?:workout\s+|training\s+)?template\b/i;
+function templateRequest(t, o) {
+  if (/\b(?:message|messages|whats ?app|sms|e-?mail|reminder|briefing|receipt|invoice|notification|diet|meal|nutrition|plan template)\b/.test(t)) return null;
+  if (/^(?:what|which|how|where|why|when|is|are|does|do|did|show|open|list|see|view|delete|remove|edit|change|rename)\b/.test(t)) return null;
+  if (!/\b(?:make|create|build|add|set up|setup|design|prepare|banao|bana do|bana de|bana)\b/.test(t)) return null;
+  const s = o.replace(/\bwork\s+out\b/gi, 'workout');
+  const n = s.match(TEMPLATE_NAME) || s.match(TEMPLATE_NAME_BEFORE);
+  const name = n && !/^(?:it|this|that|one|a|the|template|workout)$/i.test(n[1].trim()) ? n[1].trim() : undefined;
+  const after = n ? s.slice(n.index + n[0].length) : s;
+  const sr = after.match(/\b(\d{1,2})\s*sets?\s*(?:of|x|×)\s*(\d{1,2}(?:\s*-\s*\d{1,2})?)(?:\s*reps?)?\b/i) || after.match(/\b(\d{1,2})\s*[x×]\s*(\d{1,2})\b/i);
+  const rest = sr ? after.replace(sr[0], ' ') : after;
+  const e = rest.match(/\b(?:add|adding|with|having|containing|include|including|put|exercises?(?:\s+(?:are|like|as))?)\s+(?!(?:the\s+)?name\b)(.+?)(?:\s+(?:in|into|to|inside|on)\s+(?:it|this|that|the template|the workout|them))?\s*[.!?]*$/i);
+  const exercises = e ? e[1].replace(/^(?:these|the following|exercises?)\s+(?:exercises?\s+)?/i, '').replace(/^[:\s]+/, '').trim() : undefined;
+  return { action: 'workouts.create_template', params: { name, exercises: exercises || undefined, ...(sr ? { sets: Number(sr[1]), reps: sr[2].replace(/\s+/g, '') } : {}) } };
+}
+
 const RULES = [
+  { test: /\btemplates?\b/, build: (t, o) => templateRequest(t, o) },
   { test: ADD_SHORT, build: (t, o, env) => addShort(t, o, env) },
   // "add Rahul", "register Priya Sharma": a new member with only a name (the rest is asked)
   { test: /^(?:(?:please|pls)\s+)?(?:add|register|enrol|enroll|onboard)\s+[a-z][\w'-]*(?:\s+[a-z][\w'-]*)?\s*[.!]?$/,
@@ -1566,6 +1588,11 @@ export function parse(text, env, opts) {
   if (!o) return { unknown: true };
   if (GREET.test(o)) return { chit: 'greeting' };
   if (THANKS.test(o)) return { chit: 'thanks' };
+  // a workout template is one request, however many "and"s its exercise list has
+  if (/\btemplates?\b/i.test(o)) {
+    const tpl = templateRequest(o.toLowerCase().replace(/[’‘]/g, "'"), o);
+    if (tpl?.params?.exercises) return { steps: [tpl], unsupported: undefined, partial: false, vague: undefined };
+  }
   const steps = [];
   const unsupported = [];
   let unknown = 0;
