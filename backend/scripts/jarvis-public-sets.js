@@ -1,6 +1,6 @@
 // Plans dataset sentences with Jarvis (rules + trained tier, no model) and
 // reports what it would do. Dataset files are read as data only.
-// usage: JARVIS_DATASETS=D:/jarvis-datasets node scripts/jarvis-public-sets.js notforme|yesno <out.json>
+// usage: JARVIS_DATASETS=D:/jarvis-datasets node scripts/jarvis-public-sets.js notforme|yesno [out.json]
 // The datasets are never committed (licences: JARVIS_TRAINING_DATASET_RESEARCH.md).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,7 +42,7 @@ if (mode === 'notforme') {
   const by = {};
   for (const r of res) { const k = r.src; by[k] ||= { n: 0 }; by[k].n++; by[k][r.kind] = (by[k][r.kind] || 0) + 1; }
   console.log(JSON.stringify(by, null, 1), `${((Date.now() - t0) / res.length).toFixed(1)} ms each`);
-  fs.writeFileSync(outFile, JSON.stringify(res.filter((r) => r.kind === 'change' || r.kind === 'read')));
+  if (outFile) fs.writeFileSync(outFile, JSON.stringify(res.filter((r) => r.kind === 'change' || r.kind === 'read')));
 } else if (mode === 'yesno') {
   const turns = [];
   for (const split of ['train', 'dev', 'test']) {
@@ -84,5 +84,5 @@ if (mode === 'notforme') {
   const tbo = {}; const tbBad = [];
   for (const t of tb) { const o = await outcome(t.text); tbo[o.kind] = (tbo[o.kind] || 0) + 1; if (o.kind !== 'talk') tbBad.push(`${o.kind} ${o.actions} | ${t.text}`); }
   console.log(`thanks/bye-only turns, nothing pending (${tb.length}):`, JSON.stringify(tbo));
-  fs.writeFileSync(outFile, JSON.stringify({ ...out, tbBad }, null, 1));
+  if (outFile) fs.writeFileSync(outFile, JSON.stringify({ ...out, tbBad }, null, 1));
 }

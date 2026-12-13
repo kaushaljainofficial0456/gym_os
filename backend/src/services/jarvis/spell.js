@@ -57,7 +57,8 @@ summary briefing performance compare monthly weekly signups joined joining dashb
 review status financial finance admissions coach coaches warnings alerts turnout roster discontinue absent campaign campaigns
 timings timing opening closing capacity rename colours theme branding logo crowd crowded occupancy busy
 khulta khulega locker lockers referrals loyalty broadcast announce announcement tournament tournaments
-workout workouts nutrition pipeline address instagram website tagline payouts subscription change update restore retire archive`.split(/\s+/);
+workout workouts nutrition pipeline address instagram website tagline payouts subscription change update restore retire archive
+funnel conversion conversions`.split(/\s+/);
 let VOCAB = null;
 function vocab() {
   if (VOCAB) return VOCAB;

@@ -513,7 +513,7 @@ const UNSUPPORTED = [
   [/\b(expense|expenses|rent|electricity(?: bill)?|(?:spend|spent|spending) (?:on|for)|how much (?:did|do|have) (?:we|i) (?:spend|spent)|profit and loss|p ?& ?l|profits?|margins?|net (?:income|earnings|revenue)|after (?:costs?|expenses|salaries)|costs? of running)\b/, 'Gym OS records money coming in, not expenses, so I cannot work out profit. I can show revenue, refunds and dues.'],
   [/\b(gst|tax return|file tax|itr)\b/, 'Tax filing is outside Gym OS. Your reports and receipts can be exported from Reports for your accountant.'],
   [/\b(password|reset login|change my (?:email|login))\b/, "I don't change passwords or sign-in details. Use Settings or the member's own app for that."],
-  [/^(?!.*\b(?:who|which|what) (?:leads?|enquir\w*|prospects?)\b)(?!.*\b(?:got a call|had a call|received a call|call from|phone call|missed call|called (?:in|us|me|today|yesterday))\b)(?!.*\b(?:who|which (?:people|members?))\b[^.?]*\b(?:should (?:i|we)|need(?:s)?(?: a)?|to)\b)(?:.*?)\b(call|ring|dial)\s+(?!campaigns?\b)(them|him|her|everyone|all|members?|\w+)\b(?!.*\bcampaign)|\bphone\s+(them|him|her|everyone|all|members)\b/, "I don't place calls myself. Calls run through AI Communication campaigns, with consent and calling hours. Say \"open AI Communication\" to set one up, or I can send an in-app reminder instead."],
+  [/^(?!.*\b(?:who|which|what) (?:leads?|enquir\w*|prospects?)\b)(?!.*\b(?:got a call|had a call|received a call|call from|phone call|missed call|called (?:in|us|me|today|yesterday))\b)(?!.*\b(?:who|which (?:people|members?))\b[^.?]*\b(?:(?:should|sould|shud|shld|do|shall|must) (?:i|we)|need(?:s)?(?: a)?|to)\b)(?:.*?)\b(call|ring|dial)\s+(?!campaigns?\b)(them|him|her|everyone|all|members?|\w+)\b(?!.*\bcampaign)|\bphone\s+(them|him|her|everyone|all|members)\b/, "I don't place calls myself. Calls run through AI Communication campaigns, with consent and calling hours. Say \"open AI Communication\" to set one up, or I can send an in-app reminder instead."],
   [/^(?!.*\b(?:follow[- ]?ups?|campaigns?)\b.*\b(?:running|on|active|paused|status|working|chal\w*|band)\b)(?!.*\b(?:running|active|paused|status|working)\b.*\b(?:follow[- ]?ups?|campaigns?)\b).*\b(sms|text message)\b/, 'I send reminders in the app or on WhatsApp. SMS goes out through AI Communication campaigns, which handle DLT templates and TRAI rules. Say "open AI Communication" to manage them.'],
   // what Barbell doesn't have (2026-12-13): said plainly, with what Jarvis can do instead
   [/\b(?:loyalty|reward)\s+points?\b|\bpoints?\s+(?:to|for)\s+\w+\s+for\s+(?:coming|attendance|referring)\b/, "Barbell doesn't have loyalty points yet. To reward a member, I can add free days to their membership -- say \"give Rahul 7 free days\"."],
@@ -608,14 +608,15 @@ function addShort(t, o, env) {
   return { action: 'members.add', params: memberAddParams(name, t, o, env) };
 }
 
-const NOT_A_NEW_NAME = /^(?:a|an|the|new|member|members|client|clients|plan|plans|package|payment|payments|note|notes|lead|leads|enquiry|inquiry|trainer|trainers|staff|manager|reminder|reminders|expense|expenses|discount|offer|it|this|that|him|her|them|me|money|amount|cash|days?|more|another|one|person|people|some|all|everyone|to|in|on|photo|photos|logo|task|tasks|item|items|entry|entries|attendance|check|checkin|batch|class|session|karo|kar|kardo|karna|kare|karein|kijiye|do|dena|de|please|pls|now|abhi|jaldi|again|too|also|bhi|yaar|na)$/i;
+const NOT_A_NEW_NAME = /^(?:a|an|the|new|member|members|client|clients|plan|plans|package|payment|payments|note|notes|lead|leads|enquiry|inquiry|trainer|trainers|staff|manager|reminder|reminders|expense|expenses|discount|offer|it|this|that|him|her|them|me|money|amount|cash|days?|more|another|one|person|people|some|all|everyone|to|in|on|photo|photos|logo|task|tasks|item|items|entry|entries|attendance|check|checkin|batch|class|session|karo|kar|kardo|karna|kare|karein|kijiye|do|dena|de|please|pls|now|abhi|jaldi|again|too|also|bhi|yaar|na|my|your|our|his|their|email|emails|phone|number|opinion|birthday|comment|comments|feedback|review|song|songs|music|event|events|reminder|alarm|contact|contacts|milk|eggs|bread|water|dishes|groceries|list|stuff|things?)$/i;
 const RULES = [
   { test: ADD_SHORT, build: (t, o, env) => addShort(t, o, env) },
   // "add Rahul", "register Priya Sharma": a new member with only a name (the rest is asked)
   { test: /^(?:(?:please|pls)\s+)?(?:add|register|enrol|enroll|onboard)\s+[a-z][\w'-]*(?:\s+[a-z][\w'-]*)?\s*[.!]?$/,
     build: (t, o, env) => {
       const m = o.match(/^(?:(?:please|pls)\s+)?(?:add|register|enrol|enroll|onboard)\s+([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s*[.!]?$/i);
-      if (!m || m[1].split(/\s+/).some((w) => NOT_A_NEW_NAME.test(w))) return null;
+      // a name, not a thing: "add opinion", "add email", "add my birthday", "add cleaning"
+      if (!m || m[1].split(/\s+/).some((w) => NOT_A_NEW_NAME.test(w) || /(?:ing|tion|sion|ment|ness|ity)$/i.test(w))) return null;
       const name = m[1] === m[1].toLowerCase() ? m[1].replace(/\b[a-z]/g, (ch) => ch.toUpperCase()) : m[1];
       return { action: 'members.add', params: memberAddParams(name, t, o, env) };
     } },
@@ -1282,6 +1283,8 @@ const RULES = [
   },
   // "show the leads we haven't called back yet": the follow-ups that are
   // due, not every enquiry (and not the "contacted" stage).
+  // "who should I call back today": the enquiries due a call
+  { test: /^(?:(?:listen|so|ok|okay|umm|hey|jarvis|arre|acha)[,\s]+)*(?:who|whom|which (?:leads?|enquir\w*|people))\s+(?:should|do|shall|must|sould|shud|shld)\s+(?:i|we)\s+(?:call|ring|phone|follow up with)(?:\s+back)?(?:\s+(?:today|now|first|tomorrow))?\s*\??$/, build: () => ({ action: 'leads.due', params: {} }) },
   { test: /\b(enquir\w*|inquir\w*|leads?|prospects?|walk-?ins?)\b.*\b(haven'?t|have not|hasn'?t|has not|not yet|never|nobody|no one|yet to)\b.*\b(call\w*|contact\w*|follow\w*|reach\w*|got back|get back|spoken|spoke|talked)\b/, build: () => ({ action: 'leads.due', params: {} }) },
   {
     test: /\b(open|lost|trial|contacted|converted|all)\s+(?:enquir\w*|inquir\w*|leads?)\b|\b(enquir\w*|inquir\w*|leads?)\b.*\b(on (?:a )?trial|lost|contacted|converted)\b|\b(list|show)\b.*\b(enquir\w*|inquir\w*|leads?|prospects?)\b(?!.*\b(due|follow))|\b(?:crm|sales pipeline|lead pipeline|enquiry pipeline|pipeline)\b/,
@@ -1548,6 +1551,10 @@ const THANKS = /^(thanks|thank you|thx|great|perfect|awesome|nice|cool|good job|
 /** opts.skip(steps): a reading to pass over for the next rule that fits. */
 export function parse(text, env, opts) {
   const o = String(text || '').replace(/\s+/g, ' ').trim().replace(/^(?:hey |ok |okay )?jarvis[,:]?\s+/i, '')
+    // "Ayesha walked in to enquire, add it": a new enquiry from Ayesha
+    .replace(/^([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s+(?:came|walked|dropped)\s+in\s+(?:to\s+(?:enquire|inquire|ask)|asking\s+about\s+(?:the\s+)?(?:membership|joining|plans?|fees|the gym)|for\s+an?\s+(?:enquiry|inquiry))\s*[,.]?\s*(?:please\s+)?(?:add|save|log|note|record)\s+(?:it|that|the\s+(?:lead|enquiry|inquiry)|him|her|them)\b.*$/i, 'add a lead for $1')
+    // "Imran's lead went cold, update it": lost or dead is LOST; cold names no stage, so Jarvis asks
+    .replace(/^([A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*)?)(?:['’]s|s)\s+(?:lead|enquiry|inquiry)\s+(?:is|went|has gone|got)\s+(cold|lost|dead)\s*[,.]?\s*(?:please\s+)?(?:upd\w*|mark|change)\s+(?:it|that)\b.*$/i, (m, who, how) => (/cold/i.test(how) ? `update ${who}'s lead` : `mark ${who}'s lead as lost`))
     // "add Rahul, put him on the three-month plan, ...": the plan is part of adding him
     .replace(/^((?:please\s+)?(?:add|register|enrol|enroll|onboard)\s+[A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s*(?:,|\band\b)\s*(?:then\s+)?(?:put|enrol|enroll|sign|start)\s+(?:him|her|them)\s+(?:up\s+)?(?:on|in|into|for|with)\s+((?:the\s+|a\s+)?[\w-]+(?:\s+[\w-]+)?\s+(?:plan|package))/i, '$1 on $2');
   if (!o) return { unknown: true };

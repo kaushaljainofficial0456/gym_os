@@ -30,7 +30,7 @@ const EVERYDAY = new RegExp('\\b(?:' + [
   'my (?:friend|friends|wife|husband|mom|mother|dad|father|parents|boss|brother|sister|son|daughter|kids?|girlfriend|boyfriend|family)', 'in laws?',
   'mom', 'mum', 'mummy', 'dad', 'daddy', 'papa', 'grandma', 'grandpa', 'olly', 'alexa', 'siri', 'cortana', 'google assistant', 'ok google',
   'set (?:a |an )?reminder', 'add (?:a |an )?reminder', 'create (?:a |an )?reminder', 'reminder for (?:this|that)', 'emails', 'inbox', 'new email', 'my email',
-  'whisper mode', 'voice', 'celsius', 'celcius', 'fahrenheit', 'freezer', 'pizza', 'eggs', 'apples', '(?:off|from) (?:the |my )?(?:shopping )?list', 'pto',
+  'whisper mode', 'voice', 'celsius', 'celcius', 'fahrenheit', 'freezer', 'pizza', 'eggs', 'apples', '(?:off|from) (?:the |my )?(?:shopping )?list', '(?:add|put|write)\\b.{0,30}\\bto[- ]?do list', 'to[- ]?do list,? (?:add|put)', 'list of things to do', 'pto',
   'retirement', 'oil', 'events?', 'party', 'new year', 'contacts', 'audio', 'smart', 'device',
   // Hindi, as read from Devanagari or said in Hinglish
   'batti', 'bati', 'battiyon', 'battiyo', 'battiyaan', 'laaits?', 'laait', 'lainp', 'pankha', 'gaana', 'gana', 'gaane', 'mausam', 'barish', 'khana banana',
