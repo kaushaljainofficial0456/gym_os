@@ -27,6 +27,8 @@ const CheckIn = lazy(() => import('./CheckIn.jsx'));
 const Leads = lazy(() => import('./Leads.jsx'));
 const Documents = lazy(() => import('./Documents.jsx'));
 const DocumentDetail = lazy(() => import('./DocumentDetail.jsx'));
+const Classes = lazy(() => import('./Classes.jsx'));
+const ClassSession = lazy(() => import('./ClassSession.jsx'));
 
 // Inside the portal's shell the wait is a spinner in the content area.
 const fallback = <div className="py-20 grid place-items-center"><Spinner /></div>;
@@ -45,6 +47,8 @@ export default function ManagerRoutes() {
         <Route path="members/:id" element={page(MemberDetail)} />
         <Route path="documents" element={page(Documents)} />
         <Route path="documents/:id" element={page(DocumentDetail)} />
+        <Route path="classes" element={page(Classes)} />
+        <Route path="classes/sessions/:id" element={page(ClassSession)} />
         <Route path="plans" element={page(Plans)} />
         <Route path="payments" element={page(Payments)} />
         <Route path="reports" element={page(Reports)} />

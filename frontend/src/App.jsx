@@ -86,6 +86,8 @@ const Community = lazy(() => import('./pages/client/Community.jsx'));
 const FriendCommunity = lazy(() => import('./pages/client/FriendCommunity.jsx'));
 const Membership = lazy(() => import('./pages/client/Membership.jsx'));
 const MyDocuments = lazy(() => import('./pages/client/Documents.jsx'));
+const MyClasses = lazy(() => import('./pages/client/Classes.jsx'));
+const TrainerClasses = lazy(() => import('./pages/trainer/Classes.jsx'));
 const DocumentSign = lazy(() => import('./pages/client/DocumentSign.jsx'));
 const Plan = lazy(() => import('./pages/client/Plan.jsx'));
 const DailyHistory = lazy(() => import('./pages/client/DailyHistory.jsx'));
@@ -355,6 +357,9 @@ export default function App() {
         <Route path="reports" element={page(Reports)} />
         <Route path="communication" element={<OwnerOnly ok={isOwner} ready={ready}>{page(Communication)}</OwnerOnly>} />
         <Route path="messages" element={page(Messages)} />
+        {/* A coach's own classes. Owners run classes from the Manager
+            Portal (/manager/classes), where the whole timetable lives. */}
+        <Route path="classes" element={isOwner ? <Navigate to="/manager/classes" replace /> : page(TrainerClasses)} />
         {/* ONE ROUTE, TWO JOBS -- because "attendance" means different
             things to the two people who open it. An owner wants the
             roster: who is in, who is late, whose correction is waiting.
@@ -414,6 +419,7 @@ export default function App() {
         <Route path="membership" element={page(Membership)} />
         <Route path="documents" element={page(MyDocuments)} />
         <Route path="documents/:documentId" element={page(DocumentSign)} />
+        <Route path="classes" element={page(MyClasses)} />
         <Route path="plan" element={page(Plan)} />
         <Route path="settings" element={page(Settings)} />
         <Route path="community" element={page(CommunityHub)} />

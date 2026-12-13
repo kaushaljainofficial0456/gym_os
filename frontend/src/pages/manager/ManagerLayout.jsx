@@ -30,6 +30,7 @@ const SECTIONS = [
       { to: '/manager/today', label: 'Today', icon: 'sunrise', perm: ['dashboard.view'], badge: 'today' },
       { to: '/manager/checkin', label: 'Check-in', icon: 'qr', perm: ['checkin.record', 'attendance.view'] },
       { to: '/manager/members', label: 'Members', icon: 'users', perm: ['members.view'] },
+      { to: '/manager/classes', label: 'Classes', icon: 'calendar', perm: ['bookings.manage', 'classes.manage'] },
       { to: '/manager/leads', label: 'Enquiries', icon: 'inbox', perm: ['leads.manage'], badge: 'leads' },
       { to: '/manager/documents', label: 'Documents', icon: 'clipboard', perm: ['documents.view', 'documents.manage'] },
     ],

@@ -151,7 +151,7 @@ export function workspaceSections(isOwner) {
   return [
     { items: [HOME] },
     { title: 'Coaching', items: [CLIENTS, WORKOUTS, NUTRITION, REPORTS, ALERTS, MESSAGES] },
-    { title: 'More', items: [TOURNAMENTS, { to: '/app/trainer/attendance', label: 'My attendance', icon: 'calendar', tint: TINT.orange }] },
+    { title: 'More', items: [TOURNAMENTS, { to: '/app/trainer/classes', label: 'My classes', icon: 'clock', tint: TINT.orange }, { to: '/app/trainer/attendance', label: 'My attendance', icon: 'calendar', tint: TINT.orange }] },
   ];
 }
 

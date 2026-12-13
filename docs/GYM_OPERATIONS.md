@@ -586,9 +586,69 @@ Filled in as each feature is completed. Each entry lists files, migrations, APIs
 **Known limitations.**
 - The record PDF uses pdfkit's built-in fonts (WinAnsi). Characters outside it (for example Devanagari) print as "?" and the PDF says so; the on-screen text and stored record are unaffected.
 - The branch on a document is a label until multi-location memberships (Feature 4) give branches rules.
-- `required_for_booking` and `required_for_checkin` exist in the schema and API but have no screen yet: nothing reads them until booking (Feature 2) and QR check-in (Feature 3). `pendingGates()` is ready for them.
+- `required_for_checkin` exists in the schema and API but has no screen yet: nothing reads it until QR check-in (Feature 3). `pendingGates()` is ready for it. (`required_for_booking` is now used by class booking; see Feature 2 below.)
 - `expires_at` is fixed at signing. Changing a document's renewal period later does not move existing expiries.
 - Deleting a member deletes their signatures with them (`ON DELETE CASCADE`, as for the rest of their data); deactivating keeps everything.
 - The integrity check proves the stored record is unchanged since signing. It cannot prove an uploaded PDF in S3 is unchanged without re-reading it; the stored hash is what is compared.
 - Assigning members uses the member search, which needs `members.view`.
 - PENDING_PAYMENT inconsistency (D4) is documented in §3 and unchanged.
+
+### Feature 2: appointment and class booking (completed 2026-12-13)
+
+**Model.** A *class type* (Spin, Yoga…) has a usual length and number of places. A *timetable entry* (`class_schedules`) repeats it weekly at a local time, with a coach, places, waitlist places, a booking window and a free-cancellation cutoff. *Sessions* (`class_sessions`) are the bookable occurrences: generated from the timetable, or added one-off. A one-off session can be a group class or a **personal training appointment** (`kind = 'PT'`: one place, no waitlist, a coach required, and the coach cannot be double-booked). *Bookings* (`class_bookings`) move BOOKED/WAITLISTED → CANCELLED, LATE_CANCELLED, ATTENDED or NO_SHOW.
+
+**Rules.**
+- **Capacity.** Taking a place is one conditional update (`booked_count < capacity`), falling back to the waitlist (`waitlisted_count < waitlist_capacity`), or 409 `full`. CHECK constraints make overbooking impossible even for a bug.
+- **One booking per member per class.** A partial unique index covers BOOKED, WAITLISTED, ATTENDED and NO_SHOW. A second tap returns the first booking (200, `alreadyBooked`) instead of an error. A member cannot hold two classes that overlap (409 `overlap`).
+- **Concurrency.** On PostgreSQL a booking locks the member row and then the session row, always in that order, so one member's parallel taps and many members' race for the last place both serialise. SQLite has one writer, so each transaction is atomic.
+- **Waitlist.** When a place frees up (cancellation, more places), the first in line is booked automatically and told in the app. A waitlisted member who can no longer book (membership ended, overlap) is skipped but keeps their place.
+- **Cancellation.** Free until the cutoff, then recorded as LATE_CANCELLED (recorded only, no penalty). Staff can waive "late". Nobody can cancel once the class has started or once attendance is recorded.
+- **Booking window.** Members can book from N days before; staff are exempt.
+- **Attendance.** The coach (own classes only) or the desk marks Attended from an hour before the class, and No-show once it has started. Undo is allowed.
+- **Eligibility** (`services/eligibility/memberEligibility.js`) is evaluated at booking time and for each class the member browses, so a class that cannot be booked shows why. It reuses the door's membership rule: end date plus `access_grace_days`, paused, suspended, cancelled. It also refuses PENDING_PAYMENT (D4), an inactive account and documents marked "Must be signed before booking a class". The door rule itself is unchanged. Feature 4 adds the branch gate here.
+- **Timetable edits.** A change that does not move the class (places, coach, rules) applies to future sessions in place; places never drop below those booked, and extra places promote the waitlist. A move (weekday, time, length, branch) deletes the future sessions nobody booked and regenerates them; sessions with bookings keep their time and are listed back to the owner. Ending a timetable entry works the same way.
+- **No scheduler.** Sessions are generated on read and when a timetable entry is saved, idempotently (`UNIQUE(schedule_id, local_date)`), up to 90 days ahead. Times are stored in UTC from the gym's (or branch's) local time, and they stay correct across daylight saving.
+
+**Migrations.** Additive only: four tables, their indexes and RLS `tenant_isolation` policies, applied by `init-db.js` through `gymOperationsSchema.js` (`CLASS_BOOKING_TABLES`, `CLASS_BOOKING_ROLLBACK`); idempotent; rollback tested. `db-check` requires the new tables.
+
+**APIs.** `/api/classes`; the route list is in `docs/TEAM-CONTRACT.md` §5.3.
+- Members: a CLIENT account on the gym's member list. Independent members get `{ enabled: false, reason: 'no_gym' }`.
+- Coaches: TRAINER at a gym, own classes only (another coach's class is 404).
+- Staff need Manager Portal access plus `bookings.manage` (book, cancel, attendance; on by default for managers) or `classes.manage` (class types, timetable, sessions; off by default, D7). Either one lets staff see the week.
+- Staff bookings, staff cancellations and attendance are audited in `gym_audit_logs`. Notices are sent after commit.
+- Rate limits: 30 booking requests and 60 writes per minute.
+
+**Screens.**
+- **Manager Portal** (nav: Front desk → Classes):
+  - Week: a rolling seven days, coach filter, add a class.
+  - Timetable: by weekday; edit, or end with a confirmation that lists the booked sessions it kept.
+  - Class types: create, edit, archive, restore.
+  - A class's page: details, booked, waitlist with positions, and cancelled. Book a member (the refusal shows the reason), cancel a booking (with waive-late inside the cutoff), mark attendance, edit, and cancel the class with a reason members see.
+  - A Classes card on each member's page: upcoming classes, history, and late-cancel and no-show counts.
+- **Member app** (profile menu → Classes, gym members only): book a class (14-day strip, class filter, Book / Join waitlist, and the reason a class cannot be booked with a link to fix it: sign the document or see the membership) and My bookings (upcoming with waitlist position, history). Cancelling inside the cutoff warns that it counts as late.
+- **Coach workspace** (More → My classes): their classes for 14 days, with the roster and attendance. An owner opening it is sent to the Manager Portal's Classes.
+- **Documents:** the settings form gains "Must be signed before booking a class".
+
+**Tests and results** (2026-12-13):
+- `backend/test/classes.test.js`: 30 tests (unit, schema constraints, migration and rollback, timetable generation across DST, timetable edits, cutoff, waitlist skip, routes, permission matrix, tenant isolation, eligibility, booking window, PT, coach, independent org, demo reset). PostgreSQL-only: 25 members racing for 5 places + 5 waitlist places, ten simultaneous taps by one member, simultaneous cancels promoting the waitlist, concurrent timetable generation, and RLS under a role without BYPASSRLS. SQLite: 25 pass, 5 skipped (PostgreSQL-only). PostgreSQL 16: 30 pass.
+- Mutation check: removing the member row lock makes "ten simultaneous taps" fail, so the test proves the lock.
+- `frontend/test/classes.test.jsx`: 18 tests.
+- `frontend/e2e/classes.spec.js`: owner adds a class type and a class; the member is refused with the reason; the owner renews through the existing Renew flow; the member books, cancels late and rebooks; the coach marks attendance; the owner sees the roster and history. Seven axe WCAG 2.2 AA scans. A second test checks that a member is kept out of the staff screens and the API.
+
+**Deploy notes.** Run `npm run db:init` against the production database before deploying, or `db-check` blocks the build. No new environment variables, dependencies or scheduler.
+
+**Known limitations.**
+- Class attendance is recorded on the booking only. It does not write the gym `attendance` table or the access engine; D3 (both, without duplicates) applies to QR check-in (Feature 3), which will mark a booked class attended.
+- No penalties for late cancels or no-shows (they are counted and shown to staff); no recurring bookings ("every Tuesday"); no payment per class (booking needs a current membership); no reminders before class (notifications are in-app and event-driven; there is no scheduler).
+- The branch on a class is used for its time zone and shown to members; branch-level booking rules arrive with Feature 4.
+- A timetable entry's sessions keep their own copy of places and rules once generated; editing a class type's defaults does not change existing timetable entries.
+- Owners manage classes in the Manager Portal; the owner workspace hubs are unchanged.
+- In the e2e demo data most seeded memberships have already ended (the seed dates them in the past), so the browser test renews the member first. The seed is unchanged.
+
+**Differences from the approved plan (§5.4), and why.**
+- Generation idempotency uses `UNIQUE(schedule_id, local_date)`, not `(schedule_id, starts_at)`. A weekly entry has at most one session per date, and this stays unique when the time moves or across DST.
+- The one-booking index also covers NO_SHOW, so a no-show cannot rebook the same class.
+- A duplicate tap returns the existing booking (200) instead of 409, and needs no idempotency key; the column was not added.
+- Sessions are generated up to 90 days ahead on read (the plan said 28), so the booking window can be up to 60 days.
+- Personal training appointments (`kind = 'PT'`) are included now in their minimal form (one-off 1:1 sessions), as the plan's extension point described.
+- Sessions have no COMPLETED status: past/future is read from the time, so nothing needs to flip it without a scheduler.

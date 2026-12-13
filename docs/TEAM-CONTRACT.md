@@ -229,6 +229,61 @@ IMPACT — Deploy: run `npm run db:init` against the production database before
       changed shape.
 ```
 
+### 5.3 Class booking: group classes and personal training (NEW, additive)
+
+Design and decisions: `docs/GYM_OPERATIONS.md` (§5.4, and Feature 2 in §13).
+
+```
+OLD — no classes. Trainer "schedule" (client_schedule) is a per-client
+      workout plan by weekday, not a bookable time slot; it is unchanged.
+NEW — API under /api/classes (routes/classes.js):
+        member  GET  /mine/sessions, /mine/bookings
+                POST /mine/sessions/:id/book, /mine/bookings/:id/cancel
+        coach   GET  /trainer/sessions, /trainer/sessions/:id
+                POST /trainer/bookings/:id/attendance       (own classes only)
+        staff   GET  /overview, /types, /schedules, /sessions, /sessions/:id,
+                     /clients/:clientId/bookings
+                POST /types, /types/:id/status, /schedules, /schedules/:id/end,
+                     /sessions, /sessions/:id/cancel, /sessions/:id/bookings,
+                     /bookings/:id/cancel, /bookings/:id/attendance
+                PATCH /types/:id, /schedules/:id, /sessions/:id
+      Errors keep the { error } shape and add a machine `code` (e.g. 409 full,
+      409 overlap, 403 not_eligible with `reasons: [{ code, message }]`,
+      409 capacity_below_booked, 409 not_cancellable, 409 trainer_busy).
+      A second booking tap returns the existing booking (200, alreadyBooked).
+      Tables: class_types, class_schedules, class_sessions, class_bookings
+      (database/schema.sql, backend/scripts/lib/gymOperationsSchema.js,
+      RLS in database/rls.sql). CHECK constraints stop the seat and waitlist
+      counters going over capacity; a partial unique index allows one active
+      booking per member per class.
+      Manager Portal permissions gain bookings.manage (book/cancel members,
+      mark attendance) and classes.manage (class types, timetable, sessions).
+      Managers whose permissions were never customised (permissions_json NULL)
+      get bookings.manage by default; stored permission lists are unchanged.
+      Members' booking eligibility (services/eligibility/memberEligibility.js)
+      reuses the door's membership rule (end date + access_grace_days, paused,
+      suspended, cancelled), refuses PENDING_PAYMENT (D4) and documents marked
+      required_for_booking. The door rule itself is unchanged.
+      utils/time.js gains zonedTimeToUtc(day, 'HH:MM', tz).
+      New notification types (in-app): class_booked, class_waitlisted,
+      class_waitlist_promoted, class_booking_cancelled, class_session_cancelled;
+      data.link points at /app/client/classes.
+      Staff bookings, staff cancellations and attendance write gym_audit_logs.
+      The demo reset also deletes the demo tenant's class_types (cascades).
+      db-check (the deploy gate) now requires the four new tables.
+WHY — Person 3, Feature 2 (build order): appointment and class booking with
+      capacity, waitlists and concurrency-safe duplicate prevention.
+IMPACT — Deploy: run `npm run db:init` against the production database before
+      deploying, or db-check blocks the build. No scheduler is needed: a
+      timetable's sessions are generated on read (up to 90 days ahead).
+      Manavi: new screens pages/manager/Classes.jsx, ClassSession.jsx,
+      ClassForms.jsx, pages/client/Classes.jsx, pages/trainer/Classes.jsx and
+      components/classes/*; nav items in ManagerLayout (Classes), the member
+      profile menu (Classes, gym members only) and the trainer "More" group
+      (My classes). The document settings form gains "Must be signed before
+      booking a class". No existing API changed shape.
+```
+
 ## 6. Change log
 
 | Date | Change | Owner |
@@ -247,3 +302,4 @@ IMPACT — Deploy: run `npm run db:init` against the production database before
 | 2026-08-16 | Phase 3B Step 3: `ml` provider implemented — Sambhav's `skos-cal-v1` artifact ported (ESM, `mlModels/skosCalV1.js` + `skosCalV1.model.json`, coefficients unchanged) and wired via `calorieModel.js`; exercise-ID canonicalization (6 confirmed global `animation_key` mappings only, custom exercises never trusted) and gross→net-of-resting conversion added at the integration boundary. `ml` remains opt-in and dev/staging-only; `baseline` stays the production default. Contract: `docs/calorie-model-contract.md` §7/§8 | Kaushal |
 | 2026-11-05 | Coupons: optional `couponCodes` on `/enterprise/billing/quote`, `pricing` in its response, `billing_quotes.discount_amount`/`coupons_json`, new `coupons`/`coupon_redemptions` tables, `/api/console/coupons/*` (SUPER_ADMIN) (§5.1, docs/COUPONS.md) | Kaushal |
 | 2026-12-12 | Gym documents (waivers, contracts, policies): `/api/documents`, five `gym_document_*` tables, `documents.view`/`documents.manage` permissions, `/uploads/documents` closed, `notifyMany`, PDF storage helpers (§5.2, docs/GYM_OPERATIONS.md) | Person 3 |
+| 2026-12-13 | Class booking: `/api/classes`, four `class_*` tables, `bookings.manage`/`classes.manage` permissions, member booking eligibility service, `zonedTimeToUtc`, five `class_*` notification types (§5.3, docs/GYM_OPERATIONS.md) | Person 3 |
