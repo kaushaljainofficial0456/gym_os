@@ -612,7 +612,7 @@ export function expandBench({ perPattern = 24, seed = 77, split } = {}) {
         const fill = (o) => (o && typeof o === 'object'
           ? Object.fromEntries(Object.entries(o).map(([key, v]) => [key, fill(v)]))
           : typeof o === 'string' && /^\{(\w+)\}$/.test(o) ? vals[o.slice(1, -1)] ?? o : o);
-        out.push({ text: s, plan: want.plan, ...(want.params ? { params: fill(want.params) } : {}), ...(want.kind ? { kind: want.kind } : {}), split: which, intent, pattern, noise });
+        out.push({ text: s, plan: want.plan, ...(want.params ? { params: fill(want.params) } : {}), ...(want.kind ? { kind: want.kind } : {}), split: which, intent, pattern, patternIndex: pi, noise, vals });
       }
     });
   }
@@ -638,3 +638,7 @@ export function benchTraining() {
   }
   return out;
 }
+
+// The grammar helpers, for the dataset generator (scripts/jarvis-dataset.js),
+// so its sentences are expanded exactly as the benchmark's are.
+export { parse as parseGrammar, expand as expandGrammar, noisy, rng as benchRng };
