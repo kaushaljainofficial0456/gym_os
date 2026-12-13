@@ -22,7 +22,7 @@ import { makeCaller, JARVIS_CALL_HEADER } from '../services/jarvis/inject.js';
 import * as store from '../services/jarvis/store.js';
 import { plan } from '../services/jarvis/planner.js';
 import { runSteps, decide, undo, compose, pruneContext, requestStop } from '../services/jarvis/executor.js';
-import { isYes, isNo, parseSlotValue, looksLikeCommand, retryQuestion, KEEP, parsePhone, parseEmail, spokenDigits, spokenEmail, dropTask, LET_ME_FINISH, phoneInPieces } from '../services/jarvis/parser.js';
+import { isYes, isNo, parseSlotValue, looksLikeCommand, retryQuestion, KEEP, parsePhone, parseEmail, spokenDigits, spokenEmail, dropTask, LET_ME_FINISH, phoneInPieces, pickOption } from '../services/jarvis/parser.js';
 import { catalogue, getAction } from '../services/jarvis/registry.js';
 import { llmAvailable } from '../services/jarvis/llm.js';
 import { ActionError } from '../services/jarvis/errors.js';
@@ -278,6 +278,9 @@ export default function jarvisRoutes(db) {
           aw.at = Date.now();
           out = { items: [{ status: 'ask', actionId: aw.step.action, title: action0?.title || 'Question', text: "Sorry. Go ahead, I'm listening." }], ask: { question: aw.question, options: aw.options || [] } };
         } else if (Date.now() - (aw.at || 0) > AWAIT_TTL_MS || (looksLikeCommand(text, penv)
+          // "the one ending in 4521" names one of the choices offered, even
+          // though "ending" alone reads like "memberships ending soon"
+          && !(aw.options?.length && pickOption(aw.options, text))
           // the words of a message are taken as they are, unless they are
           // plainly a new request ("show pending payments")
           && (getAction(aw.step?.action)?.slots?.[aw.slot]?.type !== 'text' || COMMAND_START.test(text.trim())))) {
@@ -399,7 +402,7 @@ export default function jarvisRoutes(db) {
         brain = p.brain;
         env.brain = brain;
         brainNote = p.brainNote;
-        const understood = !!(p.steps?.length || p.chit || p.talk);
+        const understood = !!(p.steps?.length || p.chit || p.talk || p.noted);
         const shaky = !understood || p.brain === 'trained' || !!p.heardAs;
         if (understood && !p.chit && !p.talk && learnNote) {
           const saved = await memory.learnPhrase(db, { ...ids, ...learnNote }).catch(() => null);
@@ -411,8 +414,11 @@ export default function jarvisRoutes(db) {
           c.teach = { heard: c.unclear.text, meaning: text, at: Date.now() };
           delete c.unclear;
         }
-        if (!p.chit && !p.talk) c.lastHeard = { text: String(text).slice(0, 200), at: Date.now(), shaky };
-        if (p.chit || p.talk) {
+        if (!p.chit && !p.talk && !p.noted) c.lastHeard = { text: String(text).slice(0, 200), at: Date.now(), shaky };
+        if (p.noted) {
+          // "don't renew Rahul", "yes" with nothing waiting: said plainly, nothing done
+          out = { items: [{ status: 'ok', actionId: null, title: 'Noted', text: p.noted }] };
+        } else if (p.chit || p.talk) {
           out = await talkReply(req, c, text, p, env);
         } else if (p.steps?.length) {
           // "Exclude those who already paid" while a reminder to that list

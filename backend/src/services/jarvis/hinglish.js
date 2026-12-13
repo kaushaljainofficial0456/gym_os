@@ -276,6 +276,11 @@ export function normalizeHinglish(text) {
   // WhatsApp, reminder and message as Devanagari spells them
   t = t.replace(/\b[vw]h?(?:aa|a|o|au)ts[aeiy]{0,4}p\b/g, 'whatsapp').replace(/\bri?maa?i?nd\b/g, 'remind').replace(/\bri?maa?i?ndar\b/g, 'reminder').replace(/\bmai?s(?:e|ej|ij)\b/g, 'message');
   for (const [re, fn] of PHRASES) t = t.replace(re, fn);
+  // "Rahul ka membership ek mahine ke liye extend kar do": Hindi puts the
+  // verb last. Only with these verbs is "X ka membership" reordered to
+  // "extend X's membership ..." ("X ki attendance laga do" stays as it was)
+  t = t.replace(/^(?:please\s+)?([a-z][\w'-]*(?: [a-z][\w'-]*)?) (?:ka|ki|ke) (membership|plan|package|subscription)\s+(.*?)\s*\b(extend|renew|freeze|unfreeze|cancel|pause|resume)\b(?:\s+(?:kar|karo|kardo|kar do|karna|kar dena|kijiye|karein))?(?:\s+(?:do|dena|na|please|yaar))*[.!]?\s*$/,
+    (m, who, what, rest, verb) => (/^(?:sab|sabhi|in|un|is|us|mera|meri|mere|apna|apni|gym|kis|kaun|kon|kya)$/.test(who) ? m : `${verb} ${who}'s ${what}${rest ? ` ${rest}` : ''}`));
   // The owner's own words for a message (in quotes) stay as they said them.
   const kept = [];
   t = t.replace(/ saying "([^"]*)"/g, (m, words) => { kept.push(words); return ` saying "\u0000${kept.length - 1}"`; });

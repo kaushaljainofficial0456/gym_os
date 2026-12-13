@@ -104,6 +104,16 @@ export default [
     async prepare(ctx, p) {
       const ask = await needMember(ctx, p, 'the assignment');
       if (ask) return { ask };
+      if (p.trainer?.pick === 'least' && !p.trainer.resolved) {
+        // "the available trainer": the active trainer with the most room,
+        // from the same roster numbers the Trainers page shows
+        const roster = (await loadTrainers(ctx)).filter((x) => x.active !== false);
+        const room = (x) => (x.maxClients ? x.maxClients - (x.activeClientCount || 0) : Infinity);
+        const open = roster.filter((x) => room(x) > 0).sort((a, b) => (a.activeClientCount || 0) - (b.activeClientCount || 0) || room(b) - room(a));
+        if (!open.length) return { ask: { slot: 'trainer', question: roster.length ? `Every trainer is at capacity. Which trainer should ${firstName(p.member.name)} go to?` : 'There are no active trainers yet. Add one under Trainers first.', options: roster.slice(0, 6).map((x) => ({ label: x.name, value: x.name, id: x.id })) } };
+        const t = open[0];
+        p.trainer = { id: t.id, name: t.name, activeClientCount: t.activeClientCount, maxClients: t.maxClients, loadPct: t.loadPct, resolved: true, picked: true };
+      }
       if (!p.trainer?.id || !p.trainer.resolved) {
         const r = await resolveTrainer(ctx, p.trainer || {});
         if (r.ask) return { ask: { slot: 'trainer', ...r.ask, question: r.ask.question === 'Which trainer?' ? `Which trainer should ${firstName(p.member.name)} go to?` : r.ask.question } };
@@ -113,7 +123,7 @@ export default [
       if (p.previousTrainerId === p.trainer.id) throw new ActionError(`${p.member.name} is already with ${p.trainer.name}.`, { status: 409, code: 'already_assigned' });
       const warnings = [];
       if (p.trainer.maxClients && p.trainer.activeClientCount >= p.trainer.maxClients) warnings.push(`${p.trainer.name} is at capacity (${p.trainer.activeClientCount} of ${p.trainer.maxClients}).`);
-      return { preview: { title: `Assign ${p.member.name} to ${p.trainer.name}`, lines: [['Member', p.member.name], ['Trainer', `${p.trainer.name} · ${plural(p.trainer.activeClientCount || 0, 'active client')}`], ['Replaces', p.previousTrainerId ? 'their current trainer' : 'nobody (no trainer yet)']], warnings } };
+      return { preview: { title: `Assign ${p.member.name} to ${p.trainer.name}`, lines: [['Member', p.member.name], ['Trainer', `${p.trainer.name} · ${plural(p.trainer.activeClientCount || 0, 'active client')}${p.trainer.picked ? ' (the most room right now)' : ''}`], ['Replaces', p.previousTrainerId ? 'their current trainer' : 'nobody (no trainer yet)']], warnings } };
     },
     async run(ctx, p) { return send(ctx, 'PATCH', `/clients/${encodeURIComponent(p.member.id)}`, { trainer_id: p.trainer.id }, 'The trainer could not be assigned.'); },
     async verify(ctx, p) { return { ok: (await storedTrainer(ctx, p.member.id)) === p.trainer.id }; },

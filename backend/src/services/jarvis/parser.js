@@ -595,7 +595,30 @@ function gymDetailsRequest(t, o) {
   return { action: 'settings.gym_details', params: { field: g.field, value: g.value } };
 }
 
+/* Adding a member, said short: "add one more person", "add 10 new members"
+   (one at a time: the name is asked), "enrol Rahul in the monthly plan",
+   "Rahul ko add kar do" (read as "rahul to add"). */
+const ADD_SHORT = /^(?:(?:please|pls|can you|could you|let'?s|lets)\s+)*(?:add|register|enrol|enroll|onboard|admit|sign up)\s+(?:(?:one|1|\d+)\s+(?:more\s+)?|a\s+new\s+|new\s+|another\s+|more\s+)?(?:new\s+)?(?:person|people|members?|clients?|customers?|guy|girl|joinees?|admissions?|walk-?ins?)\s*[.!]?$|\bnaye? (?:member|client|bande?|logon?|log) (?:ko )?(?:add|register|join)\b|^(?:add|register|enrol|enroll)\s+[a-z][\w'-]*(?:\s+[a-z][\w'-]*)?\s+(?:in|on|to|into|for)\s+(?:the\s+|a\s+)?(?:\w+[- ])?(?:month(?:ly)?|quarterly|half[- ]yearly|yearly|annual|\w+)\s+(?:plan|package)\b|^[a-z][\w'-]*(?:\s+[a-z][\w'-]*)? to (?:add|register|enrol)\s*$/;
+function addShort(t, o, env) {
+  const named = o.match(/^(?:(?:please|pls|can you|could you|let'?s|lets)\s+)*(?:add|register|enrol|enroll)\s+([A-Za-z][\w'-]*(?:\s+(?!(?:in|on|to|into|for)\b)[A-Za-z][\w'-]*)?)\s+(?:in|on|to|into|for)\s/i)
+    || o.match(/^([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?) to (?:add|register|enrol)\s*$/i);
+  let name = named && !/^(?:one|more|new|a|the|another|person|people|member|members|client|clients|\d+)$/i.test(named[1].split(/\s+/)[0]) ? named[1] : null;
+  // read from Hinglish, the words come back lower case: a name has capitals
+  if (name && name === name.toLowerCase()) name = name.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+  return { action: 'members.add', params: memberAddParams(name, t, o, env) };
+}
+
+const NOT_A_NEW_NAME = /^(?:a|an|the|new|member|members|client|clients|plan|plans|package|payment|payments|note|notes|lead|leads|enquiry|inquiry|trainer|trainers|staff|manager|reminder|reminders|expense|expenses|discount|offer|it|this|that|him|her|them|me|money|amount|cash|days?|more|another|one|person|people|some|all|everyone|to|in|on|photo|photos|logo|task|tasks|item|items|entry|entries|attendance|check|checkin|batch|class|session|karo|kar|kardo|karna|kare|karein|kijiye|do|dena|de|please|pls|now|abhi|jaldi|again|too|also|bhi|yaar|na)$/i;
 const RULES = [
+  { test: ADD_SHORT, build: (t, o, env) => addShort(t, o, env) },
+  // "add Rahul", "register Priya Sharma": a new member with only a name (the rest is asked)
+  { test: /^(?:(?:please|pls)\s+)?(?:add|register|enrol|enroll|onboard)\s+[a-z][\w'-]*(?:\s+[a-z][\w'-]*)?\s*[.!]?$/,
+    build: (t, o, env) => {
+      const m = o.match(/^(?:(?:please|pls)\s+)?(?:add|register|enrol|enroll|onboard)\s+([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s*[.!]?$/i);
+      if (!m || m[1].split(/\s+/).some((w) => NOT_A_NEW_NAME.test(w))) return null;
+      const name = m[1] === m[1].toLowerCase() ? m[1].replace(/\b[a-z]/g, (ch) => ch.toUpperCase()) : m[1];
+      return { action: 'members.add', params: memberAddParams(name, t, o, env) };
+    } },
   { test: CROWD, build: (t) => crowdRequest(t) },
   { test: HOURS_WORD, build: (t, o) => hoursRequest(t, o) },
   { test: /\b(?:gym|tag ?line|slogan|motto|web ?site|instagram|insta|capacity|address|location|city)\b/, build: (t, o) => gymDetailsRequest(t, o) },
@@ -1124,6 +1147,9 @@ const RULES = [
       if (as) trainer = { name: as[1] };
       if (!member) { const lead = nameBefore(o, /\s(?:wants|would like|wishes|has asked|asked|is asking|needs)\b/i); if (lead) member = { name: lead }; }
       if (member?.name && trainer?.name && member.name.toLowerCase() === trainer.name.toLowerCase()) member = null;
+      // "the available trainer", "whoever has room", "the least busy coach":
+      // picked from the roster's real load when the step is prepared
+      if (/\b(?:the |an |any )?(?:available|free|least (?:busy|loaded)|emptiest|lightest)\s+(?:trainer|coach)\b|\b(?:trainer|coach) (?:who|that|with) (?:has )?(?:the most |some )?(?:room|space|capacity|time)\b|\bwhoever (?:has|is) (?:free|room|space|available)\b|\b(?:jo|jis) (?:trainer|coach) (?:free|khali)\b/.test(t)) trainer = { pick: 'least' };
       return { action: 'trainers.assign', params: { member: member || undefined, trainer: trainer || undefined } };
     },
   },
@@ -1244,7 +1270,7 @@ const RULES = [
   { test: /\b(?:ending|end|expir\w*|renew\w*)\b.*\b(?:(?:next|coming|upcoming) (?:four|4|few|couple of) weeks|over the (?:coming|next) (?:few )?weeks|week by week|each week|per week|weekly)\b|\bexpiry (?:trend|outlook|forecast|pipeline)\b|\b(?:expiries|expirations|renewals) (?:coming up|ahead|forecast|outlook|pipeline)\b|\bhow many renewals (?:are )?(?:coming|due)\b|\bupcoming (?:renewals|expiries)\b/, build: () => ({ action: 'insights.expiry_outlook', params: {} }) },
   { test: /\b(enquir\w*|inquir\w*|leads?)\b.*\b(convert\w*|conversion|funnel|performance|turning into|turned into|became|become|becoming)\b|\bconversion rate\b|\blead funnel\b|\bhow many (?:of (?:the |our |my )?)?(?:enquir\w*|inquir\w*|leads?|walk-?ins?)\b.*\b(?:joined|signed up|sign up|converted|became members?)\b|\b(?:joined|signed up) from (?:the )?(?:enquir\w*|inquir\w*|leads?)\b/, build: () => ({ action: 'insights.lead_funnel', params: {} }) },
   { test: /\b(?:attendance|footfall|visits?)\s+(?:trend|pattern|graph|chart|history)s?\b.*\b(?:last|past)\b|\b(?:daily|weekly) (?:attendance|footfall|visits)\b/, build: () => ({ action: 'attendance.trend', params: {} }) },
-  { test: /\b(busiest|quietest|peak|rush|slowest) (?:days?|hours?|times?|time of day)\b|\bwhich (?:days?|hours?|times?)\b.*\b(?:most|least|fewest|maximum|minimum)\b.*\b(?:entries|visits|check-?ins|people|footfall|members|crowd)\b|\bwhen (?:is|are) (?:the gym|we) (?:busiest|quiet\w*|crowded|busy|empty)\b|\battendance patterns?\b|\bbusiest\b|\bpeak hours?\b|\b(?:when|what time) do (?:most )?(?:people|members) (?:come|visit|train|work out)\b|\b(?:morning|evening|afternoon|night|early morning|late)\s+(?:batch|batches|crowd|slots?|sessions?|hours?|shift)\b.*\b(?:empty|dead|quiet|thin|low|less|few|nobody|no one|down|dropp\w*|fall\w*|declin\w*|lighter|busy|packed|crowded|full)\b|\b(?:nobody|no one|hardly anyone|very few people|few people)\s+(?:comes?|coming|shows? up|turns? up)\s+(?:in )?(?:the )?(?:mornings?|evenings?|afternoons?|nights?|weekends?)\b/, build: () => ({ action: 'insights.attendance_patterns', params: {} }) },
+  { test: /\b(busiest|quietest|peak|rush|slowest) (?:days?|hours?|times?|time of day)\b|\bwhich (?:days?|hours?|times?)\b.*\b(?:most|least|fewest|maximum|minimum)\b.*\b(?:entries|visits|check-?ins|people|footfall|members|crowd)\b|\bwhen (?:is|are) (?:the gym|we) (?:busiest|quiet\w*|crowded|busy|empty)\b|\battendance patterns?\b|\bbusiest\b|\b(?:highest|lowest|most|least|best|worst|maximum|minimum|max|min|peak)\s+(?:attendance|footfall|check-?ins|visits)\b.*\b(?:days?|hours?|times?|weekdays?)\b|\b(?:days?|hours?|times?|weekdays?)\b.*\b(?:highest|lowest|most|least|best|worst|maximum|minimum|max|min|peak)\s+(?:attendance|footfall|check-?ins|visits)\b|\bpeak hours?\b|\b(?:when|what time) do (?:most )?(?:people|members) (?:come|visit|train|work out)\b|\b(?:morning|evening|afternoon|night|early morning|late)\s+(?:batch|batches|crowd|slots?|sessions?|hours?|shift)\b.*\b(?:empty|dead|quiet|thin|low|less|few|nobody|no one|down|dropp\w*|fall\w*|declin\w*|lighter|busy|packed|crowded|full)\b|\b(?:nobody|no one|hardly anyone|very few people|few people)\s+(?:comes?|coming|shows? up|turns? up)\s+(?:in )?(?:the )?(?:mornings?|evenings?|afternoons?|nights?|weekends?)\b/, build: () => ({ action: 'insights.attendance_patterns', params: {} }) },
   { test: /\b(clients?|members?|people) (?:who |that )?(?:need|needs|needing) (?:my |some |your )?attention\b|\bslipping\b|\boff track\b|\bnot following (?:their|the) plan\b|\b(?:skipping|skipped|stopped doing|not doing|not following|missing|missed) (?:their|his|her|the) (?:training plans?|workout plans?|coaching(?: sessions)?|plans?|workouts|sessions?)\b/, build: () => ({ action: 'insights.attention', params: {} }) },
 
   // Staff, enquiries, messages, alerts, lookups.
@@ -1345,7 +1371,7 @@ const RULES = [
     build: () => ({ action: 'insights.today', params: {} }),
   },
   {
-    test: /\b(how(?:'s| is| are) (?:the gym|business|things|it going|everything|we doing)|summary|overview|status update|quick update|at a glance|snapshot|dashboard numbers|what do you (?:make|think) of (?:my|our|the) (?:numbers|figures|business|gym|stats|month|performance))\b/,
+    test: /\bhow (?:my|our|the) (?:gym|business) is (?:doing|going|performing)\b|\b(how(?:'s| is| are) (?:the gym|business|things|it going|everything|we doing)|summary|overview|status update|quick update|at a glance|snapshot|dashboard numbers|what do you (?:make|think) of (?:my|our|the) (?:numbers|figures|business|gym|stats|month|performance))\b/,
     build: () => ({ action: 'insights.summary', params: {} }),
   },
   {
@@ -1521,7 +1547,9 @@ const THANKS = /^(thanks|thank you|thx|great|perfect|awesome|nice|cool|good job|
  */
 /** opts.skip(steps): a reading to pass over for the next rule that fits. */
 export function parse(text, env, opts) {
-  const o = String(text || '').replace(/\s+/g, ' ').trim().replace(/^(?:hey |ok |okay )?jarvis[,:]?\s+/i, '');
+  const o = String(text || '').replace(/\s+/g, ' ').trim().replace(/^(?:hey |ok |okay )?jarvis[,:]?\s+/i, '')
+    // "add Rahul, put him on the three-month plan, ...": the plan is part of adding him
+    .replace(/^((?:please\s+)?(?:add|register|enrol|enroll|onboard)\s+[A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s*(?:,|\band\b)\s*(?:then\s+)?(?:put|enrol|enroll|sign|start)\s+(?:him|her|them)\s+(?:up\s+)?(?:on|in|into|for|with)\s+((?:the\s+|a\s+)?[\w-]+(?:\s+[\w-]+)?\s+(?:plan|package))/i, '$1 on $2');
   if (!o) return { unknown: true };
   if (GREET.test(o)) return { chit: 'greeting' };
   if (THANKS.test(o)) return { chit: 'thanks' };
@@ -1748,10 +1776,38 @@ export function retryQuestion(type, answer, question, { options = [], who = 'the
   }
 }
 
+/* Which of the offered choices the owner means, when not by its exact
+   label: "the one ending in 4521", "4521 wala", "the second one", "pehla",
+   "the monthly one", "Sharma". Only one option may fit; otherwise nothing,
+   and the question is asked again. */
+const ORDINALS = [/\b(?:first|1st|pehla|pehli|pehle)\b/, /\b(?:second|2nd|dusra|doosra|dusri|two)\b/, /\b(?:third|3rd|teesra|tisra|teesri|three)\b/, /\b(?:fourth|4th|chautha|four)\b/];
+export function pickOption(options, text) {
+  if (!options?.length) return null;
+  const t = String(text || '').toLowerCase().replace(/[’‘]/g, "'");
+  const digits = (spokenDigits(t) || t).replace(/\D/g, '');
+  if (digits.length >= 3) {
+    const hit = options.filter((x) => String(x.hint || x.label || '').replace(/\D/g, '').endsWith(digits.slice(-4)) || String(x.label || '').replace(/\D/g, '').endsWith(digits.slice(-4)));
+    if (hit.length === 1) return hit[0];
+  }
+  const nth = t.match(/\b(?:number|option|no\.?)\s*(\d)\b/);
+  if (nth && Number(nth[1]) >= 1 && Number(nth[1]) <= options.length) return options[Number(nth[1]) - 1];
+  if (/\b(?:one|wala|wali|option|number|no\.?)\b|^(?:the\s+)?(?:first|second|third|fourth|last|1st|2nd|3rd|4th|pehla|dusra|teesra)\b/.test(t)) {
+    if (/\blast\b|\baakhri\b/.test(t)) return options[options.length - 1];
+    const k = ORDINALS.findIndex((re) => re.test(t.replace(/\bthe one\b/, '')));
+    if (k >= 0 && k < options.length && !/\d/.test(t)) return options[k];
+  }
+  const words = t.replace(/\b(?:the|one|wala|wali|who|is|on|with|in|plan|member|i mean|that)\b/g, ' ').split(/\s+/).filter((w) => w.length >= 3);
+  if (words.length) {
+    const hit = options.filter((x) => words.every((w) => String(x.label || '').toLowerCase().includes(w)));
+    if (hit.length === 1) return hit[0];
+  }
+  return null;
+}
+
 export function parseSlotValue(type, text, env, { options = [], values = [] } = {}) {
   const o = String(text || '').trim();
   const t = o.toLowerCase();
-  const opt = options.find((x) => String(x.value).toLowerCase() === t || String(x.label).toLowerCase() === t);
+  const opt = options.find((x) => String(x.value).toLowerCase() === t || String(x.label).toLowerCase() === t) || (['member', 'trainer', 'plan'].includes(type) ? pickOption(options, o) : null);
   switch (type) {
     case 'member': {
       if (PRONOUN_ONE.test(t)) return { ref: true };

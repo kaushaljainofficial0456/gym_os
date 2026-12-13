@@ -10,7 +10,7 @@ import { shiftDayKey, dayStartUtc } from '../src/utils/time.js';
 import { allActions, getAction, describeAll } from '../src/services/jarvis/registry.js';
 import { NAV_IDS } from '../src/services/jarvis/nav.js';
 import { NAV_ROUTES } from '../../frontend/src/pages/jarvis/navRegistry.js';
-import { parse } from '../src/services/jarvis/parser.js';
+import { parse, pickOption } from '../src/services/jarvis/parser.js';
 import { plan } from '../src/services/jarvis/planner.js';
 import { ALL_PERMISSIONS } from '../src/services/manager/permissions.js';
 import { planSchema, systemPrompt, validatePlan } from '../src/services/jarvis/llm.js';
@@ -1346,10 +1346,11 @@ test('a question is never planned as a change, by the rules either; a polite req
   assert.deepEqual([paid.action, paid.params.member.name, paid.params.focus], ['members.profile', 'rahul', 'paid']);
   assert.equal((await r('has rahul renewed his membership')).steps[0].params.member.name, 'rahul');
   assert.equal((await r('how do i add a new member like pooja')).talk, 'guide');
-  // a change asked as a question is kept, but always waits for Confirm
-  const freeze = (await r('should i freeze rahuls membership')).steps[0];
-  assert.equal(freeze.action, 'memberships.freeze');
-  assert.equal(freeze.guessed, true);
+  // "should I freeze Rahul?" asks for advice: Rahul's membership is shown so
+  // the owner can decide, and nothing is changed (the master prompt, Part 5)
+  const freeze = (await r('should i freeze rahuls membership')).steps;
+  // ("rahuls" is looked up as Rahul by resolve.js, as for any spoken possessive)
+  assert.deepEqual(freeze.map((s) => [s.action, s.params.member.name.replace(/s$/, ''), s.params.focus]), [['members.profile', 'rahul', 'end']]);
   // requests, however put
   for (const q of ['kya aap rahul ko remind kar sakte ho', 'do a renewal for Deepika', 'who hasnt paid remind them', 'renew rahul']) {
     const st = (await r(q)).steps;
@@ -1948,4 +1949,105 @@ test('planner: the owner\'s own life is outside Gym OS -- and gym words keep a r
   }
   const thanks = await read("Thanks for your help, that's all!");
   assert.equal(thanks.chit, 'bye', 'goodbye, not the help page');
+});
+
+test('planner: "don\'t", "never" and "mat karna" forbid -- they never plan the change they name', async () => {
+  const r = async (q) => plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} });
+  for (const q of ["Don't renew Rahul's membership.", 'never deactivate Amit', 'please do not send reminders to my members', 'Rahul ka membership renew mat karna', 'dont message priya', 'no need to freeze Karan']) {
+    const p = await r(q);
+    assert.equal(p.steps, undefined, q);
+    assert.match(p.noted, /won't/, q);
+  }
+  assert.match((await r("Don't renew Rahul's membership.")).noted, /won't renew Rahul's membership/);
+  // not prohibitions: "don't forget", "don't worry", "never mind"
+  for (const q of ["don't forget to send it", "don't worry about it", 'never mind']) assert.doesNotMatch((await r(q)).noted || '', /won't/, q);
+});
+
+test('planner: "should I...?" shows the member to decide on; a bare "yes" with nothing waiting says so', async () => {
+  const r = async (q) => plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} });
+  const st = (await r("Should I renew Rahul's membership?")).steps;
+  assert.deepEqual(st.map((s) => [s.action, s.params.member.name, s.params.focus]), [['members.profile', 'Rahul', 'end']]);
+  assert.equal((await r('should we charge Meena for the locker')).steps?.some((s) => getAction(s.action).risk !== 'L1') || false, false);
+  for (const q of ['Yes, proceed.', 'yes go ahead', 'haan kar do']) assert.match((await r(q)).noted, /nothing waiting/, q);
+  // a bare "no" or "hold on" is acknowledged, not "not understood"
+  assert.equal((await r('no')).noted, 'Okay.');
+  assert.match((await r('hold on')).noted, /ready/);
+});
+
+test('planner: adding members said short, Hinglish verb-last, greetings before a request, busiest days', async () => {
+  const r = async (q) => plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} });
+  const steps = async (q) => (await r(q)).steps?.map((s) => [s.action, s.params.name ?? s.params.member?.name ?? null]) || [];
+  assert.deepEqual(await steps('Add 10 new members.'), [['members.add', null]]);
+  assert.deepEqual(await steps('add one more person'), [['members.add', null]]);
+  assert.deepEqual(await steps('Enrol Rahul in the monthly plan'), [['members.add', 'Rahul']]);
+  assert.deepEqual((await r('Enrol Rahul in the monthly plan')).steps[0].params.plan, { months: 1 });
+  assert.deepEqual(await steps('Rahul ko add kar do'), [['members.add', 'Rahul']]);
+  assert.deepEqual(await steps('add Sanjana'), [['members.add', 'Sanjana']]);
+  assert.deepEqual(await steps('add a note'), [['members.note', null]]);
+  // "add karo" is never a person called Karo
+  assert.ok(!(await steps('Vikas ne enquiry ki hai, add karo')).some(([, n]) => /karo/i.test(n || '')));
+  const ext = (await r('Rahul ka membership ek mahine ke liye extend kar do')).steps;
+  assert.deepEqual(ext.map((s) => [s.action, s.params.member.name, s.params.days]), [['memberships.extend', 'rahul', 30]]);
+  // all three parts of one request
+  const three = (await r('Add Rahul, put him on the three-month plan and assign him to the available trainer.')).steps;
+  assert.deepEqual(three.map((s) => s.action), ['members.add', 'trainers.assign']);
+  assert.deepEqual([three[0].params.name, three[0].params.plan, three[1].params.member, three[1].params.trainer], ['Rahul', { months: 3 }, { ref: true }, { pick: 'least' }]);
+  assert.deepEqual(await steps('Good morning, JARVIS. Tell me how my gym is doing.'), [['insights.summary', null]]);
+  assert.deepEqual(await steps('hello jarvis show pending payments'), [['payments.pending', null]]);
+  assert.equal((await r('good morning jarvis')).chit, 'greeting');
+  assert.deepEqual(await steps('Which days have the highest attendance?'), [['insights.attendance_patterns', null]]);
+});
+
+test('choosing between members: by phone ending, by position, by surname or plan -- only when one fits', () => {
+  const o = [
+    { label: 'Rahul Sharma · Monthly · …4521', value: 'Rahul Sharma', hint: 'Monthly · …4521' },
+    { label: 'Rahul Verma · Quarterly · …7788', value: 'Rahul Verma', hint: 'Quarterly · …7788' },
+    { label: 'Rahul Gupta · Monthly · …1234', value: 'Rahul Gupta', hint: 'Monthly · …1234' },
+  ];
+  const pick = (t) => pickOption(o, t)?.value || null;
+  assert.equal(pick('The one with phone number ending in 4521'), 'Rahul Sharma');
+  assert.equal(pick('7788 wala'), 'Rahul Verma');
+  assert.equal(pick('the second one'), 'Rahul Verma');
+  assert.equal(pick('dusra wala'), 'Rahul Verma');
+  assert.equal(pick('the last one'), 'Rahul Gupta');
+  assert.equal(pick('number 3'), 'Rahul Gupta');
+  assert.equal(pick('Verma'), 'Rahul Verma');
+  assert.equal(pick('the quarterly one'), 'Rahul Verma');
+  // two monthly Rahuls, and "Rahul" fits all three: asked again, never guessed
+  assert.equal(pick('the monthly one'), null);
+  assert.equal(pick('rahul'), null);
+  assert.equal(pick('9999'), null);
+});
+
+test('chat: "don\'t renew" changes nothing; "the one ending in ..." picks that member; "the available trainer" is the least busy', async (t) => {
+  const w = await world(t);
+  const kabir = await member(w, 'A', { name: 'Kabir Mehta', plan: 'monthly' });
+  let r = await w.say('A', "Don't renew Kabir Mehta's membership");
+  assert.ok(!r.pending);
+  assert.match(r.items[0].text, /won't renew Kabir Mehta's membership/);
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM jarvis_runs'), 0);
+  r = await w.say('A', 'Yes, proceed.');
+  assert.match(r.items[0].text, /nothing waiting/);
+  assert.ok(!r.pending);
+
+  await member(w, 'A', { name: 'Rahul Sharma', plan: 'monthly' });
+  const second = await member(w, 'A', { name: 'Rahul Sharma', plan: 'annual' });
+  r = await w.say('A', 'Renew Rahul Sharma paid cash');
+  assert.equal(r.ask?.options?.length, 2, JSON.stringify(r.items));
+  // the owner reads the phone ending off the annual member's choice
+  const shown = r.ask.options.find((o) => /Annual/.test(o.label));
+  const tail = shown.label.match(/(\d{4})\s*$/)?.[1] || shown.hint?.match(/(\d{4})/)?.[1];
+  assert.ok(tail, JSON.stringify(r.ask.options));
+  r = await w.say('A', `the one with phone number ending in ${tail}`);
+  assert.ok(r.pending, JSON.stringify(r.items));
+  assert.equal((await w.confirm('A', r.pending.runId)).status, 200);
+  assert.deepEqual((await w.db.q("SELECT client_id FROM subscriptions WHERE kind = 'RENEWAL'")).map((x) => x.client_id), [second.memberId]);
+
+  // Vikram already has a client; Neha has none: "the available trainer" is Neha
+  await w.db.run("UPDATE clients SET trainer_id = 'trainer_A' WHERE id = ?", [kabir.memberId]);
+  r = await w.say('A', 'assign Rahul Sharma to the available trainer', { fresh: true });
+  if (r.ask) r = await w.say('A', r.ask.options[0].label);
+  assert.ok(r.pending, JSON.stringify(r.items));
+  assert.match(JSON.stringify(r.pending), /Neha A/);
+  assert.match(JSON.stringify(r.pending), /most room/);
 });

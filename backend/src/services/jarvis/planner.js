@@ -18,6 +18,7 @@ import { correctTypos, keepNames, fixHeard, allVocab } from './spell.js';
 import { smallTalkKind, adviceFor, looksConversational, isCompose } from './talk.js';
 import { closingKind } from './replies.js';
 import { aboutEverydayLife } from './everyday.js';
+import { confirmReply } from './replies.js';
 import { guideFor, guideTopic, SPECIFIC } from './appGuide.js';
 import { trainedPlan, classify, asksQuestion, asksAbout, ARBITRATE, ARBITRATE_GAP, COMMON } from './intent.js';
 
@@ -149,6 +150,8 @@ const CONTRACTED_ODD = { cant: "can't", wont: "won't", aint: "ain't", shouldve: 
 // a third of what Jarvis otherwise read right (scratch wrap test, 2026-12-13).
 const SHELL_HEAD = new RegExp(`^(?:${[
   'do (?:one|1) (?:thing|kaam)', 'one (?:more |last |other )?thing', 'another thing', 'next thing', 'first thing', 'ek kaam karo', 'ek kaam',
+  // "Good morning, Jarvis. Tell me how my gym is doing."
+  '(?:good (?:morning|afternoon|evening)|hi|hello|hey|namaste|namaskar)(?:\\s+jarvis)?(?=[,.!]?\\s+(?!(?:there|jarvis|please|quickly|for me|yaar)\\b)\\S+\\s+\\S+\\s+\\S)',
   '(?:no[,.!]?\\s+)*(?:i am saying|i\'m saying|i was saying|i said|i say|i mean|what i (?:am saying|mean|want) is|what i want(?: you to do)? is)',
   // ("and", "also", "now" stay: "and for 30 days" follows up the last question)
   'no no', '(?:so )?basically', 'quickly', 'kindly', 'just', 'suno', 'dekho', 'look', 'see',
@@ -198,6 +201,16 @@ function subjectNamed(text, r) {
 
 export async function plan(text, opts) {
   const said = tidyRequest(text);
+  // "Yes, proceed" reaching the planner means nothing is waiting for it
+  // (a pending Confirm, an offer and a question are all answered first)
+  const reply = confirmReply(said);
+  if (reply === 'yes') return { noted: "There's nothing waiting for a yes right now. Tell me what you'd like to do.", brain: 'rules' };
+  if (reply === 'no' && !/\b(?:send|renew|extend|freeze|add|remove|delete|cancel|mark|record|assign|remind|message|charge)\b/i.test(said)) return { noted: 'Okay.', brain: 'rules' };
+  if (reply === 'wait') return { noted: "Sure, I'm here when you're ready.", brain: 'rules' };
+  const no = await prohibition(said, opts);
+  if (no) return no;
+  const asked = await shouldIQuestion(said, opts);
+  if (asked) return asked;
   return outsideTheGym(said, directly(appNounsAreNotNames(said, focused(said, subjectNamed(said, await planCore(said, opts)), opts?.env))));
 }
 
@@ -207,6 +220,50 @@ export async function plan(text, opts) {
    for every part of the app in an owner's words. */
 const APP_NOUN = /^(?:barbell|branding|brand|theme|logo|colou?rs?|referrals?|loyalty|points?|lockers?|templates?|broadcasts?|announcements?|diwali|holi|eid|christmas|festival|offers?|coupons?|invoices?|receipts?|bills?|billing|subscriptions?|pipeline|crm|tournaments?|workouts?|nutrition|diet|meals?|qr|doors?|crowd|community|feed|reports?|settings|pages?|app|excel|pdf|sheets?|csv|photos?|measurements?|progress|class(?:es)?|sessions?|tasks?|alarms?|weather|timings?|payouts?|dashboard|insights?|analytics|inbox|alerts?|notifications?|everyone|everybody|all)$/i;
 const namesIn = (st) => [st.params?.member?.name, ...(st.params?.members?.names || []), st.params?.trainer?.name, typeof st.params?.lead === 'string' ? st.params.lead : st.params?.lead?.name].filter(Boolean);
+/* "Don't renew Rahul's membership", "never deactivate Amit", "Rahul ka
+   membership renew mat karna": a prohibition. Before this, each one planned
+   the very change it forbids (behind Confirm, but backwards). Now nothing
+   is planned and Jarvis says, in the owner's own words, what it won't do.
+   Only when the rest would be a change: "don't forget to send it", "don't
+   worry", "never mind" are not prohibitions. */
+const DONT = /^(?:(?:please|pls|ok|okay|no|nahi|and|but|so|jarvis)[,\s]+)*(?:don'?t|dont|do not|never|no need to|there'?s no need to|you (?:don'?t|do not) (?:need|have) to)\s+(?!forget\b|worry\b|mind\b|let\b)(.+)$/i;
+const MAT = /\s+(?:mat|na)(?:\s+(?:karo|karna|kar|kijiye|karein|karna hai|bhejo|bhejna|dena|do|daalo|hatao))?\s*[.!]?$/i;
+const ACT_VERB = /^(?:send|remind|message|text|whatsapp|call|renew|extend|freeze|unfreeze|pause|cancel|deactivate|reactivate|remove|delete|add|record|mark|assign|charge|refund|change|update|edit|block|archive|create|invite|check|show|open|tell|email|notify)\b/i;
+async function prohibition(said, opts) {
+  const m = said.match(DONT);
+  const rest = m ? m[1] : MAT.test(said) ? said.replace(MAT, ' kar do') : null;
+  if (!rest) return null;
+  let r;
+  try { r = await planCore(rest, { ...opts, log: () => {} }); } catch { return null; }
+  const changes = (r.steps || []).filter((st) => isChange(st.action));
+  // with an explicit "don't"/"never", any request counts -- even one Jarvis
+  // can't do ("don't send reminders to my members" must never become a
+  // reminder to someone called "Don't")
+  if (!changes.length && !(m && (r.steps?.length || ACT_VERB.test(rest)))) return null;
+  const words = m ? m[1].replace(/[.!?]+$/, '').replace(/\bmy\b/gi, 'your').replace(/\bme\b/gi, 'you') : (getAction(changes[0].action)?.title || 'do that').toLowerCase();
+  return { noted: `Okay, I won't ${words}. Nothing was changed.`, brain: 'rules' };
+}
+
+/* "Should I renew Rahul's membership?" is asking for advice, not a renewal:
+   Rahul's membership is shown so the owner can decide. A "should I" with no
+   member in it is left to the advice answers. */
+const SHOULD_I = /^(?:(?:so|ok|okay|hmm|jarvis)[,\s]+)*(?:should|shall|must|do) (?:i|we) (?:really\s+)?(?!(?:ask|know|see|check|look)\b)/i;
+async function shouldIQuestion(said, opts) {
+  if (!SHOULD_I.test(said)) return null;
+  // the whole sentence first ("should i freeze rahuls membership" reads
+  // Rahul there), then without the "should I"
+  const changeIn = async (t) => {
+    try { return ((await planCore(t, { ...opts, log: () => {} })).steps || []).find((x) => isChange(x.action) && x.params?.member?.name); } catch { return null; }
+  };
+  const st = (await changeIn(said)) || (await changeIn(said.replace(SHOULD_I, '').replace(/\?+$/, '')));
+  if (!st) return null;
+  // lead with what the decision turns on: renewing or extending -> when it
+  // ends; a payment or a charge -> what they owe; a trainer -> their trainer
+  const FOCUS = { 'memberships.renew': 'end', 'memberships.extend': 'end', 'memberships.freeze': 'end', 'memberships.cancel': 'end', 'payments.record': 'dues', 'payments.charge': 'dues', 'trainers.assign': 'trainer', 'members.update': null };
+  const focus = FOCUS[st.action] ?? null;
+  return { steps: [{ action: 'members.profile', params: { member: st.params.member, ...(focus ? { focus } : {}) } }], brain: 'rules', asked: true };
+}
+
 /* "freeze my account", "turn off the speakers": the owner's own life, not
    the gym. Any plan for it is dropped, and Jarvis says it's outside Gym OS
    (everyday.js says how this was found and what it leaves alone). */
