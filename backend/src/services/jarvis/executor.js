@@ -65,6 +65,8 @@ export function pruneContext(c, now = Date.now()) {
   }
   if (c.lastList?.at && now - c.lastList.at > LIST_TTL_MS) { delete c.lastList; if (c.lastRef === 'list') delete c.lastRef; }
   if (c.lastIntent?.at && now - c.lastIntent.at > LIST_TTL_MS) delete c.lastIntent;
+  if (c.lastChange?.at && now - c.lastChange.at > LIST_TTL_MS) delete c.lastChange;
+  if (c.done) { c.done = c.done.filter((d) => now - (d.at || 0) < 2 * LIST_TTL_MS); if (!c.done.length) delete c.done; }
   return c;
 }
 
@@ -99,6 +101,20 @@ function rememberIntent(conv, action, params) {
   if (action.risk !== 'L1' || ['lists', 'navigation', 'help'].includes(action.module)) return;
   const p = JSON.stringify(params || {});
   if (p.length <= 2000) conv.context.lastIntent = { action: action.id, params: JSON.parse(p), at: Date.now() };
+}
+
+/**
+ * The last change Jarvis made in this chat: "and Neha too" does it again
+ * for someone else, "undo that" undoes it, "what did you just do" says it.
+ * The words as first said are kept, not the resolved ids.
+ */
+function rememberChange(conv, action, step, sum, { auditId, risk, who }) {
+  const c = conv.context;
+  const said = step?.said || step?.params || {};
+  const p = JSON.stringify(said);
+  const at = Date.now();
+  c.lastChange = { action: action.id, params: p.length <= 2000 ? JSON.parse(p) : null, auditId, risk, who: who ? String(who).slice(0, 80) : undefined, text: String(sum.text || action.title).slice(0, 240), at };
+  c.done = [{ text: String(sum.text || action.title).slice(0, 240), at }, ...(c.done || [])].slice(0, 5);
 }
 
 /** A member named in a step is "him/her" for the steps after it. */
@@ -226,7 +242,7 @@ export async function runSteps(env, steps, opts = {}) {
         if (got.err) throw got.err;
         const { prep, result, retried } = got.ok;
         if (prep.ask) {
-          conv.context.awaiting = { step: { action: action.id, params, guessed: step.guessed || undefined }, slot: prep.ask.slot || null, question: prep.ask.question, rest: limited.slice(i + 1), options: prep.ask.options || [], current: prep.ask.current, at: Date.now() };
+          conv.context.awaiting = { step: { action: action.id, params, said: step.params, guessed: step.guessed || undefined }, slot: prep.ask.slot || null, question: prep.ask.question, rest: limited.slice(i + 1), options: prep.ask.options || [], current: prep.ask.current, at: Date.now() };
           ask = { question: prep.ask.question, options: prep.ask.options || [] };
           items.push({ status: 'ask', actionId: action.id, title: action.title, text: prep.ask.question });
           break;
@@ -255,7 +271,7 @@ export async function runSteps(env, steps, opts = {}) {
       }
       if (prep.ask) {
         conv.context.awaiting = {
-          step: { action: action.id, params, guessed: step.guessed || undefined }, slot: prep.ask.slot || null, question: prep.ask.question,
+          step: { action: action.id, params, said: step.params, guessed: step.guessed || undefined }, slot: prep.ask.slot || null, question: prep.ask.question,
           rest: limited.slice(i + 1), options: prep.ask.options || [], current: prep.ask.current, at: Date.now(),
         };
         ask = { question: prep.ask.question, options: prep.ask.options || [] };
@@ -300,6 +316,7 @@ export async function runSteps(env, steps, opts = {}) {
       });
       rememberResult(conv, sum, action.id);
       if (status === 'ok') rememberIntent(conv, action, params);
+      if (status === 'ok' && action.risk !== 'L1') rememberChange(conv, action, step, sum, { auditId: canUndo ? auditId : null, risk, who: params?.member?.name });
       const text = verified ? sum.text : `${sum.text} I could not confirm it saved, so please check ${action.risk === 'L1' ? 'the page' : 'before trying again'}.`;
       items.push({
         status, actionId: action.id, title: action.title, risk, text, speak: sum.speak, display: sum.display || null,
@@ -324,7 +341,7 @@ export async function runSteps(env, steps, opts = {}) {
  */
 async function checkpoint(env, steps, i, first) {
   const { db, cfg, ctx } = env;
-  const batch = [{ action: first.action.id, params: first.params, prepared: true, risk: first.risk, preview: first.preview || { title: first.action.title, lines: [] } }];
+  const batch = [{ action: first.action.id, params: first.params, said: steps[i].params, prepared: true, risk: first.risk, preview: first.preview || { title: first.action.title, lines: [] } }];
   let produces = !!first.action.produces;
   for (let j = i + 1; j < steps.length; j += 1) {
     const s = steps[j];
@@ -358,7 +375,7 @@ async function checkpoint(env, steps, i, first) {
     items: batch.map((b) => ({ action: b.action, risk: b.risk, title: b.preview.title, lines: b.preview.lines || [], warnings: b.preview.warnings || [], later: !!b.preview.later, read: !!b.preview.read, recipients: b.preview.recipients || undefined })),
   };
   // which tier planned it travels with the run, so the audit after Confirm says so too
-  const plan = { steps: batch.map((b) => ({ action: b.action, params: b.params, prepared: b.prepared, risk: b.risk })), brain: env.brain || undefined };
+  const plan = { steps: batch.map((b, k) => ({ action: b.action, params: b.params, said: k === 0 ? b.said : steps[i + k]?.params, prepared: b.prepared, risk: b.risk })), brain: env.brain || undefined };
   const run = await store.createRun(db, ctx.conv, { plan, preview, ttlMin: cfg.confirmTtlMin });
   ctx.conv.context.pendingRunId = run.id;
   return { runId: run.id, expiresAt: run.expiresAt, preview, voiceConfirm: risk !== 'L3' };

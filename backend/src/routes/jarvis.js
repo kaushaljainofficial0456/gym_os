@@ -29,6 +29,7 @@ import { ActionError } from '../services/jarvis/errors.js';
 import { isLocalUrl } from '../services/jarvis/llm.js';
 import { guideTopic, SPECIFIC } from '../services/jarvis/appGuide.js';
 import { confirmReply, closingKind } from '../services/jarvis/replies.js';
+import { amendStep, valuesIn } from '../services/jarvis/amend.js';
 import { smallTalk, modelTalk, warmModel, figuresFor, needsFigures, NO_MODEL_TALK } from '../services/jarvis/talk.js';
 import { gymFigures } from '../services/jarvis/figures.js';
 import * as memory from '../services/jarvis/memory.js';
@@ -61,6 +62,62 @@ const OFFER_TTL_MS = 3 * 60_000;
 const TALK_TTL_MS = 10 * 60_000;
 const LEARN_TTL_MS = 3 * 60_000;
 const quote = (t) => `“${String(t).slice(0, 120)}”`;
+// "Renewed Rahul" -> "renewed Rahul"; a name stays as it is
+const lower1 = (t) => String(t || '').replace(/^(Renewed|Recorded|Checked|Added|Made|Sent|Assigned|Changed|Updated|Froze|Unfroze|Deactivated|Reactivated|Archived|Extended|Saved|Created|Set|Moved|Cancelled|Refunded|Marked|Send|Renew|Record|Check|Add|Make|Assign|Change|Update|Freeze|Unfreeze|Deactivate|Reactivate|Archive|Extend|Create|Cancel|Refund|Mark)\b/, (w) => w.toLowerCase());
+// what to say instead, for a change Jarvis can't take back itself
+function noUndo(lc) {
+  const first = String(lc.who || lc.params?.member?.name || '').split(/\s+/)[0];
+  const them = first || 'them';
+  return ({
+    'memberships.freeze': `Say "unfreeze ${them}" to reverse it -- the days are added back.`,
+    'memberships.unfreeze': `Say "freeze ${them}" to pause it again.`,
+    'members.deactivate': `Say "reactivate ${them}" to bring them back.`,
+    'messages.remind': "A message that's been sent can't be taken back.",
+    'messages.whatsapp': "A message that's been sent can't be taken back.",
+    'payments.record': "Money that's recorded is corrected from the member's page, under Payments.",
+    'memberships.renew': "A renewal with money recorded is corrected from the member's page, under Payments and Membership.",
+    'payments.refund': "A refund can't be reversed from here.",
+    'members.note': "Delete the note from the member's page.",
+  })[lc.action] || 'Change it from its page instead.';
+}
+// "undo that", "take it back": the last change Jarvis made, not something it learned
+const UNDO_SAY = /^(?:(?:jarvis|please|ok|okay|no|oh|sorry|wait|arre)[,\s]+)*(?:undo(?: (?:that|it|this|the last (?:one|change|thing)|what you (?:just )?did))?|reverse (?:that|it|the last change)|take (?:that|it) back|wapas (?:le lo|karo|kar do)|undo kar do|cancel (?:what you just did|that change|the last change))(?:[,\s]+(?:please|jarvis))*[.!]*$/i;
+// "what did you just do", "what have you changed"
+const WHAT_DONE = /^(?:(?:jarvis|so|ok|okay|wait)[,\s]+)*(?:what (?:did|have) you (?:just )?(?:do|done|change|changed|make|made)|what (?:changes )?did you (?:just )?make|what just happened|what was (?:just )?done|abhi kya kiya|tumne kya kiya|kya kiya tumne|kya kiya abhi)(?: just now| now| today| so far| for me)?[?.!]*$/i;
+const UNDO_TTL_MS = 10 * 60_000;
+const pendingOf = (run) => ({ runId: run.id, expiresAt: run.expires_at, preview: run.preview, voiceConfirm: run.preview?.risk !== 'L3' });
+
+/**
+ * "make it 6 months", "no, not Rahul -- Priya": the waiting card's request
+ * with that one thing changed, as fresh steps (each shown again before it
+ * runs), or { same } when it already says that, or null.
+ */
+/** Another question's answer in what was said: { slot: value }, only empty slots. */
+function otherSlotsOf(aw, text, penv) {
+  const action = getAction(aw.step?.action);
+  if (!action) return {};
+  const asked = action.slots?.[aw.slot]?.type;
+  // the words of a message, a name or a reason are taken as they are
+  if (!asked || ['text', 'name'].includes(asked)) return {};
+  const got = valuesIn(action.id, text, penv, { only: ['plan', 'method', 'amount', 'days', 'startDate', 'email', 'phone'] });
+  const said = aw.step.said || aw.step.params || {};
+  for (const k of Object.keys(got)) if (k === aw.slot || (said[k] != null && said[k] !== '')) delete got[k];
+  return got;
+}
+const slotWords = (k, v) => ({ plan: v?.months ? `${v.months === 12 ? '1 year' : `${v.months} month${v.months === 1 ? '' : 's'}`}` : `the ${v?.name} plan`, method: { upi: 'UPI', cash: 'cash', card: 'card', bank: 'bank transfer' }[v] || v, amount: `₹${Number(v).toLocaleString('en-IN')}`, days: `${v} days`, startDate: `starting ${v}`, email: v, phone: v }[k] || String(v));
+
+function cardChange(text, run, penv) {
+  const steps = run?.plan?.steps || [];
+  if (!steps.length || steps.some((st) => !st.said)) return null;
+  for (let k = 0; k < steps.length; k += 1) {
+    if (getAction(steps[k].action)?.risk === 'L1') continue;
+    const am = amendStep(text, { action: steps[k].action, params: steps[k].said }, penv);
+    if (!am) continue;
+    if (!am.changed.length) return { same: am.same };
+    return { changed: am.changed, steps: steps.map((st, j) => ({ action: st.action, params: j === k ? am.params : st.said, guessed: true })) };
+  }
+  return null;
+}
 const OUT_OF_SCOPE = "That's outside what I can do in Gym OS. I run the gym with you: members, renewals, payments, attendance, staff, enquiries and reports.";
 
 /** "Did you mean …?" options from the trained tier's closest intents: each sends a request the rules understand. */
@@ -234,6 +291,7 @@ export default function jarvisRoutes(db) {
       const extra = [];
       let brainNote;
       let setAside = null;
+      let heldRun = null;
       // "leave this work", "forget it, show pending payments": the owner
       // drops what Jarvis was on; anything after it is a new request.
       const drop = dropTask(text);
@@ -264,12 +322,24 @@ export default function jarvisRoutes(db) {
             // "hold on", "okay thanks, that'll be all": the request keeps
             // waiting, and the owner is asked plainly -- never a guess
             const what = (run.preview?.items || []).filter((x) => !x.read).map((x) => x.title).filter(Boolean)[0] || run.preview?.title || 'this';
-            out = { items: [{ status: 'ask', actionId: null, title: 'Still waiting', text: confirmReply(text) === 'wait' ? `Sure, take your time. ${what} is still waiting: say yes or no when you're ready.` : `Just to be sure: should I go ahead with ${String(what).replace(/^[A-Z]/, (ch) => ch.toLowerCase())}? Say yes or no.` }], pending: { runId: run.id, expiresAt: run.expires_at, preview: run.preview, voiceConfirm: run.preview?.risk !== 'L3' } };
+            out = { items: [{ status: 'ask', actionId: null, title: 'Still waiting', text: confirmReply(text) === 'wait' ? `Sure, take your time. I'm holding this for you: ${String(what).replace(/^[A-Z]/, (ch) => ch.toLowerCase())}. Say yes or no when you're ready.` : `Just to be sure: should I go ahead with ${String(what).replace(/^[A-Z]/, (ch) => ch.toLowerCase())}? Say yes or no.` }], pending: { runId: run.id, expiresAt: run.expires_at, preview: run.preview, voiceConfirm: run.preview?.risk !== 'L3' } };
+          } else if (cardChange(text, run, penv)) {
+            const am = cardChange(text, run, penv);
+            if (am.same) {
+              out = { items: [{ status: 'ask', actionId: null, title: 'Still waiting', text: `It's already ${am.same.join(' and ')}. Say yes to go ahead, or tell me what to change.` }], pending: pendingOf(run) };
+            } else {
+              // the old card is cancelled (and audited as such); the changed
+              // request is checked and shown again, never run from here
+              try { await decide(env, run.id, 'cancel'); } catch (e) { if (!(e instanceof ActionError)) throw e; }
+              delete c.pendingRunId;
+              extra.push(`Okay, I changed ${am.changed.join(' and ')}.`);
+              out = await runSteps(env, am.steps, { turnKey });
+            }
           } else {
-            await store.cancelOpenRuns(db, conv);
-            delete c.pendingRunId;
+            // decided below: a question leaves the card waiting; anything
+            // that would change something sets it aside
+            heldRun = run;
             setAside = run;
-            extra.push('I set the earlier request aside -- nothing was changed.');
           }
         } else {
           delete c.pendingRunId;
@@ -305,6 +375,8 @@ export default function jarvisRoutes(db) {
           // "keep it" after Jarvis read a value back; otherwise the answer.
           let value = aw.current !== undefined && KEEP.test(text.trim()) ? aw.current
             : parseSlotValue(slotDef.type, text, penv, { options: aw.options || [], values: slotDef.values || [] });
+          // "yes" to "why are you deactivating Kabir?" is not the reason
+          if (slotDef.type === 'text' && aw.slot !== 'text' && confirmReply(text) === 'yes') value = undefined;
           // A number said in pieces, with pauses: "98375" … "37 472".
           let piece = null;
           if (slotDef.type === 'phone') {
@@ -316,6 +388,13 @@ export default function jarvisRoutes(db) {
             aw.at = Date.now();
             aw.partial = piece.partial;
             out = { items: [{ status: 'ask', actionId: aw.step.action, title: action?.title || 'Question', text: `${piece.partial.replace(/(\d{5})(?=\d)/, '$1 ')}… and the rest?` }], ask: { question: aw.question, options: aw.options || [] } };
+          } else if (value === undefined && Object.keys(otherSlotsOf(aw, text, penv)).length) {
+            // asked how it was paid, told "3 months": that's the plan --
+            // kept, and the question asked again (with the right price)
+            delete c.awaiting;
+            const got = otherSlotsOf(aw, text, penv);
+            extra.push(`Got it: ${Object.keys(got).map((k) => slotWords(k, got[k])).join(', ')}.`);
+            out = await runSteps(env, [{ action: aw.step.action, params: { ...(aw.step.said || aw.step.params), ...got }, guessed: aw.step.guessed }, ...(aw.rest || [])], { turnKey });
           } else if (value === undefined) {
             aw.at = Date.now();
             aw.tries = (aw.tries || 0) + 1;
@@ -373,6 +452,36 @@ export default function jarvisRoutes(db) {
           out = { items: [{ status: 'cancelled', actionId: null, title: 'Kept', text: 'Okay, I kept everything.' }] };
         }
       }
+      // "Yes" to "undo the renewal?"
+      if (c.undoAsk) {
+        const u = c.undoAsk;
+        delete c.undoAsk;
+        if (!out && isYes(text) && Date.now() - (u.at || 0) < LEARN_TTL_MS) {
+          try { out = await undo(env, u.auditId); } catch (e) { if (!(e instanceof ActionError)) throw e; out = { items: [{ status: 'error', actionId: null, title: 'Not undone', text: e.message }] }; }
+          delete c.lastChange;
+        } else if (!out && isNo(text)) out = { items: [{ status: 'cancelled', actionId: null, title: 'Kept', text: 'Okay, I left it as it is.' }] };
+      }
+      // "undo that": the last change Jarvis made here. A change that moved
+      // money or access is asked about first; the rest is undone at once.
+      const lc = c.lastChange && Date.now() - (c.lastChange.at || 0) < UNDO_TTL_MS ? c.lastChange : null;
+      if (!out && lc && UNDO_SAY.test(text.trim())) {
+        if (!lc.auditId) {
+          out = { items: [{ status: 'unsupported', actionId: null, title: "Can't undo", text: `I can't undo that one myself. ${noUndo(lc)}` }] };
+        } else if (lc.risk === 'L3') {
+          c.undoAsk = { auditId: lc.auditId, at: Date.now() };
+          const q = `Undo this: ${lower1(lc.text).replace(/[.!]+$/, '')}? Say yes, or tap Undo on it.`;
+          out = { items: [{ status: 'ask', actionId: null, title: 'Undo?', text: q }], ask: { question: q, options: [{ label: 'Yes, undo it', value: 'yes' }, { label: 'No, keep it', value: 'no' }] } };
+        } else {
+          try { out = await undo(env, lc.auditId); } catch (e) { if (!(e instanceof ActionError)) throw e; out = { items: [{ status: 'error', actionId: null, title: 'Not undone', text: e.message }] }; }
+          delete c.lastChange;
+        }
+      }
+      if (!out && WHAT_DONE.test(text.trim())) {
+        const done = (c.done || []).filter((d) => Date.now() - (d.at || 0) < 60 * 60_000);
+        out = { items: [{ status: 'ok', actionId: null, title: 'What I did', talk: 'built-in',
+          text: !done.length ? "I haven't changed anything in this chat yet."
+            : done.length === 1 ? `Just now: ${done[0].text}` : `Most recent first: ${done.slice(0, 3).map((d) => d.text.replace(/[.!]+$/, '')).join('; ')}.` }] };
+      }
       // The morning briefing: set it up, change it, stop it, send it now
       const bc = !out ? briefing.briefingCommand(text) : null;
       if (bc) out = await briefingReply(req, bc);
@@ -416,6 +525,20 @@ export default function jarvisRoutes(db) {
         brain = p.brain;
         env.brain = brain;
         brainNote = p.brainNote;
+        if (heldRun) {
+          // a question, a hello, or words Jarvis didn't follow leave the
+          // card waiting; a new change (or "never mind") sets it aside
+          // (narrowing the list a reminder was for is a change to that reminder)
+          const narrows = p.steps?.length === 1 && p.steps[0].action === 'lists.filter' && heldRun.plan?.steps?.some((st) => st.action === 'messages.remind');
+          const reads = !narrows && p.steps?.length && p.steps.every((st) => getAction(st.action)?.risk === 'L1') && !p.unsupported?.length;
+          const unread = !p.steps?.length && !p.noted && !p.chit && !p.talk;
+          if (!(reads || p.chit || p.talk || unread)) {
+            await store.cancelOpenRuns(db, conv);
+            delete c.pendingRunId;
+            extra.unshift('I set the earlier request aside -- nothing was changed.');
+            heldRun = null;
+          }
+        }
         const understood = !!(p.steps?.length || p.chit || p.talk || p.noted);
         const shaky = !understood || p.brain === 'trained' || !!p.heardAs;
         if (understood && !p.chit && !p.talk && learnNote) {
@@ -457,12 +580,24 @@ export default function jarvisRoutes(db) {
           c.unclear = { text: String(text).slice(0, 200), at: Date.now() };
           // Not addressed to Jarvis, and not understood: likely not for Jarvis at all.
           if (unaddressed) quiet = true;
-          const msg = p.unsupported ? (Array.isArray(p.unsupported) ? p.unsupported[0] : p.unsupported)
+          // "make it 6 months" with nothing waiting: say so, don't guess what "it" was
+          const nothingToChange = !heldRun && !p.unsupported && /^(?:(?:no|actually|sorry|ok|okay)[,\s]+)*(?:make|change|switch|set)\s+(?:it|that)\s+(?:to\s+)?\S/i.test(text.trim()) && !options.length;
+          const msg = nothingToChange ? 'Nothing is waiting for a change right now. Say the whole request -- like "renew Rahul for 6 months".'
+            : p.unsupported ? (Array.isArray(p.unsupported) ? p.unsupported[0] : p.unsupported)
             : options.length ? `I'm not sure what you meant. Did you mean ${options.length > 1 ? 'one of these' : 'this'}?`
               : p.none ? OUT_OF_SCOPE : UNKNOWN;
           out = { items: [{ status: options.length ? 'unclear' : 'unsupported', actionId: null, title: options.length ? 'Not sure' : 'Not understood', text: msg }] };
           if (options.length) out.ask = { question: msg, options };
         }
+      }
+      // still waiting: said so, with its card
+      if (heldRun && out && !out.pending && c.pendingRunId === heldRun.id) {
+        const what = (heldRun.preview?.items || []).filter((x) => !x.read).map((x) => x.title).filter(Boolean)[0] || heldRun.preview?.title || 'The earlier request';
+        out.items.push({ status: 'ask', actionId: null, title: 'Still waiting', text: `${what} is still waiting -- say yes or no.` });
+        out.pending = pendingOf(heldRun);
+      } else if (heldRun && c.pendingRunId !== heldRun.id) {
+        // a new card took its place: the old one can't be confirmed any more
+        try { await decide(env, heldRun.id, 'cancel'); } catch (e) { if (!(e instanceof ActionError)) throw e; }
       }
       if (c.teach && out && !out.ask && !out.pending) {
         out.ask = { question: `Should I remember that ${quote(c.teach.heard)} means this?`, options: [{ label: 'Yes, remember', value: 'yes' }] };

@@ -25,14 +25,47 @@ import { trainedPlan, classify, asksQuestion, asksAbout, ARBITRATE, ARBITRATE_GA
 // "what about last month?", "and Asha?", "same for Neha", "now for 30 days"
 const FOLLOW = /^(?:(?:and|ok|okay|so|now|then)\s+)?(?:what about|how about|and for|same for|same thing for|do the same for|same but for|now for|and)\s+(.+?)[?.!]*$/i;
 
+const BARE_TIME = /^(?:(?:and|ok|okay|so|now|then|what|how)\s+)?((?:for\s+|in\s+|during\s+)?(?:(?:this|last|previous|past|next)\s+(?:week|month|year|\d+\s+days)|today|yesterday|tomorrow|this morning|so far this (?:week|month|year)))[?.!]*$/i;
+// "and Neha too", "same for Priya", "Neha bhi": the last change again, for someone else
+const TOO = /^(?:(?:and|also|ok|okay|now|then|please)\s+)*(?:(?:do\s+)?(?:the\s+)?same\s+(?:thing\s+)?(?:for|with)\s+([a-z][\w'-]*(?:\s+[a-z][\w'-]*)?)|([a-z][\w'-]*(?:\s+[a-z][\w'-]*)?)\s+(?:too|also|as well|bhi|bhee)|also\s+([a-z][\w'-]*(?:\s+[a-z][\w'-]*)?))(?:\s+please)?[?.!]*$/i;
+const NOT_WHO = /^(?:me|us|you|it|that|this|them|him|her|everyone|everybody|all|same|the same|thanks|thank you|okay|ok|yes|no|today|tomorrow|now|again|here|there|what|who|how|why|when)$/i;
+const CHANGE_TTL_MS = 10 * 60_000;
+
+/**
+ * "and Neha too" after "check in Amit": the same change, for Neha. Only
+ * a change that took one member, made in the last few minutes; the new
+ * member is looked up fresh and the step goes through every check again.
+ */
+function changeAgain(text, context) {
+  const lc = context?.lastChange;
+  if (!lc?.action || !lc.params || Date.now() - (lc.at || 0) > CHANGE_TTL_MS) return null;
+  if (context?.lastIntent?.at && context.lastIntent.at > lc.at) return null;
+  const a = getAction(lc.action);
+  if (!a?.slots?.member) return null;
+  const s = String(text || '').trim();
+  let who = null;
+  const m = s.match(TOO);
+  if (m) who = m[1] || m[2] || m[3];
+  // "and Neha" right after a check-in: the desk, one after another
+  if (!who && lc.action === 'attendance.check_in') { const k = s.match(/^and\s+([a-z][\w'-]*(?:\s+[a-z][\w'-]*)?)[?.!]*$/i); if (k) who = k[1]; }
+  if (!who || NOT_WHO.test(who.trim())) return null;
+  const params = JSON.parse(JSON.stringify(lc.params));
+  params.member = { name: who.trim() };
+  return { steps: [{ action: a.id, params }] };
+}
+
 /**
  * Ask the last question again with one thing changed. Only for reads, and
  * only a slot the action already has; ids are never carried into a new
  * name (the new name is resolved fresh).
  */
 export function followUp(text, context, env) {
+  const again = changeAgain(text, context);
+  if (again) return again;
   const li = context?.lastIntent;
-  const m = String(text || '').trim().match(FOLLOW);
+  let m = String(text || '').trim().match(FOLLOW);
+  // "this month?" after "today's revenue": the same question for another time
+  if (!m && li?.action) m = String(text || '').trim().match(BARE_TIME);
   if (!li?.action || !m) return null;
   const a = getAction(li.action);
   if (!a || a.risk !== 'L1') return null;
