@@ -86,6 +86,14 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
         run: node --test backend/test/gymDocuments.test.js
+      # Class booking: the classes suite on Postgres, including the races
+      # only a real server can run (25 members for 5 seats + 5 waitlist
+      # places, ten taps by one member, simultaneous cancels promoting the
+      # waitlist, concurrent timetable generation) and RLS.
+      - name: class booking on PostgreSQL (capacity races, waitlist, RLS)
+        env:
+          TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
+        run: node --test backend/test/classes.test.js
       # AI Communication: the whole follow-ups suite on Postgres, plus the
       # concurrency (duplicate webhooks, racing balances, overlapping ticks)
       # and RLS tests that only a real server can run. Every test builds its

@@ -314,6 +314,9 @@ export async function resetDemoTenant(db, orgId) {
   // Gym documents a demo visitor created (versions, assignments and
   // signatures go with them by ON DELETE CASCADE).
   await safeDelete(db, 'DELETE FROM gym_documents WHERE org_id = ?', [orgId]);
+  // Classes a demo visitor created (timetable, sessions and bookings go
+  // with their class type by ON DELETE CASCADE).
+  await safeDelete(db, 'DELETE FROM class_types WHERE org_id = ?', [orgId]);
   await safeDelete(db, 'DELETE FROM payments WHERE org_id = ?', [orgId]);
   await safeDelete(db, 'DELETE FROM subscriptions WHERE org_id = ?', [orgId]);
   await safeDelete(db, 'DELETE FROM workouts WHERE org_id = ?', [orgId]);

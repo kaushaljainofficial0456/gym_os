@@ -122,6 +122,30 @@ export const GYM_DOCUMENTS_ROLLBACK_PG = [
   `DROP FUNCTION IF EXISTS gym_doc_version_guard()`,
 ];
 
+// FEATURE: CLASS BOOKING -- no driver-specific pieces. Its four tables, the
+// counters' CHECKs (booked_count <= capacity, waitlisted_count <=
+// waitlist_capacity), the one-session-per-schedule-per-day UNIQUE and the
+// partial unique index (one active booking per member per session) are all
+// portable SQL in database/schema.sql. They ARE the concurrency guarantee:
+// services/classes/bookings.js takes a seat with a conditional UPDATE the
+// CHECK backs, and a double-tap hits the unique index.
+
+/** Tables the class booking feature owns, children first (rollback order). */
+export const CLASS_BOOKING_TABLES = [
+  'class_bookings',
+  'class_sessions',
+  'class_schedules',
+  'class_types',
+];
+
+/**
+ * ROLLBACK for class booking. DESTRUCTIVE (drops every class, session and
+ * booking). Same rules as the documents rollback: only to back out a deploy
+ * before any gym has used the feature; never run by init-db; exercised by
+ * test/classes.test.js. Identical on both drivers.
+ */
+export const CLASS_BOOKING_ROLLBACK = CLASS_BOOKING_TABLES.map((t) => `DROP TABLE IF EXISTS ${t}`);
+
 /** Apply everything to a node:sqlite database (dev DB or a test DB). */
 export function applyGymOperationsSqlite(raw) {
   for (const s of GYM_DOCUMENTS_TRIGGERS_SQLITE) raw.exec(s);

@@ -3866,3 +3866,128 @@ CREATE TABLE IF NOT EXISTS gym_document_renewals (
   requested_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_gym_doc_renewals_doc ON gym_document_renewals(document_id, requested_at);
+
+-- ============================================================
+-- CLASS BOOKING (docs/GYM_OPERATIONS.md §5.4) -- group classes and 1:1
+-- appointments on one engine.
+--
+--   class_types      what is taught ("Morning HIIT"); the defaults a new
+--                    schedule or session starts from.
+--   class_schedules  a weekly slot: weekday + local start time at a branch,
+--                    taught by a trainer. Sessions are generated from it
+--                    for its booking window (lazily: there is no scheduler),
+--                    idempotently thanks to UNIQUE(schedule_id, local_date).
+--   class_sessions   one occurrence people book: starts_at/ends_at in UTC,
+--                    plus the local date and time it was generated for.
+--                    schedule_id NULL = a one-off (an extra class, or a 1:1
+--                    appointment: kind 'PT', capacity 1).
+--   class_bookings   one member's place in one session.
+--
+-- Integrity the database enforces, whatever the code path:
+--   * booked_count never exceeds capacity, waitlisted_count never exceeds
+--     waitlist_capacity (CHECKs) -- the seat counters ARE the capacity
+--     control: a booking takes a seat with a conditional UPDATE that only
+--     succeeds while one is free, which on PostgreSQL also row-locks the
+--     session so concurrent bookers queue instead of overbooking;
+--   * one active booking per member per session (partial unique index), so
+--     a double tap or two devices can never book the same member twice.
+-- booked_count counts seats taken: BOOKED, ATTENDED and NO_SHOW.
+-- weekday: 0 = Sunday ... 6 = Saturday (utils/time.js weekDay()).
+-- ============================================================
+CREATE TABLE IF NOT EXISTS class_types (
+  id                   TEXT PRIMARY KEY,
+  org_id               TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  name                 TEXT NOT NULL,
+  description          TEXT,
+  category             TEXT,
+  color                TEXT,
+  default_duration_min INTEGER NOT NULL DEFAULT 60 CHECK (default_duration_min BETWEEN 5 AND 480),
+  default_capacity     INTEGER NOT NULL DEFAULT 20 CHECK (default_capacity BETWEEN 1 AND 500),
+  status               TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','ARCHIVED')),
+  created_by           TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at           TEXT NOT NULL,
+  updated_at           TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_class_types_org ON class_types(org_id, status);
+
+CREATE TABLE IF NOT EXISTS class_schedules (
+  id                  TEXT PRIMARY KEY,
+  org_id              TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  class_type_id       TEXT NOT NULL REFERENCES class_types(id) ON DELETE CASCADE,
+  branch_id           TEXT REFERENCES branches(id) ON DELETE SET NULL,
+  trainer_id          TEXT REFERENCES users(id) ON DELETE SET NULL,
+  weekday             INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+  start_time          TEXT NOT NULL,
+  duration_min        INTEGER NOT NULL CHECK (duration_min BETWEEN 5 AND 480),
+  capacity            INTEGER NOT NULL CHECK (capacity BETWEEN 1 AND 500),
+  waitlist_capacity   INTEGER NOT NULL DEFAULT 0 CHECK (waitlist_capacity BETWEEN 0 AND 500),
+  booking_window_days INTEGER NOT NULL DEFAULT 14 CHECK (booking_window_days BETWEEN 1 AND 60),
+  cancel_cutoff_min   INTEGER NOT NULL DEFAULT 120 CHECK (cancel_cutoff_min BETWEEN 0 AND 10080),
+  valid_from          TEXT NOT NULL,
+  valid_until         TEXT,
+  generated_until     TEXT,
+  status              TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','ENDED')),
+  created_by          TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at          TEXT NOT NULL,
+  updated_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_class_schedules_org ON class_schedules(org_id, status);
+
+CREATE TABLE IF NOT EXISTS class_sessions (
+  id                  TEXT PRIMARY KEY,
+  org_id              TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  class_type_id       TEXT NOT NULL REFERENCES class_types(id) ON DELETE CASCADE,
+  schedule_id         TEXT REFERENCES class_schedules(id) ON DELETE SET NULL,
+  kind                TEXT NOT NULL DEFAULT 'GROUP' CHECK (kind IN ('GROUP','PT')),
+  branch_id           TEXT REFERENCES branches(id) ON DELETE SET NULL,
+  trainer_id          TEXT REFERENCES users(id) ON DELETE SET NULL,
+  starts_at           TEXT NOT NULL,
+  ends_at             TEXT NOT NULL,
+  local_date          TEXT NOT NULL,
+  local_time          TEXT NOT NULL,
+  timezone            TEXT NOT NULL,
+  capacity            INTEGER NOT NULL CHECK (capacity BETWEEN 1 AND 500),
+  booked_count        INTEGER NOT NULL DEFAULT 0,
+  waitlist_capacity   INTEGER NOT NULL DEFAULT 0 CHECK (waitlist_capacity BETWEEN 0 AND 500),
+  waitlisted_count    INTEGER NOT NULL DEFAULT 0,
+  booking_window_days INTEGER NOT NULL DEFAULT 14,
+  cancel_cutoff_min   INTEGER NOT NULL DEFAULT 120,
+  notes               TEXT,
+  status              TEXT NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED','CANCELLED')),
+  cancel_reason       TEXT,
+  cancelled_at        TEXT,
+  cancelled_by        TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_by          TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at          TEXT NOT NULL,
+  updated_at          TEXT NOT NULL,
+  CHECK (booked_count >= 0 AND booked_count <= capacity),
+  CHECK (waitlisted_count >= 0 AND waitlisted_count <= waitlist_capacity),
+  UNIQUE (schedule_id, local_date)
+);
+CREATE INDEX IF NOT EXISTS idx_class_sessions_org_time ON class_sessions(org_id, starts_at);
+CREATE INDEX IF NOT EXISTS idx_class_sessions_trainer ON class_sessions(trainer_id, starts_at);
+
+CREATE TABLE IF NOT EXISTS class_bookings (
+  id             TEXT PRIMARY KEY,
+  org_id         TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  session_id     TEXT NOT NULL REFERENCES class_sessions(id) ON DELETE CASCADE,
+  client_id      TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  user_id        TEXT REFERENCES users(id) ON DELETE SET NULL,
+  status         TEXT NOT NULL CHECK (status IN ('BOOKED','WAITLISTED','CANCELLED','LATE_CANCELLED','ATTENDED','NO_SHOW')),
+  source         TEXT NOT NULL DEFAULT 'MEMBER' CHECK (source IN ('MEMBER','STAFF')),
+  booked_by      TEXT REFERENCES users(id) ON DELETE SET NULL,
+  booked_at      TEXT NOT NULL,
+  waitlisted_at  TEXT,
+  promoted_at    TEXT,
+  cancelled_at   TEXT,
+  cancelled_by   TEXT REFERENCES users(id) ON DELETE SET NULL,
+  cancel_reason  TEXT,
+  attended_at    TEXT,
+  marked_by      TEXT REFERENCES users(id) ON DELETE SET NULL,
+  marked_at      TEXT,
+  updated_at     TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_class_bookings_active ON class_bookings(session_id, client_id)
+  WHERE status IN ('BOOKED','WAITLISTED','ATTENDED','NO_SHOW');
+CREATE INDEX IF NOT EXISTS idx_class_bookings_session ON class_bookings(session_id, status);
+CREATE INDEX IF NOT EXISTS idx_class_bookings_client ON class_bookings(client_id, status);

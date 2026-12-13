@@ -161,3 +161,46 @@ export function invalidateOrgTzCache(orgId) {
   if (orgId) orgTzCache.delete(orgId);
   else orgTzCache.clear();
 }
+
+/**
+ * The UTC instant of a wall-clock time in a timezone: "2026-03-08 09:00 in
+ * America/New_York" -> 2026-03-08T13:00:00.000Z. The other direction
+ * (UTC -> local) is services/access/localTime.js#localParts.
+ *
+ * Classes are scheduled in local time ("Mondays 07:00") and stored in UTC,
+ * so this has to be right on the two days a year the clocks change:
+ *   * a time that does not exist (spring forward: 02:30 in New York on the
+ *     second Sunday of March) resolves to the instant the clock jumps
+ *     past it (03:30 local), i.e. it moves forward by the gap;
+ *   * a time that happens twice (fall back) resolves to the FIRST one.
+ * Pure Intl arithmetic, no dependency. Returns null for bad input.
+ */
+export function zonedTimeToUtc(dateKeyStr, hhmm, tz = DEFAULT_TZ) {
+  const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateKeyStr || ''));
+  const tm = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(hhmm || ''));
+  if (!dm || !tm) return null;
+  const wall = Date.UTC(+dm[1], +dm[2] - 1, +dm[3], +tm[1], +tm[2]);
+  if (new Date(wall).toISOString().slice(0, 10) !== dateKeyStr) return null; // 2026-02-30, month 13
+  let fmt;
+  try {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+  } catch { return null; }
+  // Offset (local - UTC, in ms) the zone has at a given UTC instant.
+  const offsetAt = (utcMs) => {
+    const p = Object.fromEntries(fmt.formatToParts(new Date(utcMs)).map((x) => [x.type, x.value]));
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - utcMs;
+  };
+  // The two offsets around this wall time (they differ only near a change).
+  const before = offsetAt(wall - 36e5 * 24);
+  const after = offsetAt(wall + 36e5 * 24);
+  const candidates = [...new Set([before, after])]
+    .map((off) => wall - off)
+    .filter((utc) => offsetAt(utc) === wall - utc) // really reads as `wall` locally
+    .sort((a, b) => a - b);
+  if (candidates.length) return new Date(candidates[0]).toISOString(); // fall back: the first
+  // Spring forward: the wall time was skipped. Use the pre-change offset,
+  // which lands just after the jump (02:30 -> 03:30 for a one-hour gap).
+  return new Date(wall - before).toISOString();
+}

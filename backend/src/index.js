@@ -48,6 +48,7 @@ import tournamentRoutes, { tournamentPublicRoutes } from './routes/tournaments.j
 import receiptRoutes from './routes/receipts.js';
 import managerRoutes from './routes/manager.js';
 import documentsRoutes, { documentUploadBodyParser } from './routes/documents.js';
+import classesRoutes from './routes/classes.js';
 import planRoutes, { planGate } from './routes/plan.js';
 import attendanceRoutes from './routes/attendance.js';
 import followupRoutes, { followupPublicRoutes } from './routes/followups.js';
@@ -309,6 +310,7 @@ app.use('/api/app-shares', appShareRoutes(db)); // in-app sharing: a workout or 
 app.use('/api/receipts', receiptRoutes(db)); // the PDF receipt for a payment: the member who paid, or that gym's owner
 app.use('/api/manager', managerRoutes(db)); // Manager Portal: the gym's front office -- members, memberships, desk payments, receipts, reports, staff (see routes/manager.js)
 app.use('/api/documents', documentsRoutes(db)); // Gym documents: waivers, contracts and policies members accept; staff manage them (see routes/documents.js)
+app.use('/api/classes', classesRoutes(db)); // Class booking: timetable, sessions, bookings, waitlist, attendance (see routes/classes.js)
 app.use('/api/tournaments-public', tournamentPublicRoutes(db)); // PUBLIC: what a tournament QR opens, with guest sign-up
 app.use('/api/tournaments', tournamentRoutes(db)); // gym wars: hosting, QR enrolment, co-hosts, live scoring, results
 app.use('/api/community-invite', communityInviteRoutes(db)); // PUBLIC: what an invite link leads to (no auth) -- joining requires auth, see POST /api/communities/join

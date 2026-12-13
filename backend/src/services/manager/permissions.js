@@ -37,6 +37,9 @@ export const PERMISSION_CATALOGUE = [
   // Gym documents (waivers, contracts, policies -- routes/documents.js).
   { key: 'documents.view', label: 'See who has signed documents and download signed records', group: 'Documents' },
   { key: 'documents.manage', label: 'Create, publish, assign and revoke documents', group: 'Documents' },
+  // Class booking (routes/classes.js).
+  { key: 'bookings.manage', label: 'Book and cancel members into classes and mark class attendance', group: 'Classes' },
+  { key: 'classes.manage', label: 'Create and edit class types, timetables and sessions; cancel sessions', group: 'Classes' },
   // Owner-only. Listed so the UI can explain it; never grantable.
   { key: 'staff.manage', label: 'Invite and manage managers', group: 'Staff', ownerOnly: true },
 ];
@@ -48,11 +51,12 @@ export const GRANTABLE = new Set(PERMISSION_CATALOGUE.filter((p) => !p.ownerOnly
  *  desk. Not money corrections, not plan prices, not the gym's financials,
  *  not removing members. Seeing who has signed the gym's documents is part
  *  of the front desk; writing or revoking them is not (least privilege --
- *  docs/GYM_OPERATIONS.md D7). */
+ *  docs/GYM_OPERATIONS.md D7). Booking members into classes is front desk
+ *  too; changing the timetable or cancelling a class is not. */
 export const DEFAULT_MANAGER_PERMISSIONS = Object.freeze([
   'dashboard.view', 'members.view', 'members.create', 'members.edit',
   'memberships.manage', 'payments.record', 'receipts.generate', 'attendance.view',
-  'checkin.record', 'leads.manage', 'documents.view',
+  'checkin.record', 'leads.manage', 'documents.view', 'bookings.manage',
 ]);
 
 /** Parse a stored permissions_json, keeping only grantable keys. */

@@ -839,3 +839,27 @@ BEGIN
     )', t);
   END LOOP;
 END $$;
+
+-- Class booking (docs/GYM_OPERATIONS.md §5.4): same tenant policy.
+ALTER TABLE class_types     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE class_types     FORCE ROW LEVEL SECURITY;
+ALTER TABLE class_schedules ENABLE ROW LEVEL SECURITY;
+ALTER TABLE class_schedules FORCE ROW LEVEL SECURITY;
+ALTER TABLE class_sessions  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE class_sessions  FORCE ROW LEVEL SECURITY;
+ALTER TABLE class_bookings  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE class_bookings  FORCE ROW LEVEL SECURITY;
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['class_types','class_schedules','class_sessions','class_bookings'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (
+      NULLIF(current_setting(''app.org_id'', true), '''') IS NULL
+      OR org_id = current_setting(''app.org_id'', true)
+    ) WITH CHECK (
+      NULLIF(current_setting(''app.org_id'', true), '''') IS NULL
+      OR org_id = current_setting(''app.org_id'', true)
+    )', t);
+  END LOOP;
+END $$;
