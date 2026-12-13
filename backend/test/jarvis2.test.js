@@ -2327,3 +2327,149 @@ test('planner: the desk said plainly -- arrivals, a payment before the name, a l
   assert.equal((await one('send her a thank you')).params.text, 'Thank you!', '"a thank you" is what to send, not a polite ending');
   assert.ok(!(await one('remind rahul, thanks')).params.text, '"thanks" at the end is still just polite');
 });
+
+/* The second conversation round (our own sentences, written for it): the
+   owner changes a waiting card by voice, asks a question while it waits,
+   says "undo that", "and Neha too", "what did you just do", and answers a
+   different question than the one asked. The words come from the owner's
+   newest session (2026-12-13) and from practice conversations. */
+import { amendStep } from '../src/services/jarvis/amend.js';
+
+test('a change to a waiting card: only the thing named changes, and only when it is a change', () => {
+  const renew = { action: 'memberships.renew', params: { member: { name: 'Rahul Sharma' }, plan: { months: 3 }, method: 'cash', amount: null } };
+  const assign = { action: 'trainers.assign', params: { member: { name: 'rahul' }, trainer: { name: 'vikram' } } };
+  const freeze = { action: 'memberships.freeze', params: { member: { name: 'rahul' }, reason: null } };
+  const tpl = { action: 'workouts.create_template', params: { name: 'Push Day', exercises: 'bench press and dips' } };
+  const pay = { action: 'payments.record', params: { member: { name: 'Amit' }, amount: 1200, method: 'upi' } };
+  const msg = { action: 'messages.remind', params: { members: { names: ['Rahul'] }, kind: null, text: 'come tomorrow at 6' } };
+  const ch = (text, step) => { const r = amendStep(text, step, env); return r && JSON.parse(JSON.stringify(r)); };
+
+  assert.deepEqual(ch('actually make it 6 months', renew).params.plan, { months: 6 });
+  assert.deepEqual(ch('oh sorry it was 6 months', renew).changed, ['the plan to 6 months']);
+  assert.equal(ch('6 months', renew).params.plan.months, 6, 'a bare value counts when it is all that was said');
+  assert.equal(ch('nahi 3 mahine', { ...renew, params: { ...renew.params, plan: { months: 1 } } }).params.plan.months, 3, 'in Hinglish too');
+  assert.equal(ch('no no he paid by upi', renew).params.method, 'upi');
+  assert.equal(ch('cash not upi', pay).params.method, 'cash', 'the method meant, not the one ruled out');
+  assert.equal(ch('make it 1500', pay).params.amount, 1500);
+  assert.deepEqual(ch('no, Priya', renew).params.member, { name: 'Priya' });
+  assert.deepEqual(ch('no not rahul, priya', freeze).params.member, { name: 'Priya' });
+  assert.deepEqual(ch('no not him, priya', freeze).params.member, { name: 'Priya' });
+  assert.deepEqual(ch('nahi, priya ko', freeze).params.member, { name: 'Priya' }, 'the Hindi "ko" is not part of the name');
+  assert.deepEqual(ch('no, neha', assign).params, { member: { name: 'rahul' }, trainer: { name: 'Neha' } }, '"assign Rahul to Vikram": the trainer was named last');
+  assert.deepEqual(ch('not rahul, priya', assign).params.member, { name: 'Priya' }, 'the slot holding the name ruled out');
+  assert.equal(ch('call it Push A instead', tpl).params.name, 'Push A');
+  assert.equal(ch('change the message to come at 7 instead', msg).params.text, 'come at 7');
+  const both = ch('no, renew priya for 6 months instead', renew);
+  assert.deepEqual([both.params.member.name, both.params.plan.months], ['priya', 6]);
+  assert.ok(ch('no, the quarterly plan', renew).same, 'already so: nothing to change');
+  // not a change: a question, a new request, a no, a bare name
+  for (const text of ['how many members are active', 'show pending payments', 'actually show me pending payments', 'actually check in rahul', 'okay', 'priya', 'no thanks', 'not now', 'no wait', 'renew him for a year']) {
+    assert.equal(ch(text, renew), null, text);
+  }
+});
+
+test('planner: "tell X that…" is a message, an offer in it is not a discount, and the reason is kept', async () => {
+  const read = (text) => plan(text, { cfg: { llmProvider: 'none' }, env, portal: { permissions: ALL_PERMISSIONS }, context: {} });
+  const one = async (text) => { const r = await read(text); return JSON.parse(JSON.stringify((r.steps || []).at(-1) || null)); };
+  for (const [text, words] of [['tell rahul that the gym is closed tomorrow', 'the gym is closed tomorrow'], ['tell everyone the gym is closed tomorrow', 'the gym is closed tomorrow'],
+    ['let priya know her trainer is on leave', 'her trainer is on leave'], ['message him to come at 6', 'come at 6'], ['tell rahul we have 15 percent off on annual plans this week', 'we have 15 percent off on annual plans this week'],
+    ['inform everyone gym will open at 7 tomorrow', 'gym will open at 7 tomorrow'], ['message all of them that we have a renewal offer of 10 percent off', 'We have a renewal offer of 10 percent off']]) {
+    const st = await one(text);
+    assert.equal(st?.action, 'messages.remind', `${text}: ${JSON.stringify(st)}`);
+    assert.equal(st.params.text, words, text);
+  }
+  assert.equal((await one('tell rahul that his plan ends friday')).params.kind, 'renewal', 'Jarvis writes it, with the date');
+  assert.equal((await one('tell rahul to pay his dues')).params.kind, 'payment');
+  assert.equal((await one('message Rahul about his membership expiry')).params.kind, 'renewal', '"expiry" is a renewal');
+  assert.equal((await one('send a message to Kiran about there membership')).params.topic, 'their membership');
+  assert.ok((await read('give rahul a 10 percent discount')).unsupported, 'a discount itself is still not something Jarvis does');
+  assert.equal((await one('change the gym timings to 6 am to 10 pm')).action, 'settings.hours');
+  assert.equal((await one('deactivate kabir he moved to another city')).params.reason, 'he moved to another city');
+  assert.equal((await one('freeze rahul he is travelling for a month')).params.reason, 'he is travelling for a month');
+  assert.equal((await one('add a note to amit: shoulder pain, light weights only')).params.text, 'shoulder pain, light weights only', '"light" in a note is not the lights at home');
+  assert.deepEqual((await one('usko 3 mahine ke liye renew kar do')).params.member, { ref: true });
+  assert.deepEqual((await one('isko check in kar do')).params.member, { ref: true });
+  // called off at the end, however it's said
+  for (const text of ["message Rahul about his membership expiry okay wait wait don't wait", "renew rahul wait no don't"]) assert.ok((await read(text)).noted, text);
+});
+
+test('replies: "I said don\'t do it" is a no, "wait wait" is a wait', async () => {
+  const { confirmReply } = await import('../src/services/jarvis/replies.js');
+  for (const t of ["no don't wait", "I said don't do it", "wait don't", "don't send it", "I told you don't send it", 'no wait cancel it', 'stop']) assert.equal(confirmReply(t), 'no', t);
+  for (const t of ['wait wait', 'no wait', 'okay wait', 'hold on']) assert.equal(confirmReply(t), 'wait', t);
+  for (const t of ['yes do it', 'yes please do it', 'go ahead']) assert.equal(confirmReply(t), 'yes', t);
+  assert.equal(confirmReply('no no, go ahead'), null, 'both at once: asked again');
+});
+
+test('chat: change a waiting card by voice, ask while it waits, undo, "and Neha too", what was done', async (t) => {
+  const w = await world(t);
+  const rahul = await member(w, 'A', { name: 'Rahul Sharma', plan: 'monthly' });
+  await member(w, 'A', { name: 'Priya Nair' });
+  await member(w, 'A', { name: 'Neha Kapoor' });
+  const freezes = async () => count(w.db, "SELECT COUNT(*) AS n FROM subscriptions WHERE lifecycle_status = 'PAUSED'");
+
+  // a renewal changed by voice: the new card shows the new plan; the old one is gone
+  let r = await w.say('A', 'renew Rahul Sharma for 1 month paid cash', { fresh: true });
+  assert.ok(r.pending, JSON.stringify(r.items));
+  const old = r.pending.runId;
+  r = await w.say('A', 'actually make it a year');
+  assert.ok(r.pending && r.pending.runId !== old, JSON.stringify(r.items));
+  assert.match(r.text, /I changed the plan to 1 year/);
+  assert.match(JSON.stringify(r.pending.preview), /Annual/);
+  assert.equal((await w.confirm('A', old)).status, 409, 'the old card can no longer be confirmed');
+  // a question while it waits: answered, and the card still waits
+  r = await w.say('A', 'how many members are active');
+  assert.equal(r.items[0].actionId, 'members.count');
+  assert.match(r.text, /still waiting -- say yes or no/);
+  assert.ok(r.pending);
+  r = await w.say('A', 'yes');
+  assert.equal(r.items[0].status, 'ok', JSON.stringify(r.items));
+  assert.match(r.items[0].text, /Renewed Rahul Sharma on Annual/);
+  r = await w.say('A', 'what did you just do');
+  assert.match(r.text, /^Just now: Renewed Rahul Sharma on Annual/);
+
+  // the wrong member, put right before anything changed
+  r = await w.say('A', 'freeze rahul for a week', { fresh: true });
+  assert.ok(r.pending);
+  r = await w.say('A', 'no not rahul, priya');
+  assert.match(r.text, /I changed the member to Priya/);
+  assert.match(r.items[0].text, /Freeze Priya Nair/);
+  assert.equal(await freezes(), 0, 'nothing frozen before the yes');
+  r = await w.say('A', 'yes');
+  assert.equal(await freezes(), 1);
+  r = await w.say('A', 'undo that');
+  assert.match(r.text, /Say "unfreeze Priya" to reverse it/, 'a freeze is reversed by unfreezing, and Jarvis says so');
+
+  // a check-in, then "and Neha too", then undone by voice
+  r = await w.say('A', 'check in Priya', { fresh: true });
+  assert.equal(r.items[0].status, 'ok');
+  r = await w.say('A', 'and Neha too');
+  assert.match(r.items[0].text, /Checked in Neha Kapoor/);
+  const visits = () => count(w.db, 'SELECT COUNT(*) AS n FROM attendance WHERE present = 1');
+  const before = await visits();
+  r = await w.say('A', 'undo that');
+  assert.equal(r.items[0].actionId, 'attendance.check_in.undo', JSON.stringify(r.items));
+  assert.equal(await visits(), before - 1, "Neha's check-in is removed");
+  r = await w.say('A', 'undo that');
+  assert.doesNotMatch(r.text, /check-in is removed/, 'one undo per change');
+
+  // asked how it was paid, told the length: kept, and asked again with the new price
+  r = await w.say('A', 'renew Neha Kapoor', { fresh: true });
+  assert.match(r.items[0].text, /How did Neha pay the ₹3,000/);
+  r = await w.say('A', '1 year');
+  assert.match(r.text, /Got it: 1 year/);
+  assert.match(r.items[0].text, /How did Neha pay the ₹10,000/);
+  r = await w.say('A', 'cash');
+  assert.ok(r.pending, JSON.stringify(r.items));
+  assert.match(JSON.stringify(r.pending.preview), /Annual/);
+  assert.equal((await w.confirm('A', r.pending.runId, 'cancel')).status, 200);
+
+  // "yes" is not the reason; "make it…" with nothing waiting says so
+  r = await w.say('A', 'deactivate Neha', { fresh: true });
+  assert.match(r.items[0].text, /Why are you deactivating Neha/);
+  r = await w.say('A', 'yes');
+  assert.ok(!r.pending, 'no card with "yes" as the reason');
+  r = await w.say('A', 'make it 6 months', { fresh: true });
+  assert.match(r.text, /Nothing is waiting for a change right now/);
+  assert.ok(rahul.memberId);
+});
