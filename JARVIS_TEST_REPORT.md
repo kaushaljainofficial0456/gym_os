@@ -4,7 +4,51 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
-### Latest (2026-12-13, last): Jarvis mode hears every request — measured with Chrome's real speech service
+### Latest (2026-12-13, last): every part of the app, in an owner's words
+
+**Checks written to find classes of failure, not single cases (practice sets: same hand as the fixes):**
+- **80 everyday requests across the whole app.** Before: about 30 did the wrong thing and about 25 were "Not understood". Now each does the real thing, gives the guide's answer with a button to the page, or gives an honest "not yet"; only the weather and "who forgot to check out" remain unanswered.
+- **18 spoken wrappers around the 235 benchmark requests Jarvis already read right.** Before: 91.9% kept (do one thing 67.4%, "… and tell me when it's done" 81.1%, "no I am saying" 85.8%). Now: 100%.
+
+**Benchmark** (`node scripts/jarvis-bench.js --split all`, rules + trained tier, no model; it grew from 6,197 to 6,963 requests with patterns for the new actions):
+
+| | Last commit | Now |
+|---|---|---|
+| Right | 89.5% | 91.0% |
+| Wrong action | 5.2% | 4.5% |
+| Missed | 270 | 252 |
+| Hinglish | 72.5% | 74.2% |
+
+Against the last commit, request by request: 25 fixed. One new pattern variant fails: "reset the gyms? colros", a double typo.
+
+**Tests:**
+- **Core eval:** 96/96.
+- **Backend Jarvis tests:** 115/115. New in `jarvis2.test.js`:
+  - every part of the app;
+  - the spoken openers and endings ("right now" is kept in "which trainers are missing right now"; "can you hear me" stays small talk);
+  - gym colours, opening hours and the gym phone by chat, each confirmed, stored, read back, and undone. Gym B is untouched, and live crowd never says "undefined".
+- **Caught by the new tests and fixed:**
+  - Dropping a leading "and" broke "and for 30 days", a follow-up. "And", "also" and "now" are kept again.
+  - The new guide fallback had replaced "Did you mean…" for "trainer stuff". It now applies only to parts of the app with no action of their own.
+  - The test world lacked the gym profile columns that production has (`scripts/init-db.js`); it now adds the same ones.
+
+### Earlier (2026-12-13, owner's screenshots): the conversation, turn by turn
+
+- **`jarvis2.test.js` — "the owner's Jarvis-mode conversation of 2026-12-13, word for word":** the owner's own turns through the real chat route, as Jarvis mode sends them. It checks:
+  - the name taken from "with name Ritika Singh age 16";
+  - "I told you" apologised for, never taken as a name;
+  - "98375" then "37 472" joined into one number;
+  - "lesson completely then answer okay" answered "Go ahead, I'm listening";
+  - "leave this work" dropping the task, and the drop plus a new request in one breath;
+  - a way out after two wrong answers;
+  - overheard "now" let pass, with `quiet` stored so it never shows.
+
+  Nothing is registered.
+- **`jarvis2.test.js` — "dropping a task never swallows a request that starts like one":** "cancel Rahul's membership", "stop the morning briefing", "stop sending reminders to Rahul", "cancel this membership", "leave Rahul" and "stop that reminder" are not drops. Six drop forms give the right rest. Phone pieces and non-names are checked too.
+- **e2e — "Jarvis mode hears the owner out":** "her number is 98375 37472", said while the add-member request is being answered, shows as "Next: …" and answers the phone question; "leave this work" then drops it.
+- **Caught and fixed on the way:** "forget that" with nothing pending is the memory command. The first version of the drop rule answered "Okay." to it; the existing memory test caught that.
+
+### Earlier (2026-12-13, last): Jarvis mode hears every request — measured with Chrome's real speech service
 
 **The hearing check** (`frontend/scripts/jarvis-hearing/`, how to run it in JARVIS_SETUP.md §5a):
 - 12 recorded requests (Windows' David and Zira voices) are played into Jarvis mode in Google Chrome as the microphone, three scenes of 140 s each.

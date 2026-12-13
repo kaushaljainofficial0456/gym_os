@@ -2,7 +2,83 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
 
-## Jarvis mode hears every request, measured with real speech (2026-12-13, latest)
+## Everywhere in the app, in an owner's words (2026-12-13, latest)
+
+The owner, after "I want to change the theme of my gym" got "Not understood" twice: "there might be many problems which I didn't test yet and won't test in future too, so make it perfect". So instead of fixing only what was reported, two checks were written to find whole classes of failure.
+
+**1. Everyday requests from every part of the app (80 of them).** Tournaments, live crowd, QR codes, workouts, diet plans, gym timings, gym name, address and phone, online payments, the Barbell bill, door access, the CRM pipeline, referrals, loyalty points, expenses, salaries, managers, the logo, dark mode, the language, broadcasts, offers, the community, reports, receipts, classes, PT sessions, body measurements, lockers, staff leave, personal reminders and more.
+- **Before:** about 30 of the 80 did the wrong thing, and about 25 were "Not understood". The worst:
+  - "show my barbell subscription" read as cancelling a member called "Barbell" (it would have waited for Confirm);
+  - "give Rahul 100 loyalty points" read as extending Rahul's membership;
+  - "approve leave for Sonal" read as approving an attendance correction;
+  - "show me the branding" and "show referrals" looked up members called "Branding" and "Referrals".
+- **Now:** each one does the real thing, says in a sentence what that part of the app does with a button to open it, or says plainly what Barbell doesn't do yet and what Jarvis can do instead. None is "Not understood" except the weather and "who forgot to check out".
+
+**2. The way owners wrap a request when they speak.** Every benchmark request Jarvis already read right (235) was said again inside the openers and endings from the owner's screenshots, 18 of them:
+- openers: "do one thing …", "no I am saying …", "I want you to …", "can you please …", "one more thing …";
+- endings: "… okay", "… and tell me when it's done", "… right now".
+
+Before, 8% of them were lost, and "do one thing" lost a third. Now none are lost. "And …", "also …" and "now …" are left as they are, because "and for 30 days" follows up the last question.
+
+**New things Jarvis can do (each through the owner's own routes, confirmed, checked after saving, and undoable):**
+- **Gym colours** (`settings.branding`): "change the theme to royal blue and white", "make the app black and yellow", "gym ka theme lal aur kala kar do", "reset the colours". With no colours named, it asks for two. The preview shows now and after.
+- **Live crowd** (`attendance.crowd`): "how many people are in the gym right now", "is the gym busy", "abhi gym mein kitne log hain". The same count as the Live crowd page; "closed" outside opening hours.
+- **Opening hours**:
+  - `gym.hours` reads them: "what are the gym timings", "gym kab khulta hai".
+  - `settings.hours` changes them: "6 am to 10 pm", "6 to 10", "subah 6 se raat 10 baje tak", "open at 5:30 and close at 11". A request said in parts is one change.
+- **Gym details** (`settings.gym_details`): name, tagline, phone, email, address, city, website, Instagram and capacity.
+
+**Fixed on the way:**
+- **"Send a message to everyone that the gym is closed tomorrow" dropped its words.** The message would have gone out without them. What follows "that" is now the message, when it reads as a sentence of its own ("members that owe money" is still who it goes to). "Broadcast" and "announce" work the same way.
+- **"Go to settings, in that go to branding and change …":** Jarvis now does the change itself, instead of opening the pages first.
+- **"Nikhil just gave 3000 via paytm", "Amit sent 2000 on gpay"** are recorded as payments by the rules, and "Rahul just now paid" names Rahul, not "Rahul just now".
+- **A part of the app is never a person's name** in any reading. A trained guess about a sentence containing a feature word that has no action of its own (invoice, pipeline, broadcast, workout, logo…) gives way to the guide or a plain "not yet".
+- **The trained tier no longer overrules a rule's read with an action it has never learned.** It had turned "how many people are in the gym" into the member count.
+- **The typo corrector** knows the new words (timings, capacity, colours, rename, referrals…) and "change", "update", "retire". A request it fixes beats the guide's general answer ("what are our gym timngs").
+
+**Measured** (JARVIS_TEST_REPORT.md):
+- **The benchmark:** 6,197 requests at the last commit, 6,963 now.
+  - Right: 89.5% → 91.0%.
+  - Wrong action: 5.2% → 4.5%.
+  - Missed: 270 → 252.
+  - Hinglish: 72.5% → 74.2%.
+  - Against the last commit, item by item: 25 requests fixed. One new pattern variant fails: "reset the gyms? colros", a double typo.
+- **Core eval:** 96/96.
+- **Backend Jarvis tests:** 115/115, with three new tests:
+  - every part of the app;
+  - the openers and endings;
+  - colours, hours and the gym phone by chat, each confirmed, stored, checked and undone, with gym B untouched.
+
+**Honest limits:**
+- These 80 requests and the 18 wrappers were written by the same hand as the fixes. They are a practice set, not a sealed test.
+- The real test is still the owner's own sentences.
+
+## The owner's own conversation, fixed turn by turn (2026-12-13)
+
+The owner tried Jarvis mode in Chrome and sent screenshots: "see how bad its talking it doesnt listens he doesnt do any work". Each turn was replayed against the server and fixed. The conversation is now a test, word for word (`jarvis2.test.js`, "the owner's Jarvis-mode conversation of 2026-12-13").
+
+| The owner said | Jarvis said before | Now |
+|---|---|---|
+| "add a new member with name Ritika Singh age 16" | "What's the new member's full name?" | "What's Ritika's phone number?" ("with name", "by the name of", "whose name is", "name: …"; "age 16" isn't part of the name) |
+| "I told you" | took "I" as the name: "What's I's phone number?" | "Sorry, I missed it. What's Ritika's phone number?" (no name contains "I", "told", "you", "listen", "membership"…) |
+| "99" (the start of the number, then a pause) | "I need the number in digits" | "99… and the rest?", and the pieces are joined. Jarvis mode also waits longer after a request that ends in a digit. |
+| "lesson (listen) completely then answer okay" | the same retry again | "Sorry. Go ahead, I'm listening." |
+| "membership" (twice) | the same retry | the retry, plus "Or say "leave it" to stop." |
+| "leave this work" | "That didn't sound like an email address" | "Okay, I've dropped that." (also "forget it", "never mind", "chhodo", "rehne do"; "cancel Rahul's membership" and "stop the morning briefing" are still requests) |
+| "I am saying leave this work we are going to do something else send a message to Aman Verma…" | "Which members?" | drops the task, and the new request goes straight to "Send a reminder to Aman Verma. Confirm to go ahead." |
+| "now" (overheard) | a "Not understood" card | nothing: talk that wasn't for Jarvis and that it let pass leaves no card, now or after a reload |
+
+**Jarvis mode listens to the end.**
+- The pause that ends a request after Chrome's final result is 700 ms, up from 450 ms. It is 1.4 s when the sentence plainly isn't finished, now including a sentence that ends in a number.
+- What the owner says in the 4 seconds after a request, while Jarvis works on it ("…her number is 98375 37472"), is kept as the rest of that request. It is sent after the answer: as the answer when Jarvis asked a question, otherwise as "maybe for Jarvis".
+
+**Datasets (asked for: "download datasets to make it better by training him on it").** Nothing downloaded yet: each download waits for the owner's yes. Here's what would help, and how:
+- **CLINC150** (`data_full.json`, 2.5 MB, github.com/clinc/oos-eval). 1,200 everyday requests that are not for an assistant's skills, plus 22,500 that are for other skills (weather, travel, banking). It would test that Jarvis does nothing with talk that isn't for the gym, and train the trained tier's "not for me". Licence: CC BY 4.0 per UCI, CC BY 3.0 per Hugging Face; the repo says "Other". To check before shipping anything built from it.
+- **MASSIVE 1.1** (`amazon-massive-dataset-1.1.tar.gz`, 40.3 MB, Amazon, CC BY 4.0). One million assistant requests in 52 languages, including Hindi. It would provide ways of saying cancel, yes/no, dates and times, in English and Hindi, as tests for the rules Jarvis has for them.
+- **Schema-Guided Dialogue** (github.com/google-research-datasets/dstc8-schema-guided-dialogue, about 51 MB, CC BY-SA 4.0). About 22,800 conversations where a person answers an assistant's questions, changes their mind and gives several details at once: exactly the flow that broke in the screenshots. Anything derived from it carries the share-alike licence.
+- **What these can't do:** none of them knows gym actions. The trained tier and the model learn gym tasks only from gym sentences, and the real owner's words remain the best test. Fine-tuning the local model on them is possible on the 6 GB GPU with a small adapter, but only after the above shows where it fails.
+
+## Jarvis mode hears every request, measured with real speech (2026-12-13)
 
 The owner, after the last round: "it listens for jarvis once in 10 times i say then when i say to do some work it goes silent dont listen make it very perfect also its hearing power very sensitive and perfect".
 
