@@ -146,12 +146,139 @@ export const CLASS_BOOKING_TABLES = [
  */
 export const CLASS_BOOKING_ROLLBACK = CLASS_BOOKING_TABLES.map((t) => `DROP TABLE IF EXISTS ${t}`);
 
+// FEATURE: MULTI-LOCATION MEMBERSHIPS (docs/GYM_OPERATIONS.md §5.5). Its
+// four tables are portable SQL in database/schema.sql; this module adds the
+// three columns (all nullable, so every existing row keeps today's meaning)
+// and two triggers on subscriptions.
+//
+//   clients.home_branch_id      the member's home branch. NULL = none yet.
+//   packages.branch_access      the plan's rule: ALL, HOME (the member's home
+//                               branch) or SELECTED (package_branches).
+//                               NULL = never configured = every branch.
+//   subscriptions.branch_access the plan's rule as it was when THIS
+//                               membership was sold. NULL only on memberships
+//                               that existed before this migration: they keep
+//                               every branch (D5), and no backfill touches them.
+//
+// trg_sub_branch_snapshot copies the plan's rule onto every NEW membership,
+// whichever code path inserts it (the Manager Portal's two sale routes, the
+// owner workspace, online enrolment, a hand-run INSERT): a new membership can
+// never end up with no saved rule and so with every branch by accident. A
+// membership on a plan with no rule (or with no plan) gets 'ALL', written
+// down. trg_sub_branch_guard refuses to clear a saved rule back to NULL.
+//
+// Concurrency (PostgreSQL): the snapshot reads the plan row FOR SHARE, and
+// services/branches/branchAccess.js changes a plan's rule by updating that
+// row FIRST, so a sale either sees the whole old rule or the whole new one,
+// never the new rule with the old branch list.
+
+/** [table, column, ddl], applied with ADD COLUMN when missing. */
+export const MULTI_LOCATION_COLUMNS = [
+  ['clients', 'home_branch_id', 'home_branch_id TEXT REFERENCES branches(id) ON DELETE SET NULL'],
+  ['packages', 'branch_access', "branch_access TEXT CHECK (branch_access IN ('ALL','HOME','SELECTED'))"],
+  ['subscriptions', 'branch_access', "branch_access TEXT CHECK (branch_access IN ('ALL','HOME','SELECTED'))"],
+];
+
+export const MULTI_LOCATION_INDEXES = [
+  'CREATE INDEX IF NOT EXISTS idx_clients_home_branch ON clients(org_id, home_branch_id)',
+];
+
+/** Tables the multi-location feature owns, children first (rollback order). */
+export const MULTI_LOCATION_TABLES = [
+  'branch_transfer_requests',
+  'manager_branch_scopes',
+  'subscription_branches',
+  'package_branches',
+];
+
+export const MULTI_LOCATION_TRIGGERS_SQLITE = [
+  `DROP TRIGGER IF EXISTS trg_sub_branch_snapshot`,
+  `CREATE TRIGGER trg_sub_branch_snapshot AFTER INSERT ON subscriptions
+   FOR EACH ROW WHEN NEW.branch_access IS NULL BEGIN
+     UPDATE subscriptions
+        SET branch_access = COALESCE((SELECT p.branch_access FROM packages p WHERE p.id = NEW.package_id AND p.org_id = NEW.org_id), 'ALL')
+      WHERE id = NEW.id;
+     INSERT OR IGNORE INTO subscription_branches (org_id, subscription_id, branch_id)
+       SELECT NEW.org_id, NEW.id, pb.branch_id
+         FROM package_branches pb JOIN packages p ON p.id = pb.package_id
+        WHERE pb.package_id = NEW.package_id AND p.org_id = NEW.org_id AND pb.org_id = NEW.org_id
+          AND p.branch_access = 'SELECTED';
+   END`,
+  `DROP TRIGGER IF EXISTS trg_sub_branch_guard`,
+  `CREATE TRIGGER trg_sub_branch_guard BEFORE UPDATE OF branch_access ON subscriptions
+   FOR EACH ROW WHEN OLD.branch_access IS NOT NULL AND NEW.branch_access IS NULL BEGIN
+     SELECT RAISE(ABORT, 'subscriptions: a saved branch rule cannot be cleared');
+   END`,
+];
+
+export const MULTI_LOCATION_TRIGGERS_PG = [
+  `CREATE OR REPLACE FUNCTION sub_branch_snapshot() RETURNS trigger AS $$
+   DECLARE v_rule TEXT;
+   BEGIN
+     SELECT p.branch_access INTO v_rule FROM packages p
+      WHERE p.id = NEW.package_id AND p.org_id = NEW.org_id FOR SHARE;
+     v_rule := COALESCE(v_rule, 'ALL');
+     UPDATE subscriptions SET branch_access = v_rule WHERE id = NEW.id;
+     IF v_rule = 'SELECTED' THEN
+       INSERT INTO subscription_branches (org_id, subscription_id, branch_id)
+         SELECT NEW.org_id, NEW.id, pb.branch_id FROM package_branches pb
+          WHERE pb.package_id = NEW.package_id AND pb.org_id = NEW.org_id
+         ON CONFLICT DO NOTHING;
+     END IF;
+     RETURN NULL;
+   END $$ LANGUAGE plpgsql`,
+  `DROP TRIGGER IF EXISTS trg_sub_branch_snapshot ON subscriptions`,
+  `CREATE TRIGGER trg_sub_branch_snapshot AFTER INSERT ON subscriptions
+   FOR EACH ROW WHEN (NEW.branch_access IS NULL) EXECUTE FUNCTION sub_branch_snapshot()`,
+  `CREATE OR REPLACE FUNCTION sub_branch_guard() RETURNS trigger AS $$
+   BEGIN
+     RAISE EXCEPTION 'subscriptions: a saved branch rule cannot be cleared' USING ERRCODE = '23514';
+   END $$ LANGUAGE plpgsql`,
+  `DROP TRIGGER IF EXISTS trg_sub_branch_guard ON subscriptions`,
+  `CREATE TRIGGER trg_sub_branch_guard BEFORE UPDATE OF branch_access ON subscriptions
+   FOR EACH ROW WHEN (OLD.branch_access IS NOT NULL AND NEW.branch_access IS NULL) EXECUTE FUNCTION sub_branch_guard()`,
+];
+
+/**
+ * ROLLBACK for multi-location memberships. DESTRUCTIVE: drops the four
+ * tables (plan branch lists, membership snapshots, manager scopes, transfer
+ * requests) and the three columns (home branches, plan and membership
+ * rules). Same rules as the other rollbacks: only to back out a deploy
+ * before any gym has used the feature; never run by init-db; exercised by
+ * test/branches.test.js. Triggers and indexes go first: SQLite refuses to
+ * drop a column a trigger or an index names.
+ */
+export const MULTI_LOCATION_ROLLBACK_SQLITE = [
+  `DROP TRIGGER IF EXISTS trg_sub_branch_snapshot`,
+  `DROP TRIGGER IF EXISTS trg_sub_branch_guard`,
+  `DROP INDEX IF EXISTS idx_clients_home_branch`,
+  ...MULTI_LOCATION_TABLES.map((t) => `DROP TABLE IF EXISTS ${t}`),
+  ...MULTI_LOCATION_COLUMNS.map(([t, c]) => `ALTER TABLE ${t} DROP COLUMN ${c}`),
+];
+
+export const MULTI_LOCATION_ROLLBACK_PG = [
+  `DROP TRIGGER IF EXISTS trg_sub_branch_snapshot ON subscriptions`,
+  `DROP TRIGGER IF EXISTS trg_sub_branch_guard ON subscriptions`,
+  `DROP FUNCTION IF EXISTS sub_branch_snapshot()`,
+  `DROP FUNCTION IF EXISTS sub_branch_guard()`,
+  `DROP INDEX IF EXISTS idx_clients_home_branch`,
+  ...MULTI_LOCATION_TABLES.map((t) => `DROP TABLE IF EXISTS ${t}`),
+  ...MULTI_LOCATION_COLUMNS.map(([t, c]) => `ALTER TABLE ${t} DROP COLUMN IF EXISTS ${c}`),
+];
+
 /** Apply everything to a node:sqlite database (dev DB or a test DB). */
 export function applyGymOperationsSqlite(raw) {
   for (const s of GYM_DOCUMENTS_TRIGGERS_SQLITE) raw.exec(s);
+  const has = (t, c) => raw.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c);
+  for (const [t, c, ddl] of MULTI_LOCATION_COLUMNS) if (!has(t, c)) raw.exec(`ALTER TABLE ${t} ADD COLUMN ${ddl}`);
+  for (const s of MULTI_LOCATION_INDEXES) raw.exec(s);
+  for (const s of MULTI_LOCATION_TRIGGERS_SQLITE) raw.exec(s);
 }
 
 /** Apply everything through a pg pool/client (`query(sql)`). */
 export async function applyGymOperationsPg(query) {
   for (const s of GYM_DOCUMENTS_TRIGGERS_PG) await query(s);
+  for (const [t, , ddl] of MULTI_LOCATION_COLUMNS) await query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS ${ddl}`);
+  for (const s of MULTI_LOCATION_INDEXES) await query(s);
+  for (const s of MULTI_LOCATION_TRIGGERS_PG) await query(s);
 }

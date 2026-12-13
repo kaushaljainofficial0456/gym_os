@@ -40,6 +40,10 @@ export const PERMISSION_CATALOGUE = [
   // Class booking (routes/classes.js).
   { key: 'bookings.manage', label: 'Book and cancel members into classes and mark class attendance', group: 'Classes' },
   { key: 'classes.manage', label: 'Create and edit class types, timetables and sessions; cancel sessions', group: 'Classes' },
+  // Multi-location (routes/branches.js). Limited to the manager's own
+  // branches when the owner gives them a branch scope.
+  { key: 'branches.manage', label: 'Edit the details of their branches', group: 'Branches' },
+  { key: 'branches.transfers', label: 'Set members\u2019 home branches and approve or reject home-branch change requests', group: 'Branches' },
   // Owner-only. Listed so the UI can explain it; never grantable.
   { key: 'staff.manage', label: 'Invite and manage managers', group: 'Staff', ownerOnly: true },
 ];

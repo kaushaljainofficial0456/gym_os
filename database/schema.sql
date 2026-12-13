@@ -3991,3 +3991,70 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_class_bookings_active ON class_bookings(se
   WHERE status IN ('BOOKED','WAITLISTED','ATTENDED','NO_SHOW');
 CREATE INDEX IF NOT EXISTS idx_class_bookings_session ON class_bookings(session_id, status);
 CREATE INDEX IF NOT EXISTS idx_class_bookings_client ON class_bookings(client_id, status);
+
+-- ============================================================
+-- MULTI-LOCATION MEMBERSHIPS (docs/GYM_OPERATIONS.md §5.5).
+--
+--   package_branches         the branches a plan with the SELECTED rule
+--                            covers. The rule itself is packages.branch_access
+--                            (ALL / HOME / SELECTED; NULL = never configured =
+--                            all branches), a column added by
+--                            backend/scripts/lib/gymOperationsSchema.js.
+--   subscription_branches    the same list COPIED onto a membership when it is
+--                            sold (subscriptions.branch_access holds the copied
+--                            rule). Changing a plan's rule later does not touch
+--                            memberships already sold; only the owner's
+--                            explicit "apply to current members" does.
+--   manager_branch_scopes    the branches one manager looks after. No rows =
+--                            every branch (every manager before this feature).
+--                            branch_id has no ON DELETE action on purpose: a
+--                            branch a manager is scoped to cannot be deleted
+--                            out from under the scope, which would silently
+--                            widen that manager to every branch.
+--   branch_transfer_requests a member asking to change home branch
+--                            (clients.home_branch_id); staff approve or
+--                            reject. At most one PENDING request per member
+--                            (partial unique index), whatever the code path.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS package_branches (
+  org_id      TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  package_id  TEXT NOT NULL REFERENCES packages(id) ON DELETE CASCADE,
+  branch_id   TEXT NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+  PRIMARY KEY (package_id, branch_id)
+);
+CREATE INDEX IF NOT EXISTS idx_package_branches_branch ON package_branches(org_id, branch_id);
+
+CREATE TABLE IF NOT EXISTS subscription_branches (
+  org_id          TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  subscription_id TEXT NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+  branch_id       TEXT NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+  PRIMARY KEY (subscription_id, branch_id)
+);
+CREATE INDEX IF NOT EXISTS idx_subscription_branches_branch ON subscription_branches(org_id, branch_id);
+
+CREATE TABLE IF NOT EXISTS manager_branch_scopes (
+  org_id        TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  membership_id TEXT NOT NULL REFERENCES gym_memberships(id) ON DELETE CASCADE,
+  branch_id     TEXT NOT NULL REFERENCES branches(id),
+  PRIMARY KEY (membership_id, branch_id)
+);
+CREATE INDEX IF NOT EXISTS idx_manager_branch_scopes_branch ON manager_branch_scopes(org_id, branch_id);
+
+CREATE TABLE IF NOT EXISTS branch_transfer_requests (
+  id             TEXT PRIMARY KEY,
+  org_id         TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  client_id      TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  from_branch_id TEXT REFERENCES branches(id) ON DELETE SET NULL,
+  to_branch_id   TEXT NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+  status         TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','APPROVED','REJECTED','CANCELLED')),
+  reason         TEXT,
+  decision_note  TEXT,
+  requested_by   TEXT REFERENCES users(id) ON DELETE SET NULL,
+  decided_by     TEXT REFERENCES users(id) ON DELETE SET NULL,
+  decided_at     TEXT,
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT NOT NULL,
+  CHECK (from_branch_id IS NULL OR from_branch_id <> to_branch_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_branch_transfer_pending ON branch_transfer_requests(client_id) WHERE status = 'PENDING';
+CREATE INDEX IF NOT EXISTS idx_branch_transfer_org ON branch_transfer_requests(org_id, status, created_at);

@@ -14,12 +14,23 @@
 // first payment (lifecycle PENDING_PAYMENT) does NOT cover booking or QR
 // check-in. The door's own rule is unchanged.
 //
+// BRANCHES (Feature 3, multi-location memberships). Asked about a branch,
+// the answer also depends on WHERE the member's memberships let them train:
+// every membership valid on the day is considered, and the member may use a
+// branch when at least one of them permits it (services/branches/
+// branchAccess.js interprets each membership's saved rule). A membership
+// sold before branches existed keeps every branch. Asked about no branch (a
+// gym without branches, a class with no branch), nothing about branches is
+// checked -- exactly as before. Booking and QR check-in both ask here; no
+// route checks branches itself.
+//
 // Read-only. Returns every reason that applies (not just the first), each
 // with a stable code and a plain sentence, so a member sees all of what
 // stands in their way and staff see why a booking was refused.
 // ============================================================
 import { shiftDayKey } from '../../utils/time.js';
 import { pendingGates } from '../documents/signatures.js';
+import { combinePermitted, loadBranchAccess } from '../branches/branchAccess.js';
 
 /** Lifecycle states that end access regardless of dates (same set the door uses). */
 const BLOCKING = {
@@ -39,8 +50,11 @@ const PRIORITY = ['PAYMENT_PENDING', 'MEMBERSHIP_PAUSED', 'MEMBERSHIP_SUSPENDED'
 export const ELIGIBILITY_CODES = [
   'NOT_A_MEMBER', 'USER_INACTIVE', 'NO_MEMBERSHIP', 'MEMBERSHIP_NOT_STARTED', 'MEMBERSHIP_EXPIRED',
   'MEMBERSHIP_PAUSED', 'MEMBERSHIP_SUSPENDED', 'MEMBERSHIP_CANCELLED', 'PAYMENT_PENDING',
-  'BRANCH_INACTIVE', 'DOCUMENTS_PENDING',
+  'BRANCH_INACTIVE', 'BRANCH_NOT_INCLUDED', 'HOME_BRANCH_NOT_SET', 'DOCUMENTS_PENDING',
 ];
+
+const listNames = (names) => (names.length <= 1 ? names.join('')
+  : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
 function message(code, extra = {}) {
   switch (code) {
@@ -54,6 +68,11 @@ function message(code, extra = {}) {
     case 'MEMBERSHIP_CANCELLED': return 'The membership was cancelled.';
     case 'PAYMENT_PENDING': return 'The membership is waiting for its first payment.';
     case 'BRANCH_INACTIVE': return 'This branch is not open.';
+    case 'BRANCH_NOT_INCLUDED': {
+      const names = (extra.permittedBranches || []).map((b) => b.name);
+      return `The membership does not include ${extra.branch?.name || 'this branch'}.${names.length ? ` It covers ${listNames(names)}.` : ''}`;
+    }
+    case 'HOME_BRANCH_NOT_SET': return 'The membership is for a home branch, and no home branch is set yet. Ask the gym to set one.';
     case 'DOCUMENTS_PENDING': return `Sign ${extra.documents.map((d) => `"${d.title}"`).join(', ')} first.`;
     default: return 'Not allowed.';
   }
@@ -61,6 +80,23 @@ function message(code, extra = {}) {
 
 const reason = (code, extra = {}) => ({ code, message: message(code, extra), ...extra });
 const day10 = (v) => (v ? String(v).slice(0, 10) : '');
+
+/** Does this one membership cover `day` (cutoff = day minus the grace period)? */
+function covers(s, cutoff, day) {
+  const start = day10(s.start_date);
+  const end = day10(s.end_date);
+  const lifecycle = s.lifecycle_status ? String(s.lifecycle_status).toUpperCase() : null;
+  const coarse = String(s.status || '').toLowerCase();
+  const datesCover = (!start || start <= day) && (!end || end >= cutoff);
+  return datesCover && !(lifecycle && BLOCKING[lifecycle]) && (coarse === 'active' || coarse === 'overdue');
+}
+
+/** Every membership that covers `day`. Pure. Their branch rules are combined:
+ *  a member may use a branch when any one of them permits it. */
+export function coveringMemberships(subs, { day, graceDays = 3 }) {
+  const cutoff = shiftDayKey(day, -Math.max(0, Number(graceDays) || 0));
+  return subs.filter((s) => covers(s, cutoff, day));
+}
 
 /**
  * Does one of these memberships cover `day`? Pure: rows in, verdict out.
@@ -78,7 +114,7 @@ export function membershipCoverage(subs, { day, graceDays = 3 }) {
     const coarse = String(s.status || '').toLowerCase();
     const datesCover = (!start || start <= day) && (!end || end >= cutoff);
     const blocked = lifecycle && BLOCKING[lifecycle];
-    if (datesCover && !blocked && (coarse === 'active' || coarse === 'overdue')) {
+    if (covers(s, cutoff, day)) {
       if (!covering || end > day10(covering.end_date)) covering = s;
       continue;
     }
@@ -119,14 +155,17 @@ export async function graceDaysFor(q, orgId) {
 
 /**
  * Everything eligibility needs about ONE member, loaded once: the member,
- * their memberships and the gym's grace period. A screen that asks about
- * many sessions (a week of classes) loads this once and evaluates each date
- * with evaluateEligibility(), instead of re-reading per session.
- * `orgId` must come from the verified token.
+ * their memberships and the gym's grace period (and, the first time a
+ * branch is asked about, the gym's branches and the members' branch rules).
+ * A screen that asks about many sessions (a week of classes) loads this
+ * once and evaluates each date with evaluateEligibility(), instead of
+ * re-reading per session. `orgId` must come from the verified token.
  */
 export async function eligibilityContext(q, { orgId, clientId, purpose = 'BOOKING', documents = true, graceDays = null }) {
+  // c.* rather than named columns: home_branch_id is a migration column, and
+  // a database not yet migrated must still answer (no home branch).
   const member = await q.q1(
-    `SELECT c.id, c.user_id, u.name, u.email, u.active FROM clients c JOIN users u ON u.id = c.user_id
+    `SELECT c.*, u.name, u.email, u.active FROM clients c JOIN users u ON u.id = c.user_id
       WHERE c.id = ? AND c.org_id = ?`, [clientId, orgId]);
   const [subs, grace] = member
     ? await Promise.all([
@@ -134,7 +173,34 @@ export async function eligibilityContext(q, { orgId, clientId, purpose = 'BOOKIN
       graceDays == null ? graceDaysFor(q, orgId) : Promise.resolve(graceDays),
     ])
     : [[], 0];
-  return { q, orgId, clientId, purpose, documents, member, subs, grace, branches: new Map(), docs: new Map() };
+  return { q, orgId, clientId, purpose, documents, member, subs, grace, branchAccess: null, docs: new Map() };
+}
+
+/** The gym's branches and this member's branch rules, loaded once per context. */
+function branchData(ctx) {
+  if (!ctx.branchAccess) {
+    ctx.branchAccess = loadBranchAccess(ctx.q, { orgId: ctx.orgId, homeBranchId: ctx.member?.home_branch_id || null, subs: ctx.subs })
+      .then((a) => ({ ...a, byId: new Map(a.branches.map((b) => [b.id, b])) }));
+  }
+  return ctx.branchAccess;
+}
+
+/**
+ * Which branches may the context's member use on `day`? The union of what
+ * every membership valid that day permits; nothing when none is valid.
+ * Returns { valid, all, branches: [{ id, name }], homeMissing }.
+ */
+export async function permittedBranchesOn(ctx, { day }) {
+  const access = await branchData(ctx);
+  const cov = membershipCoverage(ctx.subs, { day, graceDays: ctx.grace });
+  if (!ctx.member || !cov.covering) return { valid: false, all: false, branches: [], homeMissing: false };
+  const p = combinePermitted(coveringMemberships(ctx.subs, { day, graceDays: ctx.grace }), access);
+  return {
+    valid: true,
+    all: p.all,
+    branches: p.ids.map((id) => ({ id, name: access.byId.get(id).name })),
+    homeMissing: p.homeMissing,
+  };
 }
 
 /**
@@ -148,16 +214,28 @@ export async function evaluateEligibility(ctx, { day, branchId = null }) {
   const reasons = [];
   if (!Number(member.active)) reasons.push(reason('USER_INACTIVE'));
 
+  const cov = membershipCoverage(ctx.subs, { day, graceDays: ctx.grace });
+  let branchRefusal = null;
   if (branchId) {
-    if (!ctx.branches.has(branchId)) {
-      const b = await q.q1('SELECT id, status FROM branches WHERE id = ? AND org_id = ?', [branchId, orgId]);
-      ctx.branches.set(branchId, b?.status || null);
+    const access = await branchData(ctx);
+    const b = access.byId.get(branchId);
+    if (!b || b.status !== 'ACTIVE') {
+      reasons.push(reason('BRANCH_INACTIVE'));
+    } else if (cov.covering) {
+      // Only a valid membership has branches to compare; without one, the
+      // membership reason below already says why.
+      const p = combinePermitted(coveringMemberships(ctx.subs, { day, graceDays: ctx.grace }), access);
+      if (!p.all && !p.ids.includes(branchId)) {
+        const branch = { id: b.id, name: b.name };
+        branchRefusal = !p.ids.length && p.homeMissing
+          ? reason('HOME_BRANCH_NOT_SET', { branch })
+          : reason('BRANCH_NOT_INCLUDED', { branch, permittedBranches: p.ids.map((id) => ({ id, name: access.byId.get(id).name })) });
+      }
     }
-    if (ctx.branches.get(branchId) !== 'ACTIVE') reasons.push(reason('BRANCH_INACTIVE'));
   }
 
-  const cov = membershipCoverage(ctx.subs, { day, graceDays: ctx.grace });
   if (cov.code) reasons.push(reason(cov.code, cov.extra));
+  if (branchRefusal) reasons.push(branchRefusal);
 
   if (ctx.documents && ctx.purpose) {
     const key = branchId || '';

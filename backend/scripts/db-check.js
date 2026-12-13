@@ -32,13 +32,15 @@
 //           every deploy; the app's own /api/ready surfaces that case)
 //   exit 1  connected successfully AND required objects are missing
 //
-// The required set is DERIVED from the same two sources init-db.js applies --
-// schema.sql's CREATE TABLE blocks and init-db.js's MIGRATIONS array -- so it
-// stays correct as the schema evolves. It is not a hardcoded snapshot.
+// The required set is DERIVED from the sources init-db.js applies --
+// schema.sql's CREATE TABLE blocks, init-db.js's MIGRATIONS array and the
+// gym operations columns (lib/gymOperationsSchema.js) -- so it stays correct
+// as the schema evolves. It is not a hardcoded snapshot.
 // ============================================================
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MULTI_LOCATION_COLUMNS } from './lib/gymOperationsSchema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..', '..');
@@ -112,7 +114,11 @@ export function mergeMigrations(tables, initSrc) {
 export function buildRequired() {
   const schema = fs.readFileSync(path.join(root, 'database', 'schema.sql'), 'utf8');
   const init = fs.readFileSync(path.join(root, 'backend', 'scripts', 'init-db.js'), 'utf8');
-  return mergeMigrations(parseSchema(schema), init);
+  const required = mergeMigrations(parseSchema(schema), init);
+  for (const [table, col] of MULTI_LOCATION_COLUMNS) {
+    if (required[table] && !required[table].includes(col)) required[table].push(col);
+  }
+  return required;
 }
 
 async function main() {

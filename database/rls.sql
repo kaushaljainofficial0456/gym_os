@@ -863,3 +863,27 @@ BEGIN
     )', t);
   END LOOP;
 END $$;
+
+-- Multi-location memberships (docs/GYM_OPERATIONS.md §5.5): same tenant policy.
+ALTER TABLE package_branches         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE package_branches         FORCE ROW LEVEL SECURITY;
+ALTER TABLE subscription_branches    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE subscription_branches    FORCE ROW LEVEL SECURITY;
+ALTER TABLE manager_branch_scopes    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE manager_branch_scopes    FORCE ROW LEVEL SECURITY;
+ALTER TABLE branch_transfer_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE branch_transfer_requests FORCE ROW LEVEL SECURITY;
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['package_branches','subscription_branches','manager_branch_scopes','branch_transfer_requests'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (
+      NULLIF(current_setting(''app.org_id'', true), '''') IS NULL
+      OR org_id = current_setting(''app.org_id'', true)
+    ) WITH CHECK (
+      NULLIF(current_setting(''app.org_id'', true), '''') IS NULL
+      OR org_id = current_setting(''app.org_id'', true)
+    )', t);
+  END LOOP;
+END $$;
