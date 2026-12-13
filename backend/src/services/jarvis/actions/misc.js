@@ -4,6 +4,7 @@ import { resolvePlan } from '../resolve.js';
 import { inr, plural, nameList, dayText } from '../text.js';
 import { NAV_PAGES, navPage, cleanNavParams } from '../nav.js';
 import { get, send } from './_util.js';
+import { colourName, pairName } from '../colours.js';
 
 const POLICY_WORDS = {
   ON_CREATE: 'as soon as they are created',
@@ -105,6 +106,68 @@ export default [
     async verify(ctx, p) { return { ok: (await get(ctx, '/manager/settings')).activationPolicy === p.policy }; },
     summarize(ctx, p) {
       return { text: `New memberships now become active ${POLICY_WORDS[p.policy]}.`, display: { type: 'done', items: [['Activation', POLICY_WORDS[p.policy]]] }, navigate: { page: 'portal_settings' } };
+    },
+  },
+
+  /*
+   * "change the theme of the gym to royal and white", "make the app black
+   * and yellow", "reset my gym's colours": the gym's two brand colours,
+   * through the same owner-only route as Settings > Branding. Members see
+   * them in their app, so it waits for Confirm. The logo needs a picture:
+   * that stays on the Branding page.
+   */
+  {
+    id: 'settings.branding',
+    module: 'settings',
+    title: "Change your gym's colours",
+    description: "Set the gym's two brand colours (the theme members see in their app), or go back to the Barbell look.",
+    risk: 'L2',
+    confirm: true,
+    permissions: ['staff.manage'],
+    slots: {
+      colours: { type: 'colours', required: true, ask: 'Which two colours? Say them like "royal blue and white".' },
+      reset: { type: 'bool' },
+    },
+    examples: ['change the theme of my gym to royal blue and white', 'make the app colours black and yellow', "reset my gym's colours"],
+    describe: (p) => (p.reset ? 'Go back to the Barbell look' : `Change your gym's colours${p.colours?.length === 2 ? ` to ${pairName(p.colours[0], p.colours[1])}` : ''}`),
+    async prepare(ctx, p) {
+      const cur = (await get(ctx, '/branding')).branding;
+      if (!cur) throw new ActionError('Only a gym can have its own colours.', { status: 409, code: 'no_gym' });
+      const now = cur.primary && cur.secondary ? pairName(cur.primary, cur.secondary) : 'the Barbell look';
+      if (p.reset) {
+        if (!cur.primary && !cur.secondary) throw new ActionError('Your gym already uses the Barbell look.', { status: 409, code: 'no_change' });
+        p.colours = [null, null];
+        p.before = [cur.primary || null, cur.secondary || null];
+        return { preview: { title: 'Go back to the Barbell look', lines: [['Now', now], ['After', 'the Barbell look'], ['Logo', 'stays as it is']] } };
+      }
+      let c = Array.isArray(p.colours) ? p.colours.filter(Boolean) : [];
+      // "red", then asked for the second: "black" -- red and black
+      if (c.length === 1 && p.first && p.first !== c[0]) c = [p.first, c[0]];
+      if (c.length === 1) p.first = c[0];
+      if (c.length < 2) {
+        const question = c.length === 1 ? `And the second colour, to go with ${colourName(c[0])}? For example black or white.` : 'Which two colours? Say them like "royal blue and white".';
+        const options = c.length === 1 ? [] : [['Royal blue and white'], ['Black and yellow'], ['Red and black'], ['Navy and gold']].map(([l]) => ({ label: l, value: l.toLowerCase() }));
+        return { ask: { slot: 'colours', question, options } };
+      }
+      p.colours = c.slice(0, 2);
+      p.before = [cur.primary || null, cur.secondary || null];
+      if (cur.primary === p.colours[0] && cur.secondary === p.colours[1]) throw new ActionError(`Your gym's colours are already ${now}.`, { status: 409, code: 'no_change' });
+      return { preview: { title: `Change your gym's colours to ${pairName(p.colours[0], p.colours[1])}`, lines: [['Now', now], ['Main colour', `${colourName(p.colours[0])} (${p.colours[0]})`], ['Second colour', `${colourName(p.colours[1])} (${p.colours[1]})`], ['Who sees it', 'Your members, in their app, and your join link']] } };
+    },
+    async run(ctx, p) { return send(ctx, 'PUT', '/branding', { primary: p.colours[0], secondary: p.colours[1] }); },
+    undo: {
+      label: 'Change it back',
+      keep: ['before'],
+      available: (p) => Array.isArray(p.before),
+      async run(ctx, p) {
+        await send(ctx, 'PUT', '/branding', { primary: p.before[0], secondary: p.before[1] });
+        return p.before[0] ? `Your gym's colours are back to ${pairName(p.before[0], p.before[1])}.` : 'Your gym is back to the Barbell look.';
+      },
+    },
+    async verify(ctx, p) { const b = (await get(ctx, '/branding')).branding || {}; return { ok: (b.primary || null) === p.colours[0] && (b.secondary || null) === p.colours[1] }; },
+    summarize(ctx, p) {
+      const text = p.colours[0] ? `Done. Your gym's colours are now ${pairName(p.colours[0], p.colours[1])}. Members see them in their app.` : "Done. Your gym is back to the Barbell look.";
+      return { text, display: { type: 'done', items: [['Colours', p.colours[0] ? pairName(p.colours[0], p.colours[1]) : 'Barbell look']] }, navigate: { page: 'branding' } };
     },
   },
 

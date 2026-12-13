@@ -16,6 +16,8 @@ import alertRoutes from '../../src/routes/alerts.js';
 import dashboardRoutes from '../../src/routes/dashboard.js';
 import jarvisRoutes from '../../src/routes/jarvis.js';
 import followupRoutes from '../../src/routes/followups.js';
+import brandingRoutes from '../../src/routes/branding.js';
+import accessRoutes from '../../src/routes/access.js';
 import { JWT_ALGORITHM } from '../../src/auth.js';
 import { dayKey, shiftDayKey } from '../../src/utils/time.js';
 import { membershipEndDate } from '../../src/services/manager/memberships.js';
@@ -24,14 +26,18 @@ export const TZ = 'Asia/Kolkata';
 export const today = dayKey(new Date(), TZ);
 
 
+// The gym profile columns scripts/init-db.js adds to gym_settings, so
+// Settings > Gym details (and Jarvis changing it) work here as in production.
+const GYM_PROFILE = ['contact_email TEXT', 'contact_phone TEXT', 'address TEXT', 'city TEXT', 'country TEXT', 'logo_url TEXT', 'website TEXT', 'instagram_url TEXT', 'description TEXT'];
+
 export async function prepareDb(db) {
   if (db.driver === 'sqlite') {
     applyManagerPortalSqlite(db.raw);
-    for (const ddl of ['address TEXT', 'city TEXT', 'contact_phone TEXT']) { try { db.raw.exec(`ALTER TABLE gym_settings ADD COLUMN ${ddl}`); } catch { /* */ } }
+    for (const ddl of GYM_PROFILE) { try { db.raw.exec(`ALTER TABLE gym_settings ADD COLUMN ${ddl}`); } catch { /* */ } }
     try { db.raw.exec('ALTER TABLE organizations ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0'); } catch { /* */ }
   } else {
     await applyManagerPortalPg((s) => db.exec(s));
-    for (const ddl of ['address TEXT', 'city TEXT', 'contact_phone TEXT']) await db.exec(`ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS ${ddl}`);
+    for (const ddl of GYM_PROFILE) await db.exec(`ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS ${ddl}`);
     await db.exec('ALTER TABLE organizations ADD COLUMN IF NOT EXISTS is_demo INTEGER NOT NULL DEFAULT 0');
   }
 }
@@ -63,6 +69,8 @@ export async function world(t) {
   app.use(express.json({ limit: '1mb' }));
   app.use('/api/manager', managerRoutes(db));
   app.use('/api/admin', adminRoutes(db));
+  app.use('/api/branding', brandingRoutes(db));
+  app.use(['/api/admin/access', '/api/business/access'], accessRoutes(db)); // as index.js mounts it
   app.use('/api/clients', clientRoutes(db));
   app.use('/api/messages', messageRoutes(db));
   app.use('/api/attendance', attendanceRoutes(db));
