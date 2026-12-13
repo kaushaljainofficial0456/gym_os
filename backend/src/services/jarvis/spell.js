@@ -115,7 +115,16 @@ export function nearestWord(w) {
     if (dist > max) continue;
     // a word is more likely the one it starts like
     const score = dist - (cand[0] === w[0] ? 0.5 : 0);
-    if (best && score === best.score && cand !== best.word) tie = true;
+    if (best && score === best.score && cand !== best.word) {
+      // "expird": "expire" or "expired" -- one word either way, not a real
+      // tie. The form that ends the way the owner's word ends.
+      const [a, b] = best.word.length < cand.length ? [best.word, cand] : [cand, best.word];
+      if (b.startsWith(a) && /^(?:d|ed|s|es|ing)$/.test(b.slice(a.length))) {
+        if (cand.at(-1) === w.at(-1) && best.word.at(-1) !== w.at(-1)) best = { word: cand, score, dist };
+        continue;
+      }
+      tie = true;
+    }
     if (!best || score < best.score) { best = { word: cand, score, dist }; tie = false; }
   }
   // "revew" is one slip from "renew" and from "review": no guess -- one of

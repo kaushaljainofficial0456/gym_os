@@ -532,7 +532,7 @@ import { classify, trainedPlan, fillSlots, expandTraining } from '../src/service
 import { normalizeHinglish } from '../src/services/jarvis/hinglish.js';
 import { soundKey, nameScore } from '../src/services/jarvis/resolve.js';
 import { EVALSET_UNSEEN, EVALSET_BATCH3, EVALSET_BATCH4, EVALSET_BATCH5 } from '../src/services/jarvis/evalset.js';
-import { correctTypos, fixHeard } from '../src/services/jarvis/spell.js';
+import { correctTypos, fixHeard, nearestWord } from '../src/services/jarvis/spell.js';
 import { devanagariToLatin } from '../src/services/jarvis/hinglish.js';
 
 test('trained tier: thousands of phrasings, the same model on every machine, and the rules still decide first', async () => {
@@ -689,6 +689,34 @@ test('typos and mishearings: read as meant, said back, and names are never "corr
   const r2 = await plan('chicken priya', { cfg, env, portal: ownerPortal, context: {} });
   assert.equal(r2.steps[0].action, 'attendance.check_in');
   assert.equal(r2.heardAs, 'check in priya');
+  // the slip is in the word that picks the list: "pendng payments" is the
+  // pending list, not every payment -- and Jarvis says how it read it
+  const r3 = await plan('show pendng payments', { cfg, env, portal: ownerPortal, context: {} });
+  assert.deepEqual(r3.steps.map((x) => x.action), ['payments.pending']);
+  assert.equal(r3.heardAs, 'show pending payments');
+  // a spelling guess never swaps in a change
+  const r4 = await plan('show Renu payments', { cfg, env, portal: ownerPortal, context: {} });
+  assert.ok(r4.steps.every((x) => x.action.startsWith('payments.') || x.action.startsWith('members.')), JSON.stringify(r4.steps));
+  // "messags" is one slip from "message" and "messages": one word, not a
+  // tie -- the form that ends the way the owner's word ends
+  assert.equal(nearestWord('messags'), 'messages');
+  assert.equal(nearestWord('messge'), 'message');
+  // a real tie still guesses nothing: "revew" is renew or review
+  assert.equal(nearestWord('revew'), null);
+});
+
+test('everyday words that are not a visit or a comeback: "enable shuffle", "mark next monday"', async () => {
+  const cfg = { llmProvider: 'none' };
+  const p = (t) => plan(t, { cfg, env, portal: ownerPortal, context: {} });
+  // from public assistant datasets (not about a gym): a rule never makes them a change that runs at once
+  for (const t of ['enable shuffle', 'can you enable subtitles', 'i need you to mark next monday', 'mark thirteen october of this year as my birthday']) {
+    const r = await p(t);
+    assert.ok((r.steps || []).every((st) => !['members.reactivate', 'attendance.check_in'].includes(st.action) || st.guessed), `${t}: ${JSON.stringify(r.steps)}`);
+  }
+  // the gym's own ways of saying it still work
+  assert.deepEqual((await p("enable rahul's account")).steps.map((x) => [x.action, x.params.member?.name]), [['members.reactivate', 'rahul']]);
+  assert.deepEqual((await p('reactivate kabir')).steps.map((x) => x.action), ['members.reactivate']);
+  for (const t of ['mark rahul as present', 'mark rahul', 'mark priya sharma present']) assert.deepEqual((await p(t)).steps.map((x) => x.action), ['attendance.check_in'], t);
 });
 
 test("what Chrome's speech service really heard (the hearing check): read as meant, names keep their capitals", async () => {
@@ -2050,4 +2078,51 @@ test('chat: "don\'t renew" changes nothing; "the one ending in ..." picks that m
   assert.ok(r.pending, JSON.stringify(r.items));
   assert.match(JSON.stringify(r.pending), /Neha A/);
   assert.match(JSON.stringify(r.pending), /most room/);
+});
+
+test('the Gym OS dataset: every label is a real action, nothing sealed is in training, the same every time', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-ds-'));
+  try {
+    execFileSync(process.execPath, ['scripts/jarvis-dataset.js', '--out', dir], { stdio: 'pipe' });
+    const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+    assert.deepEqual(m.invalid, {});
+    const rows = (n) => fs.readFileSync(path.join(dir, `${n}.jsonl`), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    const train = rows('train');
+    const sealed = new Set([...rows('test'), ...rows('external_test')].map((x) => x.text.toLowerCase()));
+    assert.equal(train.filter((x) => sealed.has(x.text.toLowerCase())).length, 0, 'a sealed sentence is in training');
+    const kinds = new Set(['none', 'chit', 'guide', 'advice', 'prohibition', 'nothing_pending']);
+    for (const x of train) {
+      assert.ok(kinds.has(x.intent) || x.intent.split('>').every((id) => getAction(id)), x.intent);
+      for (const s of x.steps) assert.equal(s.requires_confirmation, getAction(s.action).risk !== 'L1', s.action);
+    }
+    assert.ok(train.length > 5000 && m.files.test.rows > 500, JSON.stringify(m.files));
+    // deterministic: a second run writes the same bytes
+    const again = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-ds-'));
+    execFileSync(process.execPath, ['scripts/jarvis-dataset.js', '--out', again], { stdio: 'pipe' });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(again, 'manifest.json'), 'utf8')).files.train.sha256, m.files.train.sha256);
+    fs.rmSync(again, { recursive: true, force: true });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('planner: enquiries said as a situation, a lead going cold or lost, who to call back -- and things that are never a new member', async () => {
+  const r = async (q) => plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} });
+  const st = async (q) => (await r(q)).steps?.map((s) => [s.action, s.params.name ?? s.params.lead ?? null, s.params.stage ?? null]) || [];
+  assert.deepEqual(await st('Karthik dropped in to enquire, note it'), [['leads.add', 'Karthik', null]]);
+  assert.deepEqual(await st('Sana Mirza came in asking about the plans, save the lead'), [['leads.add', 'Sana Mirza', null]]);
+  assert.deepEqual(await st("Mohit's enquiry went dead, mark it"), [['leads.update', 'Mohit', 'LOST']]);
+  // "cold" names no stage: Jarvis asks which, rather than guessing "lost"
+  assert.deepEqual(await st('Leelas lead got cold, update it'), [['leads.update', 'Leela', null]]);
+  assert.deepEqual(await st('ok who should we ring back today'), [['leads.due', null, null]]);
+  // still a refusal: Jarvis doesn't place calls
+  assert.match((await r('call Mohit now')).unsupported, /don't place calls/);
+  for (const q of ['add opinion', 'add email', 'please add my birthday', 'add cleaning', 'on my to do list, add dishes']) {
+    assert.ok(!(await r(q)).steps?.some((s) => s.action === 'members.add'), q);
+  }
+  assert.deepEqual((await r("what's on my to do list today")).steps?.map((s) => s.action), ['insights.today']);
 });

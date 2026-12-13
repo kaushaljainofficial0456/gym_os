@@ -399,6 +399,22 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
   const featureGuide = guideTopic(text);
   if (isCompose(text) && !reallyNamed && !rules.unsupported && !(featureGuide && ['workouts', 'nutrition', 'tournaments', 'qr', 'branding', 'plans'].includes(featureGuide.key) && /^(?:make|create|build|set ?up|generate|design|prepare)\b/i.test(String(text).trim()))) return { talk: llmAvailable(cfg) ? 'model' : 'none', brain: 'talk' };
   const primary = cfg.llmMode === 'primary' && llmAvailable(cfg);
+  // "show pendng payments" was read as "payments" alone (the payments
+  // list): the slip is in the word that decides which list. When the
+  // typo-fixed sentence plans a different read, that is what was meant, and
+  // Jarvis says what it took the words as. Reads only: a change is never
+  // swapped in on a spelling guess.
+  if (!primary && !rules.unknown && !rules.partial && !rules.vague && rules.steps?.length && rules.steps.every((st) => !isChange(st.action))) {
+    try {
+      const f = correctTypos(text);
+      const ids = (x) => (x.steps || []).map((st) => st.action).join('>');
+      const p = f.changes.length ? parse(f.text, env) : null;
+      if (p && clean(p) && p.steps.every((st) => !isChange(st.action)) && ids(p) !== ids(rules)) {
+        keepNames(p.steps, f.changes, text);
+        return arbitrate(f.text, p, env) || { ...p, brain: 'rules', heardAs: f.text };
+      }
+    } catch { /* the reading as said stands */ }
+  }
   if (!primary && !rules.unknown && !rules.partial && !rules.vague) return arbitrate(text, rules, env) || base;
 
   // 2. A longer request the rules read only part of: the trained tier

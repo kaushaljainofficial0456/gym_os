@@ -1078,6 +1078,9 @@ const RULES = [
     build: (t, o) => {
       if (/\brejoin/.test(t) && !/\b(?:wants? to|is going to|will|has|has just)\s+re-?join/.test(t) && !/^re-?join\b/.test(t)) return null;
       let m = o.match(/\b(?:reactivate|re-activate|enable|bring back|take back)\s+/i);
+      // "enable shuffle", "enable subtitles": "enable" is a member only
+      // when an account, a membership or a member is named with it
+      if (m && /^enable/i.test(m[0]) && !/^(?:[A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*)?['’]s\s+(?:account|membership|profile|access|login)|(?:the\s+|their\s+|his\s+|her\s+)?(?:account|membership|member|client|login|access)\b)/i.test(o.slice(m.index + m[0].length))) return null;
       if (!m) { const who = o.match(/^\s*([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s+(?:wants? to |is going to |will |has )?re-?join/i); if (who) return { action: 'members.reactivate', params: { member: { name: who[1] } } }; }
       return { action: 'members.reactivate', params: { member: (m && memberAfter(o, m.index + m[0].length)) || undefined } };
     },
@@ -1175,6 +1178,9 @@ const RULES = [
     test: /^(?:please\s+)?(?:check(?:ed)?[ -]?in|mark)\s+(?!.*\b(today|yesterday|attendance|how many|who)\b)|\bsign\s+(?:him|her|[a-z]+(?:\s+[a-z]+)?)\s+in\s*$|\bmark\s+.+\s+(?:as\s+)?present\b|\bcheck\s+\w+(?:\s+\w+)?\s+in\b/,
     build: (t, o) => {
       let m = o.match(/^(?:please\s+)?(?:check(?:ed)?[ -]?in|mark)\s+/i);
+      // "mark next monday", "mark 13 october as my birthday": a date to
+      // note, not a visit. "mark Rahul as present" is still a check-in.
+      if (/^(?:please\s+)?mark\b/i.test(o) && (/\bas\s+(?!present\b|here\b|in\b|attended\b|checked\b)\w/i.test(t) || /^(?:please\s+)?mark\s+(?:the\s+)?(?:next|this|last|coming|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december|tomorrow|\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|thirty)\b/i.test(t))) return null;
       if (!m) m = o.match(/\b(?:mark|check|sign)\s+/i);
       const member = m ? memberAfter(o, m.index + m[0].length) : null;
       if (!member) return null;
