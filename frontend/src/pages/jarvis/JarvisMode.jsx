@@ -206,6 +206,13 @@ export default function JarvisMode() {
         : sp.speaking ? 'Interrupt and speak'
           : 'Talk to Jarvis';
 
+  const editHeard = (text) => {
+    setDraft(text);
+    requestAnimationFrame(() => { const el = inputRef.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+  };
+  // ↑ in an empty box brings back the last thing said, to change and resend
+  const lastSaid = [...j.turns].reverse().find((t) => t.role === 'user' && t.source !== 'button')?.text || '';
+
   const submit = async (e) => {
     e?.preventDefault();
     const text = draft.trim();
@@ -367,6 +374,10 @@ export default function JarvisMode() {
 
           {j.turns.map((t) => (t.role === 'user' ? (
             <div key={t.id} className={`jv-you${t.source === 'button' ? ' is-button' : ''}`}>
+              {/* Heard wrong? The words go back in the box to fix and send again. */}
+              {(t.source === 'voice' || t.source === 'wake') && !j.disabled && (
+                <button type="button" className="jv-you-edit" onClick={() => editHeard(t.text)} aria-label={`Edit what Jarvis heard: ${t.text}`}>Edit</button>
+              )}
               <span>{t.source === 'wake' && <span className="jv-you-tag">Jarvis mode</span>}{t.text}</span>
             </div>
           ) : (
@@ -420,7 +431,11 @@ export default function JarvisMode() {
             maxLength={maxChars}
             placeholder={mode.on ? 'Say “Jarvis…” or type' : voice.canListen ? 'Ask or tell Jarvis…' : 'Type to Jarvis…'}
             onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e); }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e);
+              else if (e.key === 'ArrowUp' && !draft && lastSaid) { e.preventDefault(); editHeard(lastSaid); }
+            }}
+            aria-describedby="jarvis-keys"
             disabled={j.disabled}
             enterKeyHint="send"
           />
@@ -435,6 +450,7 @@ export default function JarvisMode() {
             </button>
           )}
         </form>
+        <p id="jarvis-keys" className="jv-keys">Enter sends · ↑ brings back your last request · Esc stops · Ctrl+J (⌘J on a Mac) opens Jarvis from any page</p>
       </div>
 
       <aside className="jv-side">

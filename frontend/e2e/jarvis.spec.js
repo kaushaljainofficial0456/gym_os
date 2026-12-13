@@ -88,6 +88,50 @@ test.describe('Jarvis (owner)', () => {
     await expect(page.getByRole('textbox', { name: 'Message Jarvis' })).toBeFocused();
   });
 
+  test('what Jarvis heard can be fixed and sent again, and ↑ brings back the last request', async ({ page }) => {
+    // A scripted microphone: tap to talk, "hear" a sentence, tap to send.
+    await page.addInitScript(() => {
+      class FakeSR {
+        constructor() { this.results = []; this.started = false; (window.__srs ||= []).push(this); }
+        start() { this.started = true; }
+        abort() { if (!this.started) return; this.started = false; setTimeout(() => this.onend?.(), 0); }
+        stop() { this.abort(); }
+      }
+      window.SpeechRecognition = FakeSR;
+      window.webkitSpeechRecognition = FakeSR;
+      window.__hear = (text) => {
+        const r = (window.__srs || []).filter((x) => x.started).at(-1);
+        if (!r) return false;
+        r.results.push(Object.assign([{ transcript: text }], { isFinal: true }));
+        r.onresult?.({ resultIndex: 0, results: r.results });
+        return true;
+      };
+      if (window.speechSynthesis) { window.speechSynthesis.speak = (u) => setTimeout(() => u.onend?.(), 30); window.speechSynthesis.cancel = () => {}; }
+    });
+    await page.goto('/app/trainer/jarvis');
+    await page.getByRole('button', { name: 'New conversation' }).click();
+    const composer = page.locator('form.jv-composer');
+    await composer.getByRole('button', { name: 'Speak' }).click();
+    await expect.poll(() => page.evaluate(() => window.__hear('show pendng payments'))).toBe(true);
+    await composer.getByRole('button', { name: 'Stop listening and send' }).click();
+    await expect(page.getByRole('article', { name: 'Pending payments' })).toBeVisible();
+
+    // Edit puts the words back in the box, to fix and send again.
+    const box = page.getByRole('textbox', { name: 'Message Jarvis' });
+    await page.getByRole('button', { name: 'Edit what Jarvis heard: show pendng payments' }).click();
+    await expect(box).toHaveValue('show pendng payments');
+    await expect(box).toBeFocused();
+    await box.fill('');
+    // ↑ in an empty box brings back the last request
+    await box.press('ArrowUp');
+    await expect(box).toHaveValue('show pendng payments');
+    // a typed request has no Edit button: it was never misheard
+    await box.fill('how many members are active');
+    await box.press('Enter');
+    await expect(page.getByRole('article', { name: /members/i }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /Edit what Jarvis heard: how many members/ })).toHaveCount(0);
+  });
+
   test('switched off: the page says so and the rest of the app carries on', async ({ page }) => {
     await page.route('**/api/jarvis/status', async (route) => {
       const res = await route.fetch();
