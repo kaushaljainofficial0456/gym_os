@@ -14,6 +14,8 @@ import { runReconciliationSweep, listReconciliationIssues, resolveReconciliation
 import { initiateRefund, listRefunds } from '../services/payments/refunds.js';
 import { requirePermission } from '../permissions.js';
 import { createTicket, listTicketsForOrg, getTicket, listMessages, addMessage } from '../services/support/tickets.js';
+import { createBranch, setBranchStatus } from '../services/branches/branches.js';
+import { isServiceError } from '../utils/serviceError.js';
 
 /** Postgres returns COUNT()/SUM() as a bigint STRING. Every numeric
  *  comparison downstream needs a real number, not "40". */
@@ -941,20 +943,33 @@ export default function adminRoutes(db) {
     res.json({ branches });
   });
 
+  // Create and open/close go through the same service as the Manager
+  // Portal's /api/branches (services/branches/branches.js), so a branch is
+  // created one way: name unique in the gym, time zone a real one, audited.
+  // Same request and response shapes as before.
+  const branchActor = (req) => ({ id: req.user.sub, role: req.user.role });
   r.post('/branches', requirePermission('branches.manage'), validate(z.object({
     name: z.string().min(1).max(120), address: z.string().max(300).optional(), phone: z.string().max(30).optional(), timezone: z.string().max(60).optional(),
   })), async (req, res) => {
-    const branchId = id('brch');
-    await db.run(
-      `INSERT INTO branches (id, org_id, name, address, phone, timezone, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [branchId, req.orgId, req.body.name, req.body.address || null, req.body.phone || null, req.body.timezone || null, now(), now()]);
-    await track(db, { type: 'branch_created', orgId: req.orgId, userId: req.user.sub, data: { branchId } }).catch(() => {});
-    res.status(201).json({ id: branchId });
+    let branch;
+    try {
+      branch = await db.tx((tx) => createBranch(tx, { orgId: req.orgId, input: req.body, actor: branchActor(req), ip: req.ip }), { orgId: req.orgId });
+    } catch (e) {
+      if (isServiceError(e)) return res.status(e.status).json({ error: e.message, code: e.code });
+      throw e;
+    }
+    await track(db, { type: 'branch_created', orgId: req.orgId, userId: req.user.sub, data: { branchId: branch.id } }).catch(() => {});
+    res.status(201).json({ id: branch.id });
   });
 
   r.post('/branches/:id/status', requirePermission('branches.manage'), validate(z.object({ status: z.enum(['ACTIVE', 'INACTIVE']) })), async (req, res) => {
-    const result = await db.run(`UPDATE branches SET status = ?, updated_at = ? WHERE id = ? AND org_id = ?`, [req.body.status, now(), req.params.id, req.orgId]);
-    if (result.changes === 0) return res.status(404).json({ error: 'Branch not found' });
+    try {
+      await db.tx((tx) => setBranchStatus(tx, { orgId: req.orgId, branchId: req.params.id, status: req.body.status, actor: branchActor(req), ip: req.ip }), { orgId: req.orgId });
+    } catch (e) {
+      if (isServiceError(e) && e.code === 'branch_not_found') return res.status(404).json({ error: 'Branch not found' });
+      if (isServiceError(e)) return res.status(e.status).json({ error: e.message, code: e.code });
+      throw e;
+    }
     res.json({ ok: true });
   });
 

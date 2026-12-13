@@ -193,6 +193,9 @@ export async function listUnassigned(q, { orgId, today, limit = 200 }) {
  *   * `homeBranchId` given: it becomes the member's home branch, with the
  *     same checks as setHomeBranch (an open branch, inside the seller's
  *     branch scope -- and, to MOVE an existing member, their current one).
+ *     Setting a FIRST home branch is part of the sale; moving a member who
+ *     already has one is a home-branch change, so it also needs the
+ *     branches.transfers permission (the owner holds it).
  *   * The plan's rule is HOME, the member would still have no home branch,
  *     and the gym has an open branch: refused (home_branch_required), so a
  *     desk sale never creates a home-branch membership that permits nothing.
@@ -200,18 +203,28 @@ export async function listUnassigned(q, { orgId, today, limit = 200 }) {
  */
 export async function prepareSaleHomeBranch(tx, { orgId, clientId, packageId, homeBranchId = null, portal, actor, ip = null }) {
   if (homeBranchId) {
-    await setHomeBranch(tx, { orgId, clientId, branchId: homeBranchId, portal, actor, ip });
-    return;
+    const member = await tx.q1('SELECT home_branch_id FROM clients WHERE id = ? AND org_id = ?', [clientId, orgId]);
+    if (member?.home_branch_id && member.home_branch_id !== homeBranchId && !portal?.permissions?.includes('branches.transfers')) {
+      throw new ServiceError(403, 'home_branch_change_forbidden', 'This member already has a home branch. Changing it needs permission to manage home branches.');
+    }
+    return (await setHomeBranch(tx, { orgId, clientId, branchId: homeBranchId, portal, actor, ip })).notices || [];
   }
   const [plan, member] = await Promise.all([
     tx.q1('SELECT branch_access FROM packages WHERE id = ? AND org_id = ?', [packageId, orgId]),
     tx.q1('SELECT home_branch_id FROM clients WHERE id = ? AND org_id = ?', [clientId, orgId]),
   ]);
-  if (plan?.branch_access !== 'HOME' || member?.home_branch_id) return;
+  if (plan?.branch_access !== 'HOME' || member?.home_branch_id) return [];
   const open = await tx.q1(`SELECT COUNT(*) AS n FROM branches WHERE org_id = ? AND status = 'ACTIVE'`, [orgId]);
   if (Number(open?.n || 0) > 0) {
     throw new ServiceError(422, 'home_branch_required', 'This plan covers the member\u2019s home branch. Choose their home branch.');
   }
+  return [];
+}
+
+/** Every member's home branch at this gym: Map(clientId -> branchId). */
+export async function homeBranchMap(q, orgId) {
+  const rows = await q.q('SELECT id, home_branch_id FROM clients WHERE org_id = ? AND home_branch_id IS NOT NULL', [orgId]);
+  return new Map(rows.map((r) => [r.id, r.home_branch_id]));
 }
 
 /* ─────────────── member: requests ─────────────── */

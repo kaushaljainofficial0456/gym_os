@@ -37,6 +37,7 @@ import {
   bookSession, cancelBooking, markAttendance, memberBookings, memberSessions, sessionDetail, waitlistPosition,
 } from '../services/classes/bookings.js';
 import { bookingOut, isUniqueViolation, sessionOut, sessionView, HORIZON_DAYS } from '../services/classes/shared.js';
+import { requireScope } from '../services/branches/branches.js';
 
 const MAX_RANGE_DAYS = 62;
 
@@ -79,9 +80,12 @@ export default function classesRoutes(db) {
    * that booking instead of an error. The failed transaction rolled back
    * whole, so no seat was taken for it.
    */
-  const book = async (req, { sessionId, clientId, source }) => {
+  const book = async (req, { sessionId, clientId, source, guard = null }) => {
     try {
-      return await write(req, (tx) => bookSession(tx, { orgId: req.orgId, sessionId, clientId, actor: { id: req.user.sub, role: req.portal?.role || req.user.role }, source, ip: req.ip }));
+      return await write(req, async (tx) => {
+        if (guard) await guard(tx);
+        return bookSession(tx, { orgId: req.orgId, sessionId, clientId, actor: { id: req.user.sub, role: req.portal?.role || req.user.role }, source, ip: req.ip });
+      });
     } catch (e) {
       if (!isUniqueViolation(e)) throw e;
       const existing = await read(req, (q) => q.q1(
@@ -180,7 +184,33 @@ export default function classesRoutes(db) {
   const canBook = requirePortalPermission('bookings.manage');
   const canManage = requirePortalPermission('classes.manage');
   const actorOf = (req) => ({ id: req.user.sub, role: req.portal.role });
-  const perms = (req) => ({ canBook: req.portal.permissions.includes('bookings.manage'), canManage: req.portal.permissions.includes('classes.manage') });
+  const perms = (req) => ({
+    canBook: req.portal.permissions.includes('bookings.manage'), canManage: req.portal.permissions.includes('classes.manage'),
+    branchScope: req.portal.branchScope ?? null,
+  });
+
+  // BRANCH SCOPE (multi-location, D2). A manager the owner limited to some
+  // branches changes and books classes only at those branches; class types
+  // and classes with no branch are whole-gym, for the owner or an unlimited
+  // manager. Checked inside the write's transaction, against the row as it
+  // is. Nothing changes for the owner or an unlimited manager (no query).
+  const scoped = (req) => req.portal.branchScope != null;
+  const SESSION_BRANCH = 'SELECT branch_id FROM class_sessions WHERE id = ? AND org_id = ?';
+  const SCHEDULE_BRANCH = 'SELECT branch_id FROM class_schedules WHERE id = ? AND org_id = ?';
+  const BOOKING_BRANCH = 'SELECT s.branch_id FROM class_bookings b JOIN class_sessions s ON s.id = b.session_id WHERE b.id = ? AND b.org_id = ?';
+  /** The row's branch must be in scope (a missing row is left to the service's 404). */
+  const rowInScope = async (req, tx, sql, rowId) => {
+    if (!scoped(req)) return;
+    const row = await tx.q1(sql, [rowId, req.orgId]);
+    if (row) requireScope(req.portal, row.branch_id || null, row.branch_id ? 'that branch' : 'classes for the whole gym');
+  };
+  /** A branch named in the request (to create at, or move to) must be in scope. */
+  const inputInScope = (req, branchId) => {
+    if (scoped(req) && branchId !== undefined) requireScope(req.portal, branchId || null, branchId ? 'that branch' : 'classes for the whole gym');
+  };
+  const wholeGym = (req) => {
+    if (scoped(req)) throw new ServiceError(403, 'branch_out_of_scope', 'Class types are shared by every branch. Ask the gym owner.');
+  };
 
   /** Everything the Classes screen needs for a date range, in one call. */
   staff.get('/overview', canView, wrap(async (req, res) => {
@@ -201,12 +231,15 @@ export default function classesRoutes(db) {
     res.json({ classTypes: await read(req, (q) => listTypes(q, req.orgId, { includeArchived: true })), ...perms(req) });
   }));
   staff.post('/types', writeLimit, canManage, validate(V.createTypeSchema), wrap(async (req, res) => {
+    wholeGym(req);
     res.status(201).json(await write(req, (tx) => createType(tx, { orgId: req.orgId, actor: actorOf(req), input: req.body, ip: req.ip })));
   }));
   staff.patch('/types/:id', writeLimit, canManage, validate(V.updateTypeSchema), wrap(async (req, res) => {
+    wholeGym(req);
     res.json(await write(req, (tx) => updateType(tx, { orgId: req.orgId, actor: actorOf(req), typeId: req.params.id, input: req.body, ip: req.ip })));
   }));
   staff.post('/types/:id/status', writeLimit, canManage, validate(V.typeStatusSchema), wrap(async (req, res) => {
+    wholeGym(req);
     res.json(await write(req, (tx) => setTypeStatus(tx, { orgId: req.orgId, actor: actorOf(req), typeId: req.params.id, status: req.body.status, ip: req.ip })));
   }));
 
@@ -221,15 +254,23 @@ export default function classesRoutes(db) {
     res.json({ schedules, classTypes, coaches, branches, ...perms(req) });
   }));
   staff.post('/schedules', writeLimit, canManage, validate(V.createScheduleSchema), wrap(async (req, res) => {
+    inputInScope(req, req.body.branchId ?? null);
     res.status(201).json(await write(req, (tx) => createSchedule(tx, { orgId: req.orgId, actor: actorOf(req), input: req.body, ip: req.ip })));
   }));
   staff.patch('/schedules/:id', writeLimit, canManage, validate(V.updateScheduleSchema), wrap(async (req, res) => {
-    const out = await write(req, (tx) => updateSchedule(tx, { orgId: req.orgId, actor: actorOf(req), scheduleId: req.params.id, input: req.body, ip: req.ip }));
+    inputInScope(req, req.body.branchId);
+    const out = await write(req, async (tx) => {
+      await rowInScope(req, tx, SCHEDULE_BRANCH, req.params.id);
+      return updateSchedule(tx, { orgId: req.orgId, actor: actorOf(req), scheduleId: req.params.id, input: req.body, ip: req.ip });
+    });
     await send(req, out.notices);
     res.json({ schedule: out.schedule, removed: out.removed, generated: out.generated, kept: out.kept });
   }));
   staff.post('/schedules/:id/end', writeLimit, canManage, validate(V.endScheduleSchema), wrap(async (req, res) => {
-    res.json(await write(req, (tx) => endSchedule(tx, { orgId: req.orgId, actor: actorOf(req), scheduleId: req.params.id, endDate: req.body.endDate || null, ip: req.ip })));
+    res.json(await write(req, async (tx) => {
+      await rowInScope(req, tx, SCHEDULE_BRANCH, req.params.id);
+      return endSchedule(tx, { orgId: req.orgId, actor: actorOf(req), scheduleId: req.params.id, endDate: req.body.endDate || null, ip: req.ip });
+    }));
   }));
 
   /* sessions */
@@ -240,37 +281,51 @@ export default function classesRoutes(db) {
     res.json({ from, to, sessions: await read(req, (q) => listSessions(q, req.orgId, { from, to, branchId: qy.branchId || null, trainerId: qy.trainerId || null, classTypeId: qy.classTypeId || null })) });
   }));
   staff.post('/sessions', writeLimit, canManage, validate(V.createSessionSchema), wrap(async (req, res) => {
+    inputInScope(req, req.body.branchId ?? null);
     res.status(201).json(await write(req, (tx) => createSession(tx, { orgId: req.orgId, actor: actorOf(req), input: req.body, ip: req.ip })));
   }));
   staff.get('/sessions/:id', canView, wrap(async (req, res) => {
     res.json({ ...await read(req, (q) => sessionDetail(q, req.orgId, req.params.id)), ...perms(req) });
   }));
   staff.patch('/sessions/:id', writeLimit, canManage, validate(V.updateSessionSchema), wrap(async (req, res) => {
-    const out = await write(req, (tx) => updateSession(tx, { orgId: req.orgId, actor: actorOf(req), sessionId: req.params.id, input: req.body, ip: req.ip }));
+    inputInScope(req, req.body.branchId);
+    const out = await write(req, async (tx) => {
+      await rowInScope(req, tx, SESSION_BRANCH, req.params.id);
+      return updateSession(tx, { orgId: req.orgId, actor: actorOf(req), sessionId: req.params.id, input: req.body, ip: req.ip });
+    });
     await send(req, out.notices);
     res.json({ ...await read(req, (q) => sessionDetail(q, req.orgId, req.params.id)), ...perms(req) });
   }));
   staff.post('/sessions/:id/cancel', writeLimit, canManage, validate(V.cancelSessionSchema), wrap(async (req, res) => {
-    const out = await write(req, (tx) => cancelSession(tx, { orgId: req.orgId, actor: actorOf(req), sessionId: req.params.id, reason: req.body.reason || null, ip: req.ip }));
+    const out = await write(req, async (tx) => {
+      await rowInScope(req, tx, SESSION_BRANCH, req.params.id);
+      return cancelSession(tx, { orgId: req.orgId, actor: actorOf(req), sessionId: req.params.id, reason: req.body.reason || null, ip: req.ip });
+    });
     await send(req, out.notices);
     res.json({ ...await read(req, (q) => sessionDetail(q, req.orgId, req.params.id)), cancelledBookings: out.cancelledBookings, ...perms(req) });
   }));
 
   /* bookings, by staff */
   staff.post('/sessions/:id/bookings', bookLimit, canBook, validate(V.staffBookSchema), wrap(async (req, res) => {
-    const out = await book(req, { sessionId: req.params.id, clientId: req.body.clientId, source: 'STAFF' });
+    const out = await book(req, { sessionId: req.params.id, clientId: req.body.clientId, source: 'STAFF', guard: (tx) => rowInScope(req, tx, SESSION_BRANCH, req.params.id) });
     await send(req, out.notices);
     res.status(out.alreadyBooked ? 200 : 201).json({ booking: bookingOut(out.booking), position: out.position, alreadyBooked: out.alreadyBooked });
   }));
   staff.post('/bookings/:id/cancel', bookLimit, canBook, validate(V.staffCancelSchema), wrap(async (req, res) => {
-    const out = await write(req, (tx) => cancelBooking(tx, {
-      orgId: req.orgId, bookingId: req.params.id, actor: actorOf(req), staff: true, waiveLate: !!req.body.waiveLate, reason: req.body.reason || null, ip: req.ip,
-    }));
+    const out = await write(req, async (tx) => {
+      await rowInScope(req, tx, BOOKING_BRANCH, req.params.id);
+      return cancelBooking(tx, {
+        orgId: req.orgId, bookingId: req.params.id, actor: actorOf(req), staff: true, waiveLate: !!req.body.waiveLate, reason: req.body.reason || null, ip: req.ip,
+      });
+    });
     await send(req, out.notices);
     res.json({ booking: bookingOut(out.booking), late: out.late, alreadyCancelled: out.alreadyCancelled });
   }));
   staff.post('/bookings/:id/attendance', writeLimit, canBook, validate(V.attendanceSchema), wrap(async (req, res) => {
-    const out = await write(req, (tx) => markAttendance(tx, { orgId: req.orgId, bookingId: req.params.id, status: req.body.status, actor: actorOf(req), ip: req.ip }));
+    const out = await write(req, async (tx) => {
+      await rowInScope(req, tx, BOOKING_BRANCH, req.params.id);
+      return markAttendance(tx, { orgId: req.orgId, bookingId: req.params.id, status: req.body.status, actor: actorOf(req), ip: req.ip });
+    });
     res.json({ booking: bookingOut(out.booking), changed: out.changed });
   }));
 

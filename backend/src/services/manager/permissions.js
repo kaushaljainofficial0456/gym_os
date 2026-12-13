@@ -17,7 +17,14 @@
 // "what can this ROLE do" for the owner workspace and access control; this
 // answers "what has THIS gym allowed THIS manager to do", which is per
 // person and owner-controlled.
+//
+// BRANCH SCOPE (multi-location, docs/GYM_OPERATIONS.md §5.5, D2). A manager
+// may also be limited to some branches (manager_branch_scopes): branchScope
+// is then their branch ids, otherwise null = every branch (the owner, and
+// every manager the owner has not limited). It limits only branch-owned
+// work; services/branches/branches.js#requireScope enforces it.
 // ============================================================
+import { managerScope, multiLocationReady } from '../branches/branches.js';
 
 export const PERMISSION_CATALOGUE = [
   { key: 'dashboard.view', label: 'View the dashboard', group: 'General' },
@@ -79,8 +86,8 @@ export function sanitizePermissions(list) {
 
 /**
  * Who is this request, at this gym, for the Manager Portal?
- * Returns { role, permissions, membership } or null when the person has no
- * portal access at all (wrong role, no active manager membership).
+ * Returns { role, permissions, membership, branchScope } or null when the
+ * person has no portal access at all (wrong role, no active manager membership).
  * `orgId` is the org from the VERIFIED token -- never from the request.
  */
 export async function resolvePortalAccess(db, { userId, role, orgId }) {
@@ -89,14 +96,16 @@ export async function resolvePortalAccess(db, { userId, role, orgId }) {
     // The token says owner; the database must agree it is this gym's owner.
     const u = await db.q1(`SELECT id FROM users WHERE id = ? AND org_id = ? AND role = 'GYM_OWNER' AND active = 1`, [userId, orgId]);
     if (!u) return null;
-    return { role: 'GYM_OWNER', permissions: [...ALL_PERMISSIONS], membership: null };
+    return { role: 'GYM_OWNER', permissions: [...ALL_PERMISSIONS], membership: null, branchScope: null };
   }
   if (role === 'MANAGER') {
     const m = await db.q1(
       `SELECT * FROM gym_memberships WHERE user_id = ? AND org_id = ? AND role = 'MANAGER' AND status = 'ACTIVE'`,
       [userId, orgId]);
     if (!m) return null;
-    return { role: 'MANAGER', permissions: parseStoredPermissions(m.permissions_json), membership: m };
+    // No multi-location migration yet = no scopes can exist = every branch.
+    const branchScope = (await multiLocationReady(db)) ? await managerScope(db, { orgId, membershipId: m.id }) : null;
+    return { role: 'MANAGER', permissions: parseStoredPermissions(m.permissions_json), membership: m, branchScope };
   }
   return null;
 }

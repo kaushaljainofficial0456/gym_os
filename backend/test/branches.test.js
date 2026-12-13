@@ -15,7 +15,16 @@
 // ============================================================
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { memDb, PG_URL, schemaSql, rlsSql } from './helpers/followupsDb.js';
+import express from 'express';
+import jwt from 'jsonwebtoken';
+import { config } from '../src/config.js';
+import { JWT_ALGORITHM } from '../src/auth.js';
+import branchesRoutes from '../src/routes/branches.js';
+import classesRoutes from '../src/routes/classes.js';
+import managerRoutes from '../src/routes/manager.js';
+import adminRoutes from '../src/routes/admin.js';
+import { resolvePortalAccess } from '../src/services/manager/permissions.js';
+import { memDb, pgPoolDb, PG_URL, schemaSql, rlsSql } from './helpers/followupsDb.js';
 import { applyManagerPortalSqlite, applyManagerPortalPg } from '../scripts/lib/managerPortalSchema.js';
 import {
   applyGymOperationsSqlite, applyGymOperationsPg, GYM_DOCUMENTS_TRIGGERS_SQLITE, GYM_DOCUMENTS_TRIGGERS_PG,
@@ -679,4 +688,510 @@ test('existing members: identical eligibility before and after the migration, an
   assert.equal((await subRow(db, soldId)).branch_access, 'SELECTED');
   assert.equal((await checkEligibility(db, { orgId, clientId: 'cedge_paused', branchId: nb.id, day: t0, documents: false })).ok, true);
   assert.deepEqual(codes(await checkEligibility(db, { orgId, clientId: 'cedge_paused', branchId: 'pre_open', day: t0, documents: false })), ['BRANCH_NOT_INCLUDED']);
+});
+
+/* ─────────────── routes: /api/branches and the routes it touches ─────────────── */
+
+const tokenFor = (sub, role, org) => jwt.sign({ sub, role, org, name: 'Tester' }, config.jwtSecret, { algorithm: JWT_ALGORITHM, expiresIn: '1h' });
+const T = {
+  owner: (o = 'A') => tokenFor(`owner_${o}`, 'GYM_OWNER', o),
+  /** default manager permissions (no branches.*) */
+  mgr: (o = 'A') => tokenFor(`mgr_${o}`, 'MANAGER', o),
+  /** members.view, branches.transfers, branches.manage, bookings.manage, classes.manage */
+  mgrt: (o = 'A') => tokenFor(`mgrt_${o}`, 'MANAGER', o),
+  member: (n = 1, o = 'A') => tokenFor(`m${n}_${o}`, 'CLIENT', o),
+};
+
+/** The routers this feature adds to or changes, on one server. */
+async function serve(t, w) {
+  const app = express();
+  app.set('db', w.db);
+  app.use(express.json());
+  app.use('/api/branches', branchesRoutes(w.db));
+  app.use('/api/classes', classesRoutes(w.db));
+  app.use('/api/manager', managerRoutes(w.db));
+  app.use('/api/admin', adminRoutes(w.db));
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, _req, res, _next) => res.status(500).json({ error: String(err?.message || err) }));
+  const server = app.listen(0);
+  await new Promise((r) => server.on('listening', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  return async (method, path, { token, body } = {}) => {
+    const res = await fetch(base + path, {
+      method,
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const type = res.headers.get('content-type') || '';
+    return { status: res.status, body: type.includes('json') ? await res.json() : null };
+  };
+}
+const scopeTo = (w, mid, branchIds) => w.tx((t) => setManagerScope(t, { orgId: 'A', membershipId: `gm_${mid}`, branchIds, actor: OWNER() }));
+const auditCount = async (db, action, org = 'A') => Number((await db.q1('SELECT COUNT(*) AS n FROM gym_audit_logs WHERE org_id = ? AND action = ?', [org, action])).n);
+
+test('routes: sign-in, roles, owner-only actions, manager permissions and branch scope, other gyms unreachable', async (t) => {
+  const w = await world();
+  const call = await serve(t, w);
+  const { andheri, bandra, other } = w.b;
+
+  // Signed out, a member on staff routes, staff on member routes.
+  assert.equal((await call('GET', '/branches')).status, 401);
+  assert.equal((await call('GET', '/branches', { token: T.member() })).body.code, 'portal_forbidden');
+  assert.equal((await call('GET', '/branches/mine', { token: T.owner() })).status, 403);
+
+  // The list: this gym's branches only, and what each person may do.
+  const own = await call('GET', '/branches', { token: T.owner() });
+  assert.equal(own.status, 200);
+  assert.deepEqual(own.body.branches.map((b) => b.name).sort(), ['Andheri', 'Bandra', 'Colaba']);
+  assert.ok(own.body.branches.every((b) => b.canEdit));
+  assert.deepEqual([own.body.canCreate, own.body.canTransfer, own.body.canSetPlanRules, own.body.scope], [true, true, true, null]);
+  const plain = await call('GET', '/branches', { token: T.mgr() });
+  assert.equal(plain.status, 200);
+  assert.ok(plain.body.branches.every((b) => !b.canEdit));
+  assert.deepEqual([plain.body.canCreate, plain.body.canTransfer, plain.body.canSetPlanRules], [false, false, false]);
+
+  // Creating, closing and plan rules are the owner's; checks hold on the server.
+  for (const token of [T.mgr(), T.mgrt()]) {
+    assert.equal((await call('POST', '/branches', { token, body: { name: 'Dadar' } })).body.code, 'owner_only');
+    assert.equal((await call('GET', `/branches/${andheri.id}/impact`, { token })).body.code, 'owner_only');
+    assert.equal((await call('POST', `/branches/${andheri.id}/status`, { token, body: { status: 'INACTIVE' } })).body.code, 'owner_only');
+    assert.equal((await call('GET', '/branches/plans/pkg_sel_A/access', { token })).body.code, 'owner_only');
+    assert.equal((await call('PUT', '/branches/plans/pkg_sel_A/access', { token, body: { access: 'ALL' } })).body.code, 'owner_only');
+    assert.equal((await call('POST', '/branches/plans/pkg_sel_A/access/apply', { token, body: { confirmMembers: 0 } })).body.code, 'owner_only');
+    assert.equal((await call('PUT', '/branches/staff/gm_mgr_A/scope', { token, body: { branchIds: [andheri.id] } })).body.code, 'owner_only');
+  }
+  const made = await call('POST', '/branches', { token: T.owner(), body: { name: 'Dadar', timezone: 'Asia/Kolkata' } });
+  assert.equal(made.status, 201);
+  assert.equal(made.body.branch.name, 'Dadar');
+  assert.equal((await call('POST', '/branches', { token: T.owner(), body: { name: 'dadar ' } })).body.code, 'branch_name_taken');
+  assert.equal((await call('POST', '/branches', { token: T.owner(), body: { name: 'X', timezone: 'Mars/Base' } })).body.code, 'invalid_timezone');
+  // Unknown fields are refused, never applied (no org_id from the body).
+  const sneaky = await call('POST', '/branches', { token: T.owner(), body: { name: 'Sneaky', org_id: 'B' } });
+  assert.equal(sneaky.status, 422);
+  assert.equal((await w.db.q('SELECT id FROM branches WHERE name = ?', ['Sneaky'])).length, 0);
+
+  // Editing: branches.manage, then scope; the time zone is the owner's.
+  assert.equal((await call('PATCH', `/branches/${andheri.id}`, { token: T.mgr(), body: { address: 'x' } })).status, 403);
+  assert.equal((await call('PATCH', `/branches/${andheri.id}`, { token: T.mgrt(), body: { address: '1 Link Road' } })).status, 200);
+  assert.equal((await call('PATCH', `/branches/${andheri.id}`, { token: T.mgrt(), body: { timezone: 'Asia/Dubai' } })).body.code, 'owner_only');
+  await scopeTo(w, 'mgrt_A', [andheri.id]);
+  const scoped = await call('GET', '/branches', { token: T.mgrt() });
+  assert.deepEqual(scoped.body.scope, [andheri.id]);
+  assert.deepEqual(scoped.body.branches.filter((b) => b.canEdit).map((b) => b.id), [andheri.id]);
+  assert.equal((await call('PATCH', `/branches/${bandra.id}`, { token: T.mgrt(), body: { address: 'x' } })).body.code, 'branch_out_of_scope');
+  assert.equal((await call('PATCH', `/branches/${andheri.id}`, { token: T.mgrt(), body: { phone: '022 1234' } })).status, 200);
+
+  // Another gym's rows: not found, whoever asks.
+  assert.equal((await call('PATCH', `/branches/${other.id}`, { token: T.owner(), body: { address: 'x' } })).body.code, 'branch_not_found');
+  assert.equal((await call('GET', `/branches/${other.id}/impact`, { token: T.owner() })).status, 404);
+  assert.equal((await call('POST', `/branches/${other.id}/status`, { token: T.owner(), body: { status: 'INACTIVE' } })).status, 404);
+  assert.equal((await w.db.q1('SELECT status FROM branches WHERE id = ?', [other.id])).status, 'ACTIVE');
+  assert.equal((await call('GET', '/branches/plans/pkg_sel_B/access', { token: T.owner() })).status, 404);
+  assert.equal((await call('PUT', '/branches/plans/pkg_sel_A/access', { token: T.owner(), body: { access: 'SELECTED', branchIds: [other.id] } })).body.code, 'invalid_branch');
+  assert.equal((await call('PUT', '/branches/staff/gm_mgr_B/scope', { token: T.owner(), body: { branchIds: [andheri.id] } })).body.code, 'manager_not_found');
+  assert.equal((await call('PUT', '/branches/staff/gm_mgr_A/scope', { token: T.owner(), body: { branchIds: [other.id] } })).body.code, 'invalid_branch');
+  assert.equal((await call('GET', '/branches/members/c1_B', { token: T.owner() })).body.code, 'member_not_found');
+  assert.equal((await call('PUT', '/branches/members/c1_B/home', { token: T.owner(), body: { branchId: andheri.id } })).body.code, 'member_not_found');
+  assert.equal((await call('PUT', '/branches/members/c1_A/home', { token: T.owner(), body: { branchId: other.id } })).body.code, 'invalid_branch');
+  assert.equal((await call('GET', '/branches', { token: T.owner('B') })).body.branches.length, 1);
+
+  // Home branches: branches.transfers; the member page needs members.view only.
+  assert.equal((await call('PUT', '/branches/members/c1_A/home', { token: T.mgr(), body: { branchId: andheri.id } })).status, 403);
+  assert.equal((await call('POST', '/branches/members/home', { token: T.mgr(), body: { branchId: andheri.id, clientIds: ['c1_A'] } })).status, 403);
+  assert.equal((await call('GET', '/branches/members/unassigned', { token: T.mgr() })).status, 403);
+  assert.equal((await call('GET', '/branches/transfers', { token: T.mgr() })).status, 403);
+  const page = await call('GET', '/branches/members/c1_A', { token: T.mgr() });
+  assert.equal(page.status, 200);
+  assert.equal(page.body.canChangeHome, false);
+  assert.equal(page.body.memberships.length, 1);
+  assert.deepEqual([page.body.memberships[0].rule, page.body.memberships[0].legacy, page.body.memberships[0].all], [null, true, true]);
+  // A scoped manager moves members only between their own branches.
+  assert.equal((await call('PUT', '/branches/members/c1_A/home', { token: T.mgrt(), body: { branchId: bandra.id } })).body.code, 'branch_out_of_scope');
+  assert.equal((await call('PUT', '/branches/members/c1_A/home', { token: T.mgrt(), body: { branchId: andheri.id } })).body.changed, true);
+  assert.equal(await home(w.db, 'c1_A'), andheri.id);
+  // Owner sets a plan rule and applies it: the count is checked server-side.
+  const put = await call('PUT', '/branches/plans/pkg_monthly_A/access', { token: T.owner(), body: { access: 'SELECTED', branchIds: [andheri.id] } });
+  assert.equal(put.status, 200);
+  assert.equal(put.body.rule.access, 'SELECTED');
+  assert.equal(put.body.preview.affectedMembers, 4);
+  assert.equal((await call('POST', '/branches/plans/pkg_monthly_A/access/apply', { token: T.owner(), body: { confirmMembers: 3 } })).body.code, 'preview_changed');
+  const applied = await call('POST', '/branches/plans/pkg_monthly_A/access/apply', { token: T.owner(), body: { confirmMembers: 4 } });
+  assert.equal(applied.status, 200);
+  assert.equal(applied.body.affectedMembers, 4);
+  assert.equal(await auditCount(w.db, 'plan.branch_access.applied'), 1);
+  assert.deepEqual(codes(await elig(w.db, 'c2_A', bandra.id)), ['BRANCH_NOT_INCLUDED']);
+  // Gym B saw none of it.
+  assert.equal((await elig(w.db, 'c1_B', other.id, D, 'B')).ok, true);
+  assert.equal(await auditCount(w.db, 'plan.branch_access.applied', 'B'), 0);
+});
+
+test('routes: a member sees where they may train and asks to move; they never move themselves', async (t) => {
+  const w = await world();
+  const call = await serve(t, w);
+  const { andheri, bandra, colaba, other } = w.b;
+  await setRule(w, 'pkg_sel_A', 'SELECTED', [andheri.id, bandra.id]);
+  await moveToPlan(w, 'c1_A', 'pkg_sel_A');
+
+  const mine = await call('GET', '/branches/mine', { token: T.member(1) });
+  assert.equal(mine.status, 200);
+  assert.equal(mine.body.enabled, true);
+  assert.equal(mine.body.homeBranch, null);
+  assert.deepEqual(mine.body.permitted.branches.map((b) => b.name), ['Andheri', 'Bandra']);
+  assert.deepEqual(mine.body.branches.map((b) => b.name), ['Andheri', 'Bandra', 'Colaba']);
+  // Never another gym's data, and the member's token cannot reach staff routes.
+  assert.ok(!JSON.stringify(mine.body).includes(other.id));
+  assert.equal((await call('PUT', '/branches/members/c1_A/home', { token: T.member(1), body: { branchId: colaba.id } })).status, 403);
+  assert.equal((await call('POST', '/branches/members/home', { token: T.member(1), body: { branchId: colaba.id, clientIds: ['c1_A'] } })).status, 403);
+  assert.equal(await home(w.db, 'c1_A'), null);
+
+  // Asking: their own record only (no clientId accepted), a branch of this gym, one at a time.
+  assert.equal((await call('POST', '/branches/mine/transfer-requests', { token: T.member(1), body: { toBranchId: colaba.id, clientId: 'c2_A' } })).status, 422);
+  assert.equal((await call('POST', '/branches/mine/transfer-requests', { token: T.member(1), body: { toBranchId: other.id } })).body.code, 'invalid_branch');
+  const asked = await call('POST', '/branches/mine/transfer-requests', { token: T.member(1), body: { toBranchId: colaba.id, reason: 'Moved house' } });
+  assert.equal(asked.status, 201);
+  assert.equal(asked.body.request.status, 'PENDING');
+  assert.equal((await call('POST', '/branches/mine/transfer-requests', { token: T.member(1), body: { toBranchId: bandra.id } })).body.code, 'transfer_pending');
+  assert.equal(await home(w.db, 'c1_A'), null, 'asking changes nothing');
+  assert.equal((await call('GET', '/branches/mine', { token: T.member(1) })).body.pendingRequest.id, asked.body.request.id);
+  // Another member cannot withdraw it, nor can a member of another gym.
+  assert.equal((await call('POST', `/branches/mine/transfer-requests/${asked.body.request.id}/cancel`, { token: T.member(2) })).body.code, 'transfer_not_found');
+  assert.equal((await call('POST', `/branches/mine/transfer-requests/${asked.body.request.id}/cancel`, { token: T.member(1, 'B') })).status, 404);
+
+  // A manager limited to Andheri neither sees nor decides a request for Colaba.
+  await scopeTo(w, 'mgrt_A', [andheri.id]);
+  assert.deepEqual((await call('GET', '/branches/transfers', { token: T.mgrt() })).body.requests, []);
+  assert.equal((await call('POST', `/branches/transfers/${asked.body.request.id}/approve`, { token: T.mgrt(), body: {} })).body.code, 'branch_out_of_scope');
+  assert.equal((await call('POST', `/branches/transfers/${asked.body.request.id}/approve`, { token: T.owner('B'), body: {} })).status, 404);
+  assert.equal((await call('GET', '/branches/transfers', { token: T.owner() })).body.requests.length, 1);
+  const ok = await call('POST', `/branches/transfers/${asked.body.request.id}/approve`, { token: T.owner(), body: { note: 'Welcome' } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.request.status, 'APPROVED');
+  assert.equal(await home(w.db, 'c1_A'), colaba.id);
+  assert.equal((await call('POST', `/branches/transfers/${asked.body.request.id}/reject`, { token: T.owner(), body: {} })).body.code, 'transfer_decided');
+  const after = await call('GET', '/branches/mine', { token: T.member(1) });
+  assert.equal(after.body.homeBranch.name, 'Colaba');
+  assert.equal(after.body.pendingRequest, null);
+  assert.equal(after.body.recentRequests[0].status, 'APPROVED');
+  // The home branch does not widen a SELECTED plan: Colaba is still not included.
+  assert.deepEqual(after.body.permitted.branches.map((b) => b.name), ['Andheri', 'Bandra']);
+  const note = await w.db.q1(`SELECT title FROM notifications WHERE user_id = 'm1_A' AND type LIKE 'home_branch%' ORDER BY created_at DESC`);
+  assert.ok(note, 'the member is told');
+
+  // Withdraw works on their own pending request.
+  const again = await call('POST', '/branches/mine/transfer-requests', { token: T.member(1), body: { toBranchId: andheri.id } });
+  const gone = await call('POST', `/branches/mine/transfer-requests/${again.body.request.id}/cancel`, { token: T.member(1) });
+  assert.equal(gone.body.request.status, 'CANCELLED');
+  assert.equal(await home(w.db, 'c1_A'), colaba.id);
+});
+
+test('routes: class changes and staff bookings follow the manager’s branch scope; class types are whole-gym', async (t) => {
+  const w = await world();
+  const call = await serve(t, w);
+  const { andheri, bandra } = w.b;
+  const type = await call('POST', '/classes/types', { token: T.owner(), body: { name: 'Spin', defaultDurationMin: 45, defaultCapacity: 5 } });
+  assert.equal(type.status, 201);
+  const sessionAt = async (branchId, token = T.owner(), startTime = '07:00', date = inDays(2)) => call('POST', '/classes/sessions', {
+    token, body: { classTypeId: type.body.id, date, startTime, capacity: 5, ...(branchId !== undefined ? { branchId } : {}) },
+  });
+  const atAndheri = (await sessionAt(andheri.id)).body;
+  const atBandra = (await sessionAt(bandra.id, T.owner(), '09:00')).body;
+  const whole = (await sessionAt(undefined, T.owner(), '11:00')).body;
+  assert.ok(atAndheri.id && atBandra.id && whole.id);
+  const theirBooking = await call('POST', `/classes/sessions/${atBandra.id}/bookings`, { token: T.owner(), body: { clientId: 'c2_A' } });
+  assert.equal(theirBooking.status, 201, JSON.stringify(theirBooking.body));
+
+  // Unlimited manager: exactly the Feature 2 behaviour.
+  const listed = await call('GET', `/classes/overview?from=${inDays(0)}&to=${inDays(7)}`, { token: T.mgrt() });
+  assert.equal(listed.status, 200);
+  assert.equal(listed.body.branchScope, null);
+  assert.equal((await call('POST', '/classes/types', { token: T.mgrt(), body: { name: 'Yoga' } })).status, 201);
+
+  await scopeTo(w, 'mgrt_A', [andheri.id]);
+  assert.deepEqual((await call('GET', `/classes/overview?from=${inDays(0)}&to=${inDays(7)}`, { token: T.mgrt() })).body.branchScope, [andheri.id]);
+  // Whole-gym things: class types, classes with no branch.
+  assert.equal((await call('POST', '/classes/types', { token: T.mgrt(), body: { name: 'Boxing' } })).body.code, 'branch_out_of_scope');
+  assert.equal((await call('PATCH', `/classes/types/${type.body.id}`, { token: T.mgrt(), body: { name: 'Spin 2' } })).body.code, 'branch_out_of_scope');
+  assert.equal((await call('POST', `/classes/types/${type.body.id}/status`, { token: T.mgrt(), body: { status: 'ARCHIVED' } })).body.code, 'branch_out_of_scope');
+  assert.equal((await sessionAt(undefined, T.mgrt(), '13:00')).body.code, 'branch_out_of_scope');
+  assert.equal((await call('PATCH', `/classes/sessions/${whole.id}`, { token: T.mgrt(), body: { capacity: 6 } })).body.code, 'branch_out_of_scope');
+  // Another branch: no creating, changing, moving into, cancelling or booking.
+  assert.equal((await sessionAt(bandra.id, T.mgrt(), '13:00')).body.code, 'branch_out_of_scope');
+  assert.equal((await call('PATCH', `/classes/sessions/${atBandra.id}`, { token: T.mgrt(), body: { capacity: 6 } })).body.code, 'branch_out_of_scope');
+  assert.equal((await call('PATCH', `/classes/sessions/${atAndheri.id}`, { token: T.mgrt(), body: { branchId: bandra.id } })).body.code, 'branch_out_of_scope');
+  assert.equal((await call('POST', `/classes/sessions/${atBandra.id}/cancel`, { token: T.mgrt(), body: {} })).body.code, 'branch_out_of_scope');
+  assert.equal((await call('POST', `/classes/sessions/${atBandra.id}/bookings`, { token: T.mgrt(), body: { clientId: 'c1_A' } })).body.code, 'branch_out_of_scope');
+  assert.equal((await call('POST', `/classes/bookings/${theirBooking.body.booking.id}/attendance`, { token: T.mgrt(), body: { status: 'ATTENDED' } })).body.code, 'branch_out_of_scope');
+  assert.equal((await call('POST', `/classes/bookings/${theirBooking.body.booking.id}/cancel`, { token: T.mgrt(), body: {} })).body.code, 'branch_out_of_scope');
+  assert.equal((await w.db.q1('SELECT status FROM class_bookings WHERE id = ?', [theirBooking.body.booking.id])).status, 'BOOKED', 'nothing changed');
+  assert.equal(Number((await w.db.q1('SELECT capacity FROM class_sessions WHERE id = ?', [atBandra.id])).capacity), 5);
+  // Their own branch: everything as before.
+  assert.equal((await sessionAt(andheri.id, T.mgrt(), '13:00')).status, 201);
+  assert.equal((await call('PATCH', `/classes/sessions/${atAndheri.id}`, { token: T.mgrt(), body: { capacity: 6 } })).status, 200);
+  const mine = await call('POST', `/classes/sessions/${atAndheri.id}/bookings`, { token: T.mgrt(), body: { clientId: 'c1_A' } });
+  assert.equal(mine.status, 201, JSON.stringify(mine.body));
+  assert.equal((await call('POST', `/classes/bookings/${mine.body.booking.id}/cancel`, { token: T.mgrt(), body: {} })).status, 200);
+  // A scope check never hides a missing row: still the service's 404.
+  assert.equal((await call('PATCH', '/classes/sessions/nope', { token: T.mgrt(), body: { capacity: 6 } })).status, 404);
+  // Eligibility is still the one shared service: a SELECTED-plan member at a branch outside the plan.
+  await setRule(w, 'pkg_sel_A', 'SELECTED', [bandra.id]);
+  await moveToPlan(w, 'c3_A', 'pkg_sel_A');
+  const refused = await call('POST', `/classes/sessions/${atAndheri.id}/bookings`, { token: T.mgrt(), body: { clientId: 'c3_A' } });
+  assert.equal(refused.body.code, 'not_eligible');
+  assert.deepEqual(refused.body.reasons.map((r) => r.code), ['BRANCH_NOT_INCLUDED']);
+});
+
+test('routes: desk sales save the plan’s rule, ask for a home branch for a home-branch plan, and stay inside the seller’s scope', async (t) => {
+  const w = await world();
+  const call = await serve(t, w);
+  const { andheri, bandra } = w.b;
+  await setRule(w, 'pkg_home_A', 'HOME');
+  await setRule(w, 'pkg_sel_A', 'SELECTED', [andheri.id, bandra.id]);
+  let n = 0;
+  const reg = (over = {}) => ({
+    name: `New Member ${++n}`, email: `new${n}@example.com`, phone: `98765${String(10000 + n).slice(-5)}`, gender: 'female',
+    planId: 'pkg_home_A', startDate: today(), discount: 0, payment: { status: 'PAID', amount: 1000, method: 'upi', reference: 'R1' },
+    sendInvite: false, idempotencyKey: `reg-${Date.now()}-${n}`, ...over,
+  });
+  const subOf = (clientId) => w.db.q1('SELECT * FROM subscriptions WHERE client_id = ? ORDER BY created_at DESC, id DESC', [clientId]);
+
+  // Register: a home-branch plan needs a home branch; refused = nothing written.
+  const noHome = reg();
+  const refused = await call('POST', '/manager/members', { token: T.owner(), body: noHome });
+  assert.equal(refused.status, 422);
+  assert.equal(refused.body.code, 'home_branch_required');
+  assert.equal((await w.db.q('SELECT id FROM users WHERE email = ?', [noHome.email])).length, 0);
+  const ok = await call('POST', '/manager/members', { token: T.owner(), body: reg({ homeBranchId: bandra.id }) });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  assert.equal(await home(w.db, ok.body.memberId), bandra.id);
+  assert.equal((await subOf(ok.body.memberId)).branch_access, 'HOME');
+  assert.equal((await elig(w.db, ok.body.memberId, bandra.id, today())).ok, true);
+  assert.deepEqual(codes(await elig(w.db, ok.body.memberId, andheri.id, today())), ['BRANCH_NOT_INCLUDED']);
+  // A SELECTED plan copies its branches; an unconfigured plan saves ALL (D5).
+  const sel = await call('POST', '/manager/members', { token: T.owner(), body: reg({ planId: 'pkg_sel_A' }) });
+  assert.equal((await subOf(sel.body.memberId)).branch_access, 'SELECTED');
+  assert.deepEqual(await subBranches(w.db, (await subOf(sel.body.memberId)).id), [andheri.id, bandra.id].sort());
+  const plain = await call('POST', '/manager/members', { token: T.owner(), body: reg({ planId: 'pkg_all_A' }) });
+  assert.equal((await subOf(plain.body.memberId)).branch_access, 'ALL');
+
+  // A scoped seller can only give a home branch inside their scope.
+  await scopeTo(w, 'mgr_A', [andheri.id]);
+  const outside = await call('POST', '/manager/members', { token: T.mgr(), body: reg({ homeBranchId: bandra.id }) });
+  assert.equal(outside.body.code, 'branch_out_of_scope');
+  const inside = await call('POST', '/manager/members', { token: T.mgr(), body: reg({ homeBranchId: andheri.id }) });
+  assert.equal(inside.status, 201, JSON.stringify(inside.body));
+
+  // Sell to an existing member (their old membership has ended).
+  await w.db.run(`UPDATE subscriptions SET end_date = '2025-12-31', status = 'expired', lifecycle_status = 'EXPIRED' WHERE id IN ('sub2_A', 'sub3_A')`);
+  const sale = (over = {}) => ({ planId: 'pkg_home_A', kind: 'NEW', startDate: today(), discount: 0, payment: { status: 'UNPAID' }, idempotencyKey: `sale-${Date.now()}-${++n}`, ...over });
+  const before = Number((await w.db.q1(`SELECT COUNT(*) AS n FROM subscriptions WHERE client_id = 'c2_A'`)).n);
+  const s1 = await call('POST', '/manager/members/c2_A/memberships', { token: T.owner(), body: sale() });
+  assert.equal(s1.status, 422);
+  assert.equal(s1.body.code, 'home_branch_required');
+  assert.equal(Number((await w.db.q1(`SELECT COUNT(*) AS n FROM subscriptions WHERE client_id = 'c2_A'`)).n), before);
+  const s2 = await call('POST', '/manager/members/c2_A/memberships', { token: T.owner(), body: sale({ homeBranchId: andheri.id }) });
+  assert.equal(s2.status, 201, JSON.stringify(s2.body));
+  assert.equal(await home(w.db, 'c2_A'), andheri.id);
+  assert.equal((await subRow(w.db, s2.body.membershipId)).branch_access, 'HOME');
+  // Selling must not become a back door for moving members: a manager
+  // without branches.transfers can give a FIRST home branch, not change one.
+  await w.db.run(`UPDATE clients SET home_branch_id = ? WHERE id = 'c3_A'`, [andheri.id]);
+  const move = await call('POST', '/manager/members/c3_A/memberships', { token: T.mgr(), body: sale({ homeBranchId: bandra.id }) });
+  assert.equal(move.status, 403);
+  assert.equal(move.body.code, 'home_branch_change_forbidden');
+  assert.equal(await home(w.db, 'c3_A'), andheri.id);
+  const same = await call('POST', '/manager/members/c3_A/memberships', { token: T.mgr(), body: sale({ homeBranchId: andheri.id }) });
+  assert.equal(same.status, 201, JSON.stringify(same.body));
+
+  // The owner workspace sale (admin.js) takes the plan's rule the same way.
+  await w.db.run(`UPDATE subscriptions SET status = 'expired', lifecycle_status = 'EXPIRED', end_date = '2025-12-31' WHERE client_id = 'c4_A'`);
+  const adminSale = await call('POST', '/admin/subscriptions', { token: T.owner(), body: { client_id: 'c4_A', package_id: 'pkg_sel_A' } });
+  assert.equal(adminSale.status, 201, JSON.stringify(adminSale.body));
+  assert.equal((await subRow(w.db, adminSale.body.id)).branch_access, 'SELECTED');
+  assert.deepEqual(await subBranches(w.db, adminSale.body.id), [andheri.id, bandra.id].sort());
+  // Online joining (enrollment.js) inserts with this exact column list; no rule given = the plan's.
+  await w.db.run(`INSERT INTO subscriptions (id, org_id, client_id, package_id, plan_name, amount, currency, start_date, end_date, status, payment_status, lifecycle_status)
+                  VALUES ('online_1', 'A', 'c4_A', 'pkg_home_A', 'Home', 1000, 'INR', ?, ?, 'active', 'paid', 'ACTIVE')`, [`${today()}T00:00:00.000Z`, `${inDays(30)}T00:00:00.000Z`]);
+  assert.equal((await subRow(w.db, 'online_1')).branch_access, 'HOME');
+  // Not one new membership was left without a saved rule.
+  assert.equal(Number((await w.db.q1(`SELECT COUNT(*) AS n FROM subscriptions WHERE org_id = 'A' AND branch_access IS NULL AND id NOT LIKE 'sub%'`)).n), 0);
+});
+
+test('routes: the Manager Portal shows plan rules, home branches, managers’ scopes; member list filters by home branch', async (t) => {
+  const w = await world();
+  const call = await serve(t, w);
+  const { andheri, bandra } = w.b;
+  await setRule(w, 'pkg_sel_A', 'SELECTED', [bandra.id]);
+  await w.db.run(`UPDATE clients SET home_branch_id = ? WHERE id IN ('c1_A', 'c2_A')`, [andheri.id]);
+  await scopeTo(w, 'mgrt_A', [andheri.id, bandra.id]);
+
+  const plans = await call('GET', '/manager/plans', { token: T.owner() });
+  assert.equal(plans.status, 200);
+  const rule = (id) => plans.body.plans.find((p) => p.id === id).branchAccess;
+  assert.deepEqual(rule('pkg_sel_A'), { access: 'SELECTED', configured: true, branchIds: [bandra.id] });
+  assert.equal(rule('pkg_monthly_A').access, 'ALL');
+  assert.equal(rule('pkg_monthly_A').configured, false);
+
+  const all = await call('GET', '/manager/members', { token: T.owner() });
+  assert.equal(all.status, 200);
+  assert.equal(all.body.members.find((m) => m.id === 'c1_A').homeBranchId, andheri.id);
+  const at = await call('GET', `/manager/members?branch=${andheri.id}`, { token: T.owner() });
+  assert.deepEqual(at.body.members.map((m) => m.id).sort(), ['c1_A', 'c2_A']);
+  const none = await call('GET', '/manager/members?branch=none', { token: T.owner() });
+  assert.deepEqual(none.body.members.map((m) => m.id).sort(), ['c3_A', 'c4_A']);
+  assert.equal((await call('GET', `/manager/members/c1_A`, { token: T.owner() })).body.member.homeBranchId, andheri.id);
+
+  const staff = await call('GET', '/manager/staff', { token: T.owner() });
+  assert.equal(staff.status, 200);
+  const scopeOf = (mid) => staff.body.staff.find((s) => s.id === `gm_${mid}`).branchIds;
+  assert.deepEqual([...scopeOf('mgrt_A')].sort(), [andheri.id, bandra.id].sort());
+  assert.equal(scopeOf('mgr_A'), null);
+
+  const session = await call('GET', '/manager/session', { token: T.mgrt() });
+  assert.equal(session.status, 200);
+  assert.deepEqual(session.body.branches.map((b) => b.name), ['Andheri', 'Bandra', 'Colaba']);
+  assert.deepEqual([...session.body.branchScope].sort(), [andheri.id, bandra.id].sort());
+  assert.equal((await call('GET', '/manager/session', { token: T.owner() })).body.branchScope, null);
+});
+
+test('admin.js branch routes keep their responses and now share the service’s checks and audit', async (t) => {
+  const w = await world();
+  const call = await serve(t, w);
+  const made = await call('POST', '/admin/branches', { token: T.owner(), body: { name: 'Juhu' } });
+  assert.equal(made.status, 201);
+  assert.deepEqual(Object.keys(made.body), ['id']);
+  assert.equal((await call('POST', '/admin/branches', { token: T.owner(), body: { name: 'JUHU' } })).body.code, 'branch_name_taken');
+  assert.equal((await call('POST', '/admin/branches', { token: T.owner(), body: { name: 'Mars', timezone: 'Mars/Base' } })).body.code, 'invalid_timezone');
+  assert.deepEqual((await call('POST', `/admin/branches/${made.body.id}/status`, { token: T.owner(), body: { status: 'INACTIVE' } })).body, { ok: true });
+  assert.deepEqual(await call('POST', '/admin/branches/nope/status', { token: T.owner(), body: { status: 'INACTIVE' } }), { status: 404, body: { error: 'Branch not found' } });
+  assert.equal((await call('POST', `/admin/branches/${w.b.other.id}/status`, { token: T.owner(), body: { status: 'INACTIVE' } })).status, 404);
+  assert.equal((await call('POST', '/admin/branches', { token: T.mgrt(), body: { name: 'Nope' } })).status, 403);
+  assert.equal(await auditCount(w.db, 'branch.create'), 4);
+  assert.equal(await auditCount(w.db, 'branch.deactivate'), 1);
+  const list = await call('GET', '/admin/branches', { token: T.owner() });
+  assert.equal(list.body.branches.length, 4);
+});
+
+test('resolvePortalAccess carries a manager’s branch scope; a database without the migration has none', async () => {
+  const w = await world();
+  await scopeTo(w, 'mgr_A', [w.b.andheri.id]);
+  assert.deepEqual((await resolvePortalAccess(w.db, { userId: 'mgr_A', role: 'MANAGER', orgId: 'A' })).branchScope, [w.b.andheri.id]);
+  assert.equal((await resolvePortalAccess(w.db, { userId: 'mgrt_A', role: 'MANAGER', orgId: 'A' })).branchScope, null);
+  assert.equal((await resolvePortalAccess(w.db, { userId: 'owner_A', role: 'GYM_OWNER', orgId: 'A' })).branchScope, null);
+  // A manager of gym A with a token for gym B gets nothing.
+  assert.equal(await resolvePortalAccess(w.db, { userId: 'mgr_A', role: 'MANAGER', orgId: 'B' }), null);
+  const old = await preFeatureDb({ dropTables: true });
+  await seedGym(old, 'A', { members: 1 });
+  const access = await resolvePortalAccess(old, { userId: 'mgr_A', role: 'MANAGER', orgId: 'A' });
+  assert.equal(access.role, 'MANAGER');
+  assert.equal(access.branchScope, null);
+});
+
+/* ─────────────── PostgreSQL only: concurrency and row-level security ─────────────── */
+
+async function pgWorld(t) {
+  const { db, admin, pool, schema } = await pgPoolDb({ t, max: 24 });
+  await applyManagerPortalPg((s) => admin.query(s));
+  await admin.query(`ALTER TABLE notifications ADD COLUMN IF NOT EXISTS channel TEXT NOT NULL DEFAULT 'in_app'`);
+  await admin.query('ALTER TABLE organizations ADD COLUMN IF NOT EXISTS is_demo INTEGER NOT NULL DEFAULT 0');
+  await seedGym(db, 'A', { members: 3 });
+  await seedGym(db, 'B', { members: 1 });
+  await applyGymOperationsPg((s) => admin.query(s));
+  const tx = (fn) => db.tx(fn, { orgId: 'A' });
+  const mk = (org, name) => db.tx((x) => createBranch(x, { orgId: org, input: { name }, actor: OWNER(org) }), { orgId: org });
+  const b = { andheri: await mk('A', 'Andheri'), bandra: await mk('A', 'Bandra'), other: await mk('B', 'Elsewhere') };
+  return { db, admin, pool, schema, tx, b };
+}
+
+test('postgres: ten simultaneous change requests leave exactly one pending; simultaneous decisions, exactly one wins', { skip: !PG_URL && 'needs TEST_DATABASE_URL' }, async (t) => {
+  const w = await pgWorld(t);
+  const { andheri, bandra } = w.b;
+  const asks = await Promise.allSettled(Array.from({ length: 10 }, (_, i) => w.tx((x) => requestTransfer(x, {
+    orgId: 'A', clientId: 'c1_A', userId: 'm1_A', toBranchId: i % 2 ? andheri.id : bandra.id,
+  }))));
+  assert.equal(asks.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.deepEqual([...new Set(asks.filter((r) => r.status === 'rejected').map((r) => r.reason.code))], ['transfer_pending']);
+  assert.equal(Number((await w.db.q1(`SELECT COUNT(*) AS n FROM branch_transfer_requests WHERE client_id = 'c1_A' AND status = 'PENDING'`)).n), 1);
+  const reqId = asks.find((r) => r.status === 'fulfilled').value.request.id;
+  const decisions = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => w.tx((x) => decideTransfer(x, {
+    orgId: 'A', requestId: reqId, decision: i % 2 ? 'APPROVE' : 'REJECT', portal: UNSCOPED, actor: OWNER(),
+  }))));
+  const won = decisions.filter((r) => r.status === 'fulfilled');
+  assert.equal(won.length, 1);
+  assert.deepEqual([...new Set(decisions.filter((r) => r.status === 'rejected').map((r) => r.reason.code))], ['transfer_decided']);
+  const final = await w.db.q1('SELECT status FROM branch_transfer_requests WHERE id = ?', [reqId]);
+  assert.equal(final.status, won[0].value.request.status);
+  const audits = await w.db.q(`SELECT action FROM gym_audit_logs WHERE org_id = 'A' AND action LIKE 'member.home_branch.transfer_%'`);
+  assert.equal(audits.length, 1);
+  // Bulk assignment racing a direct change: every member ends with exactly one answer, none overwritten.
+  await Promise.all([
+    w.tx((x) => bulkAssignHome(x, { orgId: 'A', clientIds: ['c2_A', 'c3_A'], branchId: andheri.id, portal: UNSCOPED, actor: OWNER() })),
+    w.tx((x) => setHomeBranch(x, { orgId: 'A', clientId: 'c2_A', branchId: bandra.id, portal: UNSCOPED, actor: OWNER() })),
+  ]);
+  assert.ok([andheri.id, bandra.id].includes(await home(w.db, 'c2_A')));
+  assert.equal(await home(w.db, 'c3_A'), andheri.id);
+});
+
+test('postgres: a sale racing a plan-rule change saves one whole rule, never a mix or nothing', { skip: !PG_URL && 'needs TEST_DATABASE_URL' }, async (t) => {
+  const w = await pgWorld(t);
+  const { andheri, bandra } = w.b;
+  await w.tx((x) => setPlanBranchAccess(x, { orgId: 'A', packageId: 'pkg_sel_A', access: 'SELECTED', branchIds: [andheri.id], actor: OWNER() }));
+  const sales = [];
+  for (let round = 0; round < 6; round++) {
+    const ids = [andheri.id, bandra.id];
+    const next = round % 2 ? [andheri.id] : ids;
+    const jobs = [w.tx((x) => setPlanBranchAccess(x, { orgId: 'A', packageId: 'pkg_sel_A', access: 'SELECTED', branchIds: next, actor: OWNER() }))];
+    for (let i = 0; i < 4; i++) jobs.push(sell(w.db, { clientId: 'c1_A', pkg: 'pkg_sel_A' }).then((id) => sales.push(id)));
+    await Promise.all(jobs);
+  }
+  for (const id of sales) {
+    assert.equal((await subRow(w.db, id)).branch_access, 'SELECTED');
+    const got = await subBranches(w.db, id);
+    assert.ok(got.length === 1 ? got[0] === andheri.id : got.length === 2, `${id}: ${got}`);
+  }
+});
+
+test('postgres: row-level security hides another gym’s branch rules, scopes and change requests', { skip: !PG_URL && 'needs TEST_DATABASE_URL' }, async (t) => {
+  const w = await pgWorld(t);
+  for (const tbl of MULTI_LOCATION_TABLES) assert.ok(rlsSql.includes(`'${tbl}'`), tbl);
+  const { andheri, other } = w.b;
+  await w.tx((x) => setPlanBranchAccess(x, { orgId: 'A', packageId: 'pkg_sel_A', access: 'SELECTED', branchIds: [andheri.id], actor: OWNER() }));
+  await w.db.tx((x) => setPlanBranchAccess(x, { orgId: 'B', packageId: 'pkg_sel_B', access: 'SELECTED', branchIds: [other.id], actor: OWNER('B') }), { orgId: 'B' });
+  await w.tx((x) => setManagerScope(x, { orgId: 'A', membershipId: 'gm_mgr_A', branchIds: [andheri.id], actor: OWNER() }));
+  await w.db.tx((x) => setManagerScope(x, { orgId: 'B', membershipId: 'gm_mgr_B', branchIds: [other.id], actor: OWNER('B') }), { orgId: 'B' });
+  await w.tx((x) => requestTransfer(x, { orgId: 'A', clientId: 'c1_A', userId: 'm1_A', toBranchId: andheri.id }));
+  await w.db.tx((x) => requestTransfer(x, { orgId: 'B', clientId: 'c1_B', userId: 'm1_B', toBranchId: other.id }), { orgId: 'B' });
+  await sell(w.db, { clientId: 'c2_A', pkg: 'pkg_sel_A' });
+  await sell(w.db, { org: 'B', clientId: 'c1_B', pkg: 'pkg_sel_B' });
+
+  const role = `branches_${process.pid}_app`;
+  await w.pool.query(`DROP ROLE IF EXISTS ${role}`).catch(() => {});
+  await w.pool.query(`CREATE ROLE ${role} NOLOGIN NOBYPASSRLS`);
+  try {
+    await w.pool.query(`GRANT ${role} TO CURRENT_USER`);
+    await w.pool.query(`GRANT USAGE ON SCHEMA ${w.schema} TO ${role}`);
+    await w.pool.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ${w.schema} TO ${role}`);
+    const asApp = async (orgId, sql, params = []) => {
+      const c = await w.pool.connect();
+      try {
+        await c.query('BEGIN');
+        await c.query(`SET LOCAL ROLE ${role}`);
+        await c.query(`SELECT set_config('app.org_id', $1, true)`, [orgId]);
+        const out = await c.query(sql, params);
+        await c.query('COMMIT');
+        return out;
+      } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
+    };
+    for (const tbl of MULTI_LOCATION_TABLES) {
+      const orgs = (await asApp('A', `SELECT DISTINCT org_id FROM ${tbl}`)).rows.map((r) => r.org_id);
+      assert.deepEqual(orgs, ['A'], tbl);
+    }
+    assert.equal((await asApp('A', `UPDATE branch_transfer_requests SET status = 'CANCELLED' WHERE org_id = 'B'`)).rowCount, 0);
+    assert.equal((await asApp('A', `DELETE FROM manager_branch_scopes WHERE org_id = 'B'`)).rowCount, 0);
+    await assert.rejects(asApp('A', `INSERT INTO package_branches (org_id, package_id, branch_id) VALUES ('B', 'pkg_sel_B', $1)`, [andheri.id]), /row-level security/);
+  } finally {
+    await w.pool.query(`REVOKE ALL ON ALL TABLES IN SCHEMA ${w.schema} FROM ${role}`).catch(() => {});
+    await w.pool.query(`REVOKE ALL ON SCHEMA ${w.schema} FROM ${role}`).catch(() => {});
+    await w.pool.query(`DROP ROLE IF EXISTS ${role}`).catch(() => {});
+  }
 });

@@ -48,6 +48,10 @@ import {
 import { audit } from '../services/manager/audit.js';
 import { issueInvite, sendInviteEmail, unusablePasswordHash, previewInvite, acceptInvite } from '../services/manager/invites.js';
 import { renderMembershipReceiptPdf } from '../services/manager/receiptPdf.js';
+import { ServiceError, isServiceError } from '../utils/serviceError.js';
+import { multiLocationReady, managerScopes } from '../services/branches/branches.js';
+import { plansBranchAccess } from '../services/branches/branchAccess.js';
+import { homeBranchMap, prepareSaleHomeBranch } from '../services/branches/homeBranch.js';
 
 const isUniqueViolation = (e) => e?.code === '23505' || /UNIQUE constraint|duplicate key/i.test(String(e?.message || ''));
 const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -214,13 +218,17 @@ export default function managerRoutes(db) {
 
   /* ───────────────────────── session ───────────────────────── */
   r.get('/session', async (req, res) => {
-    const [user, org, settings] = await Promise.all([
+    const [user, org, settings, branches] = await Promise.all([
       db.q1('SELECT id, name, email, phone FROM users WHERE id = ?', [req.user.sub]),
       db.q1('SELECT id, name, currency, timezone FROM organizations WHERE id = ?', [req.orgId]),
       gymSettings(db, req.orgId),
+      scoped(req, (q) => q.q('SELECT id, name, status FROM branches WHERE org_id = ? ORDER BY name, id', [req.orgId])),
     ]);
     res.json({
       user, role: req.portal.role, permissions: req.portal.permissions,
+      // Multi-location: the gym's branches, and the ones this manager looks
+      // after (null = every branch).
+      branches, branchScope: req.portal.branchScope ?? null,
       gym: { id: org?.id, name: org?.name, currency: org?.currency || 'INR', timezone: org?.timezone || req.tz },
       settings, today: today(req),
       catalogue: { permissions: PERMISSION_CATALOGUE, paymentMethods: PAYMENT_METHODS, durationUnits: DURATION_UNITS, activationPolicies: ACTIVATION_POLICIES },
@@ -248,7 +256,9 @@ export default function managerRoutes(db) {
 
   r.get('/plans', can('members.view', 'plans.manage'), async (req, res) => {
     const rows = await scoped(req, (q) => q.q('SELECT * FROM packages WHERE org_id = ? ORDER BY amount ASC, name ASC', [req.orgId]));
-    const plans = rows.map(planOut);
+    // Each plan's branch rule (multi-location); every branch until set.
+    const rules = (await multiLocationReady(db)) ? await scoped(req, (q) => plansBranchAccess(q, req.orgId)) : new Map();
+    const plans = rows.map((p) => ({ ...planOut(p), branchAccess: rules.get(p.id) || { access: 'ALL', configured: false, branchIds: [] } }));
     res.json({ plans: req.query.archived === '1' ? plans : plans.filter((p) => !p.archived) });
   });
 
@@ -312,6 +322,7 @@ export default function managerRoutes(db) {
   const INACTIVE = new Set(['EXPIRED', 'NO_MEMBERSHIP', 'DEACTIVATED', 'CANCELLED']);
   r.get('/members', can('members.view'), async (req, res) => {
     const { rows } = await scoped(req, (q) => loadGym(q, req));
+    const homes = (await multiLocationReady(db)) ? await scoped(req, (q) => homeBranchMap(q, req.orgId)) : new Map();
     const qs = req.query;
     const text = String(qs.q || '').trim().toLowerCase();
     const digits = text.replace(/\D/g, '');
@@ -325,6 +336,8 @@ export default function managerRoutes(db) {
     else if (status === 'ACTIVE') out = out.filter((m) => m.status === 'ACTIVE' || m.status === 'EXPIRING');
     else if (status) out = out.filter((m) => m.status === status);
     if (qs.plan) out = out.filter((m) => m.current?.planId === qs.plan);
+    // Home branch: a branch id, or 'none' for members without one.
+    if (qs.branch) out = out.filter((m) => (qs.branch === 'none' ? !homes.get(m.id) : homes.get(m.id) === qs.branch));
     if (qs.payment) out = out.filter((m) => m.current?.paymentState === qs.payment);
     if (qs.owes === '1') out = out.filter((m) => m.active && m.outstanding > 0);
     if (isDayKey(qs.from)) out = out.filter((m) => String(m.registeredAt || '').slice(0, 10) >= qs.from);
@@ -359,7 +372,7 @@ export default function managerRoutes(db) {
       OWES: rows.filter((m) => m.active && m.outstanding > 0).length,
     };
     res.json({
-      members: out.slice((page - 1) * pageSize, page * pageSize).map(memberRowOut),
+      members: out.slice((page - 1) * pageSize, page * pageSize).map((m) => ({ ...memberRowOut(m), homeBranchId: homes.get(m.id) || null })),
       total, page, pageSize, pages, counts,
     });
   });
@@ -383,6 +396,7 @@ export default function managerRoutes(db) {
     sendInvite: z.boolean().optional().default(true),
     confirmDuplicatePhone: z.boolean().optional().default(false),
     leadId: z.string().max(60).optional().nullable(),
+    homeBranchId: z.string().min(1).max(64).optional().nullable(),
     idempotencyKey: idemKey,
   });
 
@@ -469,6 +483,7 @@ export default function managerRoutes(db) {
     const payId = settle.receivedPaise > 0 ? id('pay') : null;
     const ts = now();
     const passwordHash = await unusablePasswordHash();
+    const multiLocation = await multiLocationReady(db);
     try {
       await write(req, async (tx) => {
         await tx.run(
@@ -484,6 +499,12 @@ export default function managerRoutes(db) {
         await tx.run(`INSERT INTO client_profiles (client_id, meals_per_day, sleep_target_h, water_target_l) VALUES (?, 5, 8, 3)`, [clientId]);
         await tx.run(`INSERT INTO client_gym_periods (id, client_id, org_id, joined_at, created_at) VALUES (?, ?, ?, ?, ?)`, [id('cgp'), clientId, orgId, ts, ts]);
         await syncPrimaryMembership(tx, { userId, orgId, role: 'CLIENT' });
+        // Multi-location: the home branch chosen at the desk (required for a
+        // home-branch plan when the gym has branches). Before the membership,
+        // so a refusal leaves nothing behind.
+        if (multiLocation) {
+          await prepareSaleHomeBranch(tx, { orgId, clientId, packageId: plan.id, homeBranchId: b.homeBranchId || null, portal: req.portal, actor: actorOf(req), ip: req.ip });
+        }
         await tx.run(
           `INSERT INTO subscriptions (id, org_id, client_id, package_id, plan_name, amount, currency, start_date, end_date, renewal_date,
                                       status, payment_status, lifecycle_status, list_price, discount_amount, kind, created_by, created_at, notes, idempotency_key)
@@ -518,6 +539,7 @@ export default function managerRoutes(db) {
         }
       });
     } catch (e) {
+      if (isServiceError(e)) return res.status(e.status).json({ error: e.message, code: e.code });
       if (isUniqueViolation(e)) {
         const again = await db.q1('SELECT id, client_id FROM subscriptions WHERE org_id = ? AND idempotency_key = ?', [orgId, b.idempotencyKey]);
         if (again) return res.status(200).json({ replayed: true, memberId: again.client_id, membershipId: again.id });
@@ -588,6 +610,7 @@ export default function managerRoutes(db) {
           address: m.address, emergencyContactName: m.emergency_contact_name, emergencyContactPhone: m.emergency_contact_phone,
           referralSource: m.referral_source, registrationNotes: m.registration_notes,
           registeredAt: m.created_at, registeredBy: regBy?.name || null, active,
+          homeBranchId: m.home_branch_id ?? null,
           status: memberStatus({ active, current }),
           account: {
             claimed: !!Number(m.email_verified),
@@ -834,12 +857,14 @@ export default function managerRoutes(db) {
     discount: money.optional().default(0),
     payment: paymentInput,
     notes: optText(500),
+    homeBranchId: z.string().min(1).max(64).optional().nullable(),
     idempotencyKey: idemKey,
   })), async (req, res) => {
     const b = req.body;
     if (b.payment.status !== 'UNPAID' && !req.portal.permissions.includes('payments.record')) {
       return res.status(403).json({ error: "Your account can't record payments. Save it as unpaid, or ask the owner." });
     }
+    const multiLocation = await multiLocationReady(db);
     const payErr = checkPayment(req, b.payment);
     if (payErr) return res.status(422).json({ error: payErr });
     const replay = await scoped(req, (q) => q.q1('SELECT id FROM subscriptions WHERE org_id = ? AND idempotency_key = ?', [req.orgId, b.idempotencyKey]));
@@ -860,10 +885,17 @@ export default function managerRoutes(db) {
         const subId = id('sub');
         const payId = settle.receivedPaise > 0 ? id('pay') : null;
         const ts = now();
+        // Multi-location: the home branch chosen at the desk (required for
+        // a home-branch plan when the gym has branches). A refusal from here
+        // on is THROWN, so the transaction rolls back and a home-branch
+        // change never outlives a sale that did not happen.
+        const homeNotices = multiLocation
+          ? await prepareSaleHomeBranch(tx, { orgId: req.orgId, clientId: m.id, packageId: qt.plan.id, homeBranchId: b.homeBranchId || null, portal: req.portal, actor: actorOf(req), ip: req.ip })
+          : [];
         if (qt.replaces) {
           const old = await getMembership(tx, req.orgId, qt.replaces.id);
           const tr = await transition(tx, req, old, 'CANCELLED', `Changed to ${qt.plan.name}`);
-          if (!tr.ok) return { status: 422, error: tr.error };
+          if (!tr.ok) throw new ServiceError(422, undefined, tr.error);
         }
         await tx.run(
           `INSERT INTO subscriptions (id, org_id, client_id, package_id, plan_name, amount, currency, start_date, end_date, renewal_date,
@@ -888,21 +920,26 @@ export default function managerRoutes(db) {
           await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'payment.recorded', entityType: 'member', entityId: m.id, ip: req.ip,
             after: { paymentId: payId, membershipId: subId, amount: toRupees(settle.receivedPaise), method: b.payment.method } });
         }
-        return { status: 201, subId, payId, userId: m.user_id, planName: qt.plan.name, state: settle.state, lifecycle };
+        return { status: 201, subId, payId, userId: m.user_id, planName: qt.plan.name, state: settle.state, lifecycle, homeNotices };
       });
     } catch (e) {
-      if (isUniqueViolation(e)) {
-        const again = await db.q1('SELECT id FROM subscriptions WHERE org_id = ? AND idempotency_key = ?', [req.orgId, b.idempotencyKey]);
-        if (again) return res.status(200).json({ replayed: true, membershipId: again.id });
+      if (isServiceError(e)) {
+        out = { status: e.status, error: e.message, code: e.code };
+      } else {
+        if (isUniqueViolation(e)) {
+          const again = await db.q1('SELECT id FROM subscriptions WHERE org_id = ? AND idempotency_key = ?', [req.orgId, b.idempotencyKey]);
+          if (again) return res.status(200).json({ replayed: true, membershipId: again.id });
+        }
+        throw e;
       }
-      throw e;
     }
-    if (out.status !== 201) return res.status(out.status).json({ error: out.error });
+    if (out.status !== 201) return res.status(out.status).json({ error: out.error, ...(out.code ? { code: out.code } : {}) });
     let receiptNumber = null;
     if (out.payId) {
       const payment = await db.q1('SELECT * FROM payments WHERE id = ?', [out.payId]);
       receiptNumber = (await receiptManualPayment(db, payment, { reference: b.payment.reference }).catch(() => null))?.invoice_number || null;
     }
+    for (const n of out.homeNotices || []) if (n.userId) await notify(db, { orgId: req.orgId, ...n });
     await notify(db, { orgId: req.orgId, userId: out.userId, type: b.kind === 'RENEWAL' ? 'membership_renewed' : 'membership_activated',
       title: b.kind === 'RENEWAL' ? `Your ${out.planName} membership is renewed` : `Your ${out.planName} membership is set up`, data: { subscriptionId: out.subId } });
     res.status(201).json({ membershipId: out.subId, paymentId: out.payId, receiptNumber, paymentState: out.state, lifecycle: out.lifecycle });
@@ -1405,7 +1442,9 @@ export default function managerRoutes(db) {
     const rows = await scoped(req, (q) => q.q(
       `SELECT m.*, u.name, u.email, u.phone, u.active, u.email_verified FROM gym_memberships m JOIN users u ON u.id = m.user_id
         WHERE m.org_id = ? AND m.role = 'MANAGER' ORDER BY u.name`, [req.orgId]));
-    res.json({ staff: rows.map(staffOut), defaults: DEFAULT_MANAGER_PERMISSIONS });
+    // Multi-location: each manager's branches (null = every branch).
+    const scopes = await scoped(req, (q) => managerScopes(q, req.orgId));
+    res.json({ staff: rows.map((m) => ({ ...staffOut(m), branchIds: scopes.get(m.id) || null })), defaults: DEFAULT_MANAGER_PERMISSIONS });
   });
 
   r.post('/staff', writeLimit, ownerOnly, validate(z.object({
