@@ -18,6 +18,7 @@ import jarvisRoutes from '../../src/routes/jarvis.js';
 import followupRoutes from '../../src/routes/followups.js';
 import brandingRoutes from '../../src/routes/branding.js';
 import accessRoutes from '../../src/routes/access.js';
+import workoutRoutes from '../../src/routes/workouts.js';
 import { JWT_ALGORITHM } from '../../src/auth.js';
 import { dayKey, shiftDayKey } from '../../src/utils/time.js';
 import { membershipEndDate } from '../../src/services/manager/memberships.js';
@@ -77,6 +78,7 @@ export async function world(t) {
   app.use('/api/alerts', alertRoutes(db));
   app.use('/api/dashboard', dashboardRoutes(db));
   app.use('/api/followups', followupRoutes(db));
+  app.use('/api/workouts', workoutRoutes(db)); // workout templates by voice
   app.use('/api/jarvis', jarvisRoutes(db));
   app.use((err, _req, res, _next) => { res.status(500).json({ error: String(err?.message || err) }); });
   const server = app.listen(0);

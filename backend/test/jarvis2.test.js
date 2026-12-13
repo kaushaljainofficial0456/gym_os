@@ -2126,3 +2126,204 @@ test('planner: enquiries said as a situation, a lead going cold or lost, who to 
   }
   assert.deepEqual((await r("what's on my to do list today")).steps?.map((s) => s.action), ['insights.today']);
 });
+
+/* ─────────── the owner's own Jarvis-mode session, 2026-12-13 ─────────── */
+// Every sentence below was said to Jarvis by the gym owner, by voice. Each
+// went wrong: the words of a message dropped for a stock reminder, "write
+// yourself" taken as the message, a call-off ignored, a workout template
+// not understood, a colour lost. The fixes are tested on the sentences as said.
+
+test('planner: the owner\'s own session -- dictated words kept, a call-off honoured, a template, both colours', async () => {
+  const read = (text) => plan(text, { cfg: { llmProvider: 'none' }, env, portal: { permissions: ALL_PERMISSIONS }, context: {} });
+  const one = async (text) => { const r = await read(text); assert.equal(r.steps?.length, 1, `${text}: ${JSON.stringify(r)}`); return r.steps[0]; };
+
+  // the words after "that" / "ki" are the message, as said -- Hinglish included
+  let st = await one('send a message to Rahul that we are blocking in membership Kyunki uska subscription khatam hone wala hai');
+  assert.equal(st.action, 'messages.remind');
+  assert.deepEqual(st.params.members, { names: ['Rahul'] });
+  assert.equal(st.params.text, 'We are blocking in membership Kyunki uska subscription khatam hone wala hai');
+  assert.ok(!st.params.kind, 'the words, not a stock renewal reminder');
+  st = await one('Rahul ko ek message bhejo ki Ham uski membership block kar rahe hain Kyunki uska substan khatm hone wala hai');
+  assert.deepEqual(st.params.members, { names: ['rahul'] });
+  assert.match(st.params.text, /^Ham uski membership block kar rahe hain kyunki uska substan khatm hone wala hai$/);
+  st = await one('priya ko message bhej do ki uski fees baaki hai');
+  assert.equal(st.params.text, 'Uski fees baaki hai', 'no Hindi word inside the message is rewritten');
+  // "Rahul ki membership" is his membership, not the start of a message
+  assert.equal((await import('../src/services/jarvis/parser.js')).customText('send a message to Rahul ki membership khatam ho rahi hai'), null);
+
+  // a message with no words: Jarvis will ask for them
+  for (const text of ['send Rahul message', 'send a message to Rahul', 'message priya']) {
+    st = await one(text);
+    assert.equal(st.action, 'messages.remind', text);
+    assert.equal(st.params.ownWords, true, text);
+  }
+  assert.ok(!(await one('remind rahul')).params.ownWords, 'a reminder has its own words');
+  assert.ok(!(await one('send rahul a payment reminder')).params.ownWords);
+
+  // a call-off at the end, and "no no don't don't send" with nothing waiting
+  for (const text of ["send a message to Kiran about there membership don't don't do it cancel it", "renew rahul for 3 months, no wait, don't do it", 'freeze priya forget it']) {
+    const r = await read(text);
+    assert.ok(!r.steps?.length, text);
+    assert.match(r.noted, /dropped that/, text);
+  }
+  assert.equal((await one("message rahul saying don't do it")).params.text, "don't do it", 'words that say "don\'t do it" are still the message');
+  assert.equal((await read("no no don't don't send")).noted, 'Okay.');
+  assert.match((await read('do one thing')).noted, /go ahead/);
+  assert.match((await read('ok jarvis do one thing')).noted, /go ahead/);
+
+  // a workout template, read whole however many "and"s it has
+  st = await one('okay so make a template of a work out name the template as legs c and add front Scott hip abduction leg press and leg extension in it');
+  assert.equal(st.action, 'workouts.create_template');
+  assert.equal(st.params.name, 'legs c');
+  assert.equal(st.params.exercises, 'front Scott hip abduction leg press and leg extension');
+  st = await one('create a push day template with bench press, shoulder press and dips 4 sets of 12');
+  assert.deepEqual([st.params.name, st.params.sets, st.params.reps], ['push day', 4, '12']);
+  for (const text of ['make a workout template', 'can you make a template']) assert.equal((await one(text)).action, 'workouts.create_template', text);
+  for (const text of ['how do I make a template', 'show me the message templates', 'create a whatsapp template for renewals']) {
+    assert.ok(!(await read(text)).steps?.some((x) => x.action === 'workouts.create_template'), text);
+  }
+
+  // both colours, wherever the owner says the page is
+  st = await one('change the theme of the app to black and yellow in branding in settings');
+  assert.deepEqual(st.params.colours, ['#111111', '#FACC15']);
+});
+
+test('exercises as said: speech without commas, sound-alikes, the library\'s aliases, and never a guess between several', async () => {
+  const { matchExercises, indexLibrary, soundKey } = await import('../src/services/jarvis/exercises.js');
+  const names = ['Front Squat', 'Back Squat', 'Box Squat', 'Hip Abduction Machine', 'Cable Hip Abduction', 'Leg Press', 'Calf Press on Leg Press', 'Leg Extension', 'Lat Pulldown', 'Seated Cable Row', 'Push-up', 'Bench Dip', 'Chest Dip', 'Front Raise', 'Hip Thrust', 'Barbell Hip Thrust'];
+  const rows = names.map((name, i) => ({ id: `ex${i}`, name }));
+  const lib = indexLibrary(rows, [{ exercise_id: 'ex1', alias: 'squats' }, { exercise_id: 'ex10', alias: 'pushup' }, { exercise_id: 'ex15', alias: 'hip thrust' }]);
+  const said = (text) => matchExercises(text, lib).map((x) => (x.matched ? x.name : `${x.name}?`));
+  assert.equal(soundKey('scott'), soundKey('squat'));
+  assert.deepEqual(said('front Scott hip abduction leg press and leg extension'), ['Front Squat', 'Hip Abduction Machine', 'Leg Press', 'Leg Extension']);
+  assert.deepEqual(said('lat pull down seated row'), ['Lat Pulldown', 'Seated Cable Row']);
+  assert.deepEqual(said('squats pushups dips'), ['Back Squat', 'Push-up', 'Dips?'], 'dips: bench or chest? kept as said');
+  assert.deepEqual(said('hip thrust'), ['Hip Thrust'], 'the exercise called exactly that');
+  assert.deepEqual(said('zercher squat and leg press'), ['Zercher Squat?', 'Leg Press'], 'not in the library: kept by name, never another squat');
+});
+
+test('chat: the owner\'s words go as said, "write yourself" is never the message, a template is made and undone', async (t) => {
+  const w = await world(t);
+  const rahul = await member(w, 'A', { name: 'Rahul Sharma', plan: 'monthly' });
+  const bodies = async () => (await w.db.q('SELECT body FROM messages WHERE client_id = ?', [rahul.memberId])).map((x) => x.body);
+
+  // dictated words: read back before anything is sent, then sent exactly
+  let r = await w.say('A', 'send a message to Rahul Sharma that we are closed on Sunday for maintenance', { fresh: true });
+  assert.ok(r.pending, JSON.stringify(r.items));
+  assert.match(r.items[0].text, /“We are closed on Sunday for maintenance”/);
+  assert.equal((await w.confirm('A', r.pending.runId)).status, 200);
+  assert.deepEqual(await bodies(), ['We are closed on Sunday for maintenance']);
+
+  // no words: Jarvis asks; "write yourself" -> what about? -> it writes one
+  r = await w.say('A', 'send Rahul Sharma message', { fresh: true });
+  assert.ok(r.ask && !r.pending, JSON.stringify(r.items));
+  assert.match(r.items[0].text, /What should the message to Rahul say/);
+  r = await w.say('A', 'write yourself');
+  assert.match(r.items[0].text, /what's it about/i);
+  r = await w.say('A', 'why he is not coming to the gym');
+  assert.ok(r.pending, JSON.stringify(r.items));
+  assert.match(r.items[0].text, /Here's what I wrote to Rahul Sharma: “Hi Rahul, we haven't seen you/);
+  assert.doesNotMatch(JSON.stringify(r.pending), /write yourself/);
+  assert.equal((await w.confirm('A', r.pending.runId, 'cancel')).status, 200);
+
+  // the same in one go, as the owner said it
+  r = await w.say('A', 'send a message to Rahul Sharma about why he is not coming to gym', { fresh: true });
+  assert.match(r.items[0].text, /What should the message about why he is not coming to gym say/);
+  r = await w.say('A', 'khud likh do');
+  assert.ok(r.pending, JSON.stringify(r.items));
+  assert.equal((await w.confirm('A', r.pending.runId)).status, 200);
+  const sent = (await bodies()).pop();
+  assert.match(sent, /^Hi Rahul, we haven't seen you at the gym/);
+  assert.doesNotMatch(sent, /khud|write/i);
+  // a subject Jarvis can't write honestly: it asks for the words
+  r = await w.say('A', 'send a message to Rahul Sharma about the new batch timings', { fresh: true });
+  r = await w.say('A', 'you write it');
+  assert.ok(!r.pending && r.ask, JSON.stringify(r.items));
+  assert.match(r.items[0].text, /What should the message about the new batch timings say/);
+
+  // a workout template: asked for its name, then told the whole thing again
+  for (const [id, name] of [['ex_fs', 'Front Squat'], ['ex_ham', 'Hip Abduction Machine'], ['ex_lp', 'Leg Press'], ['ex_le', 'Leg Extension'], ['ex_fr', 'Front Raise']]) {
+    await w.db.run("INSERT INTO exercise_library (id, org_id, name, primary_muscle, equipment, is_global) VALUES (?, NULL, ?, 'quads', 'machine', 1)", [id, name]);
+  }
+  r = await w.say('A', 'make a workout templates', { fresh: true });
+  assert.match(r.items[0].text, /What should the workout template be called/);
+  r = await w.say('A', 'okay so make a template of a work out name the template as legs c and add front Scott hip abduction leg press and leg extension in it');
+  assert.ok(r.pending, JSON.stringify(r.items));
+  assert.match(r.items[0].text, /Make the workout template Legs C with Front Squat, Hip Abduction Machine, Leg Press and Leg Extension/);
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM workout_templates'), 0, 'nothing before the yes');
+  const c = await w.confirm('A', r.pending.runId);
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  const tpl = await w.db.q1("SELECT * FROM workout_templates WHERE org_id = 'A' AND name = 'Legs C'");
+  assert.ok(tpl, 'the template is saved');
+  assert.equal(tpl.type, 'legs');
+  assert.deepEqual((await w.db.q('SELECT exercise_id, sets, reps FROM workout_exercises WHERE template_id = ? ORDER BY position', [tpl.id])).map((x) => [x.exercise_id, Number(x.sets), x.reps]),
+    [['ex_fs', 3, '10'], ['ex_ham', 3, '10'], ['ex_lp', 3, '10'], ['ex_le', 3, '10']]);
+  const u = await w.call('POST', `/jarvis/undo/${c.body.reply.items[0].undo.auditId}`, { token: owner('A') });
+  assert.equal(u.status, 200, JSON.stringify(u.body));
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM workout_templates'), 0, 'undo deletes it');
+  assert.equal(await count(w.db, 'SELECT COUNT(*) AS n FROM workout_exercises WHERE template_id = ?', [tpl.id]), 0);
+});
+
+test('planner: the desk said plainly -- arrivals, a payment before the name, a lead\'s news, two requests in one breath', async () => {
+  const read = (text) => plan(text, { cfg: { llmProvider: 'none' }, env, portal: { permissions: ALL_PERMISSIONS }, context: {} });
+  const acts = async (text) => ((await read(text)).steps || []).map((s) => s.action).join('>');
+  // (params as JSON would carry them: a key left undefined is no key)
+  const one = async (text) => { const r = await read(text); assert.equal(r.steps?.length, 1, `${text}: ${JSON.stringify(r)}`); return JSON.parse(JSON.stringify(r.steps[0])); };
+
+  // an arrival is a check-in; a question about one is not
+  for (const text of ['amit is here', 'jarvis amit is here', 'rahul has arrived, mark his attendance', 'put attendance of Anjali', "mark Anjali's attendance", 'Amit aa gaya hai attendance laga do', 'Anjali ki attendance laga do']) {
+    const st = await one(text);
+    assert.equal(st.action, 'attendance.check_in', text);
+    assert.match(st.params.member.name, /^(amit|rahul|anjali)$/i, text);
+  }
+  for (const text of ['is rahul here', 'who is here', 'rahul aaya tha kya']) assert.notEqual(await acts(text), 'attendance.check_in', text);
+
+  // a payment said before the name: Jarvis asks who paid, never lists payments
+  assert.deepEqual((await one('record a payment')).params, {});
+  assert.deepEqual((await one('someone paid 1000 cash')).params, { amount: 1000, method: 'cash' });
+  assert.equal((await one('someone paid 1000 cash')).action, 'payments.record');
+  // "everyone who hasnt paid" asks who owes: no payment from "everyone who hasnt"
+  for (const text of ['everyone who hasnt paid', 'who hasnt paid']) assert.equal(await acts(text), 'payments.pending', text);
+
+  // trainers
+  assert.deepEqual((await one('Priya will train with Sonal from tomorrow')).params, { member: { name: 'Priya' }, trainer: { name: 'Sonal' } });
+  for (const text of ['who is training under Sonal', 'how many people does Raj handle']) assert.equal((await one(text)).action, 'members.by_trainer', text);
+
+  // enquiries: a number makes a new one; news moves one on
+  assert.deepEqual((await one('lead nikhil 9765432109 weight loss')).params, { name: 'nikhil', phone: '9765432109', interest: 'weight loss' });
+  assert.equal((await one('one enquiry came, name is Suresh, number 9988001122')).params.name, 'Suresh');
+  assert.deepEqual((await one('Tanya came for a trial today')).params, { lead: 'Tanya', stage: 'TRIAL' });
+  assert.deepEqual((await one("Kavya isn't interested anymore mark her lost")).params, { lead: 'Kavya', stage: 'LOST', reason: 'not interested' });
+  const shreya = await one("I spoke to Shreya she'll come for a trial on monday");
+  assert.deepEqual([shreya.params.lead, shreya.params.stage, shreya.params.followUp], ['Shreya', 'TRIAL', '2026-12-14'], 'env.today is Friday 2026-12-11');
+  assert.ok(!(await read('rahul is not interested in renewing')).steps?.some((s) => s.action === 'leads.update'), 'a member, not an enquiry');
+  assert.equal((await one('which leads did we lose')).params.stage, 'LOST');
+  assert.equal((await one('who enquired this week')).action, 'leads.list');
+
+  // one member's facts, said the way people say them
+  assert.deepEqual((await one('what is the expiry date of Rohit')).params, { member: { name: 'Rohit' }, focus: 'end' });
+  assert.deepEqual((await one('karan last came when')).params, { member: { name: 'karan' }, focus: 'last_visit' });
+  assert.deepEqual((await one("spelling of Karan's name is wrong it should be Karan Malhotra")).params, { member: { name: 'Karan' }, field: 'name', value: 'Karan Malhotra' });
+  assert.equal((await one('go through the renewals with me')).action, 'workflows.renewal_desk');
+
+  // Hinglish
+  assert.equal(await acts('koi message aaya kya'), 'messages.unread', 'a question, never a reminder');
+  assert.equal(await acts('jinke paise baaki hai sabko yaad dilao'), 'payments.pending>messages.remind');
+  assert.equal(await acts('kitne leads join hue'), 'insights.lead_funnel');
+  assert.equal((await one('saare leads dikhao')).params.stage, 'ALL');
+  assert.equal(await acts('kitne plans hai aur unka price kya hai'), 'plans.list', 'the data, not how the page works');
+  assert.equal((await read('plans kya hai')).talk, 'guide', '"what is Plans" is still the guide');
+  assert.equal((await one('Pooja ne kitna pay kiya hai ab tak')).params.focus, 'paid');
+  assert.equal((await read('gym mein zyada log kaise laaye')).talk, 'advice');
+
+  // two requests in one breath: the second acts on the member just named
+  assert.equal(await acts('check in Neha and note that she hurt her back'), 'attendance.check_in>members.note');
+  assert.equal(await acts('renew Rahul for 3 months cash and let him know on whatsapp'), 'memberships.renew>messages.whatsapp');
+  const thanks = (await read('Karan paid 2000 by upi send him a thank you on whatsapp')).steps;
+  assert.deepEqual(thanks.map((s) => s.action), ['payments.record', 'messages.whatsapp']);
+  assert.equal(thanks[1].params.text, 'Thank you!');
+  const told = (await read('renew rahul and let him know')).steps;
+  assert.deepEqual([told[1].action, told[1].params.ownWords], ['messages.remind', true], 'Jarvis asks what to tell him');
+  assert.equal((await one('send her a thank you')).params.text, 'Thank you!', '"a thank you" is what to send, not a polite ending');
+  assert.ok(!(await one('remind rahul, thanks')).params.text, '"thanks" at the end is still just polite');
+});
