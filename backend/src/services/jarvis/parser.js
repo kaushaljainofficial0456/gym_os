@@ -1832,7 +1832,7 @@ export function indianMobileDigits(phone) {
 /* "I told you", "I already said": the owner thinks they answered. */
 const ALREADY_SAID = /\b(?:i (?:already |just )?(?:told|said|gave|mentioned)(?: (?:you|it|that))?|already (?:told|said|gave)|i said it)\b/i;
 /* "listen completely then answer", "wait, let me finish": the owner wasn't done. */
-export const LET_ME_FINISH = /^(?:(?:no|arre|please|jarvis|okay|ok)[,\s]+)*(?:(?:first\s+)?(?:listen|lesson|hear me)(?:\s+(?:to me|me|first|completely|fully|properly|out))*(?:\s+(?:and|then)\s+(?:answer|reply|speak|talk))?|let me (?:finish|speak|complete|talk|say it)|don'?t interrupt(?: me)?|wait|hold on|one (?:sec|second|minute|min|moment)|ruko|suno|ek (?:second|minute|min))\b(?:[\s,.!]+(?:okay|ok|please|first|then|and|answer|reply|jarvis|na|yaar))*[\s.!?]*$/i;
+export const LET_ME_FINISH = /^(?:(?:no|arre|please|jarvis|okay|ok)[,\s]+)*(?:(?:first\s+)?(?:listen|lesson|hear me)(?:\s+(?:to me|me|first|completely|fully|properly|out))*(?:\s+(?:and|then)\s+(?:answer|reply|speak|talk))?|let me (?:finish|speak|complete|talk|say it)|don'?t interrupt(?: me)?|wait|hold on|one (?:sec|second|minute|min|moment)|ruko|suno|ek (?:second|minute|min))\b(?:[\s,.!]+(?:okay|ok|please|first|then|and|answer|reply|jarvis|na|yaar|wait|ruko|hold on))*[\s.!?]*$/i;
 /*
  * "leave this work", "forget it", "chhodo", "I am saying leave this work,
  * we are going to do something else, send a message to Aman": the owner

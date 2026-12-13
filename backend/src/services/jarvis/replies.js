@@ -33,7 +33,7 @@ const YES_FILL = set(`please pls plz that that's thats this it it's its is was a
 
 const NO_WORD = set(`no nope nah naa nahi nahin nai mat cancel cancelled stop abort don't dont never not wrong incorrect negative`);
 const NO_PHRASE = /\b(?:never ?mind|forget it|forget that|leave it|rehne do|rehene do|chhodo|chodo|changed my mind|not now|not right now|not yet|not today|maybe later|no need|abhi nahi|mat karo|mat bhejo|nahi chahiye|hold off)\b/;
-const NO_FILL = set(`thanks thank you that's thats that is it it's its all fine okay ok i don't dont do not need want anything else now
+const NO_FILL = set(`wait said told say saying telling again you thanks thank you that's thats that is it it's its all fine okay ok i don't dont do not need want anything else now
   right for me the help so much very please sir just actually sorry though again a lot your time i'm im good great cancel
   this request send need to any more was last thing on my list agenda nothing maybe later today
   yet mind changed leave forget rehne chhodo chodo mat karo kar nahi chahiye abhi bas hai na think guess don't doesn't
@@ -42,6 +42,8 @@ const NO_FILL = set(`thanks thank you that's thats that is it it's its all fine 
 const SIGN_OFF = /\b(?:that'?s all|that is all|that'?ll be all|that will be all|that would be all|that'?s it|that is it|all set|i'?m done|im done|nothing else|for now|i'?m good|i am good|we'?re (?:all )?good|all good|good to go|that will do|that'?ll do|bye|goodbye|see you|talk later|i'?m (?:fine|ok|okay|all done|done|set)|i am (?:fine|ok|okay|done|set)|that'?s okay|that was all|all i need(?:ed)?)\b/;
 const NOT_A_NO = /\b(?:no (?:problems?|worries|issues?|doubt)(?: here)?|not a problem|don'?t forget|don'?t worry|never (?:been|better))\b/;
 
+const HOLD_WORD = set('wait ruko ruk hold');
+const HOLD_FILL = set('no nahi nope okay ok oh um uh hmm sorry please actually jarvis sir on a sec second minute moment one just jao zara ek na haan ji');
 const WAIT = /^(?:(?:oh|um|uh|hmm|okay|ok|sorry|please|haan|ji|actually) )*(?:wait|wait a (?:sec|second|minute|moment)|hold on|hang on|one (?:sec|second|minute|moment)|just a (?:sec|second|minute|moment)|give me a (?:sec|second|minute|moment)|let me think(?: about it)?|let me check|ek (?:minute|min|second|sec)|ruko|ruk jao|ruko zara|ek minute ruko)(?: (?:a |one )?(?:sec|second|minute|moment))?(?: please| na| sir)*$/;
 
 function norm(text) {
@@ -68,13 +70,18 @@ export function confirmReply(text) {
   const w = words(s);
   if (w.length > 16) return null;
   if (WAIT.test(s)) return 'wait';
+  // "wait wait", "no wait", "okay wait": hold on. With "don't", "cancel" or
+  // "stop" in it ("no don't wait", "wait, don't") it is a no.
+  if (w.some((x) => HOLD_WORD.has(x)) && w.every((x) => HOLD_WORD.has(x) || HOLD_FILL.has(x))) return 'wait';
   if (NOT_A_NO.test(s)) return null;
-  const yesHit = w.some((x) => YES_WORD.has(x)) || YES_PHRASE.test(s) || /\bthik hai\b/.test(s);
+  // "I said don't do it", "don't send it": a go-ahead phrase after "don't" is a no
+  const sy = s.replace(/\b(?:don'?t|dont|do not|never|mat)\s+(?:go ahead|do it|do that|send it|send them|save it|apply it|kar do|kardo|bhej do|bhejo)\b/g, ' no ');
+  const yesHit = w.some((x) => YES_WORD.has(x)) || YES_PHRASE.test(sy) || /\bthik hai\b/.test(s);
   const noHit = w.some((x) => NO_WORD.has(x)) || NO_PHRASE.test(s);
   // "no, that's fine, thanks" / "nahi, theek hai": a no that is polite about it
   const leadNo = NO_WORD.has(w[w.length > 1 && /^(?:oh|um|uh|well|actually|sorry|hmm)$/.test(w[0]) ? 1 : 0]) || /^(?:never ?mind|forget it|leave it|not now|not right now|maybe later|rehne do|chhodo|abhi nahi)\b/.test(s);
   // "no no, go ahead": a no and a go-ahead together is neither
-  if (noHit && YES_PHRASE.test(s)) return null;
+  if (noHit && YES_PHRASE.test(sy)) return null;
   if (noHit && (!yesHit || leadNo)) {
     const politeYes = new Set(['fine', 'okay', 'ok', 'good', 'great', 'thik', 'alright', 'sure']);
     return w.every((x) => NO_WORD.has(x) || NO_FILL.has(x) || (leadNo && politeYes.has(x))) ? 'no' : null;

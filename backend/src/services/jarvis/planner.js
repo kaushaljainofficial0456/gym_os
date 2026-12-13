@@ -231,7 +231,7 @@ export async function plan(text, opts) {
    there membership don't don't do it cancel it" asked "Did you mean Karan
    Malhotra?" -- for a message the owner had already called off. */
 const LEAD_IN = /^(?:(?:ok|okay|so|and|jarvis|listen|haan|arre|bhai|yaar|hey)[,\s]+)*(?:do one thing|one (?:more )?thing|ek kaam karo|ek kaam kar(?:na|o)?|listen(?: to me)?|suno|sun(?:o)? na|i need (?:you to do )?something|i want you to do something|can you do something(?: for me)?|do me a favou?r|i have a (?:task|job|request|small task)(?: for you)?)[.!?,\s]*$/i;
-const TAKE_BACK = /(?:^|[\s,.;!-]+)(?:(?:no|nahi|wait|actually|sorry|arre)[,\s]+)*(?:(?:(?:don'?t|dont|do not)[,\s]+)+(?:do|send|make|run|go ahead with)\s+(?:it|that|this|anything)|never ?mind|forget (?:it|that)|rehne do|rahne do|jaane do)(?:[\s,.;!]+(?:(?:cancel|drop|leave|forget|scrap|stop)\s+(?:it|that|this)|never ?mind|please))*[\s.!]*$/i;
+const TAKE_BACK = /(?:^|[\s,.;!-]+)(?:(?:no|nahi|wait|actually|sorry|arre|okay|ok)[,\s]+)*(?:(?:(?:don'?t|dont|do not)[,\s]+)+(?:do|send|make|run|go ahead with)\s+(?:it|that|this|anything)|never ?mind|forget (?:it|that)|rehne do|rahne do|jaane do|(?:wait[,\s]+)+(?:no[,\s]+)*(?:don'?t|dont|do not|cancel|stop)(?:[,\s]+(?:wait|don'?t|dont|it|that|no))*)(?:[\s,.;!]+(?:(?:cancel|drop|leave|forget|scrap|stop)\s+(?:it|that|this)|never ?mind|please))*[\s.!]*$/i;
 
 /* Parts of the app are never a person's name: "show me the branding" is
    not a member called Branding, "send a broadcast about the diwali offer"
