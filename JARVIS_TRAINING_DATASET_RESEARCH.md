@@ -83,12 +83,12 @@ waits for Confirm; even before the fixes, none of these ran by itself.
 
 **Not for Jarvis** (sentences about alarms, weather, banking, travel):
 
-| Set | Changes planned, before | After the dataset round (6ab9ab2) |
-|---|---|---|
-| CLINC150 (23,700) | 655 | 198 |
-| MASSIVE English (16,521) | 710 | 203 |
-| MASSIVE Hindi (16,521) | 350 | 121 |
-| **Total (56,742)** | **1,715** | **522 (−70%)** |
+| Set | Changes planned, before | After the dataset round (6ab9ab2) | Branch head (2026-12-13) |
+|---|---|---|---|
+| CLINC150 (23,700) | 655 | 198 | 197 |
+| MASSIVE English (16,521) | 710 | 203 | 201 |
+| MASSIVE Hindi (16,521) | 350 | 121 | 121 |
+| **Total (56,742)** | **1,715** | **522 (−70%)** | **519** |
 
 **Replies** (SGD user turns):
 

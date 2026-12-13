@@ -2,7 +2,52 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
 
-## Everywhere in the app, in an owner's words (2026-12-13, latest)
+## The "elite assistant" brief: datasets, a trained model, the sealed tests (2026-12-13, latest)
+
+The owner asked for the whole master prompt (Parts 1–17). What was done:
+
+- **Public datasets, testing only** (owner approved the three downloads): MASSIVE 1.1, CLINC150 and SGD. They are kept outside the repository and never used as training text. They found three classes of failure, now fixed:
+  - real yes/no replies at a Confirm card;
+  - thanks and goodbye;
+  - the owner's own life ("add a note that my day is going well").
+- **Conversation, measured and fixed:**
+  - "don't renew X" changes nothing;
+  - "should I freeze X?" shows X instead of freezing;
+  - "yes" with nothing waiting says so;
+  - two members with one name are told apart by the phone's last digits, "the second one" or a word;
+  - "the trainer with the most room";
+  - enquiries said as a situation, a lead going cold or lost, who to call back;
+  - typos in the word that picks a list ("show pendng payments");
+  - "enable shuffle" and "mark next monday" are no longer a comeback or a visit.
+- **The Gym OS dataset** (`scripts/jarvis-dataset.js`):
+  - 14,416 examples labelled from the action registry (`JARVIS_DATASET_SCHEMA.md`);
+  - split by pattern into train / val / sealed test, plus a sealed external set written by another author (a model);
+  - deterministic, with a test that checks it.
+- **A trained intent model** (`scripts/jarvis-train-intent.js`): softmax regression, 8.9 s on a laptop CPU, no download. It was compared on the sealed splits and **not shipped**: it is less often wrong alone, but adds nothing inside the planner (`JARVIS_MODEL_EVALUATION.md`). No LoRA or fine-tune was run; the path and what it would download are in `JARVIS_TRAINING_GUIDE.md` §4.
+- **The Jarvis page:**
+  - **Edit** next to anything Jarvis heard puts the words back in the box to fix;
+  - **↑** in an empty box brings back the last request;
+  - a line under the box lists the keys.
+- **Docs:** `JARVIS_ARCHITECTURE.md` §7 (assessment), `JARVIS_TRAINING_DATASET_RESEARCH.md`, `JARVIS_DATASET_SCHEMA.md`, `JARVIS_TRAINING_GUIDE.md`, `JARVIS_MODEL_EVALUATION.md`, `JARVIS_BENCHMARK_REPORT.md`, `JARVIS_DEPLOYMENT_GUIDE.md`, `JARVIS_OWNER_USER_GUIDE.md`.
+
+**Measured** (`JARVIS_BENCHMARK_REPORT.md`):
+
+| Measure | Before | After |
+|---|---|---|
+| Sealed test split | 67.4% right / 20.7% wrong | 75.7% right / 14.1% wrong |
+| External set, another author | 38.9% right / 39.9% wrong | 39.2% right / 39.8% wrong (flat) |
+| Benchmark | 89.5% right | 92.0% right |
+
+**Exact remaining work** (not done; the next pass starts here):
+1. **Real owners' sentences.** Collect a week of them (Jarvis already stores what each owner teaches it, per gym) and score them. Every number so far is own-written or model-written.
+2. **The new writing style.** External set 39.2% right; leads (F) 40.5% and trainers (D) 54.4% on the sealed test; multi-step requests 37.5%. Fix from val and new practice sets only, **never** from test or external_test failures.
+3. **Clarification recall on the external set** is 16.2%: Jarvis seldom asks when a hurried request leaves out the name.
+4. **Kannada**: not supported. It needs someone who reads it to write and check sentences.
+5. **`messages.whatsapp` has no dataset examples**, and 15 more actions have under 100 (`JARVIS_DATASET_SCHEMA.md`).
+6. **Production:** the operator's `db:init`, the owner trying the preview on a phone and a laptop with a real voice, Postgres, ElevenLabs with a real key, WhatsApp live (`JARVIS_DEPLOYMENT_GUIDE.md`).
+7. **Optional LoRA** on the local model only after item 1, with the owner's approval of each download.
+
+## Everywhere in the app, in an owner's words (2026-12-13)
 
 The owner, after "I want to change the theme of my gym" got "Not understood" twice: "there might be many problems which I didn't test yet and won't test in future too, so make it perfect". So instead of fixing only what was reported, two checks were written to find whole classes of failure.
 

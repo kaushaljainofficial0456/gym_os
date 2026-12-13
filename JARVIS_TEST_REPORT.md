@@ -4,7 +4,32 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
-### Latest (2026-12-13, last): every part of the app, in an owner's words
+### Latest (2026-12-13, final): the "elite assistant" brief, scored on sealed splits
+
+Full results and the fifteen suites: `JARVIS_BENCHMARK_REPORT.md`. In short (rules + trained tier, no model):
+
+| Measure | Before | After |
+|---|---|---|
+| Sealed test split, 1,199 (same author, patterns kept apart) | 67.4% right / 20.7% wrong, 108 wrong changes | 75.7% / 14.1%, 37 wrong changes (none would run without Confirm) |
+| External set, 913 (another author, a model; never read for fixes) | 38.9% / 39.9% | 39.2% / 39.8%, flat; 5 wrong changes would run at once with Undo |
+| Benchmark, 6,963 | 91.4% (d747a91) | 92.0% right, 3.7% wrong |
+| Not for Jarvis: CLINC150 + MASSIVE en/hi, 56,742 | 1,715 changes planned (before the dataset round) | 519 changes planned; 8 would run without Confirm (5 are notes with nobody named, which ask first) |
+| SGD replies at a Confirm card | plain yes 0.5%, plain no 0.1% | 43.2%, 37.4% |
+
+**Found by the new e2e test and fixed:** "show pendng payments" (a heard typo) listed every payment. The rule for "payments" fired before spelling had a turn; now a typo-fixed reading that plans a different read wins, and is said back.
+
+**Found on the public sets and fixed:** "enable shuffle" (reactivate a member called Shuffle) and "mark next monday" / "mark 13 october as my birthday" (a check-in). Both were rule-made changes that run at once with Undo, not through Confirm.
+
+**Tests:**
+- Backend full suite on the final code: 2,297 tests, 2,283 pass, 0 fail, 14 skipped.
+- Jarvis backend tests: 126/126.
+- vitest 313/313; build ok.
+- Jarvis e2e 16/16 (Edge, desktop), including the new test: what Jarvis heard is edited and sent again, and ↑ recall.
+- Core eval 96/96; wrappers 100%.
+
+**Not measured:** a real voice in a real room; Kannada; real owners' sentences.
+
+### Earlier (2026-12-13): every part of the app, in an owner's words
 
 **Checks written to find classes of failure, not single cases (practice sets: same hand as the fixes):**
 - **80 everyday requests across the whole app.** Before: about 30 did the wrong thing and about 25 were "Not understood". Now each does the real thing, gives the guide's answer with a button to the page, or gives an honest "not yet"; only the weather and "who forgot to check out" remain unanswered.

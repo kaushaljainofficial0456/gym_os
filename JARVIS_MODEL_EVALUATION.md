@@ -17,7 +17,7 @@ the Gym OS dataset (`JARVIS_DATASET_SCHEMA.md`).
 
 The new model was trained on the dataset's **train** split (10,941
 examples, 89 labels, 10,026 features) in **7.1–8.9 s** on the laptop's CPU
-(five runs), with no download, no GPU and no key. Training script:
+(six runs), with no download, no GPU and no key. Training script:
 `backend/scripts/jarvis-train-intent.js`.
 
 ## Results on the sealed splits
@@ -26,9 +26,11 @@ Right = the whole label (every action, in order, or the kind). A miss is
 "I'm not sure" and Jarvis asks; a wrong answer is anything else. A "wrong
 change" is a change proposed for the wrong request. Most wait at the Confirm
 card. The small L2 changes that run at once and offer Undo (a check-in, a
-note, a lead's stage, unfreeze, reactivate, an invite) do not wait: for what
-ships, that is 0 of the test split's 37 wrong changes and 14 of the external
-set's 168 (`scripts/jarvis-dataset-eval.js`, an upper bound).
+note, a lead's stage, unfreeze, reactivate, an invite) do not wait, unless
+the trained tier or a model guessed them (a guess always confirms). For what
+ships, that is 0 of the test split's 37 wrong changes and 5 of the external
+set's 166 (`scripts/jarvis-dataset-eval.js`; an upper bound, since a name
+that matches no member is asked about first).
 
 **test** (1,199: the benchmark's sealed patterns and the sealed conversation patterns):
 
@@ -45,12 +47,12 @@ set's 168 (`scripts/jarvis-dataset-eval.js`, an upper bound).
 
 | | Right | Wrong | Missed | Wrong changes |
 |---|---|---|---|---|
-| planner (ships) | 39.0% | 40.0% | 21.0% | 168 |
+| planner (ships) | 39.2% | 39.8% | 21.0% | 166 |
 | tier alone | 36.5% | 16.5% | 47.0% | 106 |
 | new model alone | 34.1% | **14.2%** | 51.7% | **101** |
 | new model, no threshold | **50.7%** | 49.3% | 0% | 246 |
-| planner, new model instead of the tier | 39.6% | 39.3% | 21.0% | 164 |
-| planner, tier answers kept only when the new model agrees | 37.8% | 34.5% | 27.7% | 133 |
+| planner, new model instead of the tier | 39.9% | 39.1% | 21.0% | 162 |
+| planner, tier answers kept only when the new model agrees | 38.0% | 34.3% | 27.7% | 131 |
 
 The val curve (new model alone, right / wrong / missed by threshold):
 0.0: 75.3 / 24.7 / 0 · 0.4: 67.9 / 12.0 / 20.0 · 0.6: 61.3 / 5.3 / 33.5 ·
@@ -64,12 +66,12 @@ because a wrong answer costs the owner more than a question.
   it changes almost nothing (the tier answers only 197 of the 1,199 test
   requests; the rules answer 910).
 - **The "agreement" gate** (a trained-tier guess stands only when the new
-  model agrees) cuts wrong changes on the external set from 168 to 133, but
+  model agrees) cuts wrong changes on the external set from 166 to 131, but
   costs 2.2 points of right on the test split. That is no clear gain, and it
   would add 8 s of training at every cold start, or several MB of weights to
   ship. **Not wired in.** The script reproduces every row above, so it can
   be re-run when real owners' sentences exist.
-- **The largest error is on a new writing style** (external: 40% wrong).
+- **The largest error is on a new writing style** (external: 39.8% wrong).
   That is a coverage problem, not a model-size problem. The local 4B model
   lifted the same set from 44.8% to 56.1% right in an earlier round, and
   added wrong answers (`JARVIS_TEST_REPORT.md`).

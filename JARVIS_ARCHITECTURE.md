@@ -419,3 +419,114 @@ client maps it with `navigate()`. Unknown keys are ignored.
 
 See JARVIS_SETUP.md for deployment and limits, and JARVIS_PROGRESS.md for
 status.
+
+## 7. Assessment against the "elite assistant" brief (2026-12-13)
+
+This section answers Part 1 of the brief: what works, what is unreliable,
+what is missing, what to reuse, which model, whether fine-tuning is right,
+and where data matters more than a bigger model. Every number here was
+measured in this repository; where a number came from an earlier round it
+says which report it is in.
+
+### 7.1 What works (measured)
+
+| What | How it was measured | Result |
+|---|---|---|
+| Understanding in the owner's words (own-written) | `scripts/jarvis-bench.js --split all`: 6,963 requests from 261+ patterns, noise added | 92.0% right, 3.7% wrong action, 243 missed |
+| The labelled core set | `scripts/jarvis-eval.js` | 96/96 |
+| Fillers and wrappers ("jarvis … jarvis", "I need you to", "quickly") | scratch wrapper check | 100%, 0 lost |
+| Safety of changes | `jarvis.test.js` + `jarvis2.test.js` (125 tests): Confirm for L2/L3, gym isolation, run-once confirmation, undo, audit | all pass |
+| Not acting on what isn't for Jarvis | CLINC150 + MASSIVE en/hi (56,742 sentences, none about a gym) | changes planned: 1,715 → 519 (see `JARVIS_TRAINING_DATASET_RESEARCH.md`) |
+| Real yes/no at a Confirm card | SGD user turns (165,004 unique) | plain yes understood 0.5% → 43.2%, plain no 0.1% → 37.4%; unclear replies keep the card waiting |
+
+### 7.2 What is unreliable (measured)
+
+- **Unseen phrasing styles.** On the phone-style sealed set
+  (`scripts/data/jarvis-heldout-4.json`, 920 requests written by a local
+  model as a hurried owner types) Jarvis is right 44.8% of the time with no
+  model and 56.1% with the local model, and **wrong 29.6% / 36.6%**. Those
+  sentences often describe a situation ("rahul just paid 1500 cash") rather
+  than name a task. Scored strictly on the same sentences as the dataset's
+  external split (the whole label must match), it is 39.2% right and 39.8%
+  wrong. Of 166 wrong changes there, 161 wait at Confirm and 5 are small
+  rule-made changes that run at once with Undo (a check-in, a note, a
+  lead's stage).
+  A wrong read wastes the owner's time. This is the largest weakness.
+- **Hinglish**: 74.9% right on the benchmark's Hinglish items (858 of 1,145)
+  against 92.0% overall.
+- **One author.** The benchmark, the training text and the fixes were
+  written by the same hand (or by one local model). Real owners' sentences
+  have never been scored. Every percentage above is an upper bound on what
+  owners will see.
+- **Voice in a real room.** The browser's speech recogniser (`en-IN`) was
+  tested with typed and synthetic input, never with the owner's real
+  microphone, accent and gym noise. ElevenLabs speech is wired but its
+  quality was not judged by the owner.
+
+### 7.3 What is missing
+
+| Missing | Why it matters | Status |
+|---|---|---|
+| Real owners' sentences | the only honest test set | needs real use; per-owner "teach me" memory is built and stores them per gym |
+| Kannada | asked for in Part 4 | **not supported.** MASSIVE has kn-IN (in the tarball, not extracted), but nobody who reads Kannada has checked anything; no claim is made |
+| A generative model in production | Vercel functions cannot reach a laptop's Ollama | production runs rules + trained tier only (works with no key); a model needs a server the backend can reach (`JARVIS_DEPLOYMENT_GUIDE.md`) |
+| Expenses / profit | Part 12 asks for profit | the app records no expenses; Jarvis says so instead of inventing a figure |
+| Bulk add ("add 10 members") | Part 8 | members are added one at a time, each with its own Confirm |
+
+### 7.4 What to reuse (and not rebuild)
+
+Everything that touches data already exists and is reused, never copied:
+the action registry (81 actions: L1 53, L2 21, L3 7) dispatches to the
+app's own routes in-process (§2.2), so auth, gym isolation, validation and
+audit are the app's own. The executor (§2.5) owns Confirm, run-once,
+verify and undo. The brief's "tool-calling robustness" (Part 7) is already
+how actions work: a plan is data, the registry checks every step's
+permission and risk, a model's output is schema-limited to this person's
+actions, and tool results never become instructions (finding 27 in
+`JARVIS_SECURITY_AUDIT.md` and earlier).
+
+### 7.5 The model
+
+Understanding runs in four tiers, cheapest first: hand-written rules
+(`parser.js`), the **trained tier** (`intent.js`: TF-IDF centroid +
+nearest-neighbour over word, word-pair and letter-triple features, trained
+in-process from `training.js` and the benchmark's dev patterns, ~1–8 ms),
+then an optional local model (Ollama `qwen3:4b-instruct-2507`, 4-bit,
+on the laptop's RTX 4050) as a fallback. Hosted models are off by default
+and never switched on silently (§4). The trained tier is the part that
+ships to production with no service and no key.
+
+### 7.6 Is fine-tuning appropriate?
+
+Not first, and not for the generative model yet. The reasoning:
+
+1. **Where it would run.** A fine-tuned 4B model only helps where a model
+   runs. Production (Vercel) has none, so it would help the laptop and any
+   self-hosted install, not the gyms using the hosted app.
+2. **What limits accuracy.** On text written the way the training text is
+   written, Jarvis is at 91%; on a new style it falls to 45%. That is a
+   data-coverage gap, not model size: the local 4B model only lifts the
+   new style from 44.8% to 56.1% and adds wrong answers.
+3. **What fine-tuning would learn from.** The only Gym OS–specific data
+   is what we write ourselves. Fine-tuning on it teaches our own style
+   harder, which is exactly the failure above. Real owner sentences would
+   change this answer.
+4. **What can be trained honestly now.** The in-process classifier can be
+   retrained on a larger, validated Gym OS dataset (Part 3) and scored on a
+   split it never saw, with no download. That is done in this round and
+   reported in `JARVIS_MODEL_EVALUATION.md`.
+
+A LoRA fine-tune of the local model stays a documented, optional step
+(`JARVIS_TRAINING_GUIDE.md`), needing about 3–4 GB of Python packages and
+weights that are downloaded only with the owner's yes.
+
+### 7.7 Where datasets matter more than a bigger model
+
+- **Negative examples** (sentences that are not for Jarvis): CLINC150 and
+  MASSIVE cut planned changes on everyday sentences by 70% with no model.
+- **Replies in a conversation** (yes, no, wait, thanks, bye): SGD turned
+  "yes please, go ahead" from not understood into a yes.
+- **New phrasing styles of the gym's own tasks**: only Gym OS's own data
+  can cover these, and the best source is real owners via the per-gym
+  "teach me" memory. A bigger model narrows this gap a little and costs a
+  server; data closes it.
