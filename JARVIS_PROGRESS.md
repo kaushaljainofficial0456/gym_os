@@ -2,7 +2,45 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
 
-## The "elite assistant" brief: datasets, a trained model, the sealed tests (2026-12-13, latest)
+## The owner's own session, workout templates, practice set 4 (2026-12-13, latest)
+
+The owner used Jarvis mode by voice and pasted the session. These turns went wrong, and each is now fixed:
+
+- The words of a message were dropped:
+  - "Rahul ko ek message bhejo ki …" searched for a member called "send ham uski";
+  - "send a message to Rahul that …" sent a stock renewal reminder;
+  - now the words go as said and are read back before sending.
+- A message with no words: "send Rahul message" sent a generic reminder. Now Jarvis asks what it should say.
+- "write yourself" became the message. Now Jarvis writes one only on a subject it can write honestly, and the card says so.
+- Call-offs were ignored: "… don't don't do it cancel it" and "no no don't don't send". Now nothing changes.
+- "do one thing" got "not understood". Now Jarvis says it's listening.
+- Workout templates were not understood. There is a new action, `workouts.create_template` (82 actions). It matches spoken exercise lists to the library and never guesses between several.
+- "black and yellow in branding in settings" lost yellow.
+- The theme turns of 12 Dec came from code older than 12dabba and already work.
+
+How the turns were checked: replayed on a copy of `backend/data/jarvis-try.db`, on a throwaway server (port 4321, stopped afterwards).
+
+**Practice set 4** (225 fresh phone-style sentences, scratchpad only) went from 80.9% to 93.8%. What changed:
+- arrivals are check-ins;
+- a payment said before the name gets "who paid?";
+- leads said as news ("came for a trial", "isn't interested anymore");
+- trainers' members;
+- two requests in one breath ("… and let him know", "… note that she …");
+- Hinglish ("koi message aaya kya" was guessed as a reminder).
+
+Scores and tests: `JARVIS_TEST_REPORT.md` (Latest) and `JARVIS_BENCHMARK_REPORT.md` (The next round):
+- sealed test: 75.7% → 76.7% right;
+- external set: flat (39.2% → 39.4%);
+- benchmark: 92.0% → 92.3%;
+- backend: 2,287 pass, 0 fail;
+- e2e: 16/16.
+
+### Remaining (exact)
+- The owner's running Jarvis API (port 4000) must be restarted to pick up these fixes.
+- Not tried with a real microphone in a real browser.
+- No new tables this round; the operator's `db:init` for the earlier Jarvis tables is still needed in production.
+
+## The "elite assistant" brief: datasets, a trained model, the sealed tests (2026-12-13)
 
 The owner asked for the whole master prompt (Parts 1–17). What was done:
 

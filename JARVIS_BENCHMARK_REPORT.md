@@ -46,6 +46,27 @@ The before/after on `external_test` is flat: **this round did not improve
 Jarvis on a new writing style.** That is the most honest single number in
 this report.
 
+## The next round: the owner's own session (2026-12-13, later)
+
+Measured the same way, from 9ea3911 to this round's head. The fixes came
+from the owner's real Jarvis-mode session and from a fresh practice set,
+never from the sealed splits (only their totals were read).
+
+| Measure | 9ea3911 | After |
+|---|---|---|
+| Benchmark, 6,963 | 92.0% right · 3.7% wrong | **92.3% right · 3.3% wrong** · 243 missed |
+| Writes in the benchmark | 91.5% right, 65 wrong | 91.6% right, 64 wrong |
+| Hinglish in the benchmark | 74.9% (858 / 1,145) | 76.8% (879 / 1,145) |
+| Sealed **test** split | 75.7% right · 14.1% wrong | **76.7% right · 13.1% wrong** · 10.2% missed |
+| **external_test** | 39.2% right · 39.8% wrong | 39.4% right · 39.5% wrong · 21.0% missed |
+| Wrong changes run at once (test / external) | 0 / 5 | 0 / 5 |
+| Public sets, changes planned | 519 | 519 |
+| Labelled core set | 96 / 96 | 96 / 96 |
+
+Benchmark dev half: no request that was right before is wrong now. The
+external set is still flat. Real owners' sentences remain the test that
+matters, and this round had the first of them.
+
 ## The fifteen suites
 
 | # | Suite | How it is measured | Result (after) |

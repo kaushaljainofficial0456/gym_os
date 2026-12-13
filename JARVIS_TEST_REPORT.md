@@ -4,7 +4,29 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
-### Latest (2026-12-13, final): the "elite assistant" brief, scored on sealed splits
+### Latest (2026-12-13, later): the owner's own Jarvis session, and practice set 4
+
+The owner used Jarvis mode and pasted the session. Every failing turn was reproduced on a copy of the owner's own database (a throwaway server, never the owner's), fixed, and replayed: each one now does what was asked. Then a fresh practice set of 225 phone-style sentences was scored and fixed (80.9% → 93.8%; read to make fixes, so it is not a score).
+
+| Measure | Before (9ea3911) | After |
+|---|---|---|
+| Sealed test split, 1,199 | 75.7% right / 14.1% wrong, 37 wrong changes | **76.7% / 13.1%**, 37 wrong changes (all wait for Confirm) |
+| External set, 913 (never read for fixes) | 39.2% / 39.8% | 39.4% / 39.5%; 5 wrong changes would run at once with Undo (unchanged) |
+| Benchmark, 6,963 | 92.0% right, 3.7% wrong | **92.3% right, 3.3% wrong**; Hinglish 74.9% → 76.8% |
+| Not for Jarvis: CLINC150 + MASSIVE, 56,742 | 519 changes planned | 519 (unchanged) |
+| SGD replies at a Confirm card | yes 43.2%, no 37.4% | unchanged |
+
+**Tests on the final code:**
+- Backend full suite: 2,301 tests, 2,287 pass, 0 fail, 14 skipped.
+- Jarvis backend tests: 130/130, four of them new. A new chat test makes a workout template, checks its exercises in the database, and undoes it.
+- Jarvis e2e: 16/16 (Edge, desktop). Core eval: 96/96.
+- No frontend file changed this round, so vitest and the build were not re-run.
+
+**Found by the new tests:** "text rahul on whatsapp that the gym is closed tomorrow" stopped planning a WhatsApp after the new "message X that …" reading (fixed). "rohit ne join kiya hai kya" was rewritten by a new Hinglish phrase (narrowed). "X has arrived, check him in" checked the member in twice (one check-in now).
+
+**Not measured:** a real microphone. The owner's own API on port 4000 still runs the old code until it is restarted.
+
+### 2026-12-13, final: the "elite assistant" brief, scored on sealed splits
 
 Full results and the fifteen suites: `JARVIS_BENCHMARK_REPORT.md`. In short (rules + trained tier, no model):
 

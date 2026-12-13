@@ -19,11 +19,15 @@ setup and no extra cost.
 | Today at a glance | "Good morning, how's the gym doing?" · "what's on today" |
 | Who owes money | "who hasn't paid" · "kiske paise baaki hain" |
 | Renewals | "whose membership ends this week" · "renew Rahul for 3 months, paid UPI" |
-| A visit | "check in Priya" · "Priya aa gayi" |
+| A visit | "check in Priya" · "Priya is here" · "Priya aa gayi" |
 | A payment | "Rahul paid 2000 cash" · "rahul ne do hazaar cash diye" |
 | An enquiry | "Sana came in asking about membership, add the lead" · "who should I call back today" |
 | Trainers | "assign Kabir to the trainer with the most room" · "how are the trainers doing" |
 | Reminders | "remind everyone whose plan ends this week" (Jarvis shows the list first) |
+| A message in your words | "send a message to Rahul that the gym is closed on Sunday" · "Rahul ko message bhejo ki kal gym band hai". Your words go as you said them; Jarvis reads them back before sending. Say just "message Rahul" and Jarvis asks what to say. "You write it" works for missed visits, a payment, a renewal, a welcome or a birthday, and the card says Jarvis wrote it. |
+| A workout template | "make a template called Legs C with front squat, hip abduction, leg press and leg extension" (sets and reps: "4 sets of 12"; anything not in the library is kept by name and flagged) |
+| Two things at once | "check in Neha and note that she hurt her back" · "renew Rahul for 3 months cash and let him know" |
+| Changed your mind | "… no wait, don't do it" · "forget it" · "rehne do": nothing changes |
 | A page | "open payments" · "go to settings" |
 | How the app works | "how do I add a trainer?" · "plans kahan hain?" |
 
