@@ -84,6 +84,7 @@ function noUndo(lc) {
 const UNDO_SAY = /^(?:(?:jarvis|please|ok|okay|no|oh|sorry|wait|arre)[,\s]+)*(?:undo(?: (?:that|it|this|the last (?:one|change|thing)|what you (?:just )?did))?|reverse (?:that|it|the last change)|take (?:that|it) back|wapas (?:le lo|karo|kar do)|undo kar do|cancel (?:what you just did|that change|the last change))(?:[,\s]+(?:please|jarvis))*[.!]*$/i;
 // "what did you just do", "what have you changed"
 const WHAT_DONE = /^(?:(?:jarvis|so|ok|okay|wait)[,\s]+)*(?:what (?:did|have) you (?:just )?(?:do|done|change|changed|make|made)|what (?:changes )?did you (?:just )?make|what just happened|what was (?:just )?done|abhi kya kiya|tumne kya kiya|kya kiya tumne|kya kiya abhi)(?: just now| now| today| so far| for me)?[?.!]*$/i;
+const IS_DONE = /^(?:(?:jarvis|so|ok|okay|and|hello|hey)[,\s]+)*(?:is (?:it|that|this) (?:done|finished|complete|completed|saved)|(?:did|has) (?:it|that) (?:work|go through|get done|happen|been done|gone through|worked|saved)|(?:was|has) (?:it|that) (?:been )?(?:done|saved)|done already|all done|(?:kya\s+)?(?:ho gaya|ho gya|hogaya|hua|ho gayi|hogayi)(?:\s+(?:kya|na|ki nahi|hai))?|kaam ho gaya(?:\s+kya)?)[?.!]*$/i;
 const UNDO_TTL_MS = 10 * 60_000;
 const pendingOf = (run) => ({ runId: run.id, expiresAt: run.expires_at, preview: run.preview, voiceConfirm: run.preview?.risk !== 'L3' });
 
@@ -292,6 +293,8 @@ export default function jarvisRoutes(db) {
       let brainNote;
       let setAside = null;
       let heldRun = null;
+      // a question Jarvis asked, kept while the owner checks something first
+      let heldAsk = null;
       // "leave this work", "forget it, show pending payments": the owner
       // drops what Jarvis was on; anything after it is a new request.
       const drop = dropTask(text);
@@ -368,6 +371,9 @@ export default function jarvisRoutes(db) {
           // the words of a message are taken as they are, unless they are
           // plainly a new request ("show pending payments")
           && (getAction(aw.step?.action)?.slots?.[aw.slot]?.type !== 'text' || COMMAND_START.test(text.trim())))) {
+          // "what plans do we have?" while asked how Rahul paid: answered,
+          // and the question kept (a new change drops it, as before)
+          if (!restatedRequest(text, aw, penv) && Date.now() - (aw.at || 0) <= AWAIT_TTL_MS) heldAsk = aw;
           delete c.awaiting;
         } else {
           const action = getAction(aw.step?.action);
@@ -476,6 +482,16 @@ export default function jarvisRoutes(db) {
           delete c.lastChange;
         }
       }
+      // "is it done?", "did it go through?", "ho gaya?": the last change, or
+      // that the card is still waiting for a yes
+      if (!out && IS_DONE.test(text.trim())) {
+        const lc = c.lastChange;
+        const ago = lc ? Math.round((Date.now() - (lc.at || 0)) / 60_000) : null;
+        out = { items: [{ status: 'ok', actionId: null, title: 'Done?', talk: 'built-in',
+          text: heldRun ? 'Not yet -- nothing has changed.'
+            : !lc ? "I haven't changed anything in this chat yet. Tell me what you'd like done."
+              : ago <= 3 ? `Yes, it's done: ${lower1(lc.text)}` : `The last thing I changed, ${ago} minutes ago: ${lower1(lc.text)}` }] };
+      }
       if (!out && WHAT_DONE.test(text.trim())) {
         const done = (c.done || []).filter((d) => Date.now() - (d.at || 0) < 60 * 60_000);
         out = { items: [{ status: 'ok', actionId: null, title: 'What I did', talk: 'built-in',
@@ -485,7 +501,8 @@ export default function jarvisRoutes(db) {
       // The morning briefing: set it up, change it, stop it, send it now
       const bc = !out ? briefing.briefingCommand(text) : null;
       if (bc) out = await briefingReply(req, bc);
-      const mc = !out ? memory.memoryCommand(text) : null;
+      let mc = !out ? memory.memoryCommand(text) : null;
+      if (mc?.kind === 'correct' && /^[a-z][\w'.-]*(?:\s+[a-z][\w'.-]*){0,2}$/i.test(mc.meaning) && !looksLikeCommand(mc.meaning, penv)) mc = null;
       if (mc && mc.kind !== 'correct') out = await memoryReply(req, c, mc, penv);
       if (mc?.kind === 'correct') {
         const prev = c.lastHeard;
@@ -525,6 +542,11 @@ export default function jarvisRoutes(db) {
         brain = p.brain;
         env.brain = brain;
         brainNote = p.brainNote;
+        if (heldAsk && !(p.steps?.length && p.steps.every((st) => getAction(st.action)?.risk === 'L1') && !p.unsupported?.length) && !p.chit && !p.talk) {
+          // a new change: the half-asked one is set aside, and said so
+          if (p.steps?.length) extra.unshift(`I've left ${lower1(getAction(heldAsk.step.action)?.title || 'the earlier request')} for now -- nothing was changed.`);
+          heldAsk = null;
+        }
         if (heldRun) {
           // a question, a hello, or words Jarvis didn't follow leave the
           // card waiting; a new change (or "never mind") sets it aside
@@ -567,6 +589,7 @@ export default function jarvisRoutes(db) {
             extra.splice(0, extra.length, 'Narrowing the list, then preparing the reminder again for who is left.');
           }
           if (p.heardAs) extra.push(`I took that as “${p.heardAs}”.`);
+          if (p.extra?.length) extra.push(...p.extra);
           out = await runSteps(env, p.steps, { turnKey });
           if (p.unsupported?.length) out.items.push(...p.unsupported.map((u) => ({ status: 'unsupported', actionId: null, title: 'Not supported', text: u })));
           if (p.partial) out.items.push({ status: 'unsupported', actionId: null, title: 'Partly understood', text: "I didn't understand all of that -- tell me the rest again if I missed something." });
@@ -589,6 +612,12 @@ export default function jarvisRoutes(db) {
           out = { items: [{ status: options.length ? 'unclear' : 'unsupported', actionId: null, title: options.length ? 'Not sure' : 'Not understood', text: msg }] };
           if (options.length) out.ask = { question: msg, options };
         }
+      }
+      // the question asked before is still open: asked again, after the answer
+      if (heldAsk && out && !out.ask && !out.pending && !c.awaiting && !c.pendingRunId) {
+        c.awaiting = { ...heldAsk, at: Date.now() };
+        out.items.push({ status: 'ask', actionId: heldAsk.step.action, title: getAction(heldAsk.step.action)?.title || 'Question', text: `Back to ${lower1(getAction(heldAsk.step.action)?.title || 'that')}: ${heldAsk.question}` });
+        out.ask = { question: heldAsk.question, options: heldAsk.options || [] };
       }
       // still waiting: said so, with its card
       if (heldRun && out && !out.pending && c.pendingRunId === heldRun.id) {

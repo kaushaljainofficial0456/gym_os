@@ -23,11 +23,12 @@ import { guideFor, guideTopic, SPECIFIC } from './appGuide.js';
 import { trainedPlan, classify, asksQuestion, asksAbout, ARBITRATE, ARBITRATE_GAP, COMMON } from './intent.js';
 
 // "what about last month?", "and Asha?", "same for Neha", "now for 30 days"
-const FOLLOW = /^(?:(?:and|ok|okay|so|now|then)\s+)?(?:what about|how about|and for|same for|same thing for|do the same for|same but for|now for|and)\s+(.+?)[?.!]*$/i;
+const FOLLOW = /^(?:(?:and|ok|okay|so|now|then|no|sorry|nahi)[,\s]+)?(?:what about|how about|and for|same for|same thing for|do the same for|same but for|now for|and|i meant|i mean)\s+(.+?)[?.!]*$/i;
 
 const BARE_TIME = /^(?:(?:and|ok|okay|so|now|then|what|how)\s+)?((?:for\s+|in\s+|during\s+)?(?:(?:this|last|previous|past|next)\s+(?:week|month|year|\d+\s+days)|today|yesterday|tomorrow|this morning|so far this (?:week|month|year)))[?.!]*$/i;
 // "and Neha too", "same for Priya", "Neha bhi": the last change again, for someone else
 const TOO = /^(?:(?:and|also|ok|okay|now|then|please)\s+)*(?:(?:do\s+)?(?:the\s+)?same\s+(?:thing\s+)?(?:for|with)\s+([a-z][\w'-]*(?:\s+[a-z][\w'-]*)?)|([a-z][\w'-]*(?:\s+[a-z][\w'-]*)?)\s+(?:too|also|as well|bhi|bhee)|also\s+([a-z][\w'-]*(?:\s+[a-z][\w'-]*)?))(?:\s+please)?[?.!]*$/i;
+const MEANT = /^(?:(?:no|nahi|nahin|sorry|oops|arre|wait|not (?:him|her|that one))[,.!\s]+)*(?:i\s+meant|i\s+mean|i\s+said|mera matlab)\s+([a-z][\w'-]*(?:\s+[a-z][\w'-]*)?)(?:\s+(?:not\s+[a-z][\w'-]*(?:\s+[a-z][\w'-]*)?|please))?[?.!]*$/i;
 const NOT_WHO = /^(?:me|us|you|it|that|this|them|him|her|everyone|everybody|all|same|the same|thanks|thank you|okay|ok|yes|no|today|tomorrow|now|again|here|there|what|who|how|why|when)$/i;
 const CHANGE_TTL_MS = 10 * 60_000;
 
@@ -232,7 +233,119 @@ function subjectNamed(text, r) {
   return { ...r, steps: [{ ...st, params: { ...st.params, member: { name: two } } }] };
 }
 
+/* "renew the first one", "send a reminder to the second one", "pehle wale
+   ko": a place on the list Jarvis just read out. The name goes in its place
+   (so the card says who), and the member's id from that list is kept, so
+   two members with one name can't be mixed up. */
+const ORD = { first: 0, '1st': 0, pehla: 0, pehle: 0, pehli: 0, second: 1, '2nd': 1, dusra: 1, doosra: 1, dusre: 1, doosre: 1, dusri: 1, third: 2, '3rd': 2, teesra: 2, teesre: 2, teesri: 2, tisra: 2, fourth: 3, '4th': 3, chautha: 3, chauthe: 3, fifth: 4, '5th': 4, last: -1, aakhri: -1, akhri: -1 };
+const LIST_PICK = /\b(?:the\s+)?(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|last|pehla|pehle|pehli|dusra|doosra|dusre|doosre|dusri|teesra|teesre|teesri|tisra|chautha|chauthe|aakhri|akhri)\s+(?:one|member|person|guy|girl|lady|name|wala|wali|vala|vali|wale|waale|vale)\b/i;
+function fromList(text, context) {
+  const items = context?.lastList?.items;
+  const m = String(text || '').match(LIST_PICK);
+  if (!m || !items?.length) return null;
+  const k = ORD[m[1].toLowerCase()];
+  const i = k < 0 ? items.length - 1 : k;
+  const names = items.map((x) => x.name).filter(Boolean);
+  if (i >= items.length) return { noted: `That list has only ${items.length}: ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]}. Which one?` };
+  const it = items[i];
+  if (!it?.name) return null;
+  return { text: `${text.slice(0, m.index)}${it.name}${text.slice(m.index + m[0].length)}`, member: it, label: context.lastList.label || '' };
+}
+function keepListMember(out, pick) {
+  if (!pick || !out?.steps?.length) return out;
+  const same = (n) => String(n || '').trim().toLowerCase() === pick.member.name.toLowerCase();
+  for (const st of out.steps) {
+    const p = st.params || {};
+    if (p.member?.name && same(p.member.name)) p.member = { id: pick.member.id, name: pick.member.name };
+    if (Array.isArray(p.members?.names) && p.members.names.length === 1 && same(p.members.names[0])) {
+      p.members = { ids: [{ id: pick.member.id, name: pick.member.name }], names: [pick.member.name] };
+      // a reminder to someone off "who owes" is about the payment
+      if (st.action === 'messages.remind' && !p.kind && !p.text && !p.topic) {
+        p.kind = /\b(?:owe|due|unpaid|pending|pay)/i.test(pick.label) ? 'payment' : /\b(?:end|expir|renew)/i.test(pick.label) ? 'renewal' : p.kind;
+      }
+    }
+  }
+  return out;
+}
+/* "remind her" right after "does Sneha owe anything?": a payment reminder,
+   not a blank one; after "when does her plan end?", a renewal one. */
+function remindAbout(out, context) {
+  const li = context?.lastIntent;
+  if (!out?.steps?.length || li?.action !== 'members.profile' || context?.lastRef !== 'member') return out;
+  const kind = li.params?.focus === 'dues' ? 'payment' : li.params?.focus === 'end' ? 'renewal' : null;
+  if (!kind) return out;
+  for (const st of out.steps) {
+    const p = st.params || {};
+    if (st.action === 'messages.remind' && p.members?.ref && !p.kind && !p.text && !p.topic) p.kind = kind;
+  }
+  return out;
+}
+
+/* "change it to 3500" right after "what's the price of the quarterly
+   plan?": "it" is the plan just asked about. */
+const PLAN_IT = /\b(?:it|its|that|that one|this one|iska|uska|iski|uski)\b/i;
+function planAskedAbout(out, text, context) {
+  const heard = context?.lastHeard;
+  if (context?.lastIntent?.action !== 'plans.list' || !heard?.text || Date.now() - (heard.at || 0) > 10 * 60_000) return out;
+  const h = String(heard.text).toLowerCase();
+  const word = h.match(/\b(monthly|quarterly|half[- ]?yearly|annual|yearly)\b/) || h.match(/\bthe\s+([a-z][\w-]*(?:\s+[a-z][\w-]*)?)\s+(?:plan|package)\b/);
+  if (!word || /^(?:same|new|old|other|current|cheapest|costliest|best)$/.test(word[1])) return out;
+  // "make it 1500": a new price for that plan (on a card, like any guess)
+  const price = !out?.steps?.length && String(text || '').trim().match(/^(?:(?:ok(?:ay)?|then|so)[,\s]+)?(?:make|change|set|put|update|raise|increase|reduce|lower)\s+(?:it|its price|the price|that)\s+(?:to\s+)?(?:rs\.?\s*|₹\s*|inr\s*)?(\d[\d,]{1,6})(?:\s*(?:rupees|rs|bucks))?[.!]*$/i);
+  if (price) return { steps: [{ action: 'plans.set_price', params: { plan: { name: word[1] }, amount: Number(price[1].replace(/,/g, '')) }, guessed: true }], brain: 'rules' };
+  const st = out?.steps?.length === 1 ? out.steps[0] : null;
+  if (!st || !/^plans\.(?:set_price|archive|update|rename)$/.test(st.action) || st.params?.plan || !PLAN_IT.test(text)) return out;
+  st.params = { ...st.params, plan: { name: word[1] } };
+  return out;
+}
+
+/* "no, I meant Amith" after "check in Amit": the last request again, for
+   the one meant. A change goes on a card; if the last request already
+   changed something for someone else, the card says so (and "undo that"
+   reverses it -- Jarvis never undoes on its own say-so). */
+async function meantInstead(text, opts) {
+  const m = String(text || '').trim().match(MEANT);
+  const c = opts?.context || {};
+  const heard = c.lastHeard;
+  if (!m || NOT_WHO.test(m[1].trim()) || !heard?.text || Date.now() - (heard.at || 0) > CHANGE_TTL_MS || MEANT.test(heard.text)) return null;
+  const who = m[1].trim();
+  if (/^(?:monthly|quarterly|annual|yearly|half|cash|upi|card|bank|gpay|paytm|yesterday|today|tomorrow|last|next|this|that|the|a|an|plan|month|months|week|weeks|day|days|morning|evening|all|everyone|both|none|nobody)\b/i.test(who)) return null;
+  const before = await planSaid(heard.text, { ...opts, alts: [] });
+  if (!before?.steps?.length) return null;
+  let swapped = 0;
+  const steps = before.steps.map((st) => {
+    const p = JSON.parse(JSON.stringify(st.params || {}));
+    if (p.member && !p.member.ref) { p.member = { name: who }; swapped += 1; } else if (Array.isArray(p.members?.names) && p.members.names.length === 1) { p.members = { names: [who] }; swapped += 1; }
+    return { action: st.action, params: p, guessed: getAction(st.action)?.risk !== 'L1' ? true : undefined };
+  });
+  if (!swapped) return null;
+  const lc = c.lastChange;
+  const extra = lc?.who && lc.at >= (heard.at || 0) - 5000 && !lc.who.toLowerCase().startsWith(who.toLowerCase())
+    ? [`The earlier one for ${lc.who} still stands${lc.auditId ? ' -- say "undo that" if it was wrong' : ''}.`] : undefined;
+  return { steps, brain: 'rules', extra };
+}
+
+/* "he'll come for a trial tomorrow" right after adding Sanjay as an enquiry */
+const LEAD_HE = /^(?:(?:ok(?:ay)?|and|so|also)[,\s]+)*(he|she|they)\b(?=(?:'ll|’ll|\s+will|\s+is|\s+are|'s|’s|\s+wants|\s+isn'?t|\s+is not|\s+has|\s+came|\s+joined)\b)/i;
+function leadNamed(text, context) {
+  const l = context?.lastLead;
+  if (!l?.name || !/^leads\./.test(context?.lastAction || '') || Date.now() - (l.at || 0) > CHANGE_TTL_MS) return null;
+  const m = String(text || '').match(LEAD_HE);
+  return m ? `${text.slice(0, m.index)}${String(text).slice(m.index, m.index + m[0].length).replace(/\b(?:he|she|they)$/i, l.name)}${text.slice(m.index + m[0].length)}` : null;
+}
+
 export async function plan(text, opts) {
+  const meant = await meantInstead(text, opts);
+  if (meant) return meant;
+  const lead = leadNamed(tidyRequest(text), opts?.context);
+  if (lead) text = lead;
+  const pick = fromList(tidyRequest(text), opts?.context);
+  if (pick?.noted) return { noted: pick.noted, brain: 'rules' };
+  const out = remindAbout(keepListMember(await planSaid(pick?.text || text, opts), pick), opts?.context);
+  return planAskedAbout(out, text, opts?.context);
+}
+
+async function planSaid(text, opts) {
   const said = tidyRequest(text);
   // "Yes, proceed" reaching the planner means nothing is waiting for it
   // (a pending Confirm, an offer and a question are all answered first)

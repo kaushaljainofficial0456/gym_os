@@ -103,7 +103,7 @@ export default [
     },
     summarize(ctx, p) {
       const what = [p.stage ? `marked ${STAGE_WORD[p.stage]}` : null, p.followUp ? `follow-up set for ${dayText(p.followUp, ctx.today)}` : null].filter(Boolean).join(', ');
-      return { text: `${p.lead}: ${what}.`, display: { type: 'done', items: [['Enquiry', p.lead], p.stage ? ['Stage', STAGE_WORD[p.stage]] : null, p.followUp ? ['Follow up', dayText(p.followUp, ctx.today)] : null].filter(Boolean) } };
+      return { text: `${p.lead}: ${what}.`, display: { type: 'done', items: [['Enquiry', p.lead], p.stage ? ['Stage', STAGE_WORD[p.stage]] : null, p.followUp ? ['Follow up', dayText(p.followUp, ctx.today)] : null].filter(Boolean) }, lead: { name: p.lead } };
     },
   },
 ];

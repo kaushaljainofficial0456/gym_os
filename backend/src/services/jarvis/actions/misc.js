@@ -240,7 +240,7 @@ export default [
       return { ok: leads.some((l) => l.id === r.lead?.id) };
     },
     summarize(ctx, p, r) {
-      return { text: `Saved ${p.name} as a new enquiry, to follow up ${r.lead?.nextFollowUp === ctx.today ? 'today' : `on ${dayText(r.lead?.nextFollowUp, ctx.today)}`}.`, display: { type: 'done', items: [['Enquiry', p.name], ['Phone', p.phone]] }, navigate: { page: 'leads' } };
+      return { text: `Saved ${p.name} as a new enquiry, to follow up ${r.lead?.nextFollowUp === ctx.today ? 'today' : `on ${dayText(r.lead?.nextFollowUp, ctx.today)}`}.`, display: { type: 'done', items: [['Enquiry', p.name], ['Phone', p.phone]] }, navigate: { page: 'leads' }, lead: { name: p.name } };
     },
   },
 

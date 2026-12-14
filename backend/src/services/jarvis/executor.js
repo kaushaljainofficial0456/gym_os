@@ -66,6 +66,7 @@ export function pruneContext(c, now = Date.now()) {
   if (c.lastList?.at && now - c.lastList.at > LIST_TTL_MS) { delete c.lastList; if (c.lastRef === 'list') delete c.lastRef; }
   if (c.lastIntent?.at && now - c.lastIntent.at > LIST_TTL_MS) delete c.lastIntent;
   if (c.lastChange?.at && now - c.lastChange.at > LIST_TTL_MS) delete c.lastChange;
+  if (c.lastLead?.at && now - c.lastLead.at > LIST_TTL_MS) delete c.lastLead;
   if (c.done) { c.done = c.done.filter((d) => now - (d.at || 0) < 2 * LIST_TTL_MS); if (!c.done.length) delete c.done; }
   return c;
 }
@@ -93,6 +94,8 @@ function rememberResult(conv, sum, actionId) {
     c.recent = [{ id: sum.member.id, name: sum.member.name }, ...(c.recent || []).filter((m) => m.id !== sum.member.id)].slice(0, 5);
   }
   if (sum.trainer?.id) c.lastTrainer = { id: sum.trainer.id, name: sum.trainer.name };
+  // "he'll come for a trial tomorrow" just after adding Sanjay as an enquiry
+  if (sum.lead?.name) c.lastLead = { name: String(sum.lead.name).slice(0, 80), at };
   if (actionId) c.lastAction = actionId;
 }
 
@@ -108,12 +111,12 @@ function rememberIntent(conv, action, params) {
  * for someone else, "undo that" undoes it, "what did you just do" says it.
  * The words as first said are kept, not the resolved ids.
  */
-function rememberChange(conv, action, step, sum, { auditId, risk, who }) {
+function rememberChange(conv, action, step, sum, { auditId, risk, who, whoId }) {
   const c = conv.context;
   const said = step?.said || step?.params || {};
   const p = JSON.stringify(said);
   const at = Date.now();
-  c.lastChange = { action: action.id, params: p.length <= 2000 ? JSON.parse(p) : null, auditId, risk, who: who ? String(who).slice(0, 80) : undefined, text: String(sum.text || action.title).slice(0, 240), at };
+  c.lastChange = { action: action.id, params: p.length <= 2000 ? JSON.parse(p) : null, auditId, risk, who: who ? String(who).slice(0, 80) : undefined, whoId: whoId || undefined, text: String(sum.text || action.title).slice(0, 240), at };
   c.done = [{ text: String(sum.text || action.title).slice(0, 240), at }, ...(c.done || [])].slice(0, 5);
 }
 
@@ -316,7 +319,7 @@ export async function runSteps(env, steps, opts = {}) {
       });
       rememberResult(conv, sum, action.id);
       if (status === 'ok') rememberIntent(conv, action, params);
-      if (status === 'ok' && action.risk !== 'L1') rememberChange(conv, action, step, sum, { auditId: canUndo ? auditId : null, risk, who: params?.member?.name });
+      if (status === 'ok' && action.risk !== 'L1') rememberChange(conv, action, step, sum, { auditId: canUndo ? auditId : null, risk, who: params?.member?.name, whoId: params?.member?.id });
       const text = verified ? sum.text : `${sum.text} I could not confirm it saved, so please check ${action.risk === 'L1' ? 'the page' : 'before trying again'}.`;
       items.push({
         status, actionId: action.id, title: action.title, risk, text, speak: sum.speak, display: sum.display || null,
