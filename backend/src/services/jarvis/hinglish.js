@@ -104,6 +104,7 @@ const GOT_V = '(?:mila|mile|mil gaye|mil gaya|mil gayi|liye|liya|le liye|le liya
 const methodOf = (s) => { const m = String(s || '').match(new RegExp(`\\b${METHOD_W}\\b`)); return m ? m[0].replace(/^(nakad|nakd|naqad)$/, 'cash') : ''; };
 const amountOf = (s) => { const m = String(s || '').match(/\b\d[\d,]*(?:\.\d+)?\b/); return m ? m[0] : ''; };
 const NAMEW = "([a-z][a-z'-]*(?:\\s+[a-z][a-z'-]*)?)";
+const MFIELD = 'phone number|phone|number|mobile number|mobile|contact number|email id|email|e-mail|plan|trainer|coach|address|birthday|dues|balance|attendance|joining date|expiry date|expiry|end date|last visit|emergency contact|emergency number';
 const NOT_NAME = /^(?:aaj|kal|maine|mujhe|humne|hum|main|unhone|usne|sab|sabhi|kisne|kaun|kon)$/;
 // what an owner asks done to one member, said in English inside Hindi
 const KO_VERB = 'remind|renew|freeze|unfreeze|extend|cancel|check in|checkin|check-in|deactivate|inactive|activate|reactivate|invite|message|msg|whatsapp|unpause|pause|resume|block|unblock';
@@ -195,6 +196,7 @@ const PHRASES = [
   [/^(?:usko|isko|unko|inko|unhe|inhe|use|ise|us ko|is ko|un ko|in ko)\s+(?:(payment|renewal|fees?|dues?)\s+(?:ke baare mein\s+|ka\s+|ki\s+|ke\s+)?)?(?:yaad\s+(?:dilao|dila do|dilado|dilana|dilaiye|dila dena)|remind (?:karo|kar do|kardo)|reminder (?:bhejo|bhej do|bhejdo))\b[?.!]*$/, (m, kind) => `remind ${/^(?:unko|inko|unhe|inhe|un ko|in ko)$/.test(m.split(/\s+/)[0]) || /^(?:un|in) ko/.test(m) ? 'them' : 'him'}${kind ? ` about ${kind.replace(/s$/, '').replace(/^fee$/, 'payment').replace(/^due$/, 'payment')}` : ''}`],
   // "rahul ko payment yaad dilao" -> "send payment reminder to rahul"
   [new RegExp(`^${NAMEW}\\s+ko\\s+(?:(payment|renewal|fees?|dues?)\\s+(?:ke baare mein\\s+|ka\\s+|ki\\s+|ke\\s+)?)?yaad\\s+(?:dilao|dila do|diladona|dilana|dilaiye|dila dena)\\b[?.!]*$`), (m, who, kind) => (NOT_NAME.test(who) || /^(?:sab|sabko|sabhi|un|in|jin)\\b/.test(who) ? m : `send ${kind ? `${kind.replace(/s$/, '').replace(/^fee$/, 'payment').replace(/^due$/, 'payment')} ` : ''}reminder to ${who}`)],
+  // (the fields a member question can be about, for the rule just below)
   // A question about one member. "rahul ka number kya hai", "priya ka plan
   // batao" -> "what is rahul's number"; "rahul ka plan kab khatam hoga" ->
   // "when does rahul's membership end"; "aman ne pay kiya?" -> "did aman pay";
@@ -202,6 +204,11 @@ const PHRASES = [
   // tha" -> "when did kabir last come"; "rahul ka trainer kaun hai".
   [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+(?:ka|ki|ke)\\s+(?:plan|membership|package)\\s+kab\\s+(?:khatam|khtm|khatm|end|expire|over)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `when does ${who}'s membership end`)],
   [new RegExp(`^${NAMEW}\\s+(?:ka|ki|ke)\\s+(trainer|coach)\\s+(?:kaun|kon)\\b.*$`), (m, who, f) => (NOT_NAME.test(who) ? m : `who is ${who}'s ${f}`)],
+  // "Kavya ka email aur phone de do", "Kamal ka emergency contact kya hai",
+  // "Neetu ke last visit aur birthday kya hai": the first thing asked leads
+  [new RegExp(`^(?:batao,?\\s+)?${NAMEW}\\s+(?:ka|ki|ke)\\s+(${MFIELD})(?:\\s*(?:,|aur|and|or|ya)\\s*(?:${MFIELD}))*\\s*(?:kya hai|kya he|kya h|kya|batao|bata do|bata|bataiye|dikhao|dikha do|de do|do|dena|bhejo|chahiye|kab hai|kab tha|kab thi|bolo)?(?:\\s+(?:hai|tha|thi|kya hai))?[?.!]*$`), (m, who, f) => (NOT_NAME.test(who) ? m : /^last visit$/.test(f) ? `when did ${who} last come` : /^(?:end date|expiry date|expiry)$/.test(f) ? `when does ${who}'s membership end` : `what is ${who}'s ${f}`)],
+  // "Ravi ke dues paid hai ya nahi?": what he owes
+  [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+(?:ka|ke|ki)\\s+(?:dues|fees|fee|payment|balance)\\s+(?:paid|clear|jama|bhar)\\s*(?:hai|hua|ho gaya|ho gayi|kiya)?(?:\\s+(?:ya nahi|kya|ki nahi|na))*[?.!]*$`), (m, who) => (NOT_NAME.test(who) ? m : `how much does ${who} owe`)],
   [new RegExp(`^${NAMEW}\\s+(?:ka|ki|ke)\\s+(phone number|phone|number|mobile number|mobile|contact number|email id|email|e-mail|plan|trainer|coach|address|birthday|dues|balance|attendance|joining date|expiry date|expiry)\\s*(?:kya hai|kya he|kya h|kya|batao|bata do|bata|bataiye|dikhao|dikha do|do|dena|bhejo|send karo|chahiye)?[?.!]*$`), (m, who, f) => (NOT_NAME.test(who) ? m : `what is ${who}'s ${f}`)],
   [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+ne\\s+(?:pay|payment|fees?|fee|paise|paisa)\\s+(?:kiya|kiye|kar diya|kar diye|de diya|de diye|diya|diye|bhara|bhari|bhar diya|jama kiya|jama kar diya)((?:\\s+(?:kya|hai|ki nahi|ya nahi))*)((?:\\s+(?:is|iss|es)\\s+(?:mahine|month))?)(?:\\s+(?:kya|hai|ki nahi|ya nahi))*[?.!]*$`), (m, who, q, mo) => (NOT_NAME.test(who) ? m : `did ${who} pay${mo ? ' this month' : ''}`)],
   [new RegExp(`^(?:kya\\s+)?${NAMEW}\\s+ne\\s+(?:is|iss|es)\\s+(?:mahine|month)\\s+(?:pay|payment|fees?|fee|paise|paisa)\\s+(?:kiya|kiye|kar diya|de diya|diya|diye|bhara|bhari|bhar diya|jama kiya)\\b.*$`), (m, who) => (NOT_NAME.test(who) ? m : `did ${who} pay this month`)],

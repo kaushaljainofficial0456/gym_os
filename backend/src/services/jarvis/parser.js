@@ -546,7 +546,7 @@ const UNSUPPORTED = [
   [/^(?:please\s+)?(?:tell|message|msg|inform|notify|remind|text|whatsapp|let)\s+(?:all\s+)?(?:the\s+|my\s+|our\s+)?(?:trainers?|staff|coaches|employees|team|front desk|receptionists?|managers?)\b(?!\s*(?:'s|’s)\s)/, "I can message members, not staff, yet. Tell your trainers directly -- I can show who's on shift today if that helps."],
   // ("message everyone that we have 10 percent off" is a message, not a discount)
   [/^(?!.*\b(?:message|msg|text|tell|inform|announce|whatsapp|let (?:\w+ )?know|broadcast)\b).*(?:\b(discount|coupon|offer code)\b|\b\d+\s*(?:%|percent|per cent)\s*off\b|\b(?:create|make|run|start|launch)\s+(?:an?\s+)?(?:\w+\s+)?offer\b)/, 'I cannot apply discounts yet. Sell a discounted membership from the member\'s page in the Manager Portal.'],
-  [/^(?!.*\b(member|client|customer|assign|note)\b).*\b(add|create|invite|hire)\b.*\b(trainer|manager|staff)\b/,'Adding staff needs their consent through an invite. Open Manager Portal → Staff or Front desk → Join QR codes for that.'],
+  [/^(?!.*\b(member|client|customer|assign|note|lead|enquiry|inquiry|prospect|walk-?in)\b).*\b(add|create|invite|hire)\b.*\b(trainer|manager|staff)\b/,'Adding staff needs their consent through an invite. Open Manager Portal → Staff or Front desk → Join QR codes for that.'],
 ];
 
 /**
@@ -1394,6 +1394,14 @@ const RULES = [
   },
   { test: /\bunread\b|\b(?:any|new) (?:messages|chats?)\b|\bwho (?:has )?messaged\b|\bmessages? (?:from members|waiting)\b|\binbox\b/, build: () => ({ action: 'messages.unread', params: {} }) },
   { test: /\balerts?\b|\bred flags?\b/, build: () => ({ action: 'alerts.list', params: {} }) },
+  // "search members for sai": every member whose name, phone or email has it
+  {
+    test: /^(?:search|find|look up)\s+(?:all\s+)?(?:the\s+)?members\s+(?:for|named|called|matching|with)\s+/,
+    build: (t, o) => {
+      const q = o.replace(/^(?:search|find|look up)\s+(?:all\s+)?(?:the\s+)?members\s+(?:for|named|called|matching|with)\s+(?:the\s+)?(?:name\s+)?/i, '').replace(/['"‘’“”]/g, '').replace(/[?.!]+$/, '').trim();
+      return q && q.length <= 30 && !/\b(?:dues|plan|trainer|expir\w*|unpaid|pending)\b/i.test(q) ? { action: 'members.search', params: { query: q } } : null;
+    },
+  },
   {
     test: /\b(?:who has|whose|member with|client with|find|search(?: for)?|look up)\b.*(?:\b\d{4,}\b|@)/,
     build: (t, o) => {
@@ -1665,8 +1673,167 @@ const TOLD_THAT = new RegExp(`^(\\s*(?:please\\s+|pls\\s+)?)(tell|inform|notify|
 const TOLD_ALL = /^(\s*(?:please\s+|pls\s+)?)(?:tell|inform|notify)\s+(everyone|everybody|all(?:\s+(?:the\s+|my\s+|our\s+)?(?:members|clients))|all|the members|(?!me\b|us\b|you\b|the\b|my\b|our\b)[A-Za-z][\w'-]*(?:\s+(?!we\b|our\b|the\b|gym\b|there|your\b|you\b|tomorrow\b|today\b)[A-Za-z][\w'-]*)?)\s+(?!(?:who|whose|that|about|to)\b)((?:the gym|gym|we|we're|we are|we've|our|tomorrow|today|there's|there is|there will|classes|from|starting|this|next|happy|your|you have|you can|you've)\b.{3,})$/i;
 
 /** opts.skip(steps): a reading to pass over for the next rule that fits. */
+/* A stranger's words for what the rules already do (2026-12-15). The
+   local model wrote ten requests for every action, in its own words; these
+   are the ways of saying things that fell through or went to the wrong
+   action. Each is rewritten to the plain request it means, so every check
+   after it is the same. A name is never one of the everyday words. */
+const SNM = "([A-Za-z][\\w'-]*(?:\\s+[A-Z][\\w'-]*)?)";
+const SNM_NOT = /^(?:i|he|she|they|we|you|it|me|us|him|her|them|someone|somebody|everyone|everybody|nobody|the|a|an|this|that|who|which|what|member|members|client|clients|user|users|trainer|staff|all|any|koi|sab|sabhi|naya|nayi|new|my|our|his|their|your)$/i;
+const sok = (w) => w && !SNM_NOT.test(String(w).trim()) && !SNM_NOT.test(String(w).trim().split(/\s+/)[0]);
+// a second word that is a joining word is not part of the name ("Aman ne")
+const NAME_JOIN = /^(?:ne|ko|ka|ke|ki|se|pe|par|mein|me|liye|aur|ji|bhai|called|phoned|rang|wants|said|is|has|had|was|came|just|from|please|and|the|on|in|with|to|for|who|naam|account|access|login)$/i;
+const W = (who) => { const p = String(who).trim().split(/\s+/); return p.length > 1 && NAME_JOIN.test(p[1]) ? p[0] : p.join(' '); };
+const NO_REFUND = /\s*(?:[,;—–-]\s*|\band\b\s*|\bbut\b\s*)?(?:(?:but\s+|and\s+)?(?:no|without(?: a| any)?|don'?t (?:give|issue|do)(?: a| any)?)\s+refunds?(?:\s+(?:yet|for now|needed|now))?|refund\s+(?:nahi|mat)(?:\s+(?:dena|karna|do))?|(?:na|koi)\s+(?:koi\s+)?paisa(?:\s+(?:wapas|nahi))?(?:\s+(?:nahi|dena))?)\b/i;
+const KEEP_LOG = /\s*(?:[,;—–-]\s*)?(?:(?:but\s+|and\s+|just\s+)?(?:keep|save|retain)\s+(?:the\s+)?(?:payment\s+|payments\s+)?(?:log|record|records|history|data|details)|payment record rakho|data (?:save|rakho)(?:\s+karo)?|(?:don'?t|do not) delete anything|koi data nahi delete karo)\b[.!]*/ig;
+const STRANGER = [
+  // "what's the number of active users in the gym", "active member total"
+  [/^(?:(?:what'?s|what is|tell me|give me|show me|get me|batao)\s+)?(?:the\s+)?(?:total\s+)?(?:number|count|total|headcount)\s+of\s+(?:(active|inactive|frozen|paused|expired|new|current|paying)\s+)?(?:members|users|clients|customers|people|subscribers|athletes|gym members)\b(?:\s+(?:in|at|of)\s+(?:the|my|our)\s+gym)?\s*[?.!]*$/i, (m, st) => `how many ${st && st.toLowerCase() !== 'current' ? `${st.toLowerCase()} ` : ''}members`],
+  [/^(?:(?:give me|tell me|show me|what'?s)\s+)?(?:the\s+)?(active|inactive|frozen|total)\s+(?:member|members|user|users|client|clients)\s+(?:total|count|number)\s*(?:,?\s*please)?[?.!]*$/i, (m, st) => `how many ${/total/i.test(st) ? '' : `${st.toLowerCase()} `}members`],
+  // "fresh faces", "new kids", "newbies": new members
+  [/\b(?:fresh faces|new faces|new kids(?: in the house)?|newbies|new joinees|new joiners|new joinings|new admissions|new sign-?ups|newcomers)\b/ig, 'new members'],
+  // "the chase list", "defaulters", "who's behind on fees": what's owed
+  [/\b(?:the\s+)?(?:chase list|defaulters?(?: list)?|late payers?(?: list)?|behind on (?:their |the )?(?:payments?|fees|dues))\b/ig, 'pending payments'],
+  [/^(?:(?:give|show|get|send)\s+me\s+|(?:let me see|i want)\s+)?(?:the\s+)?pending payments\b(?!.*\b(?:remind|message|msg|send|whatsapp|text|ping|call|tell|notify|sms|bhej|yaad)\w*\b)(?:\s*[,;—–-]+\s*.*)?$/i, 'show pending payments'],
+  [/^(?:who(?:'s| is| are)\s+(?:not paying|still not paying|yet to pay)|who hasn'?t paid(?: yet)?)\b(?!.*\b(?:remind|message|msg|send|whatsapp|text|ping|call|tell|notify|sms|bhej|yaad)\w*\b).*$/i, 'who has pending payments'],
+  [/^(?:(?:batao|dekho|bolo)[,\s]+)?(?:kis(?:i)?|kaun|kin|jin)\s*(?:ne|logon ne|members ne)?\s+(?:bhi\s+)?(?:abhi tak\s+)?(?:payment|paise|paisa|fees|fee)\s+(?:nahi|nahin|nhi)\s+(?:kiya|ki|diya|di|diye|bhara|bhari|bhare)(?:\s+(?:hai|hain|he))?\b(?!.*\b(?:remind|message|msg|send|whatsapp|text|ping|call|tell|notify|sms|bhej|yaad)\w*\b).*$/i, 'who has pending payments'],
+  [/^(?:mere\s+gym\s+mein\s+)?(?:kya\s+)?(?:koi\s+bhi\s+|kisi\s+)?(?:member\s+)?(?:ka\s+)?(?:payment|fees)\s+(?:delay|late|pending|baaki|baki)\s+(?:hai|chal raha hai|ho raha hai)\b(?!.*\b(?:remind|message|msg|send|whatsapp|text|ping|call|tell|notify|sms|bhej|yaad)\w*\b).*$/i, 'who has pending payments'],
+  // "shut down Kavya's account", "stop Meera from logging in", "take off Priya's access": no more sign-in
+  [new RegExp(`^(?:(?:hey|ok|okay|please|so|sahi hai|bol diya)[,\\s]+)*(?:can you\\s+|could you\\s+|please\\s+)?(?:shut down|switch off|turn off|disable|block|lock|take off|revoke|pause|kill|cut off|close)\\s+${SNM}['’]s?\\s+(?:account|access|login|log-?in|app access|sign-?in|app)\\b(.*)$`, 'i'), (m, who, rest) => (sok(who) ? `deactivate ${W(who)}${rest.replace(KEEP_LOG, '').replace(/^[\s,.;—–-]+|[?.!]+$/g, '') ? `, ${rest.replace(KEEP_LOG, '').replace(/^[\s,.;—–-]+|[?.!]+$/g, '')}` : ''}` : m)],
+  [new RegExp(`^(?:(?:hey|ok|okay|please)[,\\s]+)*(?:can you\\s+)?(?:stop|block)\\s+${SNM}\\s+from\\s+(?:logging in|signing in|log(?:ging)? ?in|using the app|coming in|entering)\\b(.*)$`, 'i'), (m, who, rest) => (sok(who) ? `deactivate ${W(who)}` : m)],
+  [new RegExp(`^(?:(?:hey|ok|okay|please)[,\\s]+)*(?:can you\\s+)?(?:remove|take)\\s+${SNM}\\s+(?:off|out of|from)\\s+(?:the\\s+)?(?:gym'?s\\s+)?(?:roster|active list|active members|members list|member list|members)\\b(.*)$`, 'i'), (m, who) => (sok(who) ? `deactivate ${W(who)}` : m)],
+  [new RegExp(`^(?:(?:sahi hai|bol diya|acha|ok)[,\\s]+)*${SNM}\\s+(?:ka|ke|ki)\\s+(?:account|login|log-?in|access|sign-?in|app)(?:\\s+ko)?\\s+(?:off|band|bandh|block|disable|cancel)\\s+(?:karo|kar do|kardo|kar dijiye)\\b.*$`, 'i'), (m, who) => (sok(who) ? `deactivate ${W(who)}` : m)],
+  // "unlock Ravi's account", "bring back Ravi's access", "make Ravi active", "Ravi ko active karo"
+  [new RegExp(`^(?:(?:hey|ok|okay|please)[,\\s]+)*(?:can you\\s+|could you\\s+|please\\s+)?(?:bring back|restore|unlock|unblock|re-?enable|enable|turn on|switch on|open up|give back)\\s+${SNM}['’]s?\\s+(?:account|access|login|log-?in|sign-?in|app access)\\b.*$`, 'i'), (m, who) => (sok(who) ? `reactivate ${W(who)}` : m)],
+  [new RegExp(`^(?:(?:hey|ok|okay|please)[,\\s]+)*(?:can you\\s+)?make\\s+${SNM}\\s+active(?:\\s+again)?\\b.*$`, 'i'), (m, who) => (sok(who) ? `reactivate ${W(who)}` : m)],
+  [new RegExp(`^(?:aaj\\s+)?${SNM}\\s+(?:ko|ka|ke)\\s+(?:phir se\\s+|wapas\\s+|dobara\\s+)?(?:account\\s+|login\\s+|access\\s+)?(?:active|open|chalu|unblock|unlock)\\s+(?:karo|kar do|kardo|kar dijiye)\\b.*$`, 'i'), (m, who) => (sok(who) ? `reactivate ${W(who)}` : m)],
+  // "revive the frozen plan for Aarav", "Ravi ka membership freeze hai, use unblock karo"
+  [new RegExp(`^(?:(?:hey|ok|okay|please|help me)[,\\s]+)*(?:can you\\s+|help me\\s+)?(?:revive|resume|restart|unblock|unpause|un-?pause|bring back)\\s+(?:the\\s+)?(?:frozen\\s+|paused\\s+)?(?:membership|plan|subscription)\\s+(?:of|for)\\s+${SNM}\\b.*$`, 'i'), (m, who) => (sok(who) ? `unfreeze ${W(who)}` : m)],
+  [new RegExp(`^(?:(?:hey|ok|okay|please)[,\\s]+)*(?:can you\\s+)?(?:revive|resume|restart|unblock|unpause|un-?pause)\\s+${SNM}['’]s?\\s+(?:frozen\\s+|paused\\s+)?(?:membership|plan|subscription)\\b.*$`, 'i'), (m, who) => (sok(who) ? `unfreeze ${W(who)}` : m)],
+  [new RegExp(`^(?:kya\\s+hum(?:e)?\\s+)?${SNM}\\s+(?:ka|ke|ki)\\s+(?:membership|plan)\\s+(?:freeze|frozen|paused|ruka(?: hua)?)\\s+hai[,\\s]+(?:use|usko|ise|isko|unko)\\s+(?:unblock|unfreeze|chalu|resume|start|wapas chalu)\\s+(?:karo|kar do|kardo)\\b.*$`, 'i'), (m, who) => (sok(who) ? `unfreeze ${W(who)}` : m)],
+  [new RegExp(`^(?:kya\\s+hum(?:e)?\\s+)?${SNM}\\s+(?:ka|ke|ki)\\s+(?:membership|plan)(?:\\s+ko)?\\s+(?:unblock|unfreeze|chalu|resume|wapas chalu)\\s+(?:karo|kar do|kardo|kar sakte hain)\\b.*$`, 'i'), (m, who) => (sok(who) ? `unfreeze ${W(who)}` : m)],
+  // "can we pause the membership for Sunita?": asked politely, it is the request
+  [new RegExp(`^(?:can|could)\\s+(?:we|you)\\s+(?:please\\s+)?(pause|freeze|hold)\\s+(?:the\\s+)?membership\\s+(?:for|of)\\s+${SNM}\\s*[?.!]*$`, 'i'), (m, v, who) => (sok(who) ? `freeze ${W(who)}` : m)],
+  // "cancel Suman's gym pass -- keep the payment log", "drop Ravi's membership, no refund"
+  [new RegExp(`^(?:(?:hey|ok|okay|please)[,\\s]+)*(?:can you\\s+|could you\\s+)?(?:cancel|drop|end|terminate|scrap|wipe out|wipe|delete|close)\\s+${SNM}['’]s?\\s+(?:membership|plan|subscription|gym pass|pass|package)\\b(.*)$`, 'i'), (m, who, rest) => { if (!sok(who)) return m; const r = rest.replace(NO_REFUND, '').replace(KEEP_LOG, '').replace(/^[\s,.;—–-]+|[?.!]+$/g, '').trim(); return /refund/i.test(r) ? m : `cancel ${W(who)}'s membership${r ? `, ${r}` : ''}`; }],
+  [new RegExp(`^${SNM}['’]s\\s+membership\\s*[,;—–-]\\s*(?:just\\s+)?(?:wipe it out|cancel it|end it|drop it|scrap it)\\b(.*)$`, 'i'), (m, who, rest) => { if (!sok(who)) return m; const r = rest.replace(NO_REFUND, '').replace(KEEP_LOG, '').replace(/^[\s,.;—–-]+|[?.!]+$/g, '').trim(); return /refund/i.test(r) ? m : `cancel ${W(who)}'s membership`; }],
+  [new RegExp(`^${SNM}\\s+(?:ka|ke|ki)\\s+(?:membership|plan|gym pass|subscription)(?:\\s+ko)?\\s+(?:cancel|delete|khatam|band|bandh)\\s+(?:karo|kar do|kardo|kar dijiye)\\b(.*)$`, 'i'), (m, who, rest) => { if (!sok(who)) return m; const r = rest.replace(NO_REFUND, '').replace(KEEP_LOG, '').replace(/^[\s,.;—–-]+|[?.!]+$/g, '').trim(); return /refund|paisa|payment/i.test(r) ? `cancel ${W(who)}'s membership` : `cancel ${W(who)}'s membership`; }],
+  // "sell Sanya's next one", "set up a new membership for Meera, starts right after her old one"
+  [new RegExp(`^(?:(?:i need to|let'?s(?: go ahead and)?|please|can you)\\s+)?(?:sell|book|set up|create|start|add)\\s+(?:${SNM}['’]s\\s+next\\s+(?:one|membership|plan|term)|(?:the\\s+)?next\\s+(?:one|membership|plan|term)\\s+(?:for|to)\\s+${SNM}|a\\s+new\\s+membership\\s+for\\s+${SNM}\\s*,?\\s*(?:that\\s+)?(?:starts?|starting)\\s+(?:right\\s+)?after\\b)(.*)$`, 'i'), (m, a, b, c, rest) => { const who = a || b || c; return sok(who) ? `renew ${W(who)}${/\bno payment|not paid|without payment|payment nahi\b/i.test(rest) ? ', not paid yet' : ''}` : m; }],
+  [new RegExp(`^${SNM}\\s+(?:ka|ke|ki)(?:\\s+liye)?\\s+next\\s+(?:membership|plan)(?:\\s+ko)?\\s*(?:sell karo|sell kar do|bana do|banao|shuru karo|start karo|karo)?\\b(.*)$`, 'i'), (m, who, rest) => (sok(who) ? `renew ${W(who)}${/payment nahi|no payment/i.test(rest) ? ', not paid yet' : ''}` : m)],
+  // "record Raj's ₹4,500 paid", "log a payment for Ravi's dues, show him the receipt"
+  [new RegExp(`^(?:quick,?\\s+|ok,?\\s+)?(?:record|log|enter|add|note)\\s+${SNM}['’]s\\s+(₹\\s*[\\d,]+(?:k)?|rs\\.?\\s*[\\d,]+|[\\d,]{3,}(?:k)?)\\s*(?:rupees\\s+)?(?:paid|payment|received)\\b.*$`, 'i'), (m, who, amt) => (sok(who) ? `${W(who)} paid ${amt}` : m)],
+  [new RegExp(`^(?:please\\s+)?(?:log|record|enter|add)\\s+(?:a\\s+)?payment\\s+(?:for|from|of)\\s+${SNM}['’]s\\s+(?:dues|balance|fees|bill|gym bill)\\b.*$`, 'i'), (m, who) => (sok(who) ? `record a payment from ${W(who)}` : m)],
+  // "New guy in, name is Kavi, got the monthly package, cash paid", "make a
+  // member for Arjun -- 6-month membership, paid via UPI", "Raj ne join kiya,
+  // 4-month plan, paid": a new member, said with what they took
+  [new RegExp(`^(?:(?:hey|ok|okay|please)[,\\s]+)*(?:can you\\s+)?(?:add|register|enrol|enroll|make|create|set up)\\s+${SNM}\\s+as\\s+(?:a\\s+)?new\\s+(?:member|client|customer)\\b(.*)$`, 'i'), (m, who, rest) => (sok(who) ? `new member ${W(who)}${joinRest(rest)}` : m)],
+  [new RegExp(`^(?:(?:hey|ok|okay|please)[,\\s]+)*(?:can you\\s+)?(?:make|create|add|set up|open)\\s+(?:a\\s+|an\\s+)?(?:new\\s+)?(?:member|account|entry|profile|admission)\\s+for\\s+${SNM}\\b(.*)$`, 'i'), (m, who, rest) => (sok(who) ? `new member ${W(who)}${joinRest(rest)}` : m)],
+  [new RegExp(`^(?:a\\s+)?new\\s+(?:guy|girl|person|lady|man|member|client|joinee|joiner)(?:\\s+(?:in|here|today|just joined|joined))?\\s*[,.;—–-]?\\s*(?:his\\s+|her\\s+|their\\s+)?name(?:'s|\\s+is)\\s+${SNM}\\b(.*)$`, 'i'), (m, who, rest) => (sok(who) ? `new member ${W(who)}${joinRest(rest)}` : m)],
+  [new RegExp(`^${SNM}\\s*,?\\s+(?:just\\s+|has\\s+)?joined\\b\\s*[,.;—–-]\\s*(.*\\b(?:plan|package|paid|month|months|upi|cash|card)\\b.*)$`, 'i'), (m, who, rest) => (sok(who) ? `new member ${W(who)}${joinRest(`, ${rest}`)}` : m)],
+  [new RegExp(`^${SNM}\\s+ne\\s+(?:join kiya|join kar liya|join kiya hai|gym join kiya)\\b(.*\\b(?:plan|package|paid|mahine|month|upi|cash|card)\\b.*)$`, 'i'), (m, who, rest) => (sok(who) ? `new member ${W(who)}${joinRest(rest)}` : m)],
+  [new RegExp(`^${SNM}\\s+(?:ke\\s+liye|ka|ki)\\s+(?:naya|nayi|naye|new)\\s+(?:member|account|entry|profile)\\s+(?:banao|bana do|kholo|khol do|add karo|add kar do|create karo)\\b(.*)$`, 'i'), (m, who, rest) => (sok(who) ? `new member ${W(who)}${joinRest(rest)}` : m)],
+  [new RegExp(`^${SNM}\\s+ko\\s+entry\\s+(?:dalo|daalo|daal do|karo|kar do)\\b(.*\\b(?:plan|package|paid|payment|mahine|month)\\b.*)$`, 'i'), (m, who, rest) => (sok(who) ? `new member ${W(who)}${joinRest(rest)}` : m)],
+  // "how many members left in the last 6 months", "join and leave stats",
+  // "6 mahine mein kitne members ne chhod diya": who stayed and who went
+  [/^(?:(?:show|give|get|tell)\s+me\s+)?(?:the\s+)?(?:join(?:ed)?|joins?|joining)\s+(?:and|vs|&)\s+(?:leave|leaves|left|quit|exit|exits|leaving)\s*(?:stats|data|numbers|figures)?\b.*$/i, 'member retention'],
+  [/^(?:(?:tell me|batao|show me|give me)[,\s]+)?how many\s+(?:members|people|clients)\s+(?:have\s+)?(?:left|quit|dropped out|dropped off|stopped coming|stopped|cancelled|canceled)(?:\s+the gym)?\s+(?:in|over|during|within)\s+(?:the\s+)?(?:last|past)\s+(?:\d+|one|two|three|six|twelve)\s+(?:months?|weeks?|days?)\b.*$/i, 'member retention'],
+  [/^(?:show me|tell me|give me|list)\s+(?:the\s+)?(?:members\s+|people\s+)?who\s+(?:left|quit|dropped out)\s+(?:after|soon after)\s+joining\b.*$/i, 'member retention'],
+  [/^(?:give me\s+)?(?:a\s+)?(?:quick\s+)?(?:update|data|numbers|stats)\s+on\s+(?:the\s+)?(?:members|people)\s+who\s+(?:quit|left)\s+(?:or|and)\s+stayed\b.*$/i, 'member retention'],
+  [/^(?:get me\s+)?(?:the\s+)?data on how many (?:people|members) stayed (?:or|and) (?:quit|left)\b.*$/i, 'member retention'],
+  [/^(?:batao,?\s+|kya\s+)?(?:koi\s+)?(?:\d+|chhe|teen)\s+(?:mahine|months?)\s+(?:mein|me|ke andar)\s+(?:kitne|kitni)\s+(?:members|log|logon)\s+(?:ne\s+)?(?:chhod|chod|chhute|chute|nikal|nikle|leave|quit|gym se nikal)\w*(?:\s+\w+){0,3}\s*[?.!]*$/i, 'member retention'],
+  // "conversion stats for enquiries", "drop-off rate from lead to member",
+  // "the full pipeline report", "kitne logon ne enquiry mein se membership le li"
+  [/^(?:(?:show|give|get|tell)\s+me\s+)?(?:the\s+)?(?:conversion|drop-?off)\s+(?:stats|rate|numbers|data)?\s*(?:for|of|on|from)\s+(?:the\s+)?(?:enquiries|inquiries|leads|enquiry|lead)\b.*$/i, 'lead funnel'],
+  [/^(?:(?:show|give|get|tell)\s+me\s+)?(?:what'?s\s+|what is\s+)?(?:the\s+)?(?:drop-?off|conversion)\s+(?:rate\s+)?from\s+(?:a\s+)?(?:lead|enquiry|inquiry)\s+to\s+(?:a\s+)?(?:member|membership|joining)\b.*$/i, 'lead funnel'],
+  [/^(?:(?:show|give|get)\s+me\s+)?(?:the\s+)?(?:full\s+|whole\s+)?(?:sales\s+|lead\s+|enquiry\s+)?pipeline\s+(?:report|stats|numbers|summary)\b.*$/i, 'lead funnel'],
+  [/^(?:kya\s+)?(?:enquiry|enquiries|inquiry|leads?)\s+(?:ka|ki|ke)\s+conversion\b.*$/i, 'lead funnel'],
+  [/^(?:kitne|kitni)\s+(?:aadmi|log|logon|leads?|enquiries)\s+(?:ne\s+)?(?:enquiry|enquiries|leads?)\s+(?:me|mein)\s+se\s+(?:membership|join)\b.*$/i, 'lead funnel'],
+  [/^how many (?:of the )?(?:new )?(?:leads|enquiries|inquiries) (?:actually )?(?:joined|converted|signed up|became members)\b.*$/i, 'lead funnel'],
+  // "make it so memberships start after full payment", "don't let a membership
+  // go live until all dues are cleared", "set the activation rule to after payment"
+  [/^(?:(?:can you|please|let'?s)\s+)?(?:make it so|set it (?:up )?so|change it so|update the rule so|set the (?:activation )?rule (?:for new memberships )?(?:to|so)|change the (?:activation )?rule (?:to|so))\s*(?:that\s+)?["“]?(.*)$/i, (m, rest) => {
+    const r = rest.toLowerCase();
+    if (!/\b(?:membership|memberships|it)\b/.test(r) && !/^after\b/.test(r)) return m;
+    if (/\b(?:full(?:y)?(?: amount)?(?: is)? paid|full payment|all (?:the )?dues (?:are )?(?:cleared|paid)|paid in full|fully paid)\b/.test(r)) return 'activate memberships only after full payment';
+    if (/\b(?:first payment|first installment|any payment|after payment|after (?:a )?payment|when (?:they|someone) pays?)\b/.test(r)) return 'activate memberships after the first payment';
+    if (/\b(?:on creation|when (?:it'?s |it is )?created|right away|immediately|the moment)\b/.test(r)) return 'activate memberships when created';
+    return m;
+  }],
+  [/^(?:what if|can we|could we)\s+(?:a\s+new\s+)?(?:membership|memberships)\s+(?:only\s+)?(?:starts?|activates?|kicks? in|goes? live)\s+(?:only\s+)?after\s+(?:the\s+)?(full|first)\s+payment\b.*$/i, (m, k) => (/full/i.test(k) ? 'activate memberships only after full payment' : 'activate memberships after the first payment')],
+  [/^(?:kya\s+hum\s+)?membership\s+ko\s+(?:creation\s+pe\s+nahi,?\s+)?(?:bas\s+|sirf\s+)?(full\s+)?payment\s+ke\s+baad\s+(?:hi\s+)?(?:activate|active|chalu|start)\b.*$/i, (m, f) => (f ? 'activate memberships only after full payment' : 'activate memberships after the first payment')],
+  // "this month vs last month", "last month ke comparison mein": side by side
+  [/^(?!.*\b(?:monthly report|monthly review|month(?:'s)? report|report for this month|review)\b).*\b(?:this month\s+(?:vs\.?|versus|against|compared (?:to|with))\s+last month|last month\s+(?:vs\.?|versus)\s+this month|(?:compare|comparison|compared)\s+(?:it\s+)?(?:to|with)\s+last month|last month\s+ke\s+(?:saath\s+)?(?:compare|comparison|muqable|mukable)\b(?:\s+(?:me|mein|karo|kar do))?|last month\s+ke\s+(?:double|2x)|last month ke same din)\b.*$/i, 'compare this month with last month'],
+  // "how much of the fees are actually paid in full", "cash we've got vs what's still hanging"
+  [/^(?:check\s+|tell me\s+)?how much (?:of the )?(?:membership )?(?:fees|money|dues) (?:is|are|has been|have been) (?:actually )?(?:paid|collected)(?: in full)?\b.*$/i, 'collection status'],
+  [/^(?:check\s+)?how much (?:cash|money) we'?(?:ve| have)? (?:actually )?(?:got|collected|received)\s+(?:vs\.?|versus|and|against|compared to)\s+what'?s?\s+(?:is\s+)?(?:still\s+)?(?:hanging|pending|due|left|outstanding)\b.*$/i, 'collection status'],
+  [/^(?:kitni|kitne)\s+(?:membership|memberships|members)\s+(?:full|fully paid|poori paid)\s+(?:hai|hain)?,?\s+(?:aur\s+)?(?:kitni|kitne)\s+(?:hai\s+)?pending\b.*$/i, 'collection status'],
+  // "tell me all the things I can ask you for", "list every single thing you can handle"
+  [/^(?:can you\s+)?(?:tell me|show me|list|give me)\s+(?:all|every(?: single)?|everything|each)\s*(?:the\s+)?(?:things?|stuff|tasks?|jobs?|that)?\s*(?:i can ask you(?: for| to do)?|you can (?:do|handle|help with)|you know)\b.*$/i, 'what can you do'],
+  // "find me a member with phone 9876543210", "the person with name part 'sai'",
+  // "koi member jiska naam mein 'shyam' hai": a search
+  [/^(?:who'?s|who is|whose|which member|find|search|look up|get me|show me|give me|batao|kya koi|koi)\b(?!.*\b(?:add|new|register|join\w*|arrived|enquir\w*|lead)\b).*?\b(?:member|person|anyone|someone|client|in the gym)\b.*?\b(?:phone|number|mobile|no\.?)\s*(?:number\s+)?(?:is\s+|of\s+|par\s+|:)?\s*(\+?\d[\d\s-]{8,}\d)\s*[?.!]*$/i, (m, ph) => `find member with phone ${ph.replace(/[\s-]/g, '')}`],
+  [/^(?:batao\s+)?(?:koi|kaun)\s+member\s+(?:jo|jiska number)\s+(\+?\d[\d\s-]{8,}\d)\b.*$/i, (m, ph) => `find member with phone ${ph.replace(/[\s-]/g, '')}`],
+  [/^(?:give me|find|search|show me|get me|look up|is there|kya koi|kya|koi|dekho|batao|any)\b(?!.*\b(?:add|new|note|message|remind|send)\b).*?\b(?:member|person|anyone|someone|client)\b.*?\b(?:name|naam|email)\b[^'"‘’“”]*['"‘’“”]([A-Za-z][\w .@-]{1,30}?)['"‘’“”]\s*(?:hai|ho)?\s*[?.!]*$/i, (m, q) => `search members for ${q.trim()}`],
+  [/^.*\b(?:jiska|jinka|jiske)\s+naam\s+(?:mein|me)\s+['"‘’“”]?([A-Za-z][\w-]{1,30})['"‘’“”]?\s+(?:hai|ho|aata hai)\b.*$/i, (m, q) => `search members for ${q}`],
+  // "make it open from 6 AM to 11 PM", "5:30 se 10 PM tak open kar do", "open till 11 PM"
+  [/^(?:(?:please|can we|let'?s|change it|change karo|set karo)[,\s]+)*(?:make it|keep it|keep the gym|change the hours so it'?s|set the hours so it'?s|we'?(?:re|ll be)|the gym (?:is|will be)|gym (?:is|will be)|set)?\s*open(?:ed)?\s+(?:from\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?)\s+(?:to|till|until|-|–)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?)\b.*$/i, (m, a, b) => `set gym hours ${a} to ${b}`],
+  [/^(?:(?:please|can we|let'?s)[,\s]+)*(?:change the hours so (?:it'?s|we'?re)|make it|keep it|keep the gym)\s+open\s+(?:till|until|up to)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b.*$/i, (m, b) => `gym closes at ${/\b(?:am|pm)\b/i.test(b) ? b : `${b} pm`}`],
+  [/^(?:(?:change karo|set karo|kya hum)[,\s]+)*(\d{1,2}(?::\d{2})?)\s*(?:baje|am|pm|AM|PM)?\s+se\s+(\d{1,2}(?::\d{2})?)\s*(?:baje|am|pm|AM|PM)?\s+tak\s+(?:open|khula|gym open)\b.*$/i, (m, a, b) => `set gym hours ${a} to ${b}`],
+  [/^gym\s+(?:ko\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm|baje)?)\s+(?:tak|baje tak)\s+(?:close|band)\s+(?:kar do|karo|hoga)\b.*$/i, (m, b) => `gym closes at ${b.replace(/\s*baje/i, '')}${/\b(?:am|pm)\b/i.test(b) ? '' : ' pm'}`],
+  // the gym's own website, Instagram, capacity: only the gym has these
+  [/^(?:the\s+|our\s+)?website\s*(?:should be|is now|is|to|:|—|–|-)\s*((?:https?:\/\/)?(?:www\.)?[\w-]+\.[\w.\/-]+)\s*[.!]*$/i, (m, v) => `set the gym website to ${v}`],
+  [/^(?:the\s+|our\s+)?instagram\s*(?:link|handle|id|page)?\s*(?:should be|is now|is|to|:|—|–|-)?\s*(?:add\s+|set\s+)?(@[\w.]+|(?:https?:\/\/)?(?:www\.)?instagram\.com\/[\w.]+)\s*(?:daal do|daalo|add karo|kar do)?\s*[.!]*$/i, (m, v) => `set gym instagram to ${v}`],
+  [/^(?:what'?s the\s+)?(?:max(?:imum)?\s+)?capacity\??\s*(?:,|—|–|-)?\s*(?:set (?:it )?to|make it|change (?:it )?to|to|should be)?\s*(\d{2,4})\s*(?:members|people|log)?\s*(?:karna|karo|kar do)?\b.*$/i, (m, n) => `set gym capacity to ${n}`],
+  // "add a lead Aman, wants a personal trainer", "Pooja called from Delhi, said
+  // she wants to join group fitness", "a guy from Bhopal came in, wants to lose weight -- log it"
+  [new RegExp(`^(?:(?:add|log|save|record)\\s+(?:a\\s+)?(?:new\\s+)?(?:lead|enquiry|inquiry)|(?:a\\s+)?new\\s+(?:lead|enquiry|inquiry))\\s*(?:for|from|named)?\\s+${SNM}\\s*,?\\s+(?:who\\s+)?(?:wants|needs|is looking for|looking for|asked about|asking about)\\s+(.+?)\\s*[.!]*$`, 'i'), (m, who, w) => (sok(who) ? `new enquiry from ${W(who)}, interested in ${leadWant(w)}` : m)],
+  [new RegExp(`^(?:(?:what about|bhai|ok|so)[,\\s]+)?(?:a\\s+new\\s+enquiry[?,]\\s+)?(?:a\\s+(?:girl|guy|lady|man|boy)\\s+(?:named|called)\\s+)?${SNM}\\s+(?:called|phoned|rang|came in|walked in|dropped by|visited|messaged)(?:\\s+(?:me|us|today|yesterday))?(?:\\s+from\\s+[A-Z][\\w]+)?\\s*[,.;—–-]?\\s*(?:and\\s+)?(?:said\\s+)?(?:she|he|they)?\\s*(?:'s|is|are)?\\s*(?:wants?|needs?|looking for|interested in)\\s+(?:to\\s+)?(.+?)(?:\\s*[,.;—–-]\\s*(?:log it|save it|add it|record it|note it)(?:\\s+please)?)?\\s*[.!]*$`, 'i'), (m, who, w) => (sok(who) && !/^(?:i|he|she|they|someone|somebody|a|the)$/i.test(who) ? `new enquiry from ${W(who)}, interested in ${leadWant(w)}` : m)],
+  [/^(?:can you\s+)?(?:log|save|record|add|note)\s+(?:that|this|it)(?:\s+one)?\s*[?!.,]*\s*(?:please\s*[,.—–-]*\s*)?(?:a|one)\s+(guy|girl|lady|man|boy|person|someone)\s+from\s+([A-Z][\w]+)\s+(?:came in|called|walked in|visited)(?:\s+today)?\s*,?\s*(?:and\s+)?(?:said\s+)?(?:he|she|they)?\s*(?:wants?|needs?|is looking for|interested in)\s+(?:to\s+)?(.+?)\s*[.!]*$/i, (m, g, from, w) => `new enquiry, interested in ${leadWant(w)}`],
+  [new RegExp(`^${SNM}\\s+(?:ne\\s+)?(?:[A-Z]\\w+\\s+se\\s+)?(?:call\\s+(?:ki|kiya)(?:\\s+thi|\\s+tha)?|phone\\s+(?:kiya|ki)(?:\\s+tha|\\s+thi)?|ka phone call(?:\\s+record karo)?)(?:\\s+(?:delhi|mumbai|bhopal|[A-Z]\\w+)\\s+se)?\\s*,?\\s*(?:usne\\s+)?(?:kaha|bola|keh liya|kehna tha)?\\s*(?:hai\\s+|ki\\s+)?(.+?)\\s+(?:chahiye|chahta hai|chahti hai|chahte hain|join karna (?:chahta|chahti) (?:hai|hain))\\b.*$`, 'i'), (m, who, w) => (sok(who) ? `new enquiry from ${W(who)}, interested in ${leadWant(w)}` : m)],
+  // "who's got the most clients", "koi trainer khali hai": trainers by load
+  [/^(?:show me\s+|tell me\s+)?who'?s?\s+(?:has\s+|got\s+)?(?:got\s+)?the\s+(most|least|fewest)\s+clients\b.*$/i, (m, r) => `which trainer has the ${/most/i.test(r) ? 'most' : 'fewest'} clients`],
+  [/^(?:batao,?\s+)?(?:koi|kaun sa|kaunsa)\s+trainer\s+(?:khali|free|available)\s+(?:hai|he)\b.*$/i, 'which trainer is free'],
+  // "aaj ka attendance kya hai", "who logged in today", "did Aman check in today"
+  [/^(?:aaj|today)(?:\s+ka|'s)?\s+attendance\s*(?:kya hai|batao|dikhao|kitna hai|kya he)?\s*[?.!]*$/i, "show today's attendance"],
+  [/^who\s+(?:logged in|signed in|checked in|showed up|came in|came)\s+today\s*[?.!]*$/i, "show today's attendance"],
+  [new RegExp(`^(?:batao\\s+)?(?:kya\\s+)?(?:did|has)\\s+${SNM}\\s+(?:check(?:ed)?[- ]in|come in|shown up|showed up)(?:\\s+today)?\\s*[?.!]*$`, 'i'), (m, who) => (sok(who) ? `did ${W(who)} come today` : m)],
+  [new RegExp(`^(?:batao\\s+)?(?:kya\\s+)?${SNM}\\s+ne\\s+(?:aaj\\s+)?(?:gym\\s+(?:mein|me)\\s+)?(?:check[- ]?in\\s+(?:kiya|kar liya|kar diya)|check\\s+kar\\s+(?:liya|diya)|aa\\s+(?:li|liya|gaya|gayi))\\s*(?:hai|kya)?[?.!]*$`, 'i'), (m, who) => (sok(who) ? `did ${W(who)} come today` : m)],
+  // "staff note" on a member is a note; "Sunita ke liye ek note bana do -- '...'"
+  [/\bstaff\s+note\b/ig, 'note'],
+  [new RegExp(`^(?:batao,?\\s+)?${SNM}\\s+(?:ke|ki|ka)\\s+(?:liye|baare mein|profile (?:mein|par|pe)|profile)\\s+(?:koi\\s+|ek\\s+)?note\\s+(?:daalo|daal do|dalo|bana do|banao|add karo|add kar do|likho|likh do)\\b[\\s?,:—–-]*["“']?(.*?)["”']?\\s*[.!?]*$`, 'i'), (m, who, words) => (sok(who) ? (words ? `add a note to ${W(who)}: ${words}` : `add a note to ${W(who)}`) : m)],
+];
+/* What comes after "new member Kavi": the plan and payment, said plainly;
+   "send the invite" is dropped (adding a member sends it). */
+function joinRest(rest) {
+  const r = String(rest || '')
+    .replace(/\s*(?:[,;—–-]\s*)?(?:and\s+|then\s+|also\s+|just\s+)?(?:send|mail|fire off|trigger|shoot)\s+(?:him|her|them)?\s*(?:the\s+|that\s+|a\s+)?(?:sign-?in\s+|login\s+)?(?:invite|invitation|link|sign-?in link)\b/ig, '')
+    .replace(/\s*(?:[,;—–-]\s*)?(?:invite|sign-?in link|link)\s+(?:bhejo|bhej do|bhejao|bhej|send karo)\b/ig, '')
+    .replace(/\b(?:got|took|chose|on|with)\s+(?:the\s+|a\s+)?([\w-]+)\s+(?:package|pack)\b/ig, '$1 plan')
+    .replace(/\bplan is\s+(\d+)[- ]?months?\b/ig, '$1 month plan')
+    .replace(/\b(\d+)-month\b/ig, '$1 month')
+    .replace(/\b(\d+)\s+mahine\s+ka\s+plan\b/ig, '$1 month plan')
+    .replace(/\b(cash|upi|card)\s+se\s+paid\b/ig, 'paid $1')
+    .replace(/\b(?:already paid|full payment(?: done)?|balance zero|paid in full)\b/ig, 'paid')
+    .replace(/\b(?:go ahead and\s+)?(?:and\s+)?(?:go ahead)\b/ig, '')
+    .replace(/\s+(?:,\s*)+/g, ', ')
+    .replace(/^[\s,.;—–-]+|[\s,.;—–-]+$/g, '');
+  return r ? `, ${r}` : '';
+}
+
+/* What a new enquiry wants, short: "a personal trainer", "to lose weight". */
+function leadWant(w) {
+  return String(w || '').replace(/\s+(?:mein|me|ke liye|ka|ki)$/i, '').replace(/^(?:to\s+|a\s+|an\s+|the\s+)/i, '').replace(/^join\s+(?:the\s+)?/i, '').replace(/^lose weight$/i, 'weight loss').replace(/\s+(?:session|sessions|class|classes)$/i, (x) => x).replace(/[.!?]+$/, '').trim().slice(0, 40) || 'joining';
+}
+
+export function plainSay(text) {
+  let s = String(text || '');
+  for (const [re, to] of STRANGER) s = s.replace(re, to);
+  return s;
+}
+
 export function parse(text, env, opts) {
-  const o = String(text || '').replace(/\s+/g, ' ').trim().replace(/^(?:hey |ok |okay )?jarvis[,:]?\s+/i, '')
+  const o = plainSay(String(text || '').replace(/\s+/g, ' ').trim().replace(/^(?:hey |ok |okay )?jarvis[,:]?\s+/i, ''))
     // "Ayesha walked in to enquire, add it": a new enquiry from Ayesha
     .replace(/^([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s+(?:came|walked|dropped)\s+in\s+(?:to\s+(?:enquire|inquire|ask)|asking\s+about\s+(?:the\s+)?(?:membership|joining|plans?|fees|the gym)|for\s+an?\s+(?:enquiry|inquiry))\s*[,.]?\s*(?:please\s+)?(?:add|save|log|note|record)\s+(?:it|that|the\s+(?:lead|enquiry|inquiry)|him|her|them)\b.*$/i, 'add a lead for $1')
     // "Imran's lead went cold, update it": lost or dead is LOST; cold names no stage, so Jarvis asks

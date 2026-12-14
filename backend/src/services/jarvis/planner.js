@@ -10,7 +10,7 @@
 //      whose plan is used only if it validates;
 //   5. otherwise "did you mean …?" with the closest things Jarvis can do.
 // Any model failure falls back to what the rules and the trained tier had.
-import { parse, parseRange, parseDay, parseWithin, cutName, toInt, memberFocus, customText } from './parser.js';
+import { parse, parseRange, parseDay, parseWithin, cutName, toInt, memberFocus, customText, plainSay } from './parser.js';
 import { llmAvailable, llmPlan } from './llm.js';
 import { getAction } from './registry.js';
 import { normalizeHinglish, looksHinglish } from './hinglish.js';
@@ -434,6 +434,9 @@ async function shouldIQuestion(said, opts) {
    (everyday.js says how this was found and what it leaves alone). */
 function outsideTheGym(text, r) {
   if (!r?.steps?.length || !aboutEverydayLife(text)) return r;
+  // "the chase list" is the gym's money, once said plainly
+  const plain = plainSay(text);
+  if (plain !== text && !aboutEverydayLife(plain)) return r;
   // the words of a note or a message are the owner's own: "light weights
   // only" on Amit's profile is not about the lights at home
   let rest = String(text);
@@ -512,6 +515,14 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
   // wala hai": English up to the owner's own words, which are Hinglish and
   // must go as said -- only the request itself decides the reading
   const own = customText(text);
+  // a stranger's wording the parser rewrites ("Ravi ka membership freeze hai,
+  // use unblock karo" is "unfreeze Ravi"): that reading first, before the
+  // word-by-word Hinglish one loses the shape of the sentence
+  const plain = !rules && !own ? plainSay(text) : text;
+  if (!rules && plain !== text) {
+    const p = parse(plain, env);
+    if (clean(p)) { rules = p; ruledOn = plain; }
+  }
   if (!rules && looksHinglish(own ? text.slice(0, own.at) : text)) {
     const en = parse(normalizeHinglish(text), env);
     if (clean(en)) { rules = en; ruledOn = normalizeHinglish(text); }
@@ -526,7 +537,14 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
   // read as one below (the guide, the trained tier, the model); failing
   // those, the change is kept but always waits for Confirm.
   let asked = null;
-  if (rules.steps?.length && rules.steps.every((st) => isChange(st.action)) && (asksAbout(text) || (ruledOn !== text && asksAbout(ruledOn)))) {
+  // a stranger's request the parser said plainly ("Can we pause the membership
+  // for Sunita?", "What about a new enquiry? Pooja called...") is a request
+  // put politely: it is kept, but always waits for Confirm
+  // -- and so is any change read from a stranger's wording: said unusually,
+  // it is shown before it runs, never done at once
+  if (ruledOn === plain && plain !== text && rules.steps?.some((st) => isChange(st.action))) {
+    rules = { ...rules, steps: rules.steps.map((st) => (isChange(st.action) ? { ...st, guessed: true } : st)) };
+  } else if (rules.steps?.length && rules.steps.every((st) => isChange(st.action)) && (asksAbout(text) || (ruledOn !== text && asksAbout(ruledOn)))) {
     asked = rules;
     // first, the look-up the rules find when a change is ruled out (a part
     // of the question is enough: "what happens when a member joins and pays")
@@ -553,7 +571,9 @@ async function planCore(text, { cfg, env, portal, context, log = () => {}, alts 
   // knows is never a name here)
   const reallyNamed = (rules.steps || []).some((st) => [st.params?.member?.name, ...(st.params?.members?.names || []), st.params?.name, st.params?.trainer?.name].some((n) => n && !allVocab(n) && !/^(?:someone|somebody|anyone|anybody|a member|member|a client|client|a person|person|people|them|him|her|everyone|my members?)$/i.test(String(n).trim()) && !/\b(?:kaise|kahan|kaha|kya|kyun|karte|karna|hota|hai|hain|how|what|where)\b/i.test(n)));
   // "how do i add a new mmber": the question read with its typos fixed too
-  const guide = !reallyNamed && (guideFor(text) || (() => { try { const f = correctTypos(text); return f.changes.length ? guideFor(f.text) : null; } catch { return null; } })());
+  // (a stranger's wording the parser rewrote into a plain request -- "what's
+  // the max capacity? set to 120" -- is that request, not a question)
+  const guide = !reallyNamed && !(ruledOn === plain && plain !== text) && (guideFor(text) || (() => { try { const f = correctTypos(text); return f.changes.length ? guideFor(f.text) : null; } catch { return null; } })());
   // "how should I price my plans?" is business advice that mentions a page: advice, unless it asks how to use the app
   // (a Hinglish question is also looked up as read: "gym mein zyada log kaise laaye")
   const hiRead = looksHinglish(text) ? normalizeHinglish(text) : null;
