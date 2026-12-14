@@ -2473,3 +2473,112 @@ test('chat: change a waiting card by voice, ask while it waits, undo, "and Neha 
   assert.match(r.text, /Nothing is waiting for a change right now/);
   assert.ok(rahul.memberId);
 });
+
+test('planner: "the second one" off the last list, "remind her" after her dues, "I meant", "make it 1500", several check-ins', async () => {
+  const cfg = { llmProvider: 'rules' };
+  const owing = { lastList: { label: '2 members owe ₹2,400', items: [{ id: 'm1', name: 'Amit Verma' }, { id: 'm2', name: 'Sneha Iyer' }], at: Date.now() }, lastRef: 'list' };
+  // a place on the list: that member, by id, and a reminder off "who owes" is about the payment
+  let r = await plan('send a reminder to the second one', { cfg, env, context: owing });
+  assert.deepEqual(r.steps[0].params.members.ids, [{ id: 'm2', name: 'Sneha Iyer' }]);
+  assert.equal(r.steps[0].params.kind, 'payment');
+  r = await plan('pehle wale ko yaad dila do', { cfg, env, context: owing });
+  assert.deepEqual(r.steps[0].params.members.ids, [{ id: 'm1', name: 'Amit Verma' }]);
+  r = await plan('renew the fifth one', { cfg, env, context: owing });
+  assert.match(r.noted, /only 2: Amit Verma and Sneha Iyer/);
+  assert.ok(!r.steps?.length);
+  // "remind her" right after "does Sneha owe anything?"
+  const dues = { lastIntent: { action: 'members.profile', params: { member: { name: 'sneha' }, focus: 'dues' }, at: Date.now() }, lastMember: { id: 'm2', name: 'Sneha Iyer' }, lastRef: 'member' };
+  r = await plan('remind her', { cfg, env, context: dues });
+  assert.equal(r.steps[0].params.kind, 'payment');
+  r = await plan('remind her', { cfg, env, context: {} });
+  assert.equal(r.steps[0].params.kind, null, 'nothing said about dues: no kind is made up');
+  // "no, I meant Amith": the last request again, for the one meant -- a change on a card
+  const heard = { lastHeard: { text: 'check in kabir', at: Date.now() } };
+  r = await plan('no I meant amit', { cfg, env, context: heard });
+  assert.deepEqual(r.steps, [{ action: 'attendance.check_in', params: { member: { name: 'amit' } }, guessed: true }]);
+  r = await plan('no I meant quarterly', { cfg, env, context: heard });
+  assert.notEqual(r.steps?.[0]?.params?.member?.name, 'quarterly', 'a plan word is not a member');
+  r = await plan('no I meant sneha', { cfg, env, context: { lastHeard: { text: 'how much does amit owe', at: Date.now() } } });
+  assert.deepEqual(r.steps, [{ action: 'members.profile', params: { member: { name: 'sneha' }, focus: 'dues' }, guessed: undefined }]);
+  // "make it 1500" right after asking about the monthly plan's price
+  const plans = { lastIntent: { action: 'plans.list', params: {}, at: Date.now() }, lastHeard: { text: "what's the price of the monthly plan", at: Date.now() } };
+  r = await plan('make it 1500', { cfg, env, context: plans });
+  assert.deepEqual(r.steps, [{ action: 'plans.set_price', params: { plan: { name: 'monthly' }, amount: 1500 }, guessed: true }]);
+  r = await plan('make it 1500', { cfg, env, context: {} });
+  assert.ok(!r.steps?.some((s) => s.action === 'plans.set_price'), 'no plan asked about: not a plan price');
+  // "he'll come for a trial tomorrow" right after adding Sanjay
+  r = await plan('he will come for a trial tomorrow', { cfg, env, context: { lastLead: { name: 'Sanjay', at: Date.now() }, lastAction: 'leads.add' } });
+  assert.deepEqual(r.steps.map((s) => [s.action, s.params.lead, s.params.stage, s.params.followUp]), [['leads.update', 'Sanjay', 'TRIAL', '2026-12-12']]);
+  // the parser alone
+  const one = (s) => parse(s, env).steps || [];
+  assert.deepEqual(one('check in amit, neha and priya').map((s) => s.params.member.name), ['amit', 'neha', 'priya']);
+  assert.equal(one('check in the morning batch').length, 0, 'a batch is not three members');
+  assert.deepEqual(one('ok record it cash')[0], { action: 'payments.record', params: { member: { ref: true }, amount: null, method: 'cash' } });
+  assert.deepEqual(one('how many days are left for rahul')[0], { action: 'members.profile', params: { member: { name: 'rahul' }, focus: 'end' } });
+  assert.deepEqual(one('show me his payments')[0], { action: 'members.profile', params: { member: { ref: true }, focus: 'paid' } });
+  assert.equal(one('show all payments')[0].action, 'payments.list');
+  assert.deepEqual(one('how much does she owe')[0], { action: 'members.profile', params: { member: { ref: true }, focus: 'dues' } });
+  assert.equal(one('how much do they owe')[0].action, 'payments.pending', '"they" after a list is the list');
+  assert.match(String(parse('tell the trainers we have a meeting at 5', env).unsupported), /message members, not staff/);
+  const fz = one('freeze priya from monday for two weeks')[0];
+  assert.equal(fz.params.later, true);
+  assert.equal(fz.params.span, 'two weeks');
+  assert.equal(one('freeze priya for 2 weeks, she is travelling')[0].params.later, undefined);
+});
+
+test('chat: several check-ins, a question kept across a read, "I meant", "is it done?", a freeze from a later day', async (t) => {
+  const w = await world(t);
+  await member(w, 'A', { name: 'Rahul Sharma', plan: 'monthly' });
+  await member(w, 'A', { name: 'Priya Nair' });
+  await member(w, 'A', { name: 'Neha Kapoor' });
+  await member(w, 'A', { name: 'Kabir Mehta' });
+  await member(w, 'A', { name: 'Amit Verma' });
+  const visits = () => count(w.db, 'SELECT COUNT(*) AS n FROM attendance WHERE present = 1');
+
+  let r = await w.say('A', 'check in Priya Nair, Neha Kapoor and Rahul Sharma', { fresh: true });
+  assert.deepEqual(r.items.map((i) => i.status), ['ok', 'ok', 'ok'], JSON.stringify(r.items));
+  assert.equal(await visits(), 3);
+
+  // asked how it was paid, the owner checks the plans first: answered, and asked again
+  r = await w.say('A', 'renew Rahul Sharma', { fresh: true });
+  assert.match(r.items[0].text, /How did Rahul pay the ₹1,200/);
+  r = await w.say('A', 'what plans do we have');
+  assert.equal(r.items[0].actionId, 'plans.list');
+  assert.match(r.text, /Back to renew a membership: How did Rahul pay/);
+  r = await w.say('A', 'quarterly');
+  assert.match(r.items[0].text, /How did Rahul pay the ₹3,000/);
+  r = await w.say('A', 'cash');
+  assert.ok(r.pending, JSON.stringify(r.items));
+  assert.match(JSON.stringify(r.pending.preview), /Quarterly/);
+  // ...and a new change sets a half-asked one aside, and says so
+  r = await w.say('A', 'renew Rahul Sharma', { fresh: true });
+  r = await w.say('A', 'who owes money');
+  r = await w.say('A', 'check in Kabir Mehta');
+  assert.match(r.text, /I've left renew a membership for now -- nothing was changed/);
+
+  // the wrong member checked in: the one meant goes on a card, and the earlier one is named
+  r = await w.say('A', 'check in Amit Verma', { fresh: true });
+  const v = await visits();
+  r = await w.say('A', 'no I meant Priya Nair');
+  assert.ok(r.pending, JSON.stringify(r.items));
+  assert.match(r.text, /The earlier one for Amit Verma still stands -- say "undo that" if it was wrong/);
+  assert.equal(await visits(), v, 'nothing more checked in before the yes');
+  r = await w.say('A', 'is it done?');
+  assert.match(r.text, /Not yet -- nothing has changed/);
+  assert.ok(r.pending, 'the card still waits');
+  r = await w.say('A', 'no');
+  r = await w.say('A', 'is it done?');
+  assert.match(r.text, /^Yes, it.s done: checked in Amit Verma/);
+
+  // "from Monday" can't be done: said, nothing frozen
+  r = await w.say('A', 'freeze Neha Kapoor from monday', { fresh: true });
+  assert.match(r.text, /only freeze a membership from today/);
+  assert.equal(await count(w.db, "SELECT COUNT(*) AS n FROM subscriptions WHERE lifecycle_status = 'PAUSED'"), 0);
+
+  // an enquiry, then "he'll come for a trial tomorrow"
+  r = await w.say('A', 'add a lead Sanjay 9876501234 interested in weight loss', { fresh: true });
+  assert.equal(r.items[0].status, 'ok', JSON.stringify(r.items));
+  r = await w.say('A', 'he will come for a trial tomorrow');
+  assert.equal(r.items[0].actionId, 'leads.update', JSON.stringify(r.items));
+  assert.match(r.items[0].text, /Sanjay: marked on a trial/);
+});
