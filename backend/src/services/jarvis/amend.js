@@ -67,13 +67,15 @@ function daysOf(t) {
   return n ? n * (m[2].startsWith('week') ? 7 : 1) : null;
 }
 
+const capName = (n) => String(n || '').replace(/\b([a-z])/g, (m) => m.toUpperCase());
+
 /** What one changed value is called in the reply. */
 function said(slot, v) {
   if (slot === 'plan') return v?.months ? `the plan to ${v.months === 12 ? '1 year' : `${v.months} month${v.months === 1 ? '' : 's'}`}` : `the plan to ${v?.name}`;
   if (slot === 'amount') return `the amount to ₹${Number(v).toLocaleString('en-IN')}`;
   if (slot === 'method') return `the payment to ${{ upi: 'UPI', cash: 'cash', card: 'card', bank: 'bank transfer', bank_transfer: 'bank transfer' }[v] || v}`;
-  if (slot === 'member') return `the member to ${v?.name}`;
-  if (slot === 'trainer') return `the trainer to ${v?.name}`;
+  if (slot === 'member') return `the member to ${capName(v?.name)}`;
+  if (slot === 'trainer') return `the trainer to ${capName(v?.name)}`;
   if (slot === 'name') return `the name to ${v}`;
   if (slot === 'days') return `it to ${v} days`;
   if (slot === 'startDate') return `the start date to ${v}`;

@@ -151,10 +151,11 @@ export default [
     async prepare(ctx, p) {
       const ask = await needMember(ctx, p, 'the freeze');
       if (ask) return { ask };
+      if (p.later) throw new ActionError(`I can only freeze a membership from today -- I can't set one to start later. Say "freeze ${firstName(p.member.name)}" on the day, and I'll do it then.`, { status: 422, code: 'freeze_later' });
       const { m } = await loadTarget(ctx, p);
       if (m.status === 'PAUSED') throw new ActionError(`${p.member.name}'s membership is already frozen.`, { status: 409, code: 'already_frozen' });
       if (m.endDate < ctx.today) throw new ActionError(`${p.member.name}'s membership already ended ${relDay(m.endDate, ctx.today)}.`, { status: 422, code: 'membership_ended' });
-      return { preview: { title: `Freeze ${p.member.name}`, lines: [['Member', p.member.name], ['Plan', `${m.planName}, ends ${dayText(m.endDate, ctx.today)}`], ['Reason', p.reason || 'Frozen by the owner through Jarvis'], ['Later', 'Unfreezing adds the frozen days back to the end date.']] } };
+      return { preview: { title: `Freeze ${p.member.name}`, lines: [['Member', p.member.name], ['Plan', `${m.planName}, ends ${dayText(m.endDate, ctx.today)}`], ['Reason', p.reason || 'Frozen by the owner through Jarvis'], p.span ? ['How long', `Until you unfreeze -- it doesn't end by itself. Say "unfreeze ${firstName(p.member.name)}" in ${String(p.span).slice(0, 30)}.`] : null, ['Later', 'Unfreezing adds the frozen days back to the end date.']].filter(Boolean) } };
     },
     async run(ctx, p) {
       return send(ctx, 'POST', `/manager/memberships/${encodeURIComponent(p.membership.id)}/freeze`, { reason: String(p.reason || 'Frozen by the owner through Jarvis').slice(0, 500) });
