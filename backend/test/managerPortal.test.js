@@ -103,8 +103,12 @@ test('sqlite: a database made before the portal is upgraded to allow MANAGER (de
   raw.exec(`INSERT INTO users VALUES ('u2', 'MANAGER')`);
   assert.throws(() => raw.exec(`INSERT INTO users VALUES ('u3', 'NOBODY')`));
   assert.equal(widenUsersRoleSqlite(raw), false); // idempotent
-  // Defensive mode is back on afterwards.
-  assert.throws(() => { raw.exec('PRAGMA writable_schema = ON'); raw.exec(`UPDATE sqlite_schema SET sql = sql WHERE name = 'users'`); });
+  // Defensive mode is back on afterwards -- where this Node has it. Node 22's
+  // node:sqlite has no enableDefensive() and starts with defensive mode off,
+  // so the migration has nothing to restore there (it checks the same way).
+  if (typeof raw.enableDefensive === 'function') {
+    assert.throws(() => { raw.exec('PRAGMA writable_schema = ON'); raw.exec(`UPDATE sqlite_schema SET sql = sql WHERE name = 'users'`); });
+  }
 });
 
 /* ─────────────── harness ─────────────── */

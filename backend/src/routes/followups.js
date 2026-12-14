@@ -62,7 +62,15 @@ export function followupPublicRoutes(db) {
   const cron = wrap(async (req, res) => {
     const auth = cronAuthorized(req);
     if (!auth.ok) return res.status(auth.status).json({ error: auth.status === 503 ? 'Scheduler not configured.' : 'Unauthorized.' });
-    res.json(await engine.runAll(db));
+    // Owners' morning briefings first: they are due at a set time and few.
+    const t0 = Date.now();
+    let briefings;
+    try {
+      const { runBriefings } = await import('../services/jarvis/briefing.js');
+      briefings = await runBriefings(req.app, db, { budgetMs: 10_000 });
+    } catch (e) { briefings = { error: String(e.message).slice(0, 200) }; }
+    const budget = Math.max(5_000, (Number(process.env.FOLLOWUP_TICK_BUDGET_MS) || 50_000) - (Date.now() - t0));
+    res.json({ ...(await engine.runAll(db, { budgetMs: budget })), briefings });
   });
   r.get('/cron/tick', cron);
   r.post('/cron/tick', cron);
@@ -603,19 +611,8 @@ export default function followupRoutes(db) {
     const t = await db.q1('SELECT * FROM followup_templates WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
     if (!t) return res.status(404).json({ error: 'Template not found' });
     if (!['draft', 'rejected'].includes(t.status)) return res.status(409).json({ error: 'Already submitted' });
-    const providerName = `g${req.orgId.replace(/[^a-z0-9]/gi, '').slice(-8).toLowerCase()}_${t.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 40)}_${t.language}_${Date.now().toString(36)}`;
     try {
-      const { quickRepliesFor } = await import('../services/followups/languages.js');
-      const q = quickRepliesFor(t.language, t.purpose === 'general' ? 'missed_visits' : t.purpose);
-      let status;
-      {
-        const r2 = await providers.whatsapp().createTemplate({ name: providerName, language: t.language, category: t.category, body: t.body,
-          examples: { name: 'Rahul', gym: 'Iron Forge', branch: 'Main', plan: 'Quarterly', end_date: '12 November', days_left: '3', days_absent: '7', days_since_joining: '3', amount_due: '₹1,500', gym_phone: '+91 98765 43210', trainer: 'Asha', owner: 'Vikram', app_link: 'https://barbell.app' },
-          quickReplies: [q.callMe, q.onIt, q.stop] });
-        status = r2.status;
-      }
-      await db.run('UPDATE followup_templates SET provider_name = ?, status = ?, submitted_at = ?, rejection_reason = NULL, updated_at = ? WHERE id = ?', [providerName, status, now(), now(), t.id]);
-      res.json({ template: await db.q1('SELECT * FROM followup_templates WHERE id = ?', [t.id]) });
+      res.json({ template: await engine.submitWhatsAppTemplate(db, req.orgId, t) });
     } catch (e) { fail(res, e); }
   }));
   o.post('/templates/:id/refresh', providerLimit, wrap(async (req, res) => {
@@ -821,6 +818,29 @@ export default function followupRoutes(db) {
     try {
       const job = await engine.testContact(db, req.orgId, { phone: me2?.phone, channel: b.channel, rule, body, agent, language: b.language });
       res.json({ job });
+    } catch (e) { fail(res, e); }
+  }));
+
+  // ---- one WhatsApp to members, asked for by the owner (Jarvis) ----
+  // compose: the words in each member's language and how each can go (the
+  // gym's line, or a link to the owner's own WhatsApp). Nothing is sent.
+  o.post('/whatsapp/compose', validate(z.object({
+    client_ids: z.array(z.string().min(1).max(40)).min(1).max(50),
+    kind: z.enum(KINDS).nullable().optional(),
+    text: z.string().trim().min(1).max(1000).nullable().optional(),
+    language: lang.nullable().optional(),
+  })), wrap(async (req, res) => {
+    const b = req.body;
+    res.json({ mode: setupStatus().mode, messages: await engine.composeWhatsApp(db, req.orgId, { clientIds: b.client_ids, kind: b.kind || null, text: b.text || null, language: b.language || null }) });
+  }));
+  // send: one member, on the gym's WhatsApp line, through the same job,
+  // consent, capacity and audit as a campaign
+  const directLimit = rateLimit({ windowMs: 60_000, max: 60, keyFn: (req) => `fu-direct:${req.orgId}` });
+  o.post('/whatsapp/send', directLimit, validate(z.object({ client_id: z.string().min(1).max(40), kind: z.enum(KINDS), language: lang.nullable().optional() })), wrap(async (req, res) => {
+    try {
+      const job = await engine.sendWhatsAppNow(db, req.orgId, { clientId: req.body.client_id, kind: req.body.kind, language: req.body.language || null });
+      await auditOwner(db, req, { action: 'whatsapp_requested', entityType: 'followup_jobs', entityId: job.id, after: { client_id: req.body.client_id, kind: req.body.kind, status: job.status, simulated: job.simulated } });
+      res.json({ job: { id: job.id, status: job.status, error: job.error || null, language: job.language, message_text: job.message_text || null, simulated: job.simulated } });
     } catch (e) { fail(res, e); }
   }));
 

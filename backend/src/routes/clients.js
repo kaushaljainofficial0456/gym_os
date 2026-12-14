@@ -9,6 +9,7 @@ import { evaluateClient } from '../services/atRisk.js';
 import { validateProgram } from '../services/programValidation.js';
 import { track } from '../services/events.js';
 import { rateLimit } from '../rateLimit.js';
+import { audit as gymAudit } from '../services/manager/audit.js';
 
 export default function clientRoutes(db) {
   const r = Router();
@@ -297,6 +298,22 @@ export default function clientRoutes(db) {
   });
 
   // ---- create ----
+  /**
+   * A client's trainer_id may only name a coach of the client's own gym: an
+   * active TRAINER (or the gym's owner, who coaches too) whose account is
+   * in that gym. Anything else -- another gym's trainer, a member, a
+   * made-up id -- is refused, so a client can never be attached to someone
+   * outside the gym. Returns the problem as text, or null when it is fine.
+   */
+  async function trainerProblem(orgId, trainerId) {
+    if (trainerId == null) return null;
+    const u = await db.q1('SELECT id, org_id, role, active FROM users WHERE id = ?', [String(trainerId)]);
+    if (!u || u.org_id !== orgId || !['TRAINER', 'GYM_OWNER'].includes(u.role) || Number(u.active) === 0) {
+      return "That trainer isn't on this gym's team.";
+    }
+    return null;
+  }
+
   r.post('/', clientCreateLimit, validate(schemas.clientCreate), async (req, res) => {
     const body = req.body;
     const userId = id('usr');
@@ -304,6 +321,7 @@ export default function clientRoutes(db) {
     const email = body.email.toLowerCase().trim();
     if (!body.password) return res.status(422).json({ error: 'Password is required for new client accounts' });
     const trainerId = body.trainer_id || (req.user.role === 'TRAINER' ? req.user.sub : null);
+    { const bad = await trainerProblem(req.user.org, trainerId); if (bad) return res.status(422).json({ error: bad, code: 'trainer_not_in_gym' }); }
     try {
       // Hashed before the transaction opens — bcrypt is CPU-bound.
       const passwordHash = await hashPassword(body.password);
@@ -454,6 +472,21 @@ export default function clientRoutes(db) {
     const client = await resolveClient(db, req, res, req.params.id);
     if (!client) return;
     const b = req.body;
+    // A member's own coach may edit the record (resolveClient), but who
+    // coaches a member is the gym's decision: only the owner changes it.
+    // Before this, a coach could hand their client to anyone -- even a user
+    // of another gym. No screen sends trainer_id here; Jarvis does, as the
+    // owner.
+    const ownerish = req.user.role === 'GYM_OWNER' || req.user.role === 'SUPER_ADMIN';
+    if (b.trainer_id !== undefined && !ownerish) {
+      return res.status(403).json({ error: 'Only the gym owner can change who coaches a member.', code: 'owner_only' });
+    }
+    // '' unassigns, like null; any other value must be a coach of this gym.
+    const newTrainer = b.trainer_id === undefined ? undefined : (b.trainer_id || null);
+    if (newTrainer !== undefined) {
+      const bad = await trainerProblem(client.org_id, newTrainer);
+      if (bad) return res.status(422).json({ error: bad, code: 'trainer_not_in_gym' });
+    }
     const sets = [];
     const vals = [];
     if (b.name !== undefined) { sets.push('name = ?'); vals.push(b.name); }
@@ -461,10 +494,21 @@ export default function clientRoutes(db) {
     if (b.target_weight !== undefined) { sets.push('target_weight = ?'); vals.push(b.target_weight); }
     if (b.goal_date !== undefined) { sets.push('goal_date = ?'); vals.push(b.goal_date); }
     if (b.status !== undefined) { sets.push('status = ?'); vals.push(b.status); }
-    if (b.trainer_id !== undefined) { sets.push('trainer_id = ?'); vals.push(b.trainer_id); }
+    if (newTrainer !== undefined) { sets.push('trainer_id = ?'); vals.push(newTrainer); }
     if (sets.length) {
       vals.push(client.id);
-      await db.run(`UPDATE clients SET ${sets.join(', ')} WHERE id = ?`, vals);
+      const moved = newTrainer !== undefined && (newTrainer || null) !== (client.trainer_id || null);
+      await db.tx(async (tx) => {
+        await tx.run(`UPDATE clients SET ${sets.join(', ')} WHERE id = ?`, vals);
+        // Who coaches a member is a staffing decision: it is audited in the
+        // gym's log in the same transaction, like Manager Portal changes.
+        if (moved) {
+          await gymAudit(tx, {
+            orgId: client.org_id, actor: { id: req.user.sub, role: req.user.role }, action: 'client.trainer_changed',
+            entityType: 'client', entityId: client.id, before: { trainerId: client.trainer_id || null }, after: { trainerId: newTrainer }, ip: req.ip,
+          });
+        }
+      }, { orgId: client.org_id });
     }
     if (b.weight !== undefined) {
       const d = dayKey();

@@ -41,9 +41,14 @@ export function simulateAgentCall(jobId, kind) {
 }
 
 /** A WhatsApp message's simulated delivery. */
+// 1 in 20 fails, as real ones sometimes do. A test that is about something
+// else sets FOLLOWUP_TEST_WA_FAIL_RATE=0: job ids are random, so a 5% roll
+// would make it fail now and then for no reason of its own.
 export function simulateWhatsApp(jobId) {
   const r = roll(jobId, 'wa');
-  return r < 0.05 ? { status: 'failed' } : r < 0.45 ? { status: 'delivered' } : { status: 'read' };
+  const raw = Number(process.env.FOLLOWUP_TEST_WA_FAIL_RATE);
+  const fail = process.env.FOLLOWUP_TEST_WA_FAIL_RATE !== undefined && Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 0.05;
+  return r < fail ? { status: 'failed' } : r < fail + 0.4 ? { status: 'delivered' } : { status: 'read' };
 }
 
 /** An SMS's simulated delivery report. */

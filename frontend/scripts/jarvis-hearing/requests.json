@@ -1,0 +1,14 @@
+[
+  {"id": "r01", "voice": "Microsoft David Desktop", "rate": 0, "ssml": "Jarvis, show pending payments.", "action": "payments.pending"},
+  {"id": "r02", "voice": "Microsoft Zira Desktop", "rate": 0, "ssml": "Jarvis.<break time=\"1200ms\"/>who owes money?", "action": "payments.pending"},
+  {"id": "r03", "voice": "Microsoft David Desktop", "rate": 1, "ssml": "Hey Jarvis, how many members do I have?", "action": "members.count"},
+  {"id": "r04", "voice": "Microsoft Zira Desktop", "rate": 0, "ssml": "Show me today's check-ins, Jarvis.", "action": "attendance.today"},
+  {"id": "r05", "voice": "Microsoft David Desktop", "rate": 0, "ssml": "Okay Jarvis, open the payments page.", "action": "nav.open"},
+  {"id": "r06", "voice": "Microsoft Zira Desktop", "rate": 1, "ssml": "Jarvis, remind Rahul about his plan expiry.", "action": "messages.remind"},
+  {"id": "r07", "voice": "Microsoft David Desktop", "rate": 0, "ssml": "Jarvis.<break time=\"2500ms\"/>which memberships end this week?", "action": "members.expiring"},
+  {"id": "r08", "voice": "Microsoft Zira Desktop", "rate": 0, "ssml": "So how was the weekend, all good at home?", "action": null},
+  {"id": "r09", "voice": "Microsoft David Desktop", "rate": -1, "ssml": "Jaarvis, revenue this month.", "action": "finance.revenue"},
+  {"id": "r10", "voice": "Microsoft Zira Desktop", "rate": 0, "ssml": "Jarwis, who hasn't come in a week?", "action": "insights.inactive_members"},
+  {"id": "r11", "voice": "Microsoft David Desktop", "rate": 0, "ssml": "Jarvis, add a new member named Priya Sharma.", "action": "members.add"},
+  {"id": "r12", "voice": "Microsoft Zira Desktop", "rate": 2, "ssml": "Jarvis, how much did we collect yesterday?", "action": "finance.revenue"}
+]

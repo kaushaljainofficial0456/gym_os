@@ -32,8 +32,8 @@ import { config as appConfig } from '../../config.js';
 import { dayKey, getOrgTzCached, shiftDayKey } from '../../utils/time.js';
 import { setupStatus, jobToken, publicBase, exotelEnv } from './config.js';
 import * as providers from './providers/index.js';
-import { dueStep, normalizeConfig } from './schedule.js';
-import { quickRepliesFor, spokenLines, isLanguage, LANGUAGE_CODES } from './languages.js';
+import { dueStep, normalizeConfig, daysBetweenKeys } from './schedule.js';
+import { quickRepliesFor, spokenLines, isLanguage, LANGUAGE_CODES, starterFor, languageList } from './languages.js';
 import { normalizePhone, firstName, buildVoiceMessage, buildText, formatVariables, missingDetails, smsSegments, fill, toMetaBody } from './render.js';
 import { evaluate, recordConsent, consentKey, REASONS } from './consent.js';
 import { getWallet, holdUnits, settleJob, chargeMessage, refundJob, attachProviderRef, unitCosts, getPriceBook, spentSince, tierOf } from './wallet.js';
@@ -429,27 +429,32 @@ async function placeJob(db, job, ctx) {
   const live = mode === 'live';
   const member = { prefs: job.client_id ? await db.q1('SELECT * FROM followup_member_prefs WHERE client_id = ?', [job.client_id]) : null, phone: job.to_number };
 
-  if (!job.is_test) {
+  // The owner's own briefing (sendOwnerWhatsApp) goes to the owner's own
+  // number, which they turned on themselves: no member's consent applies.
+  if (!job.is_test && !ctx.toOwner) {
     // Consent can be withdrawn between planning and now.
     const k = consentKey(job.channel);
     const p = member.prefs || {};
     if (p[`${k}_consent`] !== 'granted' || p[`${k}_opted_out_at`] || Number(p.human_only)) return skipJob(db, job.id, 'The member is no longer reachable on this channel');
-    if (!rule) return skipJob(db, job.id, 'The campaign was deleted');
-    if (!rule.active) return skipJob(db, job.id, 'The campaign is paused');
+    // A direct message (sendWhatsAppNow) has no campaign: the owner asked for it
+    if (!ctx.direct) {
+      if (!rule) return skipJob(db, job.id, 'The campaign was deleted');
+      if (!rule.active) return skipJob(db, job.id, 'The campaign is paused');
+    }
   }
 
-  const c = job.is_test ? ctx.testContent : contentFor({ channel: job.channel, rule, member: { prefs: { ...member.prefs, language: job.language } }, settings, content });
+  const c = job.is_test ? ctx.testContent : ctx.direct ? ctx.direct : contentFor({ channel: job.channel, rule, member: { prefs: { ...member.prefs, language: job.language } }, settings, content });
   if (!c || c.missing) return skipJob(db, job.id, 'The message for this language is no longer available');
 
   /* ---- WhatsApp ---- */
   if (job.channel === 'whatsapp') {
     const wa = ctx.whatsapp;
-    const text = buildText(c.body, c.language, vars);
+    const text = c.text || buildText(c.body, c.language, vars);
     if (!(await chargeMessage(db, job, 'whatsapp', 1, { cost: costs.whatsapp, provider: wa.id, pricingVersion: book.version }))) return skipJob(db, job.id, 'No WhatsApp capacity left');
     try {
       const from = settings.whatsapp_from || exotelEnv().whatsappFrom || (live ? null : 'test');
       if (!from) throw err('No WhatsApp sender is set up for this gym', 503);
-      const f = formatVariables(vars, c.language);
+      const f = c.formatted || formatVariables(vars, c.language);
       const params = toMetaBody(c.body).order.map((k) => f[k] || '');
       const r = await wa.sendTemplate({ from, to: job.to_number, templateName: c.ref.provider_name, language: c.language, params, seed: job.id });
       const status = r.simulated ? r.simulated.status : 'sent';
@@ -911,6 +916,228 @@ export function previewText({ channel, body, language, kind, settings, gym }) {
   if (channel === 'call') return { text: buildVoiceMessage({ script: body, language, kind, overrides: settings.lines, vars }).full };
   const text = buildText(body, language, vars);
   return { text, ...(channel === 'sms' ? smsSegments(text) : {}) };
+}
+
+/* ---------------- one message, asked for by the owner (Jarvis) ---------------- */
+
+export const DIRECT_KINDS = ['membership_ending', 'payment_due', 'missed_visits', 'onboarding'];
+const LANGUAGE_NAME = Object.fromEntries(languageList().map((l) => [l.code, l.name]));
+
+/** What a member needs to hear about now: money owed, a plan ending, missed visits. */
+function kindFromFacts(member, todayKey) {
+  const f = member.facts;
+  if (f.payment && Number(f.payment.amountDue) > 0) return 'payment_due';
+  const dte = f.membership && f.membership.status !== 'cancelled' ? daysBetweenKeys(todayKey, f.membership.endKey) : null;
+  if (dte !== null && dte <= 14 && dte >= -30) return 'membership_ending';
+  const absent = f.lastVisitKey ? daysBetweenKeys(f.lastVisitKey, todayKey) : null;
+  if (absent !== null && absent >= 7) return 'missed_visits';
+  return null;
+}
+
+/** The facts a message of this kind mentions -- the same ones a campaign step carries. */
+function directVariables(member, kind, todayKey) {
+  const f = member.facts;
+  if (kind === 'membership_ending' && f.membership) return { end_date: f.membership.endKey, days_left: daysBetweenKeys(todayKey, f.membership.endKey) };
+  if (kind === 'payment_due' && f.payment) return { amount_due: Number(f.payment.amountDue) };
+  if (kind === 'missed_visits' && f.lastVisitKey) return { days_absent: daysBetweenKeys(f.lastVisitKey, todayKey) };
+  if (kind === 'onboarding' && f.joinedKey) return { days_since_joining: daysBetweenKeys(f.joinedKey, todayKey) };
+  return {};
+}
+
+/**
+ * A WhatsApp message for each member, in their language (the one they chose,
+ * else the one the owner asked for, else the gym's), and how it can go:
+ *  - canSend: by the gym's WhatsApp line through this engine -- an approved
+ *    template for this purpose and language, the member's WhatsApp consent,
+ *    a sender line, capacity at send time -- exactly as a campaign would;
+ *  - link: otherwise, a wa.me link that opens the owner's own WhatsApp with
+ *    the words filled in (the owner taps Send; nothing is sent here);
+ *  - blocked: the member stopped WhatsApp from the gym, or has no number.
+ * Nothing is sent by this function.
+ */
+export async function composeWhatsApp(db, orgId, { clientIds, kind = null, text = null, language = null }) {
+  const mode = setupStatus().mode;
+  const settings = await getSettings(db, orgId);
+  const tz = await getOrgTzCached(db, orgId);
+  const todayKey = dayKey(new Date(), tz);
+  const gymInfo = await gymDetails(db, orgId, settings);
+  const members = await loadMembers(db, orgId, tz, { clientIds });
+  const templates = await db.q(`SELECT * FROM followup_templates WHERE org_id = ? AND status = 'approved'`, [orgId]);
+  const from = settings.whatsapp_from || exotelEnv().whatsappFrom || (mode === 'test' ? 'test' : null);
+  const own = text ? String(text).trim().slice(0, 1000) : null;
+  return members.map((m) => {
+    const k = DIRECT_KINDS.includes(kind) ? kind : (own ? null : kindFromFacts(m, todayKey));
+    const lang = isLanguage(m.prefs?.language) ? m.prefs.language : isLanguage(language) ? language : settings.language;
+    const vars = memberVariables(m, gymInfo, k ? directVariables(m, k, todayKey) : {});
+    const tpl = !own && k ? templates.find((t) => t.purpose === k && t.language === lang) || null : null;
+    const body = own || (tpl ? tpl.body : k ? starterFor(lang, k) : null);
+    const missing = body ? missingDetails(body, vars) : [];
+    const words = body && !missing.length ? buildText(body, lang, vars) : null;
+    const prefs = m.prefs || {};
+    const first = firstName(m.name);
+    const out = { id: m.id, name: m.name, kind: k, language: lang, languageName: LANGUAGE_NAME[lang] || lang, text: words, canSend: false, why: null, link: null, blocked: null };
+    if (!m.phone) out.blocked = 'no mobile number on file';
+    else if (prefs.wa_opted_out_at || prefs.wa_consent === 'refused') out.blocked = 'asked the gym to stop WhatsApp messages';
+    else if (!body) out.blocked = 'nothing to say yet: no payment due, plan ending or missed visits';
+    else if (missing.length) out.blocked = `no ${missing.map((x) => x.replace(/_/g, ' ')).join(' or ')} on file to mention`;
+    if (out.blocked) return out;
+    out.link = `https://wa.me/${String(m.phone).replace(/\D/g, '')}?text=${encodeURIComponent(words)}`;
+    if (mode === 'off') out.why = 'WhatsApp sending is not set up on this server yet';
+    else if (own) out.why = "WhatsApp lets a business start a chat only with an approved template, so your own words go from your WhatsApp";
+    else if (!settings.compliance?.accepted_terms) out.why = "the gym hasn't confirmed AI Communication's compliance checklist yet";
+    else if (!tpl) out.why = `the gym has no approved WhatsApp template for this in ${out.languageName}`;
+    else if (mode === 'live' && !tpl.provider_name) out.why = 'the approved template has no WhatsApp template name yet';
+    else if (prefs.wa_consent !== 'granted' || Number(prefs.human_only)) out.why = `${first} hasn't agreed to WhatsApp messages from the gym`;
+    else if (!from) out.why = 'no WhatsApp sender line is set up for this gym';
+    else { out.canSend = true; out.templateId = tpl.id; }
+    return out;
+  });
+}
+
+/**
+ * Send one composed message on the gym's WhatsApp line, now: a job like a
+ * campaign's (consent re-checked, capacity charged, failures refunded,
+ * delivery reports and STOP replies applied), without a campaign. Test mode
+ * simulates it -- the job says so.
+ */
+export async function sendWhatsAppNow(db, orgId, { clientId, kind, language = null }) {
+  const mode = setupStatus().mode;
+  if (mode === 'off') throw err('WhatsApp sending is not set up on this server yet', 409);
+  const [c] = await composeWhatsApp(db, orgId, { clientIds: [clientId], kind, language });
+  if (!c) throw err('That member was not found', 404);
+  if (c.blocked || !c.canSend) throw err(`Can't send it from the gym's line: ${c.blocked || c.why}`, 409);
+  const tpl = await db.q1('SELECT * FROM followup_templates WHERE id = ? AND org_id = ?', [c.templateId, orgId]);
+  const settings = await getSettings(db, orgId);
+  const tz = await getOrgTzCached(db, orgId);
+  const todayKey = dayKey(new Date(), tz);
+  const [member] = await loadMembers(db, orgId, tz, { clientIds: [clientId] });
+  const vars = memberVariables(member, await gymDetails(db, orgId, settings), directVariables(member, c.kind, todayKey));
+  const jobId = id('fj');
+  const ts = now();
+  await db.run(
+    `INSERT INTO followup_jobs (id, org_id, branch_id, rule_id, client_id, channel, is_test, dedupe_key, cycle_key, day_key, attempt, language, status, to_number, unit, variables_json, created_at, updated_at)
+     VALUES (?, ?, ?, NULL, ?, 'whatsapp', 0, ?, 'direct', ?, 1, ?, 'dialing', ?, 'whatsapp', ?, ?, ?)`,
+    [jobId, orgId, member.branchId || null, member.id, `direct:${jobId}`, todayKey, c.language, member.phone, JSON.stringify(vars), ts, ts]);
+  const ctx = await dispatchContext(db, orgId, mode);
+  ctx.direct = { language: c.language, body: tpl.body, ref: tpl };
+  await placeJob(db, await fresh(db, jobId), ctx);
+  const job = await fresh(db, jobId);
+  return { ...job, simulated: mode === 'test' };
+}
+
+/* ---------------- the owner's own WhatsApp: Jarvis's morning briefing ---------------- */
+
+// A WhatsApp to the gym's owner, from the gym's own line, with the numbers
+// Jarvis read for them. Like every business-started WhatsApp it needs a
+// template WhatsApp (Meta) approved, here with purpose 'owner_briefing' and
+// its own details. The wording is fixed by the template, so the numbers sit
+// after colons and read right for 1 or for 20.
+export const OWNER_BRIEFING = 'owner_briefing';
+export const BRIEFING_LANGS = ['en', 'hi'];
+export const BRIEFING_PLACEHOLDERS = ['owner', 'gym', 'ending', 'owing', 'dues_total', 'enquiries', 'inactive', 'collected', 'visits', 'app_link'];
+const BRIEFING_EXAMPLES = { owner: 'Vikram', gym: 'Iron Forge', ending: '3', owing: '5', dues_total: '₹12,400', enquiries: '2', inactive: '4', collected: '₹8,000', visits: '23', app_link: 'https://barbell.app/app/trainer/jarvis' };
+const MEMBER_EXAMPLES = { name: 'Rahul', gym: 'Iron Forge', branch: 'Main', plan: 'Quarterly', end_date: '12 November', days_left: '3', days_absent: '7', days_since_joining: '3', amount_due: '₹1,500', gym_phone: '+91 98765 43210', trainer: 'Asha', owner: 'Vikram', app_link: 'https://barbell.app' };
+const BRIEFING_STARTERS = {
+  en: 'Good morning {owner}. Here is {gym} today. Memberships ending this week: {ending}. Members who owe: {owing} ({dues_total}). Enquiries to call: {enquiries}. Not seen in a week: {inactive}. Yesterday: {collected} collected, {visits} check-ins. Open {app_link} to act on them.',
+  hi: 'सुप्रभात {owner}। आज {gym} का हाल। इस हफ़्ते ख़त्म होने वाली मेंबरशिप: {ending}। बकाया वाले मेंबर: {owing} ({dues_total})। कॉल करने वाली पूछताछ: {enquiries}। एक हफ़्ते से नहीं आए: {inactive}। कल: {collected} जमा, {visits} चेक-इन। इन पर काम करने के लिए {app_link} खोलें।',
+};
+export const briefingStarter = (lang) => BRIEFING_STARTERS[lang] || BRIEFING_STARTERS.en;
+
+/** Ask WhatsApp (Meta) to approve a template. Shared by the templates page and the briefing. */
+export async function submitWhatsAppTemplate(db, orgId, t) {
+  const providerName = `g${orgId.replace(/[^a-z0-9]/gi, '').slice(-8).toLowerCase()}_${t.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 40)}_${t.language}_${Date.now().toString(36)}`;
+  // a member can tap "Call me" / "On it" / "Stop"; the owner's briefing has no buttons
+  const briefing = t.purpose === OWNER_BRIEFING;
+  const q = briefing ? null : quickRepliesFor(t.language, t.purpose === 'general' ? 'missed_visits' : t.purpose);
+  const r = await providers.whatsapp().createTemplate({
+    name: providerName, language: t.language, category: t.category, body: t.body,
+    examples: briefing ? BRIEFING_EXAMPLES : MEMBER_EXAMPLES, quickReplies: q ? [q.callMe, q.onIt, q.stop] : [],
+  });
+  await db.run('UPDATE followup_templates SET provider_name = ?, status = ?, submitted_at = ?, rejection_reason = NULL, updated_at = ? WHERE id = ?', [providerName, r.status, now(), now(), t.id]);
+  return db.q1('SELECT * FROM followup_templates WHERE id = ?', [t.id]);
+}
+
+/** The briefing's template in `language`, written from the starter and sent for approval. */
+export async function requestBriefingTemplate(db, orgId, { language = 'en' } = {}) {
+  if (setupStatus().mode === 'off') throw err('WhatsApp sending is not set up on this server yet', 409);
+  const lang = BRIEFING_LANGS.includes(language) ? language : 'en';
+  let t = await db.q1('SELECT * FROM followup_templates WHERE org_id = ? AND purpose = ? AND language = ? ORDER BY updated_at DESC LIMIT 1', [orgId, OWNER_BRIEFING, lang]);
+  if (t && !['draft', 'rejected'].includes(t.status)) return t;   // already with WhatsApp, or approved
+  if (!t) {
+    const tid = id('ft');
+    const ts = now();
+    await db.run(`INSERT INTO followup_templates (id, org_id, group_id, name, purpose, body, language, category, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'UTILITY', 'draft', ?, ?)`,
+      [tid, orgId, id('ftg'), 'Owner morning briefing', OWNER_BRIEFING, briefingStarter(lang), lang, ts, ts]);
+    t = await db.q1('SELECT * FROM followup_templates WHERE id = ?', [tid]);
+  }
+  return submitWhatsAppTemplate(db, orgId, t);
+}
+
+/** Whether the briefing can go to the owner's WhatsApp now, and if not, the plain reason. Sends nothing. */
+export async function ownerWhatsApp(db, orgId, { phone, language = 'en' }) {
+  const mode = setupStatus().mode;
+  const settings = await getSettings(db, orgId);
+  const lang = BRIEFING_LANGS.includes(language) ? language : 'en';
+  const rows = await db.q('SELECT * FROM followup_templates WHERE org_id = ? AND purpose = ? AND language = ? ORDER BY updated_at DESC', [orgId, OWNER_BRIEFING, lang]);
+  const approved = rows.find((t) => t.status === 'approved') || null;
+  const latest = approved || rows[0] || null;
+  const from = settings.whatsapp_from || exotelEnv().whatsappFrom || (mode === 'test' ? 'test' : null);
+  const to = normalizePhone(phone);
+  let why = null;
+  if (mode === 'off') why = 'WhatsApp sending is not set up on this server yet';
+  else if (!to) why = 'your profile has no mobile number';
+  else if (!settings.compliance?.accepted_terms) why = "the gym hasn't confirmed AI Communication's compliance checklist yet";
+  else if (!approved) {
+    why = !latest || latest.status === 'draft' ? "the briefing message hasn't been sent to WhatsApp for approval yet"
+      : latest.status === 'pending' ? 'WhatsApp is still reviewing the briefing message'
+        : latest.status === 'rejected' ? `WhatsApp turned the briefing message down${latest.rejection_reason ? ` (${latest.rejection_reason})` : ''}`
+          : 'the briefing message is switched off';
+  } else if (mode === 'live' && !approved.provider_name) why = 'the approved briefing message has no WhatsApp template name yet';
+  else if (!from) why = 'no WhatsApp sender line is set up for this gym';
+  else if (normalizePhone(from) === to) why = "your number is the gym's own WhatsApp line, which can't message itself";
+  return {
+    mode, language: lang, to, canSend: !why, why, approvedId: approved?.id || null,
+    template: latest ? { id: latest.id, status: latest.status, language: latest.language, reason: latest.rejection_reason || null } : null,
+  };
+}
+
+/**
+ * Send the briefing to the owner's own WhatsApp: a job like any other
+ * (capacity charged, failures refunded, delivery reports applied), once per
+ * `dedupe` key. Every detail the template uses must have a value: a
+ * briefing is never sent with a blank or a guessed number. Test mode
+ * simulates it, and the job says so.
+ */
+export async function sendOwnerWhatsApp(db, orgId, { userId, phone, language = 'en', values, dedupe = null }) {
+  const s = await ownerWhatsApp(db, orgId, { phone, language });
+  if (!s.canSend) throw err(`Can't send it on WhatsApp: ${s.why}`, 409);
+  const tpl = await db.q1('SELECT * FROM followup_templates WHERE id = ? AND org_id = ?', [s.approvedId, orgId]);
+  const f = {};
+  for (const k of BRIEFING_PLACEHOLDERS) {
+    const v = values?.[k];
+    if (v !== undefined && v !== null && String(v).trim() !== '') f[k] = String(v).replace(/\s+/g, ' ').trim().slice(0, 200);
+  }
+  const missing = toMetaBody(tpl.body).order.filter((k) => !f[k]);
+  if (missing.length) throw err(`The briefing has no ${missing.map((k) => k.replace(/_/g, ' ')).join(' or ')} to put in`, 409);
+  const tz = await getOrgTzCached(db, orgId);
+  const jobId = id('fj');
+  const key = dedupe || `briefing-now:${jobId}`;
+  const ts = now();
+  try {
+    await db.run(
+      `INSERT INTO followup_jobs (id, org_id, rule_id, client_id, channel, is_test, dedupe_key, cycle_key, day_key, attempt, language, status, to_number, unit, variables_json, created_at, updated_at)
+       VALUES (?, ?, NULL, NULL, 'whatsapp', 0, ?, 'briefing', ?, 1, ?, 'dialing', ?, 'whatsapp', ?, ?, ?)`,
+      [jobId, orgId, key, dayKey(new Date(), tz), s.language, s.to, JSON.stringify({ briefing_for: userId }), ts, ts]);
+  } catch (e) {
+    const had = await db.q1('SELECT * FROM followup_jobs WHERE dedupe_key = ? AND org_id = ?', [key, orgId]);
+    if (had) return { ...had, duplicate: true, simulated: s.mode === 'test' };
+    throw e;
+  }
+  const ctx = await dispatchContext(db, orgId, s.mode);
+  ctx.toOwner = true;
+  ctx.direct = { language: s.language, body: tpl.body, ref: tpl, formatted: f, text: fill(tpl.body, f) };
+  await placeJob(db, await fresh(db, jobId), ctx);
+  return { ...(await fresh(db, jobId)), simulated: s.mode === 'test' };
 }
 
 export const _test = { fill };
