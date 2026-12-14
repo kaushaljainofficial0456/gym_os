@@ -470,6 +470,10 @@ export default function jarvisRoutes(db) {
       // "undo that": the last change Jarvis made here. A change that moved
       // money or access is asked about first; the rest is undone at once.
       const lc = c.lastChange && Date.now() - (c.lastChange.at || 0) < UNDO_TTL_MS ? c.lastChange : null;
+      // "undo that" with no change to undo (and nothing just learned to forget)
+      if (!out && !lc && !c.lastLearned && UNDO_SAY.test(text.trim())) {
+        out = { items: [{ status: 'ok', actionId: null, title: 'Nothing to undo', talk: 'built-in', text: c.lastChange ? `I only undo a change from the last ${UNDO_TTL_MS / 60_000} minutes by voice. The last one was earlier: ${lower1(c.lastChange.text)}` : "There's nothing to undo -- I haven't changed anything in this chat." }] };
+      }
       if (!out && lc && UNDO_SAY.test(text.trim())) {
         if (!lc.auditId) {
           out = { items: [{ status: 'unsupported', actionId: null, title: "Can't undo", text: `I can't undo that one myself. ${noUndo(lc)}` }] };

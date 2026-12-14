@@ -48,7 +48,7 @@ export default [
       const top = (f.byMethod || []).slice().sort((a, b) => b.amount - a.amount)[0];
       return {
         text: f.payments ? `You collected ${inr(f.collected)} ${label} from ${plural(f.payments, 'payment')}.${refunds}`
-          : `No money collected ${label} yet.${r.month?.payments ? ` This month so far: ${inr(r.month.collected)} from ${plural(r.month.payments, 'payment')}.` : ''}`,
+          : `No money collected ${label}${!r.range?.to || r.range.to >= ctx.today ? ' yet' : ''}.${r.month?.payments ? ` This month so far: ${inr(r.month.collected)} from ${plural(r.month.payments, 'payment')}.` : ''}`,
         speak: f.payments ? `${inr(f.collected).replace('₹', '')} rupees collected ${label}, from ${plural(f.payments, 'payment')}.` : undefined,
         display: {
           type: 'metric', label: `Collected ${label}`, value: inr(f.collected), sub: [`${plural(f.payments || 0, 'payment')}`, top ? `mostly ${METHOD_WORDS[top.key] || top.key}` : null, f.refunds ? `${inr(f.refunds)} refunded` : null].filter(Boolean).join(' · '), basis: BASIS,

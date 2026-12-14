@@ -2570,6 +2570,10 @@ test('chat: several check-ins, a question kept across a read, "I meant", "is it 
   r = await w.say('A', 'is it done?');
   assert.match(r.text, /^Yes, it.s done: checked in Amit Verma/);
 
+  // "undo that" with nothing changed: said plainly (not "nothing I learned")
+  r = await w.say('A', 'undo that', { fresh: true });
+  assert.match(r.text, /There's nothing to undo -- I haven't changed anything in this chat/);
+
   // "from Monday" can't be done: said, nothing frozen
   r = await w.say('A', 'freeze Neha Kapoor from monday', { fresh: true });
   assert.match(r.text, /only freeze a membership from today/);
