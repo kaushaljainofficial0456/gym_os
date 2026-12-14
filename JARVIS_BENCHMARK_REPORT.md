@@ -46,6 +46,15 @@ The before/after on `external_test` is flat: **this round did not improve
 Jarvis on a new writing style.** That is the most honest single number in
 this report.
 
+## Following the conversation (2026-12-15)
+
+This round's fixes are about what was said a turn or two before. The single-turn benchmark
+can't see them: "remind her", "the second one", "I meant Amit" and "make it 1500" mean
+nothing without the turn before. The benchmark is where it was: 92.3% right, 3.3% wrong,
+with no request newly failing or newly fixed in either half. The sealed splits' totals are
+unchanged (76.7% / 13.1% and 39.5% / 39.4%). These fixes were checked with 43 practice
+conversations instead; see JARVIS_TEST_REPORT.md.
+
 ## Conversations (2026-12-13, evening)
 
 This round fixed multi-turn behaviour: changing a waiting card, a question

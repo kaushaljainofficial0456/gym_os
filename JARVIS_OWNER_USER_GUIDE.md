@@ -33,7 +33,13 @@ setup and no extra cost.
 | Undo by voice | "undo that" · "take it back": the last change in this chat, if it can be undone. Jarvis asks first when money or access was involved, and tells you how to reverse a change it can't undo |
 | The same again | "check in Amit" … "and Neha too" · "same for Priya" |
 | What did you do? | "what did you just do" · "abhi kya kiya" |
-| Tell members something | "tell Rahul that the gym is closed tomorrow" · "let everyone know we open at 7" · "message him to come at 6" |
+| Is it done? | "is it done?" · "did it go through?" · "ho gaya?" -- the last change, or "Not yet" while a card waits |
+| Pick from a list | After "who owes money": "remind the second one" · "renew the first one for 3 months" · "pehle wale ko yaad dila do" |
+| Wrong name heard | "check in Kabir" … "no, I meant Amit": the same request for Amit, on a card. If Kabir was already changed, the card says so -- say "undo that" for it |
+| Ask, then carry on | Asked "How did Rahul pay?", you can ask "what plans do we have?" first. Jarvis answers, then asks again. "quarterly" then changes the plan |
+| Right after an answer | "how much does Amit owe" … "remind him" (a payment reminder) · "ok record it, cash" · "show me his payments". "what's the price of the monthly plan" … "make it 1500" |
+| Several at the desk | "check in Amit, Neha and Priya" |
+| Tell members something | "tell Rahul that the gym is closed tomorrow" · "let everyone know we open at 7" · "message him to come at 6". Staff can't be messaged through Jarvis yet |
 | A page | "open payments" · "go to settings" |
 | How the app works | "how do I add a trainer?" · "plans kahan hain?" |
 
@@ -55,6 +61,8 @@ do** on the Jarvis page.
 - **"Don't renew Rahul"** changes nothing. **"Should I freeze Rahul?"** shows
   Rahul's membership so you can decide; it doesn't freeze anything.
 - **"Yes"** only counts when something is waiting for a yes.
+- **A freeze starts today** and lasts until you say "unfreeze Priya". "Freeze Priya from
+  Monday" changes nothing and says so -- say it on Monday.
 - Jarvis only sees **your gym**. Trainers, members and managers can't use it.
 
 ## When Jarvis got it wrong

@@ -4,7 +4,52 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
-### Latest (2026-12-13, evening): conversations -- changing a card, asking while it waits, undo by voice
+### Latest (2026-12-15): following the conversation -- list places, "I meant", a question kept
+
+New this round: 43 practice conversations (25 first, then 8 written after the first fixes,
+then 10 in other parts of the app), run against an in-memory test gym. They were read to make fixes, so they are not a score.
+- Before the fixes, 10 of the 25 went right in every turn. After, 24 do; the 25th ("the gym
+  is too empty these days") gets how full the gym is now, not a trend.
+- The 8 written after the fixes all went right. Of the last 10, 8 did; the other two are
+  fixed ("undo that" with nothing to undo, and "no money collected last week yet").
+- The 45 conversations from the last round were run again: the same answers, apart from
+  small talk, which varies on purpose.
+
+| Measure | Before (9072d68) | After |
+|---|---|---|
+| Benchmark, 6,963 (single-turn) | 92.3% right, 3.3% wrong | 92.3% / 3.3%: no request newly failing, none newly fixed |
+| Sealed test split, 1,199 (totals only) | 76.7% / 13.1%, 37 wrong changes | 76.7% / 13.1%, 37 (all wait for Confirm) |
+| External set, 913 (totals only) | 39.5% / 39.4%, 164 wrong changes | 39.5% / 39.4%, 164 (5 at once with Undo) |
+| SGD replies at a Confirm card | yes 43.2%, no 37.6% | yes 43.2%, no 37.6% |
+| Not for Jarvis: CLINC150 + MASSIVE, 5,927 turns | -- | every turn read the same as before |
+| Practice set 4 | 93.8% | 93.8% |
+| Labelled core set | 96/96 | 96/96 |
+
+**Tests on the final code:**
+- Jarvis backend tests: 136/136. The two new ones:
+  - a planner test: list places (by id), "remind her" after her dues, "I meant",
+    "make it 1500" only after a plan was asked about, an enquiry's trial, and the
+    parser cases ("how much do they owe" stays the list);
+  - one chat test against the database: three check-ins in one breath; a renewal
+    question kept across "what plans do we have?", then "quarterly" and the new price;
+    a new change sets it aside and says so; "no, I meant Priya" after checking in Amit
+    (a card, nothing checked in before the yes, Amit's check-in named); "is it done?"
+    while the card waits and after; "undo that" with nothing done; "freeze Neha from
+    Monday" freezes nothing; an enquiry moved to Trial by "he will come for a trial
+    tomorrow".
+- Backend full suite: 2,307 tests, 2,288 pass, 14 skipped, 5 failed. The 5 are demo-timer
+  tests (connection resets) and the food benchmark's latency gate. They ran while the
+  benchmarks were running; those two files pass 40/40 run alone.
+- Jarvis e2e: 16/16 (Edge, desktop, on the final code).
+
+**Found while testing:**
+- "freeze Priya from Monday for two weeks" froze her at once, with no word about Monday.
+  Now nothing is frozen, and Jarvis says a freeze starts today.
+- "how much does she owe" while a renewal card waited listed every member who owes.
+
+**Not measured:** a real microphone.
+
+### 2026-12-13, evening: conversations -- changing a card, asking while it waits, undo by voice
 
 New this round: 45 practice conversations, several turns each, run against an
 in-memory test gym. They were read to make fixes, so they are not a score.
@@ -47,7 +92,7 @@ asked.
     It also undoes a check-in by voice (checked in the database), and keeps "1 year"
     given to the payment question (the new price, ₹10,000).
     Finally, it checks "yes" is not a reason.
-- Jarvis e2e: see below.
+- Jarvis e2e: 16/16 (Edge, desktop).
 
 **Found while testing:** "inform everyone gym will open at 7 tomorrow" planned a change to the gym's hours (now a message; the hours rule ignores "message … saying"). "add a note to Amit: … light weights only" was refused as outside Gym OS (the words of a note no longer count).
 

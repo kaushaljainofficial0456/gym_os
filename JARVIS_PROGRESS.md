@@ -2,7 +2,74 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
 
-## Talking it through: change a card, ask while it waits, undo by voice (2026-12-13, latest)
+## Following the conversation: "the second one", "I meant", a question kept (2026-12-15, latest)
+
+43 new practice conversations against a test gym: 25 first, then 8 written after the first fixes,
+then 10 more in other parts of the app.
+Before the fixes, 15 of the first 25 went wrong in at least one turn. What Jarvis does now:
+
+- **A place on the list just read out.** "renew the first one", "send a reminder to the
+  second one", "pehle wale ko yaad dila do" asked "Which member?". Now the name goes in its
+  place, and the member's id from that list is kept, so two people with one name can't be
+  mixed up. A reminder off "who owes" is a payment reminder. "the fifth one" on a list of
+  two says so, and names both.
+- **"remind her" right after "does Sneha owe anything?"** was a blank message. It is a
+  payment reminder now. After "when does her plan end?", it is a renewal reminder.
+- **"ok record it, cash"** after "how much does Amit owe" was explained instead of done.
+  It records what he owes, on a card.
+- **"no, I meant Amit"** after "check in Kabir" wasn't understood. Now the last request is
+  planned again for the one meant:
+  - a change goes on a card, and the card says "The earlier one for Kabir Mehta still
+    stands -- say "undo that" if it was wrong" (Jarvis never undoes on its own);
+  - a question is just asked again ("how much does Amit owe" → "no, I meant Sneha").
+  
+  "no, I meant quarterly" is not read as a member called Quarterly.
+- **A question kept across a read.** Asked "How did Rahul pay?", the owner asked "what plans
+  do we have?". The renewal was dropped, so "quarterly" then meant nothing. Now the plans
+  are listed and the renewal question comes back ("Back to renew a membership: …").
+  "quarterly" then changes the plan and the price. A new change still sets it aside, and
+  says so.
+- **"is it done?"** (also "did it go through", "ho gaya?") wasn't understood. It names the
+  last change, or says "Not yet" while a card waits.
+- **"make it 1500"** after "what's the price of the monthly plan" changes that plan's price,
+  on a card. With no plan asked about, it isn't a price.
+- **"he'll come for a trial tomorrow"** right after adding Sanjay as an enquiry got a
+  description of enquiries. It moves Sanjay to Trial, with the follow-up set for tomorrow.
+- **Said plainly:**
+  - "check in Amit, Neha and Priya": one check-in each (it checked in Amit only);
+  - "how many days are left for Rahul" was "1 inactive member"; it is his end date now;
+  - "show me his payments" was the whole gym's payments;
+  - "how much does she owe" listed everyone who owes (with a card waiting, too);
+  - "usko yaad dila do" wasn't understood.
+- **"undo that" with nothing to undo** answered "nothing I learned just now to forget". It
+  says there's nothing to undo now. "No money collected last week yet" lost its "yet".
+- **Honest about what it can't do:**
+  - "freeze Priya from Monday" froze her at once, silently. A freeze can only start
+    today, so Jarvis says that and changes nothing. "for two weeks" is on the card: the
+    freeze lasts until "unfreeze Priya";
+  - "tell the trainers we have a meeting at 5" showed the trainer list. Now it says
+    Jarvis messages members, not staff, yet.
+
+Checks:
+- Jarvis tests 136/136 (2 new);
+- backend full suite: 2,288 pass. 5 timed out under load (demo timers, the food latency
+  gate) while the benchmarks ran alongside; those two files pass 40/40 alone;
+- benchmark unchanged at 92.3% (no request newly failing or fixed);
+- sealed test 76.7% and external 39.5% (both unchanged);
+- the public sets read every turn the same as before;
+- practice set 4 unchanged at 93.8%; core set 96/96;
+- Jarvis e2e: 16/16 (Edge, desktop, on the final code).
+
+Details: JARVIS_TEST_REPORT.md (Latest).
+
+### Remaining (exact)
+- The owner's running Jarvis API (port 4000) must be restarted to pick these up.
+- Messaging trainers or staff is not an action (Jarvis now says so).
+- A freeze can't be set to start later, or to end by itself; the app has no scheduled freeze.
+- "send him the receipt" still can't be done: receipts are PDFs on the member's page.
+- Not tried with a real microphone in a real browser.
+
+## Talking it through: change a card, ask while it waits, undo by voice (2026-12-13)
 
 The owner's newest turns (11:15–11:17 that day) and 45 fresh practice
 conversations, several turns each, against a test gym. What went wrong, and
