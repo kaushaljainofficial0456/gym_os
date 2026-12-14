@@ -2586,3 +2586,65 @@ test('chat: several check-ins, a question kept across a read, "I meant", "is it 
   assert.equal(r.items[0].actionId, 'leads.update', JSON.stringify(r.items));
   assert.match(r.items[0].text, /Sanjay: marked on a trial/);
 });
+
+test('a stranger\'s words: what an owner says in their own way is the request it means, and a change from it always waits for Confirm', async () => {
+  const r = async (q) => (await plan(q, { cfg: { llmProvider: 'none' }, env, portal: ownerPortal, context: {} })).steps || [];
+  const one = async (q) => { const s = await r(q); return [s.map((x) => x.action).join('+'), s[0]?.params || {}, s[0]?.guessed === true]; };
+  // look-ups said differently
+  for (const [q, want] of [
+    ["What's the number of active users in the gym?", 'members.count'],
+    ['List all fresh faces in the gym', 'members.joined'],
+    ["Give me the chase list — who's not paying, and how much they're behind?", 'payments.pending'],
+    ['Mere gym mein koi bhi member ka payment delay hai?', 'payments.pending'],
+    ['Tell me how many members left in the last 6 months', 'insights.retention'],
+    ['Batao, 6 mahine mein kitne members ne nikal diye?', 'insights.retention'],
+    ["What's the drop-off rate from lead to member?", 'insights.lead_funnel'],
+    ['Kitne aadmi ne enquiry me se membership le li?', 'insights.lead_funnel'],
+    ['Batao, ye month ke new members aur collections kya hain last month ke compare me?', 'finance.compare'],
+    ["Check how much cash we've actually got vs what's still hanging", 'insights.collection'],
+    ['Can you tell me all the things I can ask you for?', 'help.capabilities'],
+    ["Give me the person with name part 'sai'", 'members.search'],
+    ['Dekho koi member jiska naam mein \'shyam\' hai', 'members.search'],
+    ["Show me who's got the most clients", 'trainers.list'],
+    ['Aaj ka attendance kya hai?', 'attendance.today'],
+  ]) assert.equal((await one(q))[0], want, q);
+  // a member's details, asked in Hinglish: the first thing asked leads
+  assert.deepEqual((await one('Kavya ka email aur phone de do')).slice(0, 2), ['members.profile', { member: { name: 'kavya' }, focus: 'email' }]);
+  assert.equal((await one('Kamal ka emergency contact kya hai?'))[1].focus, 'emergency');
+  assert.equal((await one('Ravi ke dues paid hai ya nahi?'))[1].focus, 'dues');
+  // changes said differently: the right change, the right person, and always a Confirm
+  for (const [q, want, who] of [
+    ["Can you shut down Kavya's account? Keep the data, just don't let her show up", 'members.deactivate', 'Kavya'],
+    ['Stop Meera from logging in — I need her out of the active list', 'members.deactivate', 'Meera'],
+    ["Hey, can you bring back Ravi's access so he can log in again?", 'members.reactivate', 'Ravi'],
+    ['Ravi ka membership freeze hai, use unblock karo', 'memberships.unfreeze', 'Ravi'],
+    ['Help me revive the frozen plan for Aarav', 'memberships.unfreeze', 'Aarav'],
+    ["Cancel Suman's gym pass — keep the payment log", 'memberships.cancel', 'Suman'],
+    ['Arjun ke membership ko delete karo, refund nahi', 'memberships.cancel', 'Arjun'],
+    ['Priya ka next membership sell karo, current end ke baad.', 'memberships.renew', 'Priya'],
+    ["Quick, record Raj's ₹4,500 paid, print the slip", 'payments.record', 'Raj'],
+  ]) {
+    const [act, p, guessed] = await one(q);
+    assert.equal(act, want, q);
+    assert.equal(p.member?.name, who, q);
+    assert.equal(guessed, true, `${q} waits for Confirm`);
+  }
+  // a new member with what they took; the invite goes with adding them anyway
+  const [add, ap, ag] = await one('New guy in, name is Kavi, got the monthly package, cash paid — go ahead and mail that invite');
+  assert.deepEqual([add, ap.name, ap.plan?.months, ap.method, ag], ['members.add', 'Kavi', 1, 'cash', true]);
+  assert.equal((await one('Arjun ne join kiya, 6-month plan, UPI se paid, sign-in link bhej'))[1].plan?.months, 6);
+  // an enquiry: the person and what they want, not "adding staff"
+  const [lead, lp] = await one('add a lead Aman, wants a personal trainer');
+  assert.deepEqual([lead, lp.name, lp.interest], ['leads.add', 'Aman', 'personal trainer']);
+  assert.deepEqual((await one('Pooja ne Delhi se call ki thi, usne keh liya ki group class mein join karna chahti hai')).slice(0, 2).map((x) => (typeof x === 'string' ? x : x.name)), ['leads.add', 'Pooja']);
+  // the gym's own settings
+  assert.deepEqual((await one('Make it open from 6 AM to 11 PM, please'))[1], { open: '06:00', close: '23:00' });
+  assert.deepEqual((await one('Website should be www.fitlifehub.in'))[1], { field: 'website', value: 'www.fitlifehub.in' });
+  assert.equal((await one("Update the rule so a membership doesn't go live until all dues are cleared"))[1].policy, 'ON_FULL_PAYMENT');
+  // ...and what stays as it was
+  assert.equal((await one('who hasnt paid remind them'))[0], 'payments.pending+messages.remind');
+  assert.equal((await one('New person arrived, name Arjun, number 9876543216, arjun.sharma@gmail.com, wants monthly plan'))[0], 'members.add');
+  assert.equal((await one('okay so can u show me the monthly report for this month compared to last month'))[0], 'workflows.monthly_review');
+  // other apps' requests and everyday questions stay outside the gym
+  for (const q of ['remove apple from list', 'take item off list', 'where is denmark', 'is chocolate healthy']) assert.equal((await r(q)).length, 0, q);
+});
