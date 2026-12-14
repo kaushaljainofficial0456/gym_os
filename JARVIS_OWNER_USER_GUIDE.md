@@ -39,6 +39,7 @@ setup and no extra cost.
 | Ask, then carry on | Asked "How did Rahul pay?", you can ask "what plans do we have?" first. Jarvis answers, then asks again. "quarterly" then changes the plan |
 | Right after an answer | "how much does Amit owe" … "remind him" (a payment reminder) · "ok record it, cash" · "show me his payments". "what's the price of the monthly plan" … "make it 1500" |
 | Several at the desk | "check in Amit, Neha and Priya" |
+| In your own words | "shut down Kavya's account" · "bring back Ravi's access" · "cancel Suman's gym pass, keep the payment log" · "New guy in, name is Kavi, monthly package, cash paid" · "Aman called, wants a personal trainer" · "the chase list" · "fresh faces" · "make it open from 6 to 11". A change said in an unusual way always shows a card first |
 | Tell members something | "tell Rahul that the gym is closed tomorrow" · "let everyone know we open at 7" · "message him to come at 6". Staff can't be messaged through Jarvis yet |
 | A page | "open payments" · "go to settings" |
 | How the app works | "how do I add a trainer?" · "plans kahan hain?" |
@@ -57,6 +58,8 @@ do** on the Jarvis page.
   to many members always need the button.
 - **Small changes run at once, with Undo:** a check-in, a note, a lead's
   stage, unfreezing, reactivating, an invite. Undo stays for 15 minutes.
+  Said in an unusual way ("bring back Ravi's access"), even these show a
+  card first.
   Money is never reversed by Undo; a refund is its own confirmed step.
 - **"Don't renew Rahul"** changes nothing. **"Should I freeze Rahul?"** shows
   Rahul's membership so you can decide; it doesn't freeze anything.

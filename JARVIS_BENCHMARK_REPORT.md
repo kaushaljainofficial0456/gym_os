@@ -46,6 +46,19 @@ The before/after on `external_test` is flat: **this round did not improve
 Jarvis on a new writing style.** That is the most honest single number in
 this report.
 
+## A stranger's words (2026-12-15, later)
+
+The local model wrote requests for each action in its own words. The ways of saying things it
+used that fell through or went wrong are now rewritten to the plain request they mean, with a
+Confirm for any change. On the benchmark, this lifted Hinglish from 879 to 910 of 1,145 and the
+total from 92.3% to 92.8% right (3.3% wrong). No request is newly failing in either half; 31 of
+the test half are newly right.
+- Sealed test split: 76.7% → 78.8% right; wrong changes 37 → 35, all on a card.
+- External set: 39.5% → 40.1% right, 39.4% → 39.1% wrong; 5 changes would run at once
+  (unchanged).
+
+Totals only, failures never read. The stranger sets themselves are in JARVIS_TEST_REPORT.md.
+
 ## Following the conversation (2026-12-15)
 
 This round's fixes are about what was said a turn or two before. The single-turn benchmark

@@ -4,7 +4,73 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
-### Latest (2026-12-15): following the conversation -- list places, "I meant", a question kept
+### Latest (2026-12-15, later): a strict score, and a stranger's words
+
+The local model (qwen3 4B, ₹0) wrote requests for each of the 82 actions in its own words. These
+are practice sets, never trained on. Their labels are noisy: the model sometimes wrote a request
+for a different action, or garbled Hinglish. So their failures were judged by eye.
+- **Stranger set 1** (1,073, "you own a gym in India…"): read to find the fixes, so it overstates.
+- **Stranger set 2** (534, "you run the front desk of a busy gym… speaking quickly", 3 English +
+  3 Hinglish per action): written after the fixes, scored on the old code and on the new, and
+  never read before scoring.
+
+| Measure | Before (e74e438) | After |
+|---|---|---|
+| Stranger set 1, 1,073 (read to fix) | 40.8% right, 27.0% wrong | 45.8% / 24.9% |
+| Stranger set 2, 534 (unseen) | 33.5% right, 30.7% wrong, 39 wrong changes | 34.1% / 30.3%, 38 |
+| Stranger set 2, with the local model as fallback (qwen3 4B, Ollama) | -- | **47.8% / 33.7%**, missed 35.6% → 18.5%; 44 wrong changes, each waiting for Confirm |
+| Benchmark, 6,963 (single-turn) | 92.3% right, 3.3% wrong | 92.8% / 3.3%; Hinglish 879 → 910; no request newly failing in either half |
+| Sealed test split, 1,199 (totals only) | 76.7% / 13.1%, 37 wrong changes | 78.8% / 12.8%, 35 (all wait for Confirm) |
+| External set, 913 (totals only) | 39.5% / 39.4%, 164 wrong changes, 5 at once | 40.1% / 39.1%, 164, 5 at once |
+| Val split, 1,363 (near-copies of train) | 95.2% / 3.0% | 95.2% / 3.0% |
+| SGD replies at a Confirm card | yes 43.2%, no 37.6% | yes 43.2%, no 37.6% |
+| Not for Jarvis: CLINC150 + MASSIVE, 5,927 turns | 548 read as a change | every turn read the same as before |
+| Practice set 4 | 93.8% | 93.8% |
+| Labelled core set | 96/96 | 96/96 |
+| The 43 + 45 practice conversations | -- | the same answers (dates move with the calendar) |
+
+**What this says.** The rewrites fix the wordings they were written for (set 1: +5 points), not
+new ones: on set 2, never read before scoring, they gave +0.6. Rules can't keep up with how
+differently people say things. The lever that carries over is a model: with the local qwen3 4B
+as fallback, set 2 goes from 34.1% to 47.8% right. Missed halves, and wrong goes up by 3.4 points
+(every change it plans waits for Confirm). In production that needs an always-on machine running
+the model (JARVIS_SETUP.md), which is the owner's decision.
+
+**How often the trained tier's guess is right** (stranger set 1, by its confidence). It answered
+118 of the 1,073:
+- reads below 0.6 confidence were right 56% of the time (40 of 72);
+- changes (all on a card) 82% (32 of 39).
+
+Most wrong answers to a stranger's wording come from the rules, not from these guesses. So a "did
+you mean" in place of a low guess would not move the score, and it was left as it is.
+
+**Tests on the final code:**
+- Jarvis backend tests: 137/137. The new test covers:
+  - 15 look-ups said differently;
+  - Hinglish member questions;
+  - 9 changes said differently: each is the right change for the right person, and each waits
+    for Confirm;
+  - a new member with the plan and payment;
+  - an enquiry that wants a trainer (not "adding staff");
+  - the gym's hours, website and activation rule;
+  - and what stays as it was: "who hasnt paid remind them", a walk-in with a number, the monthly
+    report compared, "remove apple from list", "where is denmark".
+- Backend full suite: 2,308 tests, 2,290 pass, 14 skipped, 4 failed: three demo-timer tests (connection resets) and the food benchmark's latency gate, under the suite's own load (nothing else was running). Those two files pass 40/40 run alone; neither touches Jarvis.
+- Jarvis e2e: 16/16 (Edge, desktop, on the final code).
+
+**Found while testing:**
+- A first version of the Hinglish member-question rule also took "status". That rewrote 8
+  sentences of the trained tier's own practice set ("gym ka status" → "what is gym's status").
+  The not-for-me set showed it: 60 everyday questions ("where is denmark", "is chocolate
+  healthy") became low-confidence member look-ups. "status" is out of the rule. The trained
+  tier's practice set is now checked to be unchanged, and the not-for-me set reads every turn as
+  before.
+- "remove … from the list" deactivated "apple" (a shopping list) on a card. It needs the roster or
+  the members list now.
+- "add a lead Aman, wants a personal trainer" was refused as adding staff (an old rule). An
+  enquiry is never staff now.
+
+### 2026-12-15: following the conversation -- list places, "I meant", a question kept
 
 New this round: 43 practice conversations (25 first, then 8 written after the first fixes,
 then 10 in other parts of the app), run against an in-memory test gym. They were read to make fixes, so they are not a score.

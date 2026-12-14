@@ -2,7 +2,137 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
 
-## Following the conversation: "the second one", "I meant", a question kept (2026-12-15, latest)
+## A strict score, and a stranger's words (2026-12-15, latest)
+
+The owner asked for a score "according to strict market standards", then for 90+.
+
+### The strict scorecard
+
+The earlier scores (59 → 66 → 68 → 70) were "my judgement". This one holds each area to what a gym
+owner paying for an assistant would expect from the best on the market:
+- for understanding and talk, a ChatGPT-class voice assistant;
+- for the jobs and for being ready to sell, Mindbody / Zenoti / Glofox-class gym software.
+
+Same six areas and weights as before. Each score is given with its evidence.
+
+| Area | Points | Last (70) | Strict, before this round | Strict, after |
+|---|---|---|---|---|
+| Does the jobs owners need | 20 | 17 | 16 | 16 |
+| Understands what owners say | 25 | 12 | 10 | 10 |
+| Cuts manual work | 20 | 16 | 15 | 15 |
+| Lowers stress | 15 | 14 | 12 | 12 |
+| Feels like talking to a person | 10 | 7 | 6 | 6 |
+| Ready to sell | 10 | 4 | 3 | 3 |
+| **Total** | 100 | 70 | **62** | **62** (65 with a model in production) |
+
+Why each area is where it is:
+- **Jobs (16/20).** 82 actions across members, payments, renewals, reports, enquiries, trainers,
+  attendance, WhatsApp, settings and the morning briefing. Missing against gym software:
+  - expenses and bookkeeping;
+  - messaging staff;
+  - a freeze that starts later;
+  - sending a receipt;
+  - class bookings (Gym OS itself has no expenses or class bookings yet).
+- **Understanding (10/25).** The weakest area.
+  - Own wording: 92.8% on the benchmark, 95.2% on val.
+  - Sealed test: 78.8%.
+  - Another author's set (external): 40.1% right, 39.1% wrong. Its labels are noisy, so even
+    a perfect reader would be near 70–75%. A ChatGPT-class assistant would be near that ceiling.
+  - A stranger's requests, never read before scoring (stranger set 2, below): 34.1% right with
+    the rules and trained tier; 47.8% with the local model as fallback.
+  - Almost every wrong change there waits for Confirm (159 of 164); 5 would run at once,
+    with Undo.
+  - A conversation is followed well (24 of 25 practice conversations right in every turn).
+- **Manual work (15/20).** Most desk work can be done by voice or typing: check-ins, payments,
+  renewals, reminders, the briefing. WhatsApp goes by a one-tap link until AI Communication is
+  live, and changes take a tap to Confirm.
+- **Stress (12/15).** The morning briefing, alerts, Undo, and it never says "sent" unless it was.
+  It acts only when spoken to (no scheduled actions apart from the briefing).
+- **Talk (6/10).** Follow-ups work. The voice is the browser's until the owner's ElevenLabs key is
+  in, and Jarvis mode has never been tried with a real microphone in a real gym.
+- **Ready to sell (3/10).** PR #34 isn't merged, prod `db:init` hasn't run, there is no pilot gym,
+  the WhatsApp templates aren't approved, there is no production model, and no real owner's
+  sentences have been scored.
+
+**What 90 needs, and why it isn't in code alone.** About 27 points stand between this and 90.
+- Understanding (up to +10): only real owners' sentences can train and test it. A model in
+  production would add some: the local one took the unseen stranger set from 34.1% to 47.8%
+  right (about +3 points here), but it needs an always-on box.
+- Ready to sell (+5–6): merge, the operator's prod `db:init`, a pilot gym, approved WhatsApp
+  templates.
+- Talk (+3): the ElevenLabs key, and a real microphone tried in a gym.
+- Jobs and manual work (+4–5): expenses, staff messages, sending receipts, live WhatsApp sending.
+
+The most code alone could honestly reach is about 70–72.
+
+### This round: a stranger's words
+
+The local model (qwen3 4B, ₹0) wrote 10 requests for each of the 82 actions, in its own words:
+1,073 sentences, never trained on. The ones that fell through or went to the wrong action were
+read, and the ways of saying things behind them are now rewritten to the plain request they mean:
+- **Access:** "shut down Kavya's account", "stop Meera from logging in", "remove Sona from the
+  roster" deactivate. "bring back Ravi's access", "Ravi ko active karo" reactivate.
+- **Memberships:**
+  - "revive the frozen plan for Aarav" and "Ravi ka membership freeze hai, use unblock karo"
+    unfreeze;
+  - "cancel Suman's gym pass, keep the payment log" cancels;
+  - "sell Sanya's next one" renews.
+- **New members:** "New guy in, name is Kavi, got the monthly package, cash paid" and "Arjun ne
+  join kiya, 6-month plan, UPI se paid" add the member with the plan and payment.
+- **Enquiries:**
+  - "add a lead Aman, wants a personal trainer" was refused as "adding staff"; it's an enquiry
+    now;
+  - "Pooja ne Delhi se call ki thi … group class mein join karna chahti hai" is an enquiry.
+- **Look-ups:**
+  - "the number of active users", "fresh faces" (new members), "the chase list" (pending
+    payments);
+  - "join and leave stats" (retention), "drop-off from lead to member" (lead funnel);
+  - "this month vs last month", "what's still hanging" (collections), "everything you can do";
+  - a name part in quotes (search).
+- **Hinglish member questions:** "Kavya ka email aur phone de do", "Kamal ka emergency contact",
+  "Ravi ke dues paid hai ya nahi".
+- **The gym's settings:** "open from 6 AM to 11 PM", "5:30 se 10 PM tak open kar do", "Website
+  should be …", "Instagram — add @…", "make memberships start after full payment".
+
+**Safety.**
+- A change read from such wording always waits for Confirm, even one that would normally run
+  at once.
+- A polite, question-shaped request ("What about a new enquiry? Pooja called…") stays the request
+  it is, on a card.
+- "who hasn't paid, remind them" still reminds them.
+- "remove apple from list" and "where is denmark" stay outside the gym.
+
+**Found and fixed on the way.** A first version of the Hinglish rule also rewrote 8 sentences of
+the trained tier's own practice set ("gym ka status"). That pulled 60 everyday questions ("where
+is denmark", "is chocolate healthy") into member look-ups on the public set. The trained tier's
+practice set is now checked to be unchanged by the rule, and the public set reads every turn as
+before.
+
+Checks:
+- stranger set 1 (read to find the fixes, so it overstates): 40.8% → 45.8% right, 27.0% → 24.9% wrong;
+- **stranger set 2 (534, unseen: written afterwards in another voice, never read before
+  scoring): 33.5% → 34.1% right, 30.7% → 30.3% wrong.** The rewrites fix the wordings they
+  were written for, not new ones, so the strict score doesn't move. With the local model as
+  fallback, the same set is 47.8% right (missed 35.6% → 18.5%, wrong 30.3% → 33.7%, every
+  change on a card): the one lever that carries over;
+- benchmark 92.3% → 92.8% (Hinglish 879 → 910); no request newly failing, both halves;
+- sealed test 76.7% → 78.8% (wrong changes 37 → 35, all Confirm); external 39.5% → 40.1%,
+  5 changes at once (unchanged) — totals only, failures never read;
+- the public sets: the not-for-me set reads every turn as before (548 "change"); yes/no unchanged;
+- core 96/96; practice set 4 unchanged at 93.8%; the 43 practice conversations as before;
+- Jarvis tests 137/137 (1 new); backend full suite: 2,308 tests, 2,290 pass, 14 skipped, 4 fail: three demo-timer tests (connection resets) and the food latency gate, under the suite's own load. Those two files pass 40/40 run alone;
+- Jarvis e2e: 16/16 (Edge, desktop, on the final code).
+
+Details: JARVIS_TEST_REPORT.md (Latest).
+
+### Remaining (exact)
+- The owner's running Jarvis API (port 4000) must be restarted to pick these up.
+- Everything under "What 90 needs" above is outside code: merge, prod `db:init`, a pilot gym and
+  its owner's real sentences, approved WhatsApp templates, the ElevenLabs key, a real microphone,
+  a production model host.
+- Still not actions: expenses, messaging staff, a freeze that starts later, sending a receipt.
+
+## Following the conversation: "the second one", "I meant", a question kept (2026-12-15)
 
 43 new practice conversations against a test gym: 25 first, then 8 written after the first fixes,
 then 10 more in other parts of the app.
@@ -60,7 +190,7 @@ Checks:
 - practice set 4 unchanged at 93.8%; core set 96/96;
 - Jarvis e2e: 16/16 (Edge, desktop, on the final code).
 
-Details: JARVIS_TEST_REPORT.md (Latest).
+Details: JARVIS_TEST_REPORT.md (2026-12-15: following the conversation).
 
 ### Remaining (exact)
 - The owner's running Jarvis API (port 4000) must be restarted to pick these up.
