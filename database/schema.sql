@@ -3847,7 +3847,14 @@ CREATE TABLE IF NOT EXISTS gym_document_signatures (
   superseded_by_id TEXT,
   revoked_at       TEXT,
   revoked_by       TEXT,
-  revoke_reason    TEXT
+  revoke_reason    TEXT,
+  -- Where the member signed: their own app (MEMBER) or in person on the
+  -- gym's device (DESK). A desk signature is still the member's own: they
+  -- type their own name; recorded_by is the staff account that opened the
+  -- form for them (no foreign key, so removing that account later never
+  -- touches the signed evidence). Both are part of the evidence hash.
+  source           TEXT NOT NULL DEFAULT 'MEMBER' CHECK (source IN ('MEMBER','DESK')),
+  recorded_by      TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_gym_doc_sig_valid ON gym_document_signatures(document_id, client_id) WHERE status = 'VALID';
 CREATE INDEX IF NOT EXISTS idx_gym_doc_sig_client ON gym_document_signatures(client_id, signed_at);

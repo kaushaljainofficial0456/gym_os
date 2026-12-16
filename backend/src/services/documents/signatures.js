@@ -87,7 +87,7 @@ function memberDocumentOut(d) {
 /** One document for the member to read: the current version, the consent
  *  sentence they would agree to, and their status. 404 when it does not
  *  apply to them (another member's assigned document, an archived one). */
-export async function memberDocument(q, { orgId, clientId, documentId }) {
+export async function memberDocument(q, { orgId, clientId, documentId, inPerson = false }) {
   const d = await q.q1(`SELECT * FROM gym_documents WHERE id = ? AND org_id = ? AND status = 'ACTIVE' AND current_version_id IS NOT NULL`, [documentId, orgId]);
   if (!d) throw new ServiceError(404, 'not_found', 'Document not found.');
   const m = (await evaluationFor(q, orgId, clientId, [d])).get(d.id)?.members[0];
@@ -96,7 +96,7 @@ export async function memberDocument(q, { orgId, clientId, documentId }) {
   return {
     document: memberDocumentOut(d),
     version: versionOut(v, { withBody: true }),
-    consentText: consentText({ title: d.title, versionNumber: Number(v.version_number) }),
+    consentText: consentText({ title: d.title, versionNumber: Number(v.version_number), inPerson }),
     status: m.status, reason: m.reason, dueOn: m.dueOn, signature: signatureSummary(m.signature),
   };
 }
@@ -133,7 +133,12 @@ export function checkSignatureImage(dataUrl) {
  * @param db       the database (this opens its own transaction)
  * @param orgTx    utils/orgTx.js#orgWrite bound to this org: (fn) => Promise
  */
-export async function signDocument(db, orgTx, { orgId, member, documentId, versionId, signerName, signatureImage, ip, userAgent }) {
+export async function signDocument(db, orgTx, {
+  orgId, member, documentId, versionId, signerName, signatureImage, ip, userAgent,
+  // Desk signing (signInPerson below): the member signs on the gym's device.
+  source = 'MEMBER', recordedBy = null, actor = null,
+}) {
+  const desk = source === 'DESK';
   const name = String(signerName || '').replace(/\s+/g, ' ').trim();
   if (name.length < 2) throw new ServiceError(422, 'name_required', 'Type your full name to sign.');
   if (name.length > 120) throw new ServiceError(422, 'name_too_long', 'That name is too long.');
@@ -162,13 +167,15 @@ export async function signDocument(db, orgTx, { orgId, member, documentId, versi
       user_id: member.user_id,
       signer_name: name,
       signer_email: member.email || null,
-      consent_text: consentText({ title: d.title, versionNumber: Number(v.version_number) }),
+      consent_text: consentText({ title: d.title, versionNumber: Number(v.version_number), inPerson: desk }),
       content_sha256: v.content_sha256,
       signature_image: image,
       signed_at: signedAt,
       ip: ip ? String(ip).slice(0, 64) : null,
       user_agent: userAgent ? String(userAgent).slice(0, 300) : null,
       expires_at: computeExpiresAt(signedAt, d.renewal_months),
+      source: desk ? 'DESK' : 'MEMBER',
+      recorded_by: desk ? recordedBy : null,
     };
     row.evidence_sha256 = evidenceHash(evidenceFromRow(row));
 
@@ -182,14 +189,14 @@ export async function signDocument(db, orgTx, { orgId, member, documentId, versi
     await tx.run(
       `INSERT INTO gym_document_signatures (id, org_id, document_id, version_id, version_number, client_id, user_id,
          signer_name, signer_email, consent_text, content_sha256, signature_image, signed_at, ip, user_agent,
-         expires_at, evidence_sha256, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'VALID')`,
+         expires_at, evidence_sha256, status, source, recorded_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'VALID', ?, ?)`,
       [row.id, row.org_id, row.document_id, row.version_id, row.version_number, row.client_id, row.user_id,
         row.signer_name, row.signer_email, row.consent_text, row.content_sha256, row.signature_image, row.signed_at,
-        row.ip, row.user_agent, row.expires_at, row.evidence_sha256]);
+        row.ip, row.user_agent, row.expires_at, row.evidence_sha256, row.source, row.recorded_by]);
     await audit(tx, {
-      orgId, actor: { id: member.user_id, role: 'CLIENT' }, action: 'document.signed', entityType: 'gym_document_signature', entityId: row.id,
-      after: { documentId: d.id, versionNumber: row.version_number, clientId: member.id, replaced: m.signature?.id || null }, ip: row.ip,
+      orgId, actor: desk && actor ? actor : { id: member.user_id, role: 'CLIENT' }, action: 'document.signed', entityType: 'gym_document_signature', entityId: row.id,
+      after: { documentId: d.id, versionNumber: row.version_number, clientId: member.id, replaced: m.signature?.id || null, ...(desk ? { source: 'DESK' } : {}) }, ip: row.ip,
     });
     return { signatureId: row.id, alreadySigned: false };
   });
@@ -204,6 +211,29 @@ export async function signDocument(db, orgTx, { orgId, member, documentId, versi
     if (!winner) throw e;
     return { signatureId: winner.id, alreadySigned: true };
   }
+}
+
+/**
+ * DESK SIGNING. The member signs a document in person on the gym's device:
+ * they read it there and type their OWN name; staff only open the form
+ * (memberPresent must be confirmed). Recorded with source = 'DESK' and the
+ * staff account (recorded_by), both covered by the evidence hash. Refused
+ * for an account the member deleted. Everything else -- current version
+ * only, one VALID signature, renewal, the race on a double tap -- is
+ * exactly signDocument's.
+ */
+export async function signInPerson(db, orgTx, { orgId, clientId, documentId, versionId, signerName, signatureImage, staff, ip, userAgent }) {
+  const member = await orgTx((q) => q.q1(
+    `SELECT c.id, c.user_id, u.name, u.email FROM clients c JOIN users u ON u.id = c.user_id WHERE c.id = ? AND c.org_id = ?`,
+    [clientId, orgId]));
+  if (!member) throw new ServiceError(404, 'member_not_found', 'Member not found.');
+  if (/^deleted-.+@deleted\.invalid$/i.test(String(member.email || ''))) {
+    throw new ServiceError(409, 'account_deleted', 'This member deleted their Barbell account.');
+  }
+  return signDocument(db, orgTx, {
+    orgId, member, documentId, versionId, signerName, signatureImage, ip, userAgent,
+    source: 'DESK', recordedBy: staff.id, actor: staff,
+  });
 }
 
 /* ─────────────── signature records ─────────────── */
@@ -240,6 +270,7 @@ export async function signatureRecord(q, orgId, signatureId, { clientId = null }
     member: { id: s.client_id, name: member?.name || '', email: member?.email || '', phone: member?.phone || '' },
     signerName: s.signer_name,
     signerEmail: s.signer_email || null,
+    source: s.source || 'MEMBER',
     consentText: s.consent_text,
     contentSha256: s.content_sha256,
     signatureImage: s.signature_image || null,

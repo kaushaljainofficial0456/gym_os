@@ -41,9 +41,10 @@ export function normalizeBodyText(text) {
  * record proves which words were accepted. Deliberately claims nothing
  * about legal effect.
  */
-export function consentText({ title, versionNumber }) {
+export function consentText({ title, versionNumber, inPerson = false }) {
   return `I have read and agree to "${title}" (version ${versionNumber}). `
-    + 'I understand that typing my name and selecting "Sign" records my electronic acceptance of this document.';
+    + 'I understand that typing my name and selecting "Sign" records my electronic acceptance of this document.'
+    + (inPerson ? ' I am signing in person on the gym\u2019s device, and I typed my own name.' : '');
 }
 
 /** signed_at + renewal_months, as an ISO timestamp; null when the document
@@ -89,6 +90,8 @@ export function evidenceFromRow(row) {
     ip: row.ip ?? null,
     userAgent: row.user_agent ?? null,
     expiresAt: row.expires_at ?? null,
+    source: row.source || 'MEMBER',
+    recordedBy: row.recorded_by ?? null,
   };
 }
 
@@ -96,6 +99,10 @@ export function evidenceFromRow(row) {
 export function evidenceHash(evidence) {
   const canonical = {};
   for (const k of EVIDENCE_FIELDS) canonical[k] = evidence[k] ?? null;
+  // A desk signature also proves where it was signed and who opened the
+  // form. Member signatures hash exactly as they always have, so every
+  // record made before desk signing existed still verifies.
+  if (evidence.source === 'DESK') { canonical.source = 'DESK'; canonical.recordedBy = evidence.recordedBy ?? null; }
   return sha256(JSON.stringify(canonical));
 }
 

@@ -39,7 +39,53 @@ const SIGNATURE_EVIDENCE = [
   'id', 'org_id', 'document_id', 'version_id', 'version_number', 'client_id', 'user_id',
   'signer_name', 'signer_email', 'consent_text', 'content_sha256', 'signature_image',
   'signed_at', 'ip', 'user_agent', 'expires_at', 'evidence_sha256',
+  'source', 'recorded_by',
 ];
+
+// DESK SIGNING (health + documents integration, docs/GYM_OPERATIONS.md §14).
+// A member can sign a gym document in person on the gym's device: the row
+// records source = 'DESK' and the staff account that opened the form
+// (recorded_by). Every member has an account (clients.user_id), so user_id
+// stays required. Both columns are evidence (guarded above).
+export const DOCUMENT_DESK_COLUMNS = [
+  ['gym_document_signatures', 'source', `source TEXT NOT NULL DEFAULT 'MEMBER' CHECK (source IN ('MEMBER','DESK'))`],
+  ['gym_document_signatures', 'recorded_by', 'recorded_by TEXT'],
+];
+
+/**
+ * SQLite: drop NOT NULL from one column of an existing table, in place.
+ * Removing a NOT NULL constraint can never make stored rows invalid, which
+ * is why editing the stored CREATE statement is safe here (the same method
+ * managerPortalSchema.js#widenUsersRoleSqlite uses, defensive mode lifted
+ * for the one edit). Returns true when it changed something; a no-op once
+ * applied. Refuses to guess when the column definition is not found.
+ */
+export function relaxNotNullSqlite(raw, table, column) {
+  const cols = raw.prepare(`PRAGMA table_info(${table})`).all();
+  const col = cols.find((c) => c.name === column);
+  if (!col || !col.notnull) return false;
+  const row = raw.prepare(`SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?`).get(table);
+  const re = new RegExp(`(\\b${column}\\s+TEXT)\\s+NOT\\s+NULL`, 'i');
+  const next = row.sql.replace(re, '$1');
+  if (next === row.sql) throw new Error(`${table}.${column}: NOT NULL definition not found -- refusing to guess at the schema`);
+  const version = raw.prepare('PRAGMA schema_version').get().schema_version;
+  const defensive = typeof raw.enableDefensive === 'function';
+  if (defensive) raw.enableDefensive(false);
+  raw.exec('PRAGMA writable_schema = ON');
+  try {
+    raw.prepare(`UPDATE sqlite_schema SET sql = ? WHERE type = 'table' AND name = ?`).run(next, table);
+    raw.exec(`PRAGMA schema_version = ${Number(version) + 1}`);
+  } finally {
+    raw.exec('PRAGMA writable_schema = OFF');
+    if (defensive) raw.enableDefensive(true);
+  }
+  const ok = raw.prepare('PRAGMA integrity_check').get();
+  if (Object.values(ok)[0] !== 'ok') throw new Error(`integrity_check failed after relaxing ${table}.${column}`);
+  return true;
+}
+
+/** PostgreSQL: the same, idempotent (DROP NOT NULL on a nullable column is a no-op). */
+export const relaxNotNullPg = (table, column) => `ALTER TABLE ${table} ALTER COLUMN ${column} DROP NOT NULL`;
 
 /** Version columns frozen once a version leaves DRAFT. created_by,
  *  published_by and updated_at are deliberately absent: the first two are
@@ -332,8 +378,10 @@ export async function ensureAttendanceUniquePg(query, log = console.warn) {
 
 /** Apply everything to a node:sqlite database (dev DB or a test DB). */
 export function applyGymOperationsSqlite(raw) {
-  for (const s of GYM_DOCUMENTS_TRIGGERS_SQLITE) raw.exec(s);
   const has = (t, c) => raw.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c);
+  // Desk signing columns first: the guard trigger below names them.
+  for (const [t, c, ddl] of DOCUMENT_DESK_COLUMNS) if (!has(t, c)) raw.exec(`ALTER TABLE ${t} ADD COLUMN ${ddl}`);
+  for (const s of GYM_DOCUMENTS_TRIGGERS_SQLITE) raw.exec(s);
   for (const [t, c, ddl] of MULTI_LOCATION_COLUMNS) if (!has(t, c)) raw.exec(`ALTER TABLE ${t} ADD COLUMN ${ddl}`);
   for (const s of MULTI_LOCATION_INDEXES) raw.exec(s);
   for (const s of MULTI_LOCATION_TRIGGERS_SQLITE) raw.exec(s);
@@ -343,6 +391,7 @@ export function applyGymOperationsSqlite(raw) {
 
 /** Apply everything through a pg pool/client (`query(sql)`). */
 export async function applyGymOperationsPg(query) {
+  for (const [t, , ddl] of DOCUMENT_DESK_COLUMNS) await query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS ${ddl}`);
   for (const s of GYM_DOCUMENTS_TRIGGERS_PG) await query(s);
   for (const [t, , ddl] of MULTI_LOCATION_COLUMNS) await query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS ${ddl}`);
   for (const s of MULTI_LOCATION_INDEXES) await query(s);

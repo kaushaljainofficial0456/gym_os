@@ -22,7 +22,7 @@ import { evaluateDocuments, normalizeBodyText, sha256, statusCounts, KIND_LABEL 
 
 /** Signature columns safe for lists (never the drawn image). */
 export const SIG_LIST_COLS = `id, org_id, document_id, version_id, version_number, client_id, user_id, signer_name,
-  signer_email, signed_at, expires_at, status, superseded_at, revoked_at, revoke_reason`;
+  signer_email, signed_at, expires_at, status, superseded_at, revoked_at, revoke_reason, source`;
 
 export const MAX_TEXT_CHARS = 100_000;
 
@@ -79,6 +79,7 @@ export function signatureSummary(s) {
     signedAt: s.signed_at,
     expiresAt: s.expires_at || null,
     status: s.status,
+    source: s.source || 'MEMBER',
   };
 }
 

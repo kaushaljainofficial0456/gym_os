@@ -37,6 +37,7 @@ import {
 } from '../services/documents/documents.js';
 import {
   memberContext, memberDocument, memberDocuments, memberSignedVersion, revokeSignature, signDocument, signatureRecord,
+  signInPerson,
 } from '../services/documents/signatures.js';
 import { renderSignatureRecordPdf } from '../services/documents/evidencePdf.js';
 
@@ -185,6 +186,36 @@ export default function documentsRoutes(db) {
 
   staff.get('/clients/:clientId', canView, wrap(async (req, res) => {
     res.json(await read(req, (q) => clientDocuments(q, req.orgId, req.params.clientId, { today: today(req) })));
+  }));
+
+  /* In person at the desk (docs/GYM_OPERATIONS.md §14): front-desk staff
+     (members.edit) hand the gym's device to the member, who reads the
+     document and signs it with their OWN name. The signature is the
+     member's, marked source DESK with the staff account that opened it. */
+  const canDesk = requirePortalPermission('members.edit');
+  const deskMember = async (req) => {
+    const m = await read(req, (q) => q.q1('SELECT id FROM clients WHERE id = ? AND org_id = ?', [req.params.clientId, req.orgId]));
+    if (!m) throw new ServiceError(404, 'member_not_found', 'Member not found.');
+    return m;
+  };
+  staff.get('/clients/:clientId/:documentId/sign-in-person', canDesk, wrap(async (req, res) => {
+    const m = await deskMember(req);
+    res.json(await read(req, (q) => memberDocument(q, { orgId: req.orgId, clientId: m.id, documentId: req.params.documentId, inPerson: true })));
+  }));
+  staff.post('/clients/:clientId/:documentId/sign-in-person', signLimit, canDesk, validate(V.deskSignSchema), wrap(async (req, res) => {
+    const out = await signInPerson(db, (fn) => write(req, fn), {
+      orgId: req.orgId,
+      clientId: req.params.clientId,
+      documentId: req.params.documentId,
+      versionId: req.body.versionId,
+      signerName: req.body.signerName,
+      signatureImage: req.body.signatureImage,
+      staff: actorOf(req),
+      ip: req.ip,
+      userAgent: req.get('user-agent'),
+    });
+    const doc = await read(req, (q) => memberDocument(q, { orgId: req.orgId, clientId: req.params.clientId, documentId: req.params.documentId, inPerson: true }));
+    res.status(out.alreadySigned ? 200 : 201).json({ ...out, ...doc });
   }));
 
   staff.get('/versions/:vid', canView, wrap(async (req, res) => {

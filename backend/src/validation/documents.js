@@ -81,6 +81,13 @@ export const signSchema = z.object({
   signatureImage: z.string().max(200_000).nullable().optional(),
 });
 
+/** Desk signing: the member reads and signs on the gym's device, in person.
+ *  memberPresent is the staff member's confirmation that the member is the
+ *  one typing -- staff never sign for them. */
+export const deskSignSchema = signSchema.extend({
+  memberPresent: z.literal(true, { error: 'The member must be here and sign themselves' }),
+});
+
 export const memberListQuery = z.object({
   status: z.enum(MEMBER_STATUSES).optional(),
   q: z.string().max(100).optional(),
