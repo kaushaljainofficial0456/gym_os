@@ -180,6 +180,31 @@ const ACTION_LABEL = {
   'manager.created': 'added a manager', 'manager.permissions_changed': "changed a manager's permissions",
   'manager.deactivated': 'deactivated a manager', 'manager.reactivated': 'reactivated a manager', 'manager.invite_sent': 'sent a manager invite',
   'settings.updated': 'changed portal settings',
+  // Gym operations (docs/GYM_OPERATIONS.md). Member and plan entries are
+  // followed by the name ("admitted by QR code Rhea"); the rest stand alone.
+  'checkin.qr_admitted': 'admitted by QR code', 'checkin.qr_override': 'admitted by QR code, overriding a failed check for',
+  'checkin.qr_denied': 'refused entry by QR code to', 'checkin.self_enabled': 'turned member self check-in on',
+  'checkin.self_disabled': 'turned member self check-in off', 'checkin.display_created': 'set up an entrance screen',
+  'checkin.display_revoked': 'switched off an entrance screen',
+  'document.created': 'created a document', 'document.updated': 'edited a document', 'document.archived': 'archived a document',
+  'document.restored': 'restored a document', 'document.version_drafted': 'drafted a new document version',
+  'document.draft_deleted': 'deleted a document draft', 'document.version_published': 'published a document version',
+  'document.assigned': 'asked members to sign a document', 'document.unassigned': 'stopped asking a member to sign a document',
+  'document.renewal_requested': 'asked for a document to be signed again', 'document.signed': 'recorded a document signature',
+  'document.signature_revoked': 'revoked a document signature',
+  'class_type.created': 'created a class type', 'class_type.updated': 'edited a class type', 'class_type.archived': 'archived a class type',
+  'class_type.restored': 'restored a class type', 'class_schedule.created': 'added a weekly class',
+  'class_schedule.updated': 'changed a weekly class', 'class_schedule.ended': 'ended a weekly class',
+  'class_session.created': 'added a class', 'class_session.updated': 'changed a class', 'class_session.cancelled': 'cancelled a class',
+  'class.booking.created': 'booked a class place', 'class.booking.cancelled': 'cancelled a class booking',
+  'class.attendance.marked': 'marked class attendance',
+  'branch.create': 'added a branch', 'branch.update': 'edited a branch', 'branch.deactivate': 'closed a branch',
+  'branch.reactivate': 'reopened a branch', 'member.home_branch': "changed a member's home branch",
+  'member.home_branch.bulk': 'moved members to a home branch', 'member.home_branch.requested': 'asked to change home branch',
+  'member.home_branch.request_cancelled': 'withdrew a home branch request', 'member.home_branch.transfer_approved': 'approved a home branch change',
+  'member.home_branch.transfer_rejected': 'declined a home branch change',
+  'plan.branch_access': 'changed the branches of', 'plan.branch_access.applied': 'applied new branch rules to memberships on',
+  'staff.branch_scope': "changed a manager's branches",
 };
 export const actionText = (a) => ACTION_LABEL[a] || String(a || '').replace(/[._]/g, ' ');
 

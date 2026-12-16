@@ -129,6 +129,7 @@ const TournamentArea = lazy(() => import('./pages/tournaments/Area.jsx'));
 const DemoRequest = lazy(() => import('./pages/public/DemoRequest.jsx'));
 const DemoStart = lazy(() => import('./pages/public/DemoStart.jsx'));
 const DemoExpired = lazy(() => import('./pages/public/DemoExpired.jsx'));
+const EntranceDisplay = lazy(() => import('./pages/public/EntranceDisplay.jsx'));
 // Manager Portal (front desk): its own shell and sign-in screen. Lazy --
 // nobody outside a gym's staff ever downloads it.
 const AccountSetup = lazy(() => import('./pages/AccountSetup.jsx'));
@@ -291,6 +292,10 @@ export default function App() {
       <Route path="/demo" element={page(DemoRequest)} />
       <Route path="/demo/:token" element={page(DemoStart)} />
       <Route path="/demo-expired" element={page(DemoExpired)} />
+      {/* The gym's entrance screen (QR self check-in). No login: its link
+          carries a display key that can fetch the entrance code and nothing
+          else -- the server enforces that (routes/checkins.js). */}
+      <Route path="/entrance" element={page(EntranceDisplay)} />
       {/* A gym's join link (shared from Branding): sign-up in the gym's own
           colours with its code filled in. See SignUp's ?gym=. */}
       <Route path="/g/:code" element={<GymLinkRedirect />} />

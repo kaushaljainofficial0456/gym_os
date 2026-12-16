@@ -13,7 +13,9 @@ vi.mock('../src/api.js', () => ({ api: (...a) => apiMock(...a), downloadFile: vi
 const { PortalCtx, makePortal } = await import('../src/pages/manager/portal.jsx');
 const { default: QrCheckIn } = await import('../src/pages/manager/QrCheckIn.jsx');
 const { default: MemberCheckIn } = await import('../src/pages/client/CheckIn.jsx');
-const { settingsBody, settingsFromDocument, emptySettings } = await import('../src/components/documents/DocumentForms.jsx');
+const { settingsBody, settingsFromDocument, emptySettings, SettingsFields } = await import('../src/components/documents/DocumentForms.jsx');
+const { default: EntranceDisplay } = await import('../src/pages/public/EntranceDisplay.jsx');
+const { actionText } = await import('../src/pages/manager/portal.jsx');
 
 const BRANCHES = [{ id: 'b_and', name: 'Andheri', status: 'ACTIVE' }, { id: 'b_ban', name: 'Bandra', status: 'ACTIVE' }, { id: 'b_old', name: 'Old Town', status: 'INACTIVE' }];
 const STAFF = { role: 'MANAGER', permissions: ['checkin.record'], branches: BRANCHES, branchScope: null, today: '2026-12-16' };
@@ -227,12 +229,15 @@ describe('entrance code', () => {
     expect(bodyOf('PUT', '/checkins/settings')).toEqual({ selfCheckinEnabled: true });
   });
 
-  it('when on, shows a code for the chosen branch and never claims to open a door', async () => {
+  it('when on, shows a code for the chosen branch on this device only when asked, and never claims to open a door', async () => {
     serve({
       'GET /checkins': desk({ selfCheckinEnabled: true }),
+      'GET /checkins/displays': { displays: [] },
       'GET /checkins/display-code': { token: 'SKQ1.gym.code', expiresAt: '2026-12-16T10:00:45Z', refreshInSec: 15, branch: { id: 'b_and', name: 'Andheri' } },
     });
     at(<QrCheckIn />, STAFF, '/x?tab=entrance');
+    // The door screen should not be a signed-in device: the preview is opt-in.
+    fireEvent.click(await screen.findByRole('button', { name: 'Show the code on this device' }));
     expect(await screen.findByRole('img', { name: 'Entrance check-in code' })).toBeTruthy();
     expect(callsTo('GET', '/checkins/display-code')[0][0]).toBe('/checkins/display-code?branchId=b_and');
     expect(screen.getByText(/It does not open the door/)).toBeTruthy();
@@ -241,8 +246,9 @@ describe('entrance code', () => {
 
 /* ─────────────── member ─────────────── */
 
+const soon = () => new Date(Date.now() + 45_000).toISOString();
 const pass = (over = {}) => ({
-  enabled: true, member: { name: 'Asha Rao' }, token: 'SKQ1.member.pass', expiresAt: '2026-12-16T10:00:45Z', refreshInSec: 30,
+  enabled: true, member: { name: 'Asha Rao' }, token: 'SKQ1.member.pass', expiresAt: soon(), refreshInSec: 30,
   permitted: { valid: true, all: false, branches: [{ id: 'b_and', name: 'Andheri' }], homeMissing: false },
   selfCheckinEnabled: false, recent: [], ...over,
 });
@@ -308,5 +314,155 @@ describe('document setting', () => {
     expect(settingsBody({ ...emptySettings(), title: 'Waiver', requiredForCheckin: true }).requiredForCheckin).toBe(true);
     expect(settingsBody({ ...emptySettings(), title: 'Waiver' }).requiredForCheckin).toBe(false);
     expect(settingsFromDocument({ kind: 'WAIVER', title: 'W', requirement: 'ALL_MEMBERS', requiredForCheckin: true }).requiredForCheckin).toBe(true);
+  });
+});
+
+/* ─────────────── audit fixes ─────────────── */
+
+describe('today’s list layout (audit fix 4)', () => {
+  it('long names truncate and the outcome chip never shrinks or spills', async () => {
+    serve({ 'GET /checkins': desk({ recent: [{ id: 'e1', at: '2026-12-16T09:00:00Z', outcome: 'REFUSED', method: 'qr_staff_override', member: { id: 'c1', name: 'Anantharamakrishnan Venkatasubramanian Iyer' }, branch: { id: 'b_and', name: 'Andheri' }, reasons: [] }] }) });
+    at(<QrCheckIn />);
+    const row = (await screen.findByText('Refused')).closest('li');
+    // The row is a grid item: without min-w-0 it grows to its no-wrap text and pushes the chip out.
+    expect(row.className).toContain('min-w-0');
+    expect(row.querySelector('.mp-row-main').className).toContain('min-w-0');
+    expect(screen.getByText('Refused').closest('span.shrink-0')).toBeTruthy();
+    expect(row.querySelector('.mp-row-title').className).toContain('truncate');
+  });
+});
+
+describe('entrance screens (audit fix 3)', () => {
+  const on = (extra = {}) => serve({ 'GET /checkins': desk({ selfCheckinEnabled: true }), 'GET /checkins/displays': { displays: [] }, ...extra });
+
+  it('set up a screen for the chosen branch: the link is shown once, holds the key in the #fragment, and the list never shows it', async () => {
+    let listed = [];
+    on({
+      'GET /checkins/displays': () => ({ displays: listed }),
+      'POST /checkins/displays': () => {
+        listed = [{ id: 'dsp_1', label: 'Front door', branch: { id: 'b_ban', name: 'Bandra' }, createdAt: '2026-12-16T09:00:00Z', lastSeenAt: null }];
+        return { display: listed[0], key: 'SKD1.A.dsp_1.secretsecretsecretsecretsecretsecretsecret00' };
+      },
+    });
+    at(<QrCheckIn />, STAFF, '/x?tab=entrance');
+    fireEvent.change(await screen.findByLabelText('Branch'), { target: { value: 'b_ban' } });
+    fireEvent.change(screen.getByLabelText('Screen name'), { target: { value: 'Front door' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set up a screen at Bandra' }));
+    const link = await screen.findByLabelText('Link for Front door');
+    expect(link.value).toBe(`${window.location.origin}/entrance#key=${encodeURIComponent('SKD1.A.dsp_1.secretsecretsecretsecretsecretsecretsecret00')}`);
+    expect(bodyOf('POST', '/checkins/displays')).toEqual({ branchId: 'b_ban', label: 'Front door' });
+    expect(screen.getByText(/shown only once/)).toBeTruthy();
+    // Listed by name and branch; no member names; no code fetched on this device.
+    expect(await screen.findByText('Not opened yet', { exact: false })).toBeTruthy();
+    expect(callsTo('GET', '/checkins/display-code')).toHaveLength(0);
+    expect(screen.queryByText('QR check-ins today', { exact: false })).toBeNull();
+  });
+
+  it('switch a screen off after confirming', async () => {
+    on({
+      'GET /checkins/displays': { displays: [{ id: 'dsp_1', label: 'Front door', branch: { id: 'b_and', name: 'Andheri' }, createdAt: '2026-12-16T09:00:00Z', lastSeenAt: '2026-12-16T09:30:00Z' }] },
+      'DELETE /checkins/displays/dsp_1': { revoked: true },
+    });
+    at(<QrCheckIn />, STAFF, '/x?tab=entrance');
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch off' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Switch off' }));
+    await waitFor(() => expect(callsTo('DELETE', '/checkins/displays/dsp_1')).toHaveLength(1));
+  });
+});
+
+describe('the entrance screen page (audit fix 3)', () => {
+  const realFetch = globalThis.fetch;
+  const KEY = 'SKD1.A.dsp_1.secretsecretsecretsecretsecretsecretsecret00';
+  const reply = (status, body) => Promise.resolve({ ok: status < 300, status, json: () => Promise.resolve(body) });
+  const open = (hash) => { window.history.replaceState(null, '', `/entrance${hash}`); return render(<EntranceDisplay />); };
+  afterEachRestore();
+  function afterEachRestore() { beforeEach(() => { globalThis.fetch = realFetch; window.history.replaceState(null, '', '/'); }); }
+
+  it('sends only the display key (header, no cookies, never the portal API helper) and shows the code and the place', async () => {
+    const f = vi.fn(() => reply(200, { token: 'SKQ1.gym.code', expiresAt: new Date(Date.now() + 45_000).toISOString(), refreshInSec: 15, gym: { name: 'Iron Den' }, branch: { name: 'Andheri' } }));
+    globalThis.fetch = f;
+    open(`#key=${encodeURIComponent(KEY)}`);
+    expect(await screen.findByRole('img', { name: 'Entrance check-in code' })).toBeTruthy();
+    expect(screen.getByTestId('entrance-place').textContent).toBe('Iron Den · Andheri');
+    const [url, opts] = f.mock.calls[0];
+    expect(url).toBe('/api/checkins/display/code');
+    expect(opts.headers).toEqual({ 'X-Display-Key': KEY });
+    expect(opts.credentials).toBe('omit');
+    expect(apiMock).not.toHaveBeenCalled();
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+    expect(screen.getByText(/does not open the door/)).toBeTruthy();
+  });
+
+  it('a missing, revoked or switched-off screen says so in words and shows no code', async () => {
+    globalThis.fetch = vi.fn();
+    const { unmount } = open('');
+    expect(screen.getByRole('alert').textContent).toMatch(/not set up/);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    unmount();
+    for (const [code, words] of [['display_revoked', /switched off by the gym/], ['self_checkin_disabled', /Self check-in is turned off/], ['display_invalid', /not set up/]]) {
+      globalThis.fetch = vi.fn(() => reply(code === 'self_checkin_disabled' ? 409 : 401, { error: 'x', code }));
+      const r = open(`#key=${encodeURIComponent(KEY)}`);
+      expect((await screen.findByRole('alert')).textContent).toMatch(words);
+      expect(screen.queryByRole('img', { name: 'Entrance check-in code' })).toBeNull();
+      expect(screen.queryByText(/This code changes every 15 seconds/)).toBeNull();
+      r.unmount();
+    }
+  });
+});
+
+describe('member pass after a failed refresh (audit fix 8)', () => {
+  it('keeps the code until it expires, then takes it off the screen and offers to retry', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let n = 0;
+      serve({ 'GET /checkins/mine/pass': () => { n += 1; if (n === 1) return pass({ expiresAt: new Date(Date.now() + 45_000).toISOString() }); throw apiError(429, { error: 'Too many requests.' }); } });
+      member(<MemberCheckIn />);
+      expect(await screen.findByRole('img', { name: 'Check-in code for Asha Rao' })).toBeTruthy();
+      // The 30 s refresh fails: the old code is still valid for 15 s, so it stays.
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(screen.getByRole('img', { name: 'Check-in code for Asha Rao' })).toBeTruthy();
+      // Past its expiry it is removed, never shown as if it still worked.
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(await screen.findByTestId('pass-expired')).toBeTruthy();
+      expect(screen.queryByRole('img', { name: 'Check-in code for Asha Rao' })).toBeNull();
+      expect(screen.getByText(/couldn’t get a new code/)).toBeTruthy();
+      // A failed refresh is retried sooner than every 30 s.
+      expect(n).toBeGreaterThanOrEqual(3);
+      // A good refresh brings a code back.
+      serve({ 'GET /checkins/mine/pass': pass({ token: 'SKQ1.fresh', expiresAt: new Date(Date.now() + 45_000).toISOString() }) });
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByRole('img', { name: 'Check-in code for Asha Rao' })).toBeTruthy();
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+describe('activity feed labels (audit fix 5)', () => {
+  const ACTIONS = ['checkin.qr_admitted', 'checkin.qr_override', 'checkin.qr_denied', 'checkin.self_enabled', 'checkin.self_disabled',
+    'checkin.display_created', 'checkin.display_revoked', 'document.created', 'document.updated', 'document.archived', 'document.restored',
+    'document.version_drafted', 'document.draft_deleted', 'document.version_published', 'document.assigned', 'document.unassigned',
+    'document.renewal_requested', 'document.signed', 'document.signature_revoked', 'class_type.created', 'class_type.updated',
+    'class_type.archived', 'class_type.restored', 'class_schedule.created', 'class_schedule.updated', 'class_schedule.ended',
+    'class_session.created', 'class_session.updated', 'class_session.cancelled', 'class.booking.created', 'class.booking.cancelled',
+    'class.attendance.marked', 'branch.create', 'branch.update', 'branch.deactivate', 'branch.reactivate', 'member.home_branch',
+    'member.home_branch.bulk', 'member.home_branch.requested', 'member.home_branch.request_cancelled',
+    'member.home_branch.transfer_approved', 'member.home_branch.transfer_rejected', 'plan.branch_access', 'plan.branch_access.applied',
+    'staff.branch_scope'];
+  it('every gym-operations audit action reads as words, not its code', () => {
+    for (const a of ACTIONS) {
+      const t = actionText(a);
+      expect(t, a).not.toBe(a.replace(/[._]/g, ' '));
+      expect(t, a).not.toMatch(/[._]/);
+    }
+    expect(actionText('checkin.qr_override')).toMatch(/overriding/);
+    expect(actionText('member.checked_in')).toBe('checked in'); // existing labels unchanged
+  });
+});
+
+describe('document branch hint (audit fix 6)', () => {
+  it('no longer promises branch rules that have shipped; says documents apply gym-wide', () => {
+    render(<SettingsFields f={{ ...emptySettings(), branchId: '' }} setF={() => {}} branches={[{ id: 'b_and', name: 'Andheri' }]} />);
+    expect(screen.queryByText(/arrive with multi-location/)).toBeNull();
+    expect(screen.getByText(/documents apply across the whole gym/)).toBeTruthy();
   });
 });

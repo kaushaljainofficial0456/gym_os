@@ -116,6 +116,20 @@ describe('manager: branches', () => {
     expect(screen.getAllByRole('button', { name: 'Close' })).toHaveLength(2);
   });
 
+  it('on a phone (headings hidden) every number says what it counts', async () => {
+    serve({ 'GET /branches': listOut() });
+    at(<Branches />);
+    const andheri = (await screen.findByText('Andheri')).closest('tr');
+    expect(andheri.textContent).toMatch(/12 home members/);
+    expect(andheri.textContent).toMatch(/4 upcoming classes/);
+    const bandra = screen.getByText('Bandra').closest('tr');
+    expect(bandra.textContent).toMatch(/3 home members/);
+    expect(bandra.textContent).toMatch(/0 upcoming classes/);
+    // The words are for phones only (the table keeps its column headings on a computer).
+    for (const el of andheri.querySelectorAll('td[data-ls="meta"] span')) expect(el.className).toContain('sm:hidden');
+    expect(andheri.querySelector('td[data-ls="primary"]').textContent).toMatch(/Andheri/);
+  });
+
   it('closing shows what it affects before anything is changed', async () => {
     serve({
       'GET /branches': listOut(),

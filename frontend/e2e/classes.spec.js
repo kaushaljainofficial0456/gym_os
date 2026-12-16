@@ -34,7 +34,11 @@ function classTime() {
     timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(at).map((x) => [x.type, x.value]));
   const h = Number(p.hour);
-  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}`, label: `${h % 12 || 12}:${p.minute} ${h < 12 ? 'am' : 'pm'}` };
+  // Run in the last ~40 minutes before midnight, the class falls tomorrow,
+  // and the member app says so ("Tomorrow at 12:15 am").
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const date = `${p.year}-${p.month}-${p.day}`;
+  return { date, time: `${p.hour}:${p.minute}`, label: `${h % 12 || 12}:${p.minute} ${h < 12 ? 'am' : 'pm'}`, day: date === today ? 'Today' : 'Tomorrow' };
 }
 
 test('owner adds a class, a member books it, the coach marks attendance', async ({ browser }) => {
@@ -103,7 +107,7 @@ test('owner adds a class, a member books it, the coach marks attendance', async 
   const book = card.getByRole('button', { name: `Book ${name} at ${when.label}` });
   await expect(book).toBeVisible();
   await book.click();
-  await expect(member.getByText(`Booked: ${name}, Today at ${when.label}`)).toBeVisible();
+  await expect(member.getByText(`Booked: ${name}, ${when.day} at ${when.label}`)).toBeVisible();
   await expect(card.getByText('Booked', { exact: true })).toBeVisible();
   await expect(card.getByText(/Full$/)).toBeVisible();
 

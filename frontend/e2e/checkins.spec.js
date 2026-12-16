@@ -11,9 +11,13 @@ import { storageFor, trackPageErrors } from './fixtures.js';
  *              who it is and why they cannot come in, admits by override
  *              with a reason; the same code again is refused as used; a
  *              fresh code for someone already inside counts once
- *   B  owner   turns member self check-in on, shows the entrance code
+ *   B  owner   turns member self check-in on, sets up an entrance screen
+ *      screen  a browser with NO login opens the screen's link and shows
+ *              the code (no member names, no portal); a session-less
+ *              request with the key to any other API is refused
  *      member  scans it and gets the server's answer
- *      owner   turns self check-in off again
+ *      owner   switches the screen off (the screen says so) and turns self
+ *              check-in off again
  *   the desk's "In today" list (attendance) shows the member.
  *
  * The seeded membership has ended when this runs (classes.spec.js renews
@@ -111,15 +115,37 @@ test('QR check-in: the desk scans a member’s code; members scan the entrance c
   await member.reload();
   await expect(member.getByText('Recent check-ins')).toBeVisible();
 
-  // ── B: off by default; the owner turns it on and shows the entrance code ──
+  // ── B: off by default; the owner turns it on and sets up an entrance screen ──
   await expect(member.getByRole('button', { name: 'Scan the gym’s code' })).toHaveCount(0);
   await owner.goto('/manager/checkin/qr?tab=entrance');
   await owner.getByRole('button', { name: 'Turn on self check-in' }).click();
-  const shown = owner.waitForResponse((r) => r.url().includes('/api/checkins/display-code'));
-  const gym = await (await shown).json();
-  await expect(owner.getByRole('img', { name: 'Entrance check-in code' })).toBeVisible();
-  await expect(owner.getByText(/It does not open the door/)).toBeVisible();
+  await owner.getByLabel('Screen name').fill('E2E front door');
+  await owner.getByRole('button', { name: /^Set up a screen/ }).click();
+  const linkBox = owner.getByLabel('Link for E2E front door');
+  await expect(linkBox).toBeVisible();
+  const link = await linkBox.inputValue();
+  expect(link).toMatch(/\/entrance#key=SKD1\./);
   expect(await axe(owner)).toEqual([]);
+
+  // ── B: the screen at the door: no login at all ──
+  const screenCtx = await browser.newContext();
+  const door = await screenCtx.newPage();
+  const doorErrors = trackPageErrors(door);
+  const shown = door.waitForResponse((r) => r.url().includes('/api/checkins/display/code'));
+  await door.goto(link.replace(/^https?:\/\/[^/]+/, ''));
+  const gym = await (await shown).json();
+  await expect(door.getByRole('img', { name: 'Entrance check-in code' })).toBeVisible();
+  await expect(door.getByText(/It does not open the door/)).toBeVisible();
+  await expect(door.getByText(name)).toHaveCount(0);
+  await expect(door.getByRole('link')).toHaveCount(0);
+  expect(Object.keys(gym).sort()).toEqual(['branch', 'expiresAt', 'gym', 'refreshInSec', 'token']);
+  expect(await axe(door)).toEqual([]);
+  // The key opens nothing else: the portal's own APIs refuse it.
+  const key = decodeURIComponent(link.split('#key=')[1]);
+  for (const path of ['/api/checkins', '/api/manager/checkins', '/api/checkins/displays']) {
+    const r = await door.request.get(path, { headers: { 'X-Display-Key': key, authorization: `Bearer ${key}` } });
+    expect(r.status(), path).toBe(401);
+  }
 
   // ── B: the member scans it ──
   await member.reload();
@@ -131,7 +157,16 @@ test('QR check-in: the desk scans a member’s code; members scan the entrance c
   await scan(member, 'Scan the gym’s code', second.token, 'Check in');
   await expect(member.getByText("That didn't work")).toBeVisible();
 
-  // ── the owner turns it off again ──
+  // ── the owner switches the screen off: the screen says so at its next refresh ──
+  await owner.getByRole('button', { name: 'Switch off' }).click();
+  await owner.getByRole('dialog').getByRole('button', { name: 'Switch off' }).click();
+  await door.reload();
+  await expect(door.getByRole('alert')).toContainText('switched off by the gym');
+  await expect(door.getByRole('img', { name: 'Entrance check-in code' })).toHaveCount(0);
+  expect(doorErrors).toEqual([]);
+  await screenCtx.close();
+
+  // ── the owner turns self check-in off again ──
   await owner.getByRole('button', { name: 'Turn off self check-in' }).click();
   await expect(owner.getByRole('button', { name: 'Turn on self check-in' })).toBeVisible();
 

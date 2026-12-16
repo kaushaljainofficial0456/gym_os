@@ -29,27 +29,41 @@ const TONE = { good: 'rgb(var(--good-rgb))', warn: 'rgb(var(--warn-rgb))', bad: 
 
 /* The pass is fetched again every refreshInSec while the page is visible,
    and not at all while the phone is locked or the tab is hidden. */
+/* A refresh can fail (no signal, too many requests). The last code is then
+   kept only until it expires: after that it is taken off the screen, so an
+   expired code is never shown as if it still worked. A failed refresh is
+   retried sooner (5 s) than the normal 30 s. */
 function usePass() {
   const [state, setState] = useState({ data: null, error: null });
+  const [now, setNow] = useState(() => Date.now());
   const load = useCallback(async () => {
-    try { setState({ data: await api('/checkins/mine/pass'), error: null }); } catch (e) { setState((s) => ({ data: s.data, error: e })); }
+    try { setState({ data: await api('/checkins/mine/pass'), error: null }); return true; } catch (e) { setState((s) => ({ data: s.data, error: e })); return false; }
   }, []);
   useEffect(() => {
     let timer = null;
     let alive = true;
     const tick = async () => {
       if (document.hidden) { timer = setTimeout(tick, 2000); return; }
-      await load();
-      if (alive) timer = setTimeout(tick, 30_000);
+      const ok = await load();
+      if (alive) timer = setTimeout(tick, ok ? 30_000 : 5_000);
     };
     tick();
     return () => { alive = false; clearTimeout(timer); };
   }, [load]);
-  return { ...state, reload: load };
+  // Wake exactly when the code on screen expires: take it down and ask for
+  // a new one at once (e.g. after the phone slept past the 30 s refresh).
+  const expiresAt = state.data?.expiresAt ? Date.parse(state.data.expiresAt) : null;
+  useEffect(() => {
+    if (!expiresAt) return undefined;
+    const t = setTimeout(() => { setNow(Date.now()); if (!document.hidden) load(); }, Math.max(0, expiresAt - Date.now()) + 50);
+    return () => clearTimeout(t);
+  }, [expiresAt, load]);
+  const expired = expiresAt != null && expiresAt <= Math.max(now, Date.now());
+  return { ...state, expired, reload: load };
 }
 
 export default function CheckIn() {
-  const { data, error, reload } = usePass();
+  const { data, error, expired, reload } = usePass();
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
@@ -88,9 +102,17 @@ export default function CheckIn() {
       <PageHeader title="Check in" sub="Show this code at the front desk" />
 
       <Card className="p-5 grid place-items-center text-center gap-3">
-        <div className="rounded-xl p-3" style={{ background: '#FFFFFF' }} role="img" aria-label={`Check-in code for ${data.member.name}`}>
-          <QRCodeSVG value={data.token} size={220} level="M" bgColor="#FFFFFF" fgColor="#000000" aria-hidden="true" />
-        </div>
+        {expired ? (
+          <div className="rounded-xl p-3 grid place-items-center gap-2" style={{ width: 246, height: 246, border: '1px dashed var(--line)' }} role="status" data-testid="pass-expired">
+            <div className="t-card">Code expired</div>
+            <p className="t-sub text-sm">{error ? 'We couldn’t get a new code. Check your connection.' : 'Getting a new code…'}</p>
+            <button type="button" className="btn-secondary btn-sm" onClick={reload}>Try again</button>
+          </div>
+        ) : (
+          <div className="rounded-xl p-3" style={{ background: '#FFFFFF' }} role="img" aria-label={`Check-in code for ${data.member.name}`}>
+            <QRCodeSVG value={data.token} size={220} level="M" bgColor="#FFFFFF" fgColor="#000000" aria-hidden="true" />
+          </div>
+        )}
         <div className="t-card">{data.member.name}</div>
         <p className="t-sub text-sm">
           Staff scan this to let you in. It changes every 30 seconds and works once, so a screenshot won&rsquo;t work. Keep this screen open at the desk.

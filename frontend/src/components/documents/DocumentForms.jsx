@@ -82,7 +82,7 @@ export function SettingsFields({ f, setF, branches = [] }) {
         <select className="input" value={f.renewalMonths} onChange={on('renewalMonths')}>{RENEWAL_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
       </Field>
       {branches.length > 0 && (
-        <Field label="Branch" hint="For your records. Branch rules arrive with multi-location memberships.">
+        <Field label="Branch" hint="A label for your records. Who must sign is set above; documents apply across the whole gym, whichever branch a member visits.">
           <select className="input" value={f.branchId} onChange={on('branchId')}>
             <option value="">Whole gym</option>
             {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}

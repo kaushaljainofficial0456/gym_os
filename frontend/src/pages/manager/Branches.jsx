@@ -88,17 +88,18 @@ function BranchList({ data, onChanged, onUnassigned }) {
       <Table head={['Branch', 'Status', { label: 'Home members', right: true }, { label: 'Upcoming classes', right: true }, '']} list>
         {data.branches.map((b) => (
           <tr key={b.id}>
-            <td>
-              <div className="font-semibold">{b.name}</div>
-              <div className="t-sub" style={{ fontSize: '.75rem' }}>{[b.address, b.phone, b.timezone].filter(Boolean).join(' · ') || '—'}</div>
+            <td data-ls="primary">
+              <div className="font-semibold truncate">{b.name}</div>
+              <div className="t-sub truncate" style={{ fontSize: '.75rem', fontWeight: 400 }}>{[b.address, b.phone, b.timezone].filter(Boolean).join(' · ') || '—'}</div>
             </td>
-            <td>
+            <td data-ls="value">
               <Chip tone={b.status === 'ACTIVE' ? 'good' : 'mute'}>{b.status === 'ACTIVE' ? 'Open' : 'Closed'}</Chip>
               {b.pendingTransfers > 0 && <> <Chip tone="warn">{plural(b.pendingTransfers, 'request')}</Chip></>}
             </td>
-            <td className="mp-num">{b.homeMembers}</td>
-            <td className="mp-num">{b.upcomingSessions}</td>
-            <td className="whitespace-nowrap text-right">
+            {/* On a phone the column headings are hidden, so each number says what it counts. */}
+            <td data-ls="meta" className="mp-num">{b.homeMembers}<span className="sm:hidden"> home {b.homeMembers === 1 ? 'member' : 'members'}</span></td>
+            <td data-ls="meta" className="mp-num">{b.upcomingSessions}<span className="sm:hidden"> upcoming {b.upcomingSessions === 1 ? 'class' : 'classes'}</span></td>
+            <td data-ls="end" className="whitespace-nowrap text-right">
               {b.canEdit && <button className="btn-ghost btn-sm" onClick={() => setDialog({ t: 'edit', branch: b })}>Edit</button>}
               {portal.isOwner && (b.status === 'ACTIVE'
                 ? <button className="btn-ghost btn-sm" onClick={() => setDialog({ t: 'close', branch: b })}>Close</button>

@@ -8,7 +8,10 @@
  *                   a reason.
  *   Entrance code   a code for a screen at the entrance, which members scan
  *                   with the app to check themselves in. Changes every 15 s.
- *                   Only once the owner has turned self check-in on.
+ *                   Only once the owner has turned self check-in on. The
+ *                   screen at the door runs WITHOUT a staff login: staff set
+ *                   up an entrance screen here and open its link there
+ *                   (/entrance, a display key that can only fetch the code).
  *
  * Every decision is made by /api/checkins on the server (signature, expiry,
  * one use per code, membership, branch, required documents, the staff
@@ -20,7 +23,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
-import { Card, PageHeader, Spinner, ErrorState, Empty, Seg, Button, Avatar } from '../../components/UI.jsx';
+import { Card, PageHeader, Spinner, ErrorState, Empty, Seg, Button, Avatar, useConfirm } from '../../components/UI.jsx';
 import QrScanner from '../../components/QrScanner.jsx';
 import { usePortal, Notice, Chip, errText, fmtDate, Forbidden } from './portal.jsx';
 import SelfCheckinSetting from './SelfCheckinSetting.jsx';
@@ -181,13 +184,15 @@ function Recent({ recent }) {
       {!recent.length ? <Empty title="None yet" hint="QR check-ins and refusals appear here." /> : (
         <ul className="mp-list">
           {recent.map((r) => (
-            <li key={r.id} className="mp-row">
+            // min-w-0: a grid item (.mp-list) is otherwise as wide as its
+            // no-wrap subtitle, which pushed the chip past the card.
+            <li key={r.id} className="mp-row min-w-0">
               <Avatar name={r.member?.name} size={32} />
-              <span className="mp-row-main">
+              <span className="mp-row-main min-w-0">
                 <span className="mp-row-title block truncate">{r.member?.name || 'Unknown member'}</span>
                 <span className="mp-row-sub block truncate">{[time(r.at), METHOD[r.method], r.branch?.name].filter(Boolean).join(' · ')}</span>
               </span>
-              <Chip tone={OUTCOME[r.outcome][1]}>{OUTCOME[r.outcome][0]}</Chip>
+              <span className="shrink-0"><Chip tone={OUTCOME[r.outcome][1]}>{OUTCOME[r.outcome][0]}</Chip></span>
             </li>
           ))}
         </ul>
@@ -207,8 +212,107 @@ function Entrance({ branch, hasBranches, enabled, isOwner, onChanged }) {
   if (hasBranches && !branch) return null;
   return (
     <div className="grid gap-4">
-      <EntranceCode branch={branch} />
+      <EntranceScreens branch={branch} />
+      <PreviewHere branch={branch} />
       {isOwner && <div className="max-w-2xl"><SelfCheckinSetting enabled onChanged={onChanged} /></div>}
+    </div>
+  );
+}
+
+const linkFor = (key) => `${window.location.origin}/entrance#key=${encodeURIComponent(key)}`;
+const seen = (iso) => {
+  if (!iso) return 'Not opened yet';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `Last on ${d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+};
+
+/* Entrance screens: a link per screen at the door, with a key that can only
+   fetch the entrance code (the server enforces it). The link is shown once. */
+function EntranceScreens({ branch }) {
+  const { data, error, reload } = useFetch(() => api('/checkins/displays'), []);
+  const [label, setLabel] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [made, setMade] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
+
+  const create = async () => {
+    setBusy(true); setProblem(''); setCopied(false);
+    try {
+      const out = await api('/checkins/displays', { method: 'POST', body: JSON.stringify({ branchId: branch?.id || null, ...(label.trim() ? { label: label.trim() } : {}) }) });
+      setMade({ ...out.display, link: linkFor(out.key) });
+      setLabel('');
+      reload({ silent: true });
+    } catch (e) { setProblem(errText(e)); } finally { setBusy(false); }
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(made.link); setCopied(true); } catch { setCopied(false); }
+  };
+  const off = async (d) => {
+    if (!(await confirm({ title: `Switch off ${d.label}?`, body: 'The screen stops showing the code within 15 seconds. You can set up a new one at any time.', confirmLabel: 'Switch off' }))) return;
+    try { await api(`/checkins/displays/${encodeURIComponent(d.id)}`, { method: 'DELETE' }); if (made?.id === d.id) setMade(null); reload({ silent: true }); } catch (e) { setProblem(errText(e)); }
+  };
+
+  const list = data?.displays || [];
+  return (
+    <Card>
+      {confirmDialog}
+      <div className="mp-card-head"><div className="mp-section-title mb-0">Entrance screens <span className="mp-count">{list.length}</span></div></div>
+      <p className="t-sub text-sm">
+        Put the code on a screen at the door without signing anyone in on it. The screen&rsquo;s link can only show the entrance code: no member names, no lists, nothing else in the portal.
+      </p>
+      <div className="flex flex-wrap gap-3 items-end mt-3">
+        <label className="field" style={{ minWidth: 220, flex: '1 1 220px' }}>
+          <span className="field-label">Screen name</span>
+          <input className="input" value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} placeholder={branch ? `${branch.name} entrance` : 'Entrance'} />
+        </label>
+        <Button onClick={create} loading={busy}>Set up a screen{branch ? ` at ${branch.name}` : ''}</Button>
+      </div>
+      {problem && <div className="mt-3"><Notice tone="bad">{problem}</Notice></div>}
+      {made && (
+        <div className="mt-3 grid gap-2" data-testid="display-link">
+          <Notice tone="good">Open this link on the screen at the entrance. It is shown only once: copy it now.</Notice>
+          <div className="flex flex-wrap gap-2 items-center">
+            <input className="input flex-1 min-w-0" style={{ minWidth: 0 }} readOnly value={made.link} aria-label={`Link for ${made.label}`} onFocus={(e) => e.target.select()} />
+            <button type="button" className="btn-secondary btn-sm" onClick={copy}>{copied ? 'Copied' : 'Copy link'}</button>
+          </div>
+          <p className="t-sub" style={{ fontSize: '.78rem' }}>Anyone with this link can show the entrance code, and nothing more. If it is lost, switch the screen off below.</p>
+        </div>
+      )}
+      {error ? <div className="mt-3"><Notice tone="bad">{errText(error)}</Notice></div> : list.length > 0 && (
+        <ul className="mp-list mt-3">
+          {list.map((d) => (
+            <li key={d.id} className="mp-row min-w-0">
+              <span className="mp-row-main min-w-0">
+                <span className="mp-row-title block truncate">{d.label}</span>
+                <span className="mp-row-sub block truncate">{[d.branch?.name, seen(d.lastSeenAt)].filter(Boolean).join(' · ')}</span>
+              </span>
+              <button type="button" className="btn-secondary btn-sm shrink-0" onClick={() => off(d)}>Switch off</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/* The code on THIS device, for a staffed desk. Not for an unattended screen:
+   this device stays signed in to the portal. */
+function PreviewHere({ branch }) {
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="btn-secondary btn-sm" onClick={() => setOpen(true)}>Show the code on this device</button>
+        <span className="t-sub" style={{ fontSize: '.8rem' }}>For a staffed desk only: this device stays signed in. Use an entrance screen for the door.</span>
+      </div>
+    );
+  }
+  return (
+    <div className="grid gap-2">
+      <EntranceCode branch={branch} />
+      <div><button type="button" className="btn-secondary btn-sm" onClick={() => setOpen(false)}>Hide the code</button></div>
     </div>
   );
 }
