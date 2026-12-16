@@ -15,7 +15,7 @@ function Section({ title, sub, count, children, empty, action }) {
     <section className="card p-5">
       <div className="mp-card-head">
         <div>
-          <div className="mp-section-title mb-0">{title} {count > 0 && <span className="mp-count">{count}</span>}</div>
+          <h2 className="mp-today-title">{title} {count > 0 && <span className="mp-count">{count}</span>}</h2>
           {sub && <div className="t-sub" style={{ fontSize: '.76rem' }}>{sub}</div>}
         </div>
         {action}

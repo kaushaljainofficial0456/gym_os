@@ -793,6 +793,8 @@ ALTER TABLE member_notes        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE member_notes        FORCE ROW LEVEL SECURITY;
 ALTER TABLE gym_leads           ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gym_leads           FORCE ROW LEVEL SECURITY;
+ALTER TABLE health_declarations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE health_declarations FORCE ROW LEVEL SECURITY;
 DO $$
 DECLARE t text;
 BEGIN
@@ -911,3 +913,31 @@ CREATE POLICY tenant_isolation ON checkin_displays USING (
   NULLIF(current_setting('app.org_id', true), '') IS NULL
   OR org_id = current_setting('app.org_id', true)
 );
+
+-- Health declarations hold medical answers, so their policy is STRICT:
+-- with no gym context (unset, empty or another gym) a query sees and
+-- writes nothing -- unlike the tables above, a missing context is never
+-- "everything". Every reader sets it: the portal through scoped()/write(),
+-- the member app, export and account deletion through db.tx(fn, { orgId }).
+-- Deleting a gym or a member still removes them (ON DELETE CASCADE runs
+-- beneath row-level security).
+--
+-- One narrow exception, for READING and DELETING only: the member's own
+-- rows, when the server sets app.self_client_id to the signed-in member's
+-- own clients.id (routes/me.js does, for export and account deletion). A
+-- declaration keeps the gym it was signed at, and a member can move gyms
+-- (gymExit.js, enrollment.js) -- without this, their own declarations from
+-- a gym they left would be invisible to their export and survive their
+-- account deletion. WITH CHECK stays gym-only: nothing is ever written
+-- through the exception.
+-- One DO block, one statement: there is no moment without a policy.
+DO $
+BEGIN
+  DROP POLICY IF EXISTS tenant_isolation ON health_declarations;
+  CREATE POLICY tenant_isolation ON health_declarations
+    USING (
+      org_id = NULLIF(current_setting('app.org_id', true), '')
+      OR client_id = NULLIF(current_setting('app.self_client_id', true), '')
+    )
+    WITH CHECK (org_id = NULLIF(current_setting('app.org_id', true), ''));
+END $;

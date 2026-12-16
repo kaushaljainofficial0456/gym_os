@@ -131,6 +131,7 @@ export default function ManagerDashboard() {
     m.expiringSoon > 0 && { key: 'exp', tone: 'rgb(var(--warn-rgb))', title: `${m.expiringSoon} membership${m.expiringSoon === 1 ? '' : 's'} ending this week`, sub: 'Remind them to renew', to: '/manager/members?status=EXPIRING' },
     f && f.pendingAmount > 0 && { key: 'dues', tone: 'rgb(var(--warn-rgb))', title: `${inr(f.pendingAmount)} in dues`, sub: `${m.owing} member${m.owing === 1 ? '' : 's'} owe money`, to: '/manager/members?owes=1' },
     m.pendingPayment > 0 && { key: 'pend', tone: 'rgb(var(--bad-rgb))', title: `${m.pendingPayment} waiting for payment`, sub: 'Not active until they pay', to: '/manager/members?status=PENDING_PAYMENT' },
+    m.noWaiver > 0 && { key: 'waiver', tone: 'rgb(var(--warn-rgb))', title: `${m.noWaiver} training without a health form`, sub: 'Ask them to fill in the declaration and waiver', to: '/manager/members?waiver=missing' },
     m.expired > 0 && { key: 'expd', tone: 'var(--faint)', title: `${m.expired} expired, not renewed`, sub: 'Win them back', to: '/manager/members?status=EXPIRED' },
   ].filter(Boolean);
 

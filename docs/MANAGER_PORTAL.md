@@ -158,6 +158,45 @@ Both are in the default set for **new** managers. Managers created before this c
 - **Weight.** The styles live in the portal's own lazy-loaded `manager.css`, so the initial CSS bundle stays inside its budget.
 - **Checked.** In the browser, in dark and light mode, at desktop and phone width (no horizontal overflow).
 
+## 3b. Health declaration and waiver (added 2026-12-06)
+
+Before this, registration took contact details and an emergency contact, but nothing about the member's health, and nobody signed a waiver.
+
+**What the member fills in.**
+- Eight yes/no questions: heart, chest pain, dizziness, other long-term conditions, medication, joints, pregnancy, and recent surgery.
+  - The wording is Barbell's own, covering the topics standard pre-exercise screening covers.
+  - Every question needs an explicit answer; a blank is not a "no".
+- A short description whenever they answer "yes".
+- The waiver: standard wording with the gym's name in it. They tick to agree and type their full name to sign.
+
+**Where it is filled in.**
+- **At the desk.** From the member's profile, "Fill in at the desk" opens the form on the gym's device. Staff hand the device to the member. This needs `members.edit`.
+- **In the member's app.** Only when the owner turns on "Ask members in the Barbell app" in Settings. It is off by default, so no existing member is suddenly shown a new form.
+  - It waits until nothing else is on screen and never appears over a workout.
+  - "Later" hides it for the visit. It does not lock the app.
+
+**What staff see.**
+- The profile shows "Signed", "Needs renewing" or "Not signed", and a red "Health flag" next to the name after any "yes".
+- "View answers" shows each answer, the member's own words, and the exact waiver text they signed. This needs `members.view`, because the desk must know who to watch on the floor.
+- The dashboard lists "N training without a health form". It links to the Members filter "Health & waiver: Training, not signed" (`waiver=missing`).
+
+**Rules.**
+- A declaration is current for 365 days and only for the current waiver version (`v1`). After that the member is asked again.
+- Signing again adds a row; the newest row counts.
+- The stored waiver text never changes after signing.
+- Health answers never go into the audit log. The log records only that a declaration was taken at the desk, by whom, and whether it was flagged.
+- Declarations are included in the member's data export and deleted with their account, like their other health data.
+- Independent (no-gym) members are never asked.
+
+**Code.**
+- Rules, questions and waiver text: `backend/src/services/manager/healthDeclaration.js`.
+- Table: `health_declarations`, with row-level security like the other portal tables.
+- Setting: `gym_settings.health_form_in_app`.
+- API: `GET`/`POST /api/manager/members/:id/health` and `GET`/`POST /api/me/health-declaration`.
+- Screens: `components/HealthDeclarationForm.jsx` (shared), `HealthDeclarationGate.jsx` and `pages/manager/HealthModal.jsx`.
+
+**Before relying on it.** The waiver is general wording, not legal advice. Have a lawyer check it suits the gym. Changing it means a new `WAIVER_VERSION`, and every member is then asked to sign again.
+
 ## 4. Tests
 
 - **Manager portal backend tests** (`backend/test/managerPortal.test.js`): 28 pass, including enquiries, check-in, Today, search, and each new route refusing another gym's ids. The Postgres RLS test is skipped without `TEST_DATABASE_URL`.
@@ -179,7 +218,7 @@ Both are in the default set for **new** managers. Managers created before this c
 ## 5. Needs configuration
 
 - **Email:** with the default mock provider, invites are not delivered, and the UI says so. Set `EMAIL_PROVIDER=resend` and `RESEND_API_KEY`.
-- **Database migration:** run `npm run db:init` on each database. It is additive: new tables, new columns, and widening the `users.role` CHECK to allow MANAGER. On Neon this needs your go-ahead; it has not been run there.
+- **Database migration:** run `npm run db:init` on each database. Since 2026-12-06 this also adds the `health_declarations` table and `gym_settings.health_form_in_app`; `db:check` fails the deploy until it has run. It is additive: new tables, new columns, and widening the `users.role` CHECK to allow MANAGER. On Neon this needs your go-ahead; it has not been run there.
 
 ## 6. Blocked or unverified
 

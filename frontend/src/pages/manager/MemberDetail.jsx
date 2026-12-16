@@ -15,6 +15,7 @@ import { EditMemberModal, ReasonModal, SellModal, PayModal, AdjustModal } from '
 import MemberDocumentsCard from '../../components/documents/MemberDocumentsCard.jsx';
 import MemberClassesCard from '../../components/classes/MemberClassesCard.jsx';
 import MemberBranchesCard from '../../components/branches/MemberBranchesCard.jsx';
+import HealthModal, { HealthChips } from './HealthModal.jsx';
 import {
   usePortal, inr, fmtDate, fmtDateTime, MemberStatus, PayStatus, Chip, Table, Notice, Forbidden,
   METHOD_LABEL, GENDER_LABEL, KIND_LABEL, actionText, errText, inviteNotice, ContactButtons, messages,
@@ -115,7 +116,7 @@ export default function MemberDetail() {
     <div className="grid gap-5">
       <Toast message={toast} onDone={() => setToast('')} />
       <PageHeader title={m.name} onBack={() => nav('/manager/members')}
-        sub={<span className="inline-flex gap-2 items-center flex-wrap"><MemberStatus status={m.status} />{data.outstanding > 0 && <Chip tone="warn">Owes {inr(data.outstanding)}</Chip>}<span>Member since {fmtDate(m.registeredAt)}</span></span>}
+        sub={<span className="inline-flex gap-2 items-center flex-wrap"><MemberStatus status={m.status} />{data.outstanding > 0 && <Chip tone="warn">Owes {inr(data.outstanding)}</Chip>}{data.health?.flagged && <button type="button" className="contents" onClick={() => setDialog({ t: 'health', mode: 'view' })} title="See their health answers"><Chip tone="bad">Health flag</Chip></button>}<span>Member since {fmtDate(m.registeredAt)}</span></span>}
         right={(
           <div className="flex gap-2 flex-wrap items-center">
             {portal.can('checkin.record') && m.active && <Button loading={checkBusy} onClick={checkIn}>Check in</Button>}
@@ -198,6 +199,15 @@ export default function MemberDetail() {
             {!m.account.claimed && m.active && portal.can('members.edit', 'members.create') && (
               <Button variant="secondary" size="sm" loading={inviteBusy} onClick={resendInvite}>{m.account.invite ? 'Resend invite' : 'Send invite'}</Button>
             )}
+          </div>
+          <div className="mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
+            <div className="text-sm mb-2 flex items-center gap-2 flex-wrap">Health & waiver: <HealthChips health={data.health} /></div>
+            <div className="flex gap-2 flex-wrap">
+              {data.health?.status !== 'NONE' && <button className="btn-secondary btn-sm" onClick={() => setDialog({ t: 'health', mode: 'view' })}>View answers</button>}
+              {data.health?.status !== 'CURRENT' && portal.can('members.edit') && m.active && (
+                <button className="btn-secondary btn-sm" onClick={() => setDialog({ t: 'health', mode: 'sign' })}>Fill in at the desk</button>
+              )}
+            </div>
           </div>
         </Card>
       </div>
@@ -308,6 +318,7 @@ export default function MemberDetail() {
         </Card>
       </div>
 
+      {dialog?.t === 'health' && <HealthModal memberId={m.id} mode={dialog.mode} onClose={close} onSigned={doneWith('Health declaration saved')} />}
       {dialog?.t === 'edit' && <EditMemberModal member={m} onClose={close} onDone={doneWith('Details saved')} />}
       {dialog?.t === 'deactivate' && <ReasonModal title={`Deactivate ${m.name}?`} body="They won't be able to sign in. Their memberships, payments and history are kept, and you can reactivate them later." label="Deactivate" danger path={`/manager/members/${m.id}/deactivate`} onClose={close} onDone={doneWith('Member deactivated')} />}
       {dialog?.t === 'reactivate' && <ReasonModal title={`Reactivate ${m.name}?`} label="Reactivate" path={`/manager/members/${m.id}/reactivate`} onClose={close} onDone={doneWith('Member reactivated')} />}
