@@ -589,8 +589,8 @@ Filled in as each feature is completed. Each entry lists files, migrations, APIs
 
 **Known limitations.**
 - The record PDF uses pdfkit's built-in fonts (WinAnsi). Characters outside it (for example Devanagari) print as "?" and the PDF says so; the on-screen text and stored record are unaffected.
-- The branch on a document is a label until multi-location memberships (Feature 4) give branches rules.
-- `required_for_checkin` exists in the schema and API but has no screen yet: nothing reads it until QR check-in (Feature 3). `pendingGates()` is ready for it. (`required_for_booking` is now used by class booking; see Feature 2 below.)
+- **Branch on a document** *(updated after Feature 4)*: who must sign is always gym-wide (set by "Who must sign it"). The branch only narrows the two signing gates: a document tied to a branch and marked "Must be signed before booking a class" or "…before checking in with a QR code" blocks booking or QR check-in **at that branch only**; a whole-gym document blocks them at every branch (`pendingGates`, tested in `gymDocuments.test.js` "gates for booking and check-in…").
+- *(Updated after Feature 4.)* `required_for_checkin` is enforced by QR self-service check-in: the setting "Must be signed before checking in with a QR code" makes the shared eligibility service (purpose CHECKIN, via `pendingGates()`) refuse a QR check-in, by member pass at the desk or by the entrance code, until the member has signed the current version; the reason names the document. Staff with `checkin.override` can still admit with a written reason (audited). It does not affect the desk's manual check-in, biometric or door access. `required_for_booking` is used by class booking in the same way (Feature 2 below).
 - `expires_at` is fixed at signing. Changing a document's renewal period later does not move existing expiries.
 - Deleting a member deletes their signatures with them (`ON DELETE CASCADE`, as for the rest of their data); deactivating keeps everything.
 - The integrity check proves the stored record is unchanged since signing. It cannot prove an uploaded PDF in S3 is unchanged without re-reading it; the stored hash is what is compared.
@@ -642,7 +642,7 @@ Filled in as each feature is completed. Each entry lists files, migrations, APIs
 **Deploy notes.** Run `npm run db:init` against the production database before deploying, or `db-check` blocks the build. No new environment variables, dependencies or scheduler.
 
 **Known limitations.**
-- Class attendance is recorded on the booking only. It does not write the gym `attendance` table or the access engine; D3 (both, without duplicates) applies to QR check-in (Feature 3), which will mark a booked class attended.
+- Class attendance is recorded on the booking only, and **staff mark it** (Attended / No-show on the class roster). It does not write the gym `attendance` table or the access engine. *(Updated after Feature 4.)* QR check-in records gym entry (the day's `attendance` row and an access event, D3) but **does not mark a booked class as attended**; the optional link planned in §5.2 and §10 (Phase 3) was not built.
 - No penalties for late cancels or no-shows (they are counted and shown to staff); no recurring bookings ("every Tuesday"); no payment per class (booking needs a current membership); no reminders before class (notifications are in-app and event-driven; there is no scheduler).
 - The branch on a class is used for its time zone and shown to members; branch-level booking rules arrive with Feature 4.
 - A timetable entry's sessions keep their own copy of places and rules once generated; editing a class type's defaults does not change existing timetable entries.
@@ -734,7 +734,7 @@ Planned in §5.5 as "Feature 4"; built third. Decisions approved for this featur
 - Nothing changes for a gym until it adds branches and sets plan rules.
 
 **Known limitations.**
-- **Door hardware is not branch-aware (F3-D3).** A member can still enter any branch's door that the access engine admits. Branch rules apply to class booking now, and to QR check-in when Feature 4 asks the same service.
+- **Door hardware is not branch-aware (F3-D3).** A member can still enter any branch's door that the access engine admits. Branch rules apply to class booking, and to QR check-in, which asks the same service (Feature 4).
 - **No branch reports yet** (check-ins or revenue by branch); `access_events` are unchanged. Members can be filtered by home branch, and classes by branch.
 - **No effective date on a change request:** approval moves the home branch at once.
 - **Notifications are in-app only,** as elsewhere.
@@ -829,6 +829,7 @@ Planned in §5.6 as "Feature 3"; built fourth. Decisions that apply: D1 (both fl
 - **Inspect is `POST /checkins/inspect`** (the plan said `/verify`), and the staff decision window (120 s) is new: a member's pass can expire while staff read the result.
 - **Codes carry `c` (client id) and `b` (branch id)** instead of `s`/`b`, and kinds are `M`/`G` (`MEMBER_PASS`/`GYM_CODE`); the entrance code lives 45 s, not 60 s.
 - **The service lives in `services/checkins/`** rather than `services/access/qrTokens.js`, so the access engine's folder is unchanged except the one optional parameter.
+- **No automatic class attendance** (§5.2's optional one-way link, §10 Phase 3): a QR check-in records gym entry only and does not mark a booked class attended; staff mark class attendance on the roster.
 - **No public demo-booking QR exists** in this codebase (the brief asked to keep it separate). The only public QR is the tournament join code, which is untouched.
 
 ### 13.9 Audit fixes (2026-12-16)
@@ -858,7 +859,7 @@ The final independent audit of the branch found one high, two medium and five lo
 
 **5. Activity labels.** All 45 gym-operations audit actions (QR, entrance screens, documents, classes, bookings, branches, home branch, plan branch rules, staff branches) read as words in the activity feeds (`ACTION_LABEL`, `portal.jsx`).
 
-**6. Document branch hint** no longer promises branch rules; it says documents apply across the whole gym.
+**6. Document branch hint** no longer promises branch rules that are yet to come. *(Correction, handover review.)* The new hint says documents apply across the whole gym. That holds for who must sign, but the "must be signed before booking / QR check-in" gates of a branch-tagged document apply at that branch only (see Feature 1 limitations). The on-screen hint (`DocumentForms.jsx`) still has the shorter wording; changing it is a code change left for approval.
 
 **7. Phone Branches list:** each number says what it counts ("12 home members", "4 upcoming classes"); the table keeps its headings on a computer.
 
