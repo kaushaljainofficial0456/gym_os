@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireDeliverableEmail } from '../services/signupVerification.js';
 import { z } from 'zod';
 import { requireAuth, requireRole, orgScope, resolveClient, hashPassword } from '../auth.js';
 import { validate, schemas } from '../validate.js';
@@ -297,7 +298,7 @@ export default function clientRoutes(db) {
   });
 
   // ---- create ----
-  r.post('/', clientCreateLimit, validate(schemas.clientCreate), async (req, res) => {
+  r.post('/', clientCreateLimit, validate(schemas.clientCreate), requireDeliverableEmail, async (req, res) => {
     const body = req.body;
     const userId = id('usr');
     const clientId = id('cli');

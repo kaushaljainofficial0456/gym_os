@@ -86,6 +86,8 @@ async function resendSend({ to, subject, html, text, attachments }) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RESEND_API_KEY}` },
     body: JSON.stringify(body),
+    // A hung provider must not hang the request that is waiting on the send.
+    signal: AbortSignal.timeout(Number(process.env.RESEND_TIMEOUT_MS || 10_000)),
   });
   if (!res.ok) return { ok: false, provider: 'resend', error: `resend ${res.status}: ${(await res.text()).slice(0, 300)}` };
   const data = await res.json();

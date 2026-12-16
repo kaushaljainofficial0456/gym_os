@@ -1801,6 +1801,21 @@ CREATE TABLE IF NOT EXISTS account_tokens (
 );
 CREATE INDEX IF NOT EXISTS idx_account_tokens_user ON account_tokens(user_id, purpose, status);
 
+-- Sign-up email codes (services/signupVerification.js). One row per
+-- address, written before any account exists, so it carries no org or
+-- user and no row-level policy -- the same posture as account_tokens.
+-- Only an HMAC of the code is stored.
+CREATE TABLE IF NOT EXISTS email_otps (
+  email             TEXT PRIMARY KEY,
+  code_hash         TEXT NOT NULL,
+  expires_at        TEXT NOT NULL,
+  attempts          INTEGER NOT NULL DEFAULT 0,
+  consumed_at       TEXT,
+  last_sent_at      TEXT NOT NULL,
+  window_started_at TEXT NOT NULL,
+  send_count        INTEGER NOT NULL DEFAULT 1
+);
+
 -- Generic payment engine -- shared by gym-package purchases (SK OS
 -- billing the org) and client-membership purchases (member billing the
 -- gym) via subject_type/subject_id, so the SAME idempotent
