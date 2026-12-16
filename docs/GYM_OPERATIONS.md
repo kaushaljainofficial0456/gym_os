@@ -875,7 +875,7 @@ The final independent audit of the branch found one high, two medium and five lo
 
 ## 14. Health declarations and gym documents (integration, 2026-12-16)
 
-The health-declaration feature (branch `feat/manager-portal`, by kaushaljainofficial0456) and Person 3's Digital Waivers & Contracts were built separately. Both carried a "waiver". This section records how they fit together on `integration/health-documents`. The design was approved on 2026-12-16 (six decisions).
+The health-declaration feature (branch `feat/manager-portal`, by kaushaljainofficial0456) and Person 3's Digital Waivers & Contracts were built separately. Both carried a "waiver". This section records how they fit together on `integration/health-documents`. The design was approved on 2026-12-16 (six decisions). Test results, migration checks and open risks are in [INTEGRATION_HEALTH_DOCUMENTS_REPORT.md](INTEGRATION_HEALTH_DOCUMENTS_REPORT.md).
 
 ### 14.1 Two modules, one source of truth for documents
 - **Health declaration** (`services/manager/healthDeclaration.js`, table `health_declarations`) holds the eight yes/no answers, the details, the health flag and the member's signed **attestation**: that the answers are true and that they will tell staff if their health changes.
