@@ -23,6 +23,7 @@
 // is exactly the posture a new staff role should start from. The per-gym
 // role and permissions still live in gym_memberships, as designed.
 // ============================================================
+import { relaxNotNullSqlite, relaxNotNullPg } from './gymOperationsSchema.js';
 
 /** [table, column, ddl] -- same shape as init-db.js's MIGRATIONS list. */
 export const MANAGER_PORTAL_COLUMNS = [
@@ -155,12 +156,27 @@ BEGIN
   END IF;
 END $$;`;
 
+// HEALTH DECLARATION + GYM DOCUMENTS (docs/GYM_OPERATIONS.md §14). The
+// liability waiver moved out of the declaration into Person 3's document
+// system: a declaration now stores what the member attested to, and the
+// gym's waiver is a gym document named by health_waiver_document_id.
+// Rows written before this (waiver_version / waiver_text set) are KEPT AS
+// THEY ARE, so those two columns become optional rather than being dropped.
+export const HEALTH_CONSENT_COLUMNS = [
+  ['health_declarations', 'attestation_version', 'attestation_version TEXT'],
+  ['health_declarations', 'attestation_text', 'attestation_text TEXT'],
+  ['gym_settings', 'health_waiver_document_id', 'health_waiver_document_id TEXT'],
+];
+export const HEALTH_LEGACY_NULLABLE = [['health_declarations', 'waiver_version'], ['health_declarations', 'waiver_text']];
+
 /** Apply everything to a node:sqlite database (dev DB or a test DB). */
 export function applyManagerPortalSqlite(raw) {
   const has = (t, c) => raw.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c);
   for (const [t, c, ddl] of MANAGER_PORTAL_COLUMNS) if (!has(t, c)) raw.exec(`ALTER TABLE ${t} ADD COLUMN ${ddl}`);
   for (const s of MANAGER_PORTAL_INDEXES) raw.exec(s);
   widenUsersRoleSqlite(raw);
+  for (const [t, c, ddl] of HEALTH_CONSENT_COLUMNS) if (!has(t, c)) raw.exec(`ALTER TABLE ${t} ADD COLUMN ${ddl}`);
+  for (const [t, c] of HEALTH_LEGACY_NULLABLE) relaxNotNullSqlite(raw, t, c);
 }
 
 /** Apply everything through a pg pool/client (`query(sql)`). */
@@ -168,4 +184,6 @@ export async function applyManagerPortalPg(query) {
   for (const [t, , ddl] of MANAGER_PORTAL_COLUMNS) await query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS ${ddl}`);
   for (const s of MANAGER_PORTAL_INDEXES) await query(s);
   await query(WIDEN_USERS_ROLE_PG);
+  for (const [t, , ddl] of HEALTH_CONSENT_COLUMNS) await query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS ${ddl}`);
+  for (const [t, c] of HEALTH_LEGACY_NULLABLE) await query(relaxNotNullPg(t, c));
 }

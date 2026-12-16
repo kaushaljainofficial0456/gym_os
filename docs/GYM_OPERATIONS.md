@@ -872,3 +872,88 @@ The final independent audit of the branch found one high, two medium and five lo
 - Duplicate attendance rows that already exist in a production database stay until someone cleans them up; until then that database has no unique index (the lock still prevents new duplicates).
 - The app-wide cookie banner also appears on a new entrance screen; staff dismiss it once while setting the screen up (the choice is remembered on that device). The shared consent component was not changed.
 - Anyone who obtains a screen's link can show that branch's entrance code (which still only lets signed-in, eligible members check in, once each) until staff switch the screen off.
+
+## 14. Health declarations and gym documents (integration, 2026-12-16)
+
+The health-declaration feature (branch `feat/manager-portal`, by kaushaljainofficial0456) and Person 3's Digital Waivers & Contracts were built separately. Both carried a "waiver". This section records how they fit together on `integration/health-documents`. The design was approved on 2026-12-16 (six decisions).
+
+### 14.1 Two modules, one source of truth for documents
+- **Health declaration** (`services/manager/healthDeclaration.js`, table `health_declarations`) holds the eight yes/no answers, the details, the health flag and the member's signed **attestation**: that the answers are true and that they will tell staff if their health changes.
+  - It stays a separate, restricted module with strict RLS.
+  - It never blocks booking, check-in or door access.
+- **Gym documents** (`services/documents/*`) hold every versioned document and signature, **including the gym's liability waiver**.
+  - The waiver is no longer stored inside the declaration.
+  - The owner names it with `gym_settings.health_waiver_document_id`. It must be an active, published WAIVER of the same gym; anything else reads as "none".
+- `services/manager/healthRequirements.js` joins the two by **reading** only.
+  - `linkedWaiver` and `setLinkedWaiver` handle the link.
+  - `memberRequirements` gives the member app one answer about what to ask.
+- `services/documents/standardWaiver.js`: "Use the standard waiver" (owner, `POST /api/manager/settings/standard-waiver`) creates Barbell's wording as an ordinary gym document and links it.
+  - It is published v1, required of ALL_MEMBERS, renewed every 12 months, with **gates off**.
+  - The owner edits, gates or archives it on the Documents screen like any other document.
+
+### 14.2 Permissions (server-enforced)
+| Permission | Owner | Manager default | Grants |
+|---|---|---|---|
+| `health.view` | yes | **no** | Health flag, answers, details, history (`GET /members/:id/health`). The `member.health_declared` entries in activity feeds. |
+| `health.record` | yes | **no** | Take the declaration at the desk (`GET /members/:id/health/form`, `POST /members/:id/health`). The response is the status only, unless the user also has `health.view`. |
+| `members.view` | yes | yes | The form **status** only: CURRENT, DUE or NONE (member list `healthForm`, filter `healthForm=due`, count `HEALTH_FORM_DUE`, dashboard `healthFormDue`, member page `health: {status}`). |
+| `members.edit` | yes | yes | Desk signing of gym documents (`/api/documents/clients/:clientId/:documentId/sign-in-person`). |
+
+### 14.3 Privacy rules
+- Answers and the health flag are visible only with `health.view`, and to the member (their own).
+- The audit entry `member.health_declared` stores `{source, formVersion}`: never answers, details or the flag.
+  - Activity feeds (member page, dashboard) hide it from staff without `health.view`, because the fact of a health form is itself health information.
+  - `/audit` is owner-only, as before.
+- No notification, email or application-log line carries health content. This is tested by capturing console output during a desk declaration.
+
+### 14.4 Desk signing = the member's own consent
+- Staff hand the gym's device to the member. The member reads the document and types **their own name**.
+- The request must carry `memberPresent: true`. The consent text adds: "I am signing in person on the gym's device, and I typed my own name."
+- The signature is the member's own `user_id`. It is marked `source = 'DESK'`, and `recorded_by` holds the staff account that opened it.
+  - `recorded_by` has no foreign key, so removing that account never touches the evidence.
+  - Both columns are covered by the evidence guard trigger and, for DESK rows only, by the evidence hash.
+- **Existing member signatures hash exactly as before**, so every record made before this change still verifies. This is tested against Person 3's original algorithm.
+- The audit actor is the staff member, with `source: 'DESK'`. A deleted account cannot be signed (409).
+
+### 14.5 One "Before you train" sheet
+`GET /api/me/gym-requirements` returns `{health:{asked,status}, waiver:{documentId,title,versionId,status}|null, otherDocuments, showSheet}`.
+- `showSheet` is true only when the gym asks in the app and either the health form is not CURRENT or the linked waiver is not SIGNED.
+- Other unsigned documents are only a **count**. The sheet links to Documents and never opens more pop-ups.
+- Independent members always get `showSheet: false`.
+
+### 14.6 Legacy rows
+- Declarations written by the old combined form (`waiver_version 'v1'`, `waiver_text`) are **kept as they are**.
+  - They are historical records, still counted as a health declaration until 365 days after signing.
+  - They are shown with `legacy: true` and the exact old waiver words (`legacyWaiverText`).
+- They are **never converted into document signatures**. `waiver_version` and `waiver_text` became nullable; new rows store `attestation_version` (`a1`) and `attestation_text`.
+
+### 14.7 Migration
+The migration is additive and idempotent, and runs with `npm run db:init`:
+- `gym_document_signatures.source` (NOT NULL DEFAULT 'MEMBER', CHECK) and `.recorded_by`. They are added before the guard trigger is recreated.
+- `health_declarations.attestation_version`, `.attestation_text`, plus `gym_settings.health_waiver_document_id`.
+- `health_declarations.waiver_version` and `.waiver_text` lose NOT NULL.
+  - PostgreSQL: `ALTER COLUMN … DROP NOT NULL`.
+  - SQLite: a schema-text edit with `integrity_check`.
+- `rls.sql` fixes for the health block:
+  - The dollar quoting `$` → `$$` (commit 672f547). Before this fix the file did not parse on PostgreSQL.
+  - The member-self exception split into `member_self_read` (SELECT) and `member_self_delete` (DELETE), so nothing is written through it (commit cf95ebb).
+
+**Rollback.**
+- The new columns are unused by older code, so the previous release runs against the migrated schema.
+- Restoring NOT NULL on `waiver_version`/`waiver_text` is only possible while no new-style rows exist. Do not attempt it after members have completed the new form.
+- No data is rewritten by the migration, so there is nothing to restore.
+
+**Before production.**
+- Inspect the production database first (decision 4): does `health_declarations` exist, how many rows, which `waiver_version`s?
+- Take a backup or Neon branch, run `db:init`, then `db:check`.
+- Not yet done: no production access from this work.
+
+### 14.8 Account deletion and retention (DRAFT: needs legal/privacy approval)
+- **Deleted with the account:** health declarations (all or nothing, including those from gyms the member left). This is unchanged.
+- **Kept:** signed gym documents (`gym_document_signatures`), because a signed waiver is the gym's evidence.
+  - The row is kept unchanged so its evidence hash still verifies: signer name, email, IP, user agent and signature image.
+  - The user record is anonymised as before.
+- **Proposed policy, not implemented:** keep identifiable signature evidence only for the limitation period that applies to the gym's claims. After that, replace the signer fields with a one-way hash or delete the row, as counsel advises.
+  - A document's text and its content hash are not personal data and can stay.
+  - This needs approval from the gym's legal/privacy adviser before any automatic job is written.
+- The member's export now includes their signed documents: the text they agreed to and the evidence.

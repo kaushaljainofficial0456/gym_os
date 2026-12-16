@@ -54,6 +54,12 @@ export const PERMISSION_CATALOGUE = [
   // branches when the owner gives them a branch scope.
   { key: 'branches.manage', label: 'Edit the details of their branches', group: 'Branches' },
   { key: 'branches.transfers', label: 'Set members\u2019 home branches and approve or reject home-branch change requests', group: 'Branches' },
+  // Health declarations (services/manager/healthDeclaration.js). Health
+  // information is special-category data: off for managers by default, and
+  // NOT implied by members.view / members.edit. Without health.view staff
+  // see only whether a member's form is current, due or not submitted.
+  { key: 'health.view', label: 'See members\u2019 health declarations: answers, health flags and history', group: 'Health' },
+  { key: 'health.record', label: 'Take a member\u2019s health declaration at the desk (the member answers and signs themselves)', group: 'Health' },
   // Owner-only. Listed so the UI can explain it; never grantable.
   { key: 'staff.manage', label: 'Invite and manage managers', group: 'Staff', ownerOnly: true },
 ];
@@ -71,6 +77,7 @@ export const DEFAULT_MANAGER_PERMISSIONS = Object.freeze([
   'dashboard.view', 'members.view', 'members.create', 'members.edit',
   'memberships.manage', 'payments.record', 'receipts.generate', 'attendance.view',
   'checkin.record', 'leads.manage', 'documents.view', 'bookings.manage',
+  // Deliberately NOT here: health.view, health.record (owner grants them).
 ]);
 
 /** Parse a stored permissions_json, keeping only grantable keys. */

@@ -40,7 +40,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MULTI_LOCATION_COLUMNS, QR_CHECKIN_COLUMNS } from './lib/gymOperationsSchema.js';
+import { MULTI_LOCATION_COLUMNS, QR_CHECKIN_COLUMNS, DOCUMENT_DESK_COLUMNS } from './lib/gymOperationsSchema.js';
+import { HEALTH_CONSENT_COLUMNS } from './lib/managerPortalSchema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..', '..');
@@ -115,7 +116,7 @@ export function buildRequired() {
   const schema = fs.readFileSync(path.join(root, 'database', 'schema.sql'), 'utf8');
   const init = fs.readFileSync(path.join(root, 'backend', 'scripts', 'init-db.js'), 'utf8');
   const required = mergeMigrations(parseSchema(schema), init);
-  for (const [table, col] of [...MULTI_LOCATION_COLUMNS, ...QR_CHECKIN_COLUMNS]) {
+  for (const [table, col] of [...MULTI_LOCATION_COLUMNS, ...QR_CHECKIN_COLUMNS, ...DOCUMENT_DESK_COLUMNS, ...HEALTH_CONSENT_COLUMNS]) {
     if (required[table] && !required[table].includes(col)) required[table].push(col);
   }
   return required;

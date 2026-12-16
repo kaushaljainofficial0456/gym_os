@@ -54,8 +54,11 @@ import { multiLocationReady, managerScopes } from '../services/branches/branches
 import { plansBranchAccess } from '../services/branches/branchAccess.js';
 import { homeBranchMap, prepareSaleHomeBranch } from '../services/branches/homeBranch.js';
 import {
-  WAIVER_VERSION, formFor, checkSubmission, recordDeclaration, isDeletedAccount, latestDeclaration, declarationStatus, declarationView,
+  formFor, checkSubmission, recordDeclaration, isDeletedAccount, latestDeclaration, declarationView,
+  healthStatusMap, canSeeHealth, HEALTH_AUDIT_ACTIONS,
 } from '../services/manager/healthDeclaration.js';
+import { healthFormSettings, setLinkedWaiver } from '../services/manager/healthRequirements.js';
+import { createStandardWaiver } from '../services/documents/standardWaiver.js';
 
 const isUniqueViolation = (e) => e?.code === '23505' || /UNIQUE constraint|duplicate key/i.test(String(e?.message || ''));
 const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -137,6 +140,9 @@ export default function managerRoutes(db) {
     ? next()
     : res.status(403).json({ error: 'Only the gym owner can do this.' }));
   const actorOf = (req) => ({ id: req.user.sub, role: req.portal.role });
+  /** Activity feeds: that a member completed a health form is itself health
+   *  information, so those entries are shown only to staff with health.view. */
+  const visibleActivity = (req) => (canSeeHealth(req.portal) ? () => true : (a) => !HEALTH_AUDIT_ACTIONS.includes(a.action));
   const today = (req) => dayKey(new Date(), req.tz);
   const writeLimit = rateLimit({ windowMs: 60_000, max: 60, keyFn: (req) => req.user?.sub || 'anon' });
 
@@ -152,8 +158,8 @@ export default function managerRoutes(db) {
     const policy = ACTIVATION_POLICIES.includes(row?.membership_activation) ? row.membership_activation : 'ON_CREATE';
     // Read on its own: on a database not yet migrated the column is missing,
     // and that must not reset the activation policy above to its default.
-    const health = await q.q1('SELECT health_form_in_app FROM gym_settings WHERE org_id = ?', [orgId]).catch(() => null);
-    return { activationPolicy: policy, healthFormInApp: !!Number(health?.health_form_in_app) };
+    const health = await healthFormSettings(q, orgId);
+    return { activationPolicy: policy, healthFormInApp: health.healthFormInApp, healthWaiver: health.healthWaiver };
   }
 
   /** The member row for this gym, or null. The ONE way any member route
@@ -178,7 +184,7 @@ export default function managerRoutes(db) {
    *  can never disagree about who is active or what is owed. */
   async function loadGym(q, req) {
     const orgId = req.orgId;
-    const [members, subs, pays, adjs, signed] = await Promise.all([
+    const [members, subs, pays, adjs, healthForms] = await Promise.all([
       q.q(`SELECT c.id, c.user_id, c.created_at, c.sex, c.registered_by, u.name, u.email, u.phone, u.active AS user_active
              FROM clients c JOIN users u ON u.id = c.user_id WHERE c.org_id = ?`, [orgId]),
       q.q('SELECT * FROM subscriptions WHERE org_id = ?', [orgId]),
@@ -186,10 +192,9 @@ export default function managerRoutes(db) {
             WHERE org_id = ? AND status = 'paid' AND subscription_id IS NOT NULL GROUP BY subscription_id`, [orgId]),
       q.q(`SELECT subscription_id, SUM(amount) AS s FROM payment_adjustments
             WHERE org_id = ? AND subscription_id IS NOT NULL GROUP BY subscription_id`, [orgId]),
-      q.q(`SELECT client_id, MAX(created_at) AS at FROM health_declarations
-            WHERE org_id = ? AND waiver_version = ? GROUP BY client_id`, [orgId, WAIVER_VERSION]),
+      // Status only (CURRENT / DUE / NONE): never answers or flags.
+      healthStatusMap(q, orgId),
     ]);
-    const signedAt = new Map(signed.map((s) => [s.client_id, s.at]));
     const paid = new Map();
     for (const p of pays) paid.set(p.subscription_id, (paid.get(p.subscription_id) || 0) + toPaise(n(p.s)));
     for (const a of adjs) paid.set(a.subscription_id, (paid.get(a.subscription_id) || 0) + toPaise(n(a.s)));
@@ -212,7 +217,7 @@ export default function managerRoutes(db) {
         registeredAt: m.created_at, active, current, outstanding: toRupees(outstanding),
         status: memberStatus({ active, current }),
         memberships: views,
-        waiver: declarationStatus(signedAt.has(m.id) ? { waiver_version: WAIVER_VERSION, created_at: signedAt.get(m.id) } : null),
+        healthForm: healthForms.get(m.id) || 'NONE',
       };
     });
     return { rows, allViews, today: t };
@@ -225,10 +230,11 @@ export default function managerRoutes(db) {
     startDate: m.current?.startDate || null, endDate: m.current?.endDate || null,
     paymentState: m.current?.paymentState || null,
     membershipStatus: m.current?.status || null,
-    waiver: m.waiver,
+    healthForm: m.healthForm,
   });
-  /** Training now, so they should have a current health declaration. */
-  const needsWaiver = (m) => m.active && (m.status === 'ACTIVE' || m.status === 'EXPIRING') && m.waiver !== 'CURRENT';
+  /** Training now, so they should have a current health declaration. (The
+   *  liability waiver is a gym document: see the Documents screens.) */
+  const healthFormDue = (m) => m.active && (m.status === 'ACTIVE' || m.status === 'EXPIRING') && m.healthForm !== 'CURRENT';
 
   /* ───────────────────────── session ───────────────────────── */
   r.get('/session', async (req, res) => {
@@ -354,7 +360,7 @@ export default function managerRoutes(db) {
     if (qs.branch) out = out.filter((m) => (qs.branch === 'none' ? !homes.get(m.id) : homes.get(m.id) === qs.branch));
     if (qs.payment) out = out.filter((m) => m.current?.paymentState === qs.payment);
     if (qs.owes === '1') out = out.filter((m) => m.active && m.outstanding > 0);
-    if (qs.waiver === 'missing') out = out.filter(needsWaiver);
+    if (qs.healthForm === 'due') out = out.filter(healthFormDue);
     if (isDayKey(qs.from)) out = out.filter((m) => String(m.registeredAt || '').slice(0, 10) >= qs.from);
     if (isDayKey(qs.to)) out = out.filter((m) => String(m.registeredAt || '').slice(0, 10) <= qs.to);
     const dir = qs.dir === 'asc' ? 1 : -1;
@@ -385,7 +391,7 @@ export default function managerRoutes(db) {
       PENDING_PAYMENT: rows.filter((m) => m.status === 'PENDING_PAYMENT').length,
       PAUSED: rows.filter((m) => m.status === 'PAUSED').length,
       OWES: rows.filter((m) => m.active && m.outstanding > 0).length,
-      NO_WAIVER: rows.filter(needsWaiver).length,
+      HEALTH_FORM_DUE: rows.filter(healthFormDue).length,
     };
     res.json({
       members: out.slice((page - 1) * pageSize, page * pageSize).map((m) => ({ ...memberRowOut(m), homeBranchId: homes.get(m.id) || null })),
@@ -650,11 +656,13 @@ export default function managerRoutes(db) {
         })),
         statusHistory: history.map((h) => ({ membershipId: h.subscription_id, from: h.previous_status, to: h.new_status, reason: h.reason, at: h.created_at, by: h.changed_by_name || null })),
         notes: notes.map((x) => ({ id: x.id, body: x.body, author: x.author || null, createdAt: x.created_at })),
-        activity: activity.map((a) => ({ action: a.action, actor: a.actor_name || null, at: a.created_at })),
+        activity: activity.filter(visibleActivity(req)).map((a) => ({ action: a.action, actor: a.actor_name || null, at: a.created_at })),
         attendance: req.portal.permissions.includes('attendance.view') ? attendance.filter((a) => Number(a.present) === 1).map((a) => a.date) : null,
         // Activity, not content: how much the member is using Barbell, never
         // what they ate or lifted. That stays between them and their coach.
-        health: declarationView(health),
+        // The health flag and who signed only with health.view; everyone
+        // else sees whether the form is CURRENT, DUE or NONE.
+        health: declarationView(health, { level: canSeeHealth(req.portal) ? 'summary' : 'status' }),
         engagement: { workoutDays30: Number(workouts?.days || 0), lastWorkout: workouts?.last || null, mealDays7: Number(meals?.days || 0) },
       };
     });
@@ -754,33 +762,50 @@ export default function managerRoutes(db) {
     res.status(201).json({ ok: true });
   });
 
-  /* Health declaration and waiver (services/manager/healthDeclaration.js).
-     Reading the answers needs members.view: the desk has to know who to
-     watch on the floor. Recording one at the desk needs members.edit, and is
-     for the member signing on the gym's device in person -- staff must not
-     sign on a member's behalf. The answers never go into the audit log. */
-  const gymName = async (q, orgId) => (await q.q1('SELECT name FROM organizations WHERE id = ?', [orgId]))?.name || '';
-  r.get('/members/:id/health', can('members.view'), async (req, res) => {
+  /* Health declaration (services/manager/healthDeclaration.js).
+     health.view: read the answers, the flag and the history. health.record:
+     take a declaration at the desk, which is the MEMBER answering and signing
+     on the gym's device in person (memberPresent must be true) -- staff never
+     sign on a member's behalf. Both are off for managers until the owner
+     grants them. The answers and the flag never go into the audit log. The
+     liability waiver is a gym document (routes/documents.js). */
+  r.get('/members/:id/health', can('health.view'), async (req, res) => {
     const out = await scoped(req, async (q) => {
       const m = await getMember(q, req.orgId, req.params.id);
       if (!m) return null;
-      const [latest, history, gym] = await Promise.all([
+      const [latest, history] = await Promise.all([
         latestDeclaration(q, req.orgId, m.id),
-        q.q(`SELECT h.created_at, h.source, h.flagged, u.name AS recorded_by_name FROM health_declarations h
+        q.q(`SELECT h.created_at, h.source, h.flagged, h.attestation_version, h.waiver_version, u.name AS recorded_by_name FROM health_declarations h
                LEFT JOIN users u ON u.id = h.recorded_by WHERE h.org_id = ? AND h.client_id = ? ORDER BY h.created_at DESC LIMIT 20`, [req.orgId, m.id]),
-        gymName(q, req.orgId),
       ]);
       return {
         member: { id: m.id, name: m.name },
-        form: formFor(gym),
-        current: declarationView(latest, { full: true }),
-        history: history.map((h) => ({ signedAt: h.created_at, source: h.source, flagged: !!Number(h.flagged), recordedBy: h.recorded_by_name || null })),
+        form: formFor(),
+        current: declarationView(latest, { level: 'full' }),
+        history: history.map((h) => ({
+          signedAt: h.created_at, source: h.source, flagged: !!Number(h.flagged), recordedBy: h.recorded_by_name || null,
+          legacy: !h.attestation_version && !!h.waiver_version,
+        })),
       };
     });
     if (!out) return res.status(404).json({ error: 'Member not found' });
     res.json(out);
   });
-  r.post('/members/:id/health', writeLimit, can('members.edit'), async (req, res) => {
+  /* The blank form for the desk, with only the member's form status: what a
+     health.record user needs to hand the device over, and nothing more. */
+  r.get('/members/:id/health/form', can('health.record'), async (req, res) => {
+    const out = await scoped(req, async (q) => {
+      const m = await getMember(q, req.orgId, req.params.id);
+      if (!m) return null;
+      return { member: { id: m.id, name: m.name }, form: formFor(), current: declarationView(await latestDeclaration(q, req.orgId, m.id)) };
+    });
+    if (!out) return res.status(404).json({ error: 'Member not found' });
+    res.json(out);
+  });
+  r.post('/members/:id/health', writeLimit, can('health.record'), async (req, res) => {
+    if (req.body?.memberPresent !== true) {
+      return res.status(400).json({ error: 'The member must be here and fill in the form themselves.' });
+    }
     const checked = checkSubmission(req.body);
     if (checked.error) return res.status(400).json({ error: checked.error });
     const out = await write(req, async (tx) => {
@@ -794,18 +819,21 @@ export default function managerRoutes(db) {
       // member the gym only switched off is: that account still exists.)
       if (isDeletedAccount(m.email)) return { deleted: true };
       const row = await recordDeclaration(tx, {
-        id: id('hdec'), now: now(), orgId: req.orgId, clientId: m.id, gymName: await gymName(tx, req.orgId),
+        id: id('hdec'), now: now(), orgId: req.orgId, clientId: m.id,
         value: checked.value, source: 'DESK', recordedBy: req.user.sub, ip: req.ip,
       });
+      // That it happened and on which form -- never the answers or the flag.
       await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'member.health_declared', entityType: 'member', entityId: m.id,
-        after: { source: 'DESK', flagged: checked.value.flagged, waiverVersion: row.waiver_version }, ip: req.ip });
+        after: { source: 'DESK', formVersion: row.attestation_version }, ip: req.ip });
       // Who took it at the desk, as the GET shows it.
       const by = await tx.q1('SELECT name FROM users WHERE id = ?', [req.user.sub]);
       return { ...row, recorded_by_name: by?.name || null };
     });
     if (!out) return res.status(404).json({ error: 'Member not found' });
     if (out.deleted) return res.status(409).json({ error: 'This member deleted their Barbell account.' });
-    res.status(201).json({ ok: true, health: declarationView(out) });
+    // The recorder may not hold health.view: they get the status back, not
+    // the answers they just watched the member give.
+    res.status(201).json({ ok: true, health: declarationView(out, { level: canSeeHealth(req.portal) ? 'summary' : 'status' }) });
   });
 
   /* Member photo. Stored where the member's own profile photo lives
@@ -1326,7 +1354,7 @@ export default function managerRoutes(db) {
         newInRange: rows.filter((m) => inRange(m.registeredAt, rg)).length,
         renewalsInRange: allViews.filter((v) => v.kind === 'RENEWAL' && inRange(v.createdAt, rg)).length,
         owing: live.filter((m) => m.outstanding > 0).length,
-        noWaiver: rows.filter(needsWaiver).length,
+        healthFormDue: rows.filter(healthFormDue).length,
       };
       // The same-length window just before this one, so each headline number
       // can say whether it went up or down.
@@ -1366,7 +1394,7 @@ export default function managerRoutes(db) {
         checkinsToday: checkins ? Number(checkins.n || 0) : null,
         upcomingExpirations: upcoming,
         recentRegistrations: recentMembers,
-        activity: activity.map((a) => ({ action: a.action, memberId: a.entity_id, memberName: nameOf.get(a.entity_id) || null, actor: a.actor, at: a.created_at })),
+        activity: activity.filter(visibleActivity(req)).map((a) => ({ action: a.action, memberId: a.entity_id, memberName: nameOf.get(a.entity_id) || null, actor: a.actor, at: a.created_at })),
       };
       if (fin) {
         const [inRangeMoney, allTime, recentPays, prevMoney] = await Promise.all([
@@ -1491,8 +1519,11 @@ export default function managerRoutes(db) {
   r.put('/settings', writeLimit, ownerOnly, validate(z.object({
     activationPolicy: z.enum(ACTIVATION_POLICIES).optional(),
     healthFormInApp: z.boolean().optional(),
-  }).refine((b) => b.activationPolicy !== undefined || b.healthFormInApp !== undefined, 'Nothing to change')), async (req, res) => {
-    await write(req, async (tx) => {
+    // The gym document signed together with the health form, or null.
+    healthWaiverDocumentId: z.string().min(1).max(64).nullable().optional(),
+  }).refine((b) => b.activationPolicy !== undefined || b.healthFormInApp !== undefined || b.healthWaiverDocumentId !== undefined,
+    'Nothing to change')), async (req, res) => {
+    try { await write(req, async (tx) => {
       const before = await gymSettings(tx, req.orgId);
       const row = await tx.q1('SELECT org_id FROM gym_settings WHERE org_id = ?', [req.orgId]);
       if (!row) await tx.run('INSERT INTO gym_settings (org_id, membership_activation) VALUES (?, ?)', [req.orgId, req.body.activationPolicy || before.activationPolicy]);
@@ -1500,9 +1531,26 @@ export default function managerRoutes(db) {
       if (req.body.healthFormInApp !== undefined) {
         await tx.run('UPDATE gym_settings SET health_form_in_app = ? WHERE org_id = ?', [req.body.healthFormInApp ? 1 : 0, req.orgId]);
       }
+      if (req.body.healthWaiverDocumentId !== undefined) await setLinkedWaiver(tx, req.orgId, req.body.healthWaiverDocumentId);
       await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'settings.updated', entityType: 'gym', entityId: req.orgId, before, after: req.body, ip: req.ip });
-    });
+    }); } catch (e) {
+      if (isServiceError(e)) return res.status(e.status).json({ error: e.message, code: e.code });
+      throw e;
+    }
     res.json({ ok: true });
+  });
+  /* Owner: start from Barbell's standard liability waiver. It is created as an
+     ordinary gym document (published version 1, renewed yearly, gates off --
+     the owner can edit, gate or archive it on the Documents screen like any
+     other) and linked to the health form. */
+  r.post('/settings/standard-waiver', writeLimit, ownerOnly, async (req, res) => {
+    const out = await write(req, async (tx) => {
+      const gym = (await tx.q1('SELECT name FROM organizations WHERE id = ?', [req.orgId]))?.name || '';
+      const doc = await createStandardWaiver(tx, { orgId: req.orgId, actor: actorOf(req), ip: req.ip, gymName: gym });
+      await setLinkedWaiver(tx, req.orgId, doc.id);
+      return doc;
+    });
+    res.status(201).json({ ok: true, document: out, settings: await gymSettings(db, req.orgId) });
   });
 
   /* ───────────────────────── staff (owner only) ───────────────────────── */

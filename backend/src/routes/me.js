@@ -46,6 +46,7 @@ import { listActiveAnnouncements } from '../services/platform/announcements.js';
 import { mifflinStJeorBmr } from '../services/intelligence/restingEnergy.js';
 import { isIndependentOrg } from '../services/orgKind.js';
 import { formFor, checkSubmission, recordDeclaration, latestDeclaration, declarationView } from '../services/manager/healthDeclaration.js';
+import { memberRequirements } from '../services/manager/healthRequirements.js';
 import {
   BALANCE_CONFIG, calculateFlexibleCaloriePlan, getBaseTargets, getActivePlan,
   baseTargetChanged, checkSurplusPrompt, reconcileActivePlan, applyFlexibleCaloriePlan,
@@ -151,6 +152,14 @@ export default function meRoutes(db) {
       }
     }
     for (const t of EXPORT_USER_TABLES) { const rows = await rowsOf(t, 'user_id', req.user.sub); if (rows) data[t] = rows; }
+    // Gym documents they signed (waivers, contracts), at any gym: the words
+    // they agreed to and the evidence kept for each signature.
+    {
+      const rows = await rowsOf(`(SELECT s.*, d.title AS document_title, d.kind AS document_kind, v.body_text AS document_text
+                                    FROM gym_document_signatures s JOIN gym_documents d ON d.id = s.document_id
+                                    JOIN gym_document_versions v ON v.id = s.version_id) sig`, 'user_id', req.user.sub);
+      if (rows) data.gym_document_signatures = rows;
+    }
     data.tournaments = await db.q(
       `SELECT t.name, t.starts_at, p.gym_label, p.body_weight, p.status, p.created_at
          FROM tournament_entrants p JOIN tournaments t ON t.id = p.tournament_id WHERE p.user_id = ?`, [req.user.sub]).catch(() => []);
@@ -165,11 +174,13 @@ export default function meRoutes(db) {
     });
   });
 
-  // ---------------- health declaration and waiver ----------------
-  // Members of a real gym sign it here, in their own app; the desk can also
-  // take it on the gym's device (routes/manager.js). Rules, questions and the
-  // waiver text: services/manager/healthDeclaration.js. Independent members
-  // have no gym to sign a waiver with, so it is never asked of them.
+  // ---------------- health declaration ----------------
+  // Members of a real gym complete it here, in their own app; the desk can
+  // also hand them the gym's device (routes/manager.js). Rules and questions:
+  // services/manager/healthDeclaration.js. The liability waiver signed with
+  // it is a gym document (routes/documents.js); /gym-requirements below says
+  // what the one "Before you train" sheet should ask. Independent members
+  // have no gym, so neither is ever asked of them.
   const healthLimit = rateLimit({ windowMs: 60_000, max: 10, keyFn: (req) => req.user?.sub || 'anon' });
   r.get('/health-declaration', async (req, res) => {
     const c = await getClient(req, res); if (!c) return;
@@ -182,13 +193,14 @@ export default function meRoutes(db) {
         latestDeclaration(tx, c.org_id, c.id),
         tx.q1('SELECT name FROM organizations WHERE id = ?', [c.org_id]),
       ]);
-      return { gym: org?.name || null, form: formFor(org?.name), current: declarationView(latest, { full: true }) };
+      // Their own answers: the member sees everything they signed.
+      return { gym: org?.name || null, form: formFor(), current: declarationView(latest, { level: 'full' }) };
     }, { orgId: c.org_id });
     res.json({ required: true, ...out });
   });
   r.post('/health-declaration', healthLimit, async (req, res) => {
     const c = await getClient(req, res); if (!c) return;
-    if (await isIndependentOrg(db, c.org_id)) return res.status(400).json({ error: 'There is no gym to sign a waiver with.' });
+    if (await isIndependentOrg(db, c.org_id)) return res.status(400).json({ error: 'There is no gym to complete a health form for.' });
     const checked = checkSubmission(req.body);
     if (checked.error) return res.status(400).json({ error: checked.error });
     const row = await db.tx(async (tx) => {
@@ -197,14 +209,24 @@ export default function meRoutes(db) {
       if (db.driver === 'postgres') await tx.q1('SELECT id FROM clients WHERE id = ? FOR UPDATE', [c.id]);
       const u = await tx.q1('SELECT active FROM users WHERE id = ?', [req.user.sub]);
       if (!u || !Number(u.active)) return null;
-      const org = await tx.q1('SELECT name FROM organizations WHERE id = ?', [c.org_id]);
       return recordDeclaration(tx, {
-        id: id('hdec'), now: now(), orgId: c.org_id, clientId: c.id, gymName: org?.name,
+        id: id('hdec'), now: now(), orgId: c.org_id, clientId: c.id,
         value: checked.value, source: 'MEMBER', recordedBy: null, ip: req.ip,
       });
     }, { orgId: c.org_id });
     if (!row) return res.status(403).json({ error: 'This account is no longer active.' });
-    res.status(201).json({ ok: true, health: declarationView(row) });
+    res.status(201).json({ ok: true, health: declarationView(row, { level: 'summary' }) });
+  });
+  // What the member app's single "Before you train" sheet should ask: the
+  // health form (if the gym asks in the app and it is due), the waiver linked
+  // to it (if unsigned), and how many OTHER documents wait on the Documents
+  // screen -- shown as a link there, never as more pop-ups. Statuses only.
+  r.get('/gym-requirements', async (req, res) => {
+    const c = await getClient(req, res); if (!c) return;
+    if (await isIndependentOrg(db, c.org_id)) {
+      return res.json({ health: { asked: false, status: 'NONE' }, waiver: null, otherDocuments: 0, showSheet: false });
+    }
+    res.json(await db.tx((tx) => memberRequirements(tx, { orgId: c.org_id, clientId: c.id }), { orgId: c.org_id }));
   });
 
   // ---------------- delete my account ----------------

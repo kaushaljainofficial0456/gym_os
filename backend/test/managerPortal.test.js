@@ -18,7 +18,7 @@ import managerRoutes from '../src/routes/manager.js';
 import authRoutes from '../src/routes/auth.js';
 import meRoutes from '../src/routes/me.js';
 import { endGymMembership } from '../src/services/enterprise/gymExit.js';
-import { checkSubmission, declarationStatus, QUESTIONS, WAIVER_VERSION, VALID_DAYS } from '../src/services/manager/healthDeclaration.js';
+import { checkSubmission, declarationStatus, QUESTIONS, ATTESTATION_VERSION, VALID_DAYS } from '../src/services/manager/healthDeclaration.js';
 import { hashPassword, JWT_ALGORITHM } from '../src/auth.js';
 import { dayKey, shiftDayKey } from '../src/utils/time.js';
 import {
@@ -780,7 +780,7 @@ test('RLS: inside a gym-scoped transaction the database itself hides other gyms\
   assert.equal(read.status, 200);
   assert.equal(read.body.current.status, 'CURRENT', 'the gym reads its own declaration through the portal');
   assert.equal((await w.call('GET', `/manager/members/${mid}/health`, { token: owner('B') })).status, 404, 'another gym cannot');
-  assert.equal((await w.call('GET', '/manager/members?waiver=missing', { token: owner('A') })).body.members.some((m) => m.id === mid), false);
+  assert.equal((await w.call('GET', '/manager/members?healthForm=due', { token: owner('A') })).body.members.some((m) => m.id === mid), false);
 
   // The member's own app, export and account deletion -- each runs inside the gym's context.
   const uid = (await db.q1('SELECT user_id FROM clients WHERE id = ?', [mid])).user_id;
@@ -963,11 +963,14 @@ test('search: finds members and enquiries in this gym only', async (t) => {
   assert.equal(byPhone.body.members.length, 1);
 });
 
-/* ─────────────── health declaration and waiver ─────────────── */
+/* ─────────────── health declaration ─────────────── */
+// The liability waiver is a gym document now (test/healthDocuments.test.js);
+// these cover the declaration itself. memberPresent is the desk's
+// confirmation that the member fills it in themselves (ignored by /me).
 const allNo = () => Object.fromEntries(QUESTIONS.map((q) => [q.id, false]));
-const declaration = (over = {}) => ({ answers: allNo(), details: '', agree: true, signedName: 'Riya Sharma', version: WAIVER_VERSION, ...over });
+const declaration = (over = {}) => ({ answers: allNo(), details: '', agree: true, signedName: 'Riya Sharma', version: ATTESTATION_VERSION, memberPresent: true, ...over });
 
-test('health declaration rules: every question answered, a yes explained, the waiver agreed and signed', () => {
+test('health declaration rules: every question answered, a yes explained, the answers confirmed and signed', () => {
   assert.ok(checkSubmission(declaration()).value);
   const { [QUESTIONS[0].id]: _, ...missingOne } = allNo();
   assert.match(checkSubmission(declaration({ answers: missingOne })).error, /every question/);
@@ -975,14 +978,18 @@ test('health declaration rules: every question answered, a yes explained, the wa
   assert.match(checkSubmission(declaration({ answers: { ...allNo(), joints: true } })).error, /Tell us/, 'a yes needs detail');
   const flagged = checkSubmission(declaration({ answers: { ...allNo(), joints: true }, details: 'Old knee injury, 2024' }));
   assert.equal(flagged.value.flagged, true);
-  assert.match(checkSubmission(declaration({ agree: false })).error, /agree/);
+  assert.match(checkSubmission(declaration({ agree: false })).error, /confirm/);
   assert.match(checkSubmission(declaration({ signedName: ' ' })).error, /full name/);
   assert.match(checkSubmission(declaration({ version: 'v0' })).error, /changed/);
   const nowMs = Date.parse('2026-06-01T00:00:00Z');
   assert.equal(declarationStatus(null, nowMs), 'NONE');
-  assert.equal(declarationStatus({ waiver_version: WAIVER_VERSION, created_at: '2026-05-01T00:00:00Z' }, nowMs), 'CURRENT');
-  assert.equal(declarationStatus({ waiver_version: WAIVER_VERSION, created_at: new Date(nowMs - (VALID_DAYS + 1) * 86_400_000).toISOString() }, nowMs), 'EXPIRED');
-  assert.equal(declarationStatus({ waiver_version: 'v0', created_at: '2026-05-01T00:00:00Z' }, nowMs), 'EXPIRED', 'an older waiver must be signed again');
+  assert.equal(declarationStatus({ attestation_version: ATTESTATION_VERSION, created_at: '2026-05-01T00:00:00Z' }, nowMs), 'CURRENT');
+  assert.equal(declarationStatus({ attestation_version: ATTESTATION_VERSION, created_at: new Date(nowMs - (VALID_DAYS + 1) * 86_400_000).toISOString() }, nowMs), 'DUE');
+  assert.equal(declarationStatus({ attestation_version: 'a0', created_at: '2026-05-01T00:00:00Z' }, nowMs), 'DUE', 'an older form must be completed again');
+  // Rows written by the old combined form (declaration + waiver) still count until they lapse.
+  assert.equal(declarationStatus({ waiver_version: 'v1', created_at: '2026-05-01T00:00:00Z' }, nowMs), 'CURRENT', 'a legacy v1 row still counts');
+  assert.equal(declarationStatus({ waiver_version: 'v1', created_at: new Date(nowMs - (VALID_DAYS + 1) * 86_400_000).toISOString() }, nowMs), 'DUE');
+  assert.equal(declarationStatus({ waiver_version: 'v0', created_at: '2026-05-01T00:00:00Z' }, nowMs), 'DUE');
 });
 
 test('health declaration: taken at the desk, signed in the app, private to the gym', async (t) => {
@@ -995,18 +1002,23 @@ test('health declaration: taken at the desk, signed in the app, private to the g
   assert.equal(form.status, 200, JSON.stringify(form.body));
   assert.equal(form.body.current.status, 'NONE');
   assert.equal(form.body.form.questions.length, QUESTIONS.length);
-  assert.match(form.body.form.waiver, /Gym A/, 'the waiver names the gym');
-  const listed = await w.call('GET', '/manager/members?waiver=missing', { token: owner('A') });
-  assert.ok(listed.body.members.some((m) => m.id === id && m.waiver === 'NONE'));
-  const missingBefore = listed.body.counts.NO_WAIVER;
+  assert.equal(form.body.form.version, ATTESTATION_VERSION);
+  assert.match(form.body.form.attestation, /answers .* true/, 'the member confirms their answers');
+  assert.equal(form.body.form.waiver, undefined, 'the waiver is a gym document now, not part of this form');
+  const listed = await w.call('GET', '/manager/members?healthForm=due', { token: owner('A') });
+  assert.ok(listed.body.members.some((m) => m.id === id && m.healthForm === 'NONE'));
+  const missingBefore = listed.body.counts.HEALTH_FORM_DUE;
   assert.ok(missingBefore >= 1);
-  assert.equal((await w.call('GET', '/manager/dashboard', { token: owner('A') })).body.membership.noWaiver, missingBefore);
+  assert.equal((await w.call('GET', '/manager/dashboard', { token: owner('A') })).body.membership.healthFormDue, missingBefore);
 
-  // Bad submissions are refused; a manager who can only view cannot record one.
+  // Bad submissions are refused; a manager who can only view members cannot
+  // record one or read the answers (health.view / health.record are separate).
   assert.equal((await w.call('POST', `/manager/members/${id}/health`, { token: owner('A'), body: declaration({ answers: { ...allNo(), heart: true } }) })).status, 400);
+  assert.equal((await w.call('POST', `/manager/members/${id}/health`, { token: owner('A'), body: declaration({ memberPresent: undefined }) })).status, 400,
+    'the desk must confirm the member is filling it in themselves');
   const viewer = await managerOf(w, 'A', { permissions: ['members.view'] });
   assert.equal((await w.call('POST', `/manager/members/${id}/health`, { token: viewer.token, body: declaration() })).status, 403);
-  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: viewer.token })).status, 200, 'the desk can read it to keep people safe');
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: viewer.token })).status, 403, 'answers need health.view');
 
   // Signed at the desk, with a flag.
   const signed = await w.call('POST', `/manager/members/${id}/health`, { token: owner('A'),
@@ -1020,12 +1032,17 @@ test('health declaration: taken at the desk, signed in the app, private to the g
   const full = (await w.call('GET', `/manager/members/${id}/health`, { token: owner('A') })).body.current;
   assert.equal(full.answers.find((a) => a.id === 'joints').yes, true);
   assert.equal(full.details, 'Lower back pain when deadlifting');
-  assert.match(full.waiverText, /Gym A/, 'the exact words signed are kept');
+  assert.match(full.attestationText, /answers .* true/, 'the exact words signed are kept');
+  assert.equal(full.legacy, false);
   const after = await w.call('GET', '/manager/members', { token: owner('A') });
-  assert.equal(after.body.counts.NO_WAIVER, missingBefore - 1);
+  assert.equal(after.body.counts.HEALTH_FORM_DUE, missingBefore - 1);
   const log = await w.db.q1(`SELECT after_json FROM gym_audit_logs WHERE action = 'member.health_declared' AND entity_id = ?`, [id]);
   assert.ok(log, 'audited');
-  assert.doesNotMatch(log.after_json, /back pain|joints/, 'health answers never go into the audit log');
+  assert.doesNotMatch(log.after_json, /back pain|joints|flag/i, 'neither the answers nor the health flag go into the audit log');
+  // A members.view manager sees only that the form is current.
+  const viewerDetail = (await w.call('GET', `/manager/members/${id}`, { token: viewer.token })).body;
+  assert.deepEqual(viewerDetail.health, { status: 'CURRENT' }, 'status only, no flag');
+  assert.equal(viewerDetail.activity.some((a) => a.action === 'member.health_declared'), false, 'nor the health entry in the activity feed');
 
   // Another gym cannot read or write it.
   assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: owner('B') })).status, 404);
@@ -1039,7 +1056,7 @@ test('health declaration: taken at the desk, signed in the app, private to the g
   const turnedOn = await w.call('PUT', '/manager/settings', { token: owner('A'), body: { healthFormInApp: true } });
   assert.equal(turnedOn.status, 200, JSON.stringify(turnedOn.body));
   const settings = (await w.call('GET', '/manager/settings', { token: owner('A') })).body;
-  assert.deepEqual(settings, { activationPolicy: 'ON_CREATE', healthFormInApp: true }, 'the activation policy is untouched');
+  assert.deepEqual(settings, { activationPolicy: 'ON_CREATE', healthFormInApp: true, healthWaiver: null }, 'the activation policy is untouched');
   const mine = await w.call('GET', '/me/health-declaration', { token: member });
   assert.equal(mine.status, 200, JSON.stringify(mine.body));
   assert.equal(mine.body.required, true);

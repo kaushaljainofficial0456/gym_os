@@ -4121,13 +4121,18 @@ CREATE TABLE IF NOT EXISTS checkin_displays (
 );
 CREATE INDEX IF NOT EXISTS idx_checkin_displays_org ON checkin_displays(org_id, revoked_at);
 
--- Health declaration and liability waiver, signed by the member (in the app)
--- or at the front desk on the gym's device. Append-only: signing again adds
--- a row, and the newest row is the one that counts. The waiver wording is
--- stored with each signature, so the gym can always show exactly what was
--- agreed to, even after the standard text changes. answers_json holds the
--- yes/no answers keyed by question id (services/manager/healthDeclaration.js).
+-- Health declaration, completed by the member (in the app) or at the front
+-- desk on the gym's device. Append-only: completing it again adds a row, and
+-- the newest row is the one that counts. answers_json holds the yes/no
+-- answers keyed by question id (services/manager/healthDeclaration.js).
 -- Deleted with the member's other health data when they delete their account.
+--
+-- The liability waiver is NOT stored here any more: it is a gym document
+-- (gym_documents, Person 3), signed through the document system and linked
+-- by gym_settings.health_waiver_document_id. A row stores the declaration
+-- the member attested to (attestation_version + attestation_text). Rows
+-- written before that change (if any) carry waiver_version/waiver_text
+-- instead and are kept as they are: historical records, never converted.
 CREATE TABLE IF NOT EXISTS health_declarations (
   id             TEXT PRIMARY KEY,
   org_id         TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -4135,8 +4140,10 @@ CREATE TABLE IF NOT EXISTS health_declarations (
   answers_json   TEXT NOT NULL,
   details        TEXT,
   flagged        INTEGER NOT NULL DEFAULT 0,
-  waiver_version TEXT NOT NULL,
-  waiver_text    TEXT NOT NULL,
+  waiver_version TEXT,
+  waiver_text    TEXT,
+  attestation_version TEXT,
+  attestation_text    TEXT,
   signed_name    TEXT NOT NULL,
   source         TEXT NOT NULL CHECK (source IN ('MEMBER','DESK')),
   recorded_by    TEXT REFERENCES users(id) ON DELETE SET NULL,

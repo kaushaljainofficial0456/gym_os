@@ -158,44 +158,48 @@ Both are in the default set for **new** managers. Managers created before this c
 - **Weight.** The styles live in the portal's own lazy-loaded `manager.css`, so the initial CSS bundle stays inside its budget.
 - **Checked.** In the browser, in dark and light mode, at desktop and phone width (no horizontal overflow).
 
-## 3b. Health declaration and waiver (added 2026-12-06)
+## 3b. Health declaration (added 2026-12-06; integrated with gym documents 2026-12-16)
 
-Before this, registration took contact details and an emergency contact, but nothing about the member's health, and nobody signed a waiver.
+Before this, registration took contact details and an emergency contact, but nothing about the member's health. How this fits with the gym's documents (waivers, contracts) is in `docs/GYM_OPERATIONS.md` §14.
 
 **What the member fills in.**
 - Eight yes/no questions: heart, chest pain, dizziness, other long-term conditions, medication, joints, pregnancy, and recent surgery.
   - The wording is Barbell's own, covering the topics standard pre-exercise screening covers.
   - Every question needs an explicit answer; a blank is not a "no".
 - A short description whenever they answer "yes".
-- The waiver: standard wording with the gym's name in it. They tick to agree and type their full name to sign.
+- A confirmation that the answers are true and that they will tell staff if their health changes. They tick it and type their full name.
+- **The liability waiver is a gym document.** The owner links one in Settings (or starts from Barbell's standard wording). The member signs it in the same "Before you train" step, and it is versioned and evidence-hashed like every other gym document.
 
 **Where it is filled in.**
-- **At the desk.** From the member's profile, "Fill in at the desk" opens the form on the gym's device. Staff hand the device to the member. This needs `members.edit`.
-- **In the member's app.** Only when the owner turns on "Ask members in the Barbell app" in Settings. It is off by default, so no existing member is suddenly shown a new form.
-  - It waits until nothing else is on screen and never appears over a workout.
-  - "Later" hides it for the visit. It does not lock the app.
+- **At the desk.** Staff hand the gym's device to the member, who answers and signs themselves. This needs `health.record`, which is off for managers until the owner grants it.
+- **In the member's app.** Only when the owner turns on "Ask members in the Barbell app" in Settings. It is off by default.
+  - One "Before you train" sheet covers the health form and the linked waiver.
+  - Other documents to sign appear as a link to Documents, not as more pop-ups.
 
 **What staff see.**
-- The profile shows "Signed", "Needs renewing" or "Not signed", and a red "Health flag" next to the name after any "yes".
-- "View answers" shows each answer, the member's own words, and the exact waiver text they signed. This needs `members.view`, because the desk must know who to watch on the floor.
-- The dashboard lists "N training without a health form". It links to the Members filter "Health & waiver: Training, not signed" (`waiver=missing`).
+- With `members.view` only: whether the form is current, due or not submitted. No flag and no answers.
+- With `health.view` (off for managers by default): the red "Health flag", the answers, the member's own words, the confirmation they signed, and the history.
+- The dashboard counts members "training without a current health form" (`healthFormDue`). The Members filter is `healthForm=due`.
 
 **Rules.**
-- A declaration is current for 365 days and only for the current waiver version (`v1`). After that the member is asked again.
-- Signing again adds a row; the newest row counts.
-- The stored waiver text never changes after signing.
-- Health answers never go into the audit log. The log records only that a declaration was taken at the desk, by whom, and whether it was flagged.
-- Declarations are included in the member's data export and deleted with their account, like their other health data.
+- A declaration is current for 365 days, and only for the current form version (`a1`). Declarations from the old combined form (`v1`) still count until they lapse and are kept as they were.
+- Signing again adds a row; the newest row counts. The stored words never change after signing.
+- Health answers and the flag never go into the audit log, notifications, emails or application logs. The log records only that a declaration was taken at the desk, and by whom.
+- Declarations are included in the member's data export and deleted with their account.
 - Independent (no-gym) members are never asked.
 
 **Code.**
-- Rules, questions and waiver text: `backend/src/services/manager/healthDeclaration.js`.
-- Table: `health_declarations`, with row-level security like the other portal tables.
-- Setting: `gym_settings.health_form_in_app`.
-- API: `GET`/`POST /api/manager/members/:id/health` and `GET`/`POST /api/me/health-declaration`.
-- Screens: `components/HealthDeclarationForm.jsx` (shared), `HealthDeclarationGate.jsx` and `pages/manager/HealthModal.jsx`.
+- Rules and questions: `backend/src/services/manager/healthDeclaration.js`.
+- Linking to gym documents: `backend/src/services/manager/healthRequirements.js`.
+- Standard waiver: `backend/src/services/documents/standardWaiver.js`.
+- Table: `health_declarations`, with strict row-level security: no gym context means no rows, plus the member's own rows for reading and deleting.
+- Settings: `gym_settings.health_form_in_app` and `gym_settings.health_waiver_document_id`.
+- API:
+  - `GET /api/manager/members/:id/health` (`health.view`).
+  - `GET /api/manager/members/:id/health/form` and `POST /api/manager/members/:id/health` (`health.record`).
+  - `GET`/`POST /api/me/health-declaration` and `GET /api/me/gym-requirements`.
 
-**Before relying on it.** The waiver is general wording, not legal advice. Have a lawyer check it suits the gym. Changing it means a new `WAIVER_VERSION`, and every member is then asked to sign again.
+**Before relying on it.** The standard waiver is general wording, not legal advice. Have a lawyer check it suits the gym. To change it, publish a new version on the Documents screen.
 
 ## 4. Tests
 
@@ -218,7 +222,7 @@ Before this, registration took contact details and an emergency contact, but not
 ## 5. Needs configuration
 
 - **Email:** with the default mock provider, invites are not delivered, and the UI says so. Set `EMAIL_PROVIDER=resend` and `RESEND_API_KEY`.
-- **Database migration:** run `npm run db:init` on each database. Since 2026-12-06 this also adds the `health_declarations` table and `gym_settings.health_form_in_app`; `db:check` fails the deploy until it has run. It is additive: new tables, new columns, and widening the `users.role` CHECK to allow MANAGER. On Neon this needs your go-ahead; it has not been run there.
+- **Database migration:** run `npm run db:init` on each database. Since 2026-12-06 this also adds the `health_declarations` table and `gym_settings.health_form_in_app` (and, since 2026-12-16, the columns in `docs/GYM_OPERATIONS.md` §14.7); `db:check` fails the deploy until it has run. It is additive: new tables, new columns, and widening the `users.role` CHECK to allow MANAGER. On Neon this needs your go-ahead; it has not been run there.
 
 ## 6. Blocked or unverified
 
