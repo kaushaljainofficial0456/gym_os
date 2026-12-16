@@ -199,6 +199,8 @@ Before this, registration took contact details and an emergency contact, but not
   - `GET /api/manager/members/:id/health/form` and `POST /api/manager/members/:id/health` (`health.record`).
   - `GET`/`POST /api/me/health-declaration` and `GET /api/me/gym-requirements`.
 
+- Screens: `components/HealthDeclarationForm.jsx` (shared), `HealthDeclarationGate.jsx` (the member's "Before you train" sheet), `pages/manager/HealthModal.jsx` and `components/documents/DeskSignModal.jsx`.
+
 **Before relying on it.** The standard waiver is general wording, not legal advice. Have a lawyer check it suits the gym. To change it, publish a new version on the Documents screen.
 
 ## 4. Tests

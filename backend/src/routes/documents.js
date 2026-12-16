@@ -202,6 +202,13 @@ export default function documentsRoutes(db) {
     const m = await deskMember(req);
     res.json(await read(req, (q) => memberDocument(q, { orgId: req.orgId, clientId: m.id, documentId: req.params.documentId, inPerson: true })));
   }));
+  /** The PDF the member reads at the desk (PDF documents only). */
+  staff.get('/clients/:clientId/:documentId/sign-in-person/file', canDesk, wrap(async (req, res) => {
+    const m = await deskMember(req);
+    const out = await read(req, (q) => memberDocument(q, { orgId: req.orgId, clientId: m.id, documentId: req.params.documentId }));
+    const v = await read(req, (q) => loadVersion(q, req.orgId, out.version.id));
+    await sendVersionFile(res, v, req.query.inline === '1');
+  }));
   staff.post('/clients/:clientId/:documentId/sign-in-person', signLimit, canDesk, validate(V.deskSignSchema), wrap(async (req, res) => {
     const out = await signInPerson(db, (fn) => write(req, fn), {
       orgId: req.orgId,

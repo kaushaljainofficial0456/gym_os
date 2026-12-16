@@ -116,7 +116,7 @@ export default function MemberDetail() {
     <div className="grid gap-5">
       <Toast message={toast} onDone={() => setToast('')} />
       <PageHeader title={m.name} onBack={() => nav('/manager/members')}
-        sub={<span className="inline-flex gap-2 items-center flex-wrap"><MemberStatus status={m.status} />{data.outstanding > 0 && <Chip tone="warn">Owes {inr(data.outstanding)}</Chip>}{data.health?.flagged && <button type="button" className="contents" onClick={() => setDialog({ t: 'health', mode: 'view' })} title="See their health answers"><Chip tone="bad">Health flag</Chip></button>}<span>Member since {fmtDate(m.registeredAt)}</span></span>}
+        sub={<span className="inline-flex gap-2 items-center flex-wrap"><MemberStatus status={m.status} />{data.outstanding > 0 && <Chip tone="warn">Owes {inr(data.outstanding)}</Chip>}{data.health?.flagged === true && portal.can('health.view') && <button type="button" className="contents" onClick={() => setDialog({ t: 'health', mode: 'view' })} title="See their health answers"><Chip tone="bad">Health flag</Chip></button>}<span>Member since {fmtDate(m.registeredAt)}</span></span>}
         right={(
           <div className="flex gap-2 flex-wrap items-center">
             {portal.can('checkin.record') && m.active && <Button loading={checkBusy} onClick={checkIn}>Check in</Button>}
@@ -201,11 +201,14 @@ export default function MemberDetail() {
             )}
           </div>
           <div className="mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
-            <div className="text-sm mb-2 flex items-center gap-2 flex-wrap">Health & waiver: <HealthChips health={data.health} /></div>
+            {/* Status for everyone who can see the member; the flag and answers
+                only with health.view, recording only with health.record (both
+                enforced by the server). The waiver is in the Documents card. */}
+            <div className="text-sm mb-2 flex items-center gap-2 flex-wrap">Health form: <HealthChips health={data.health} /></div>
             <div className="flex gap-2 flex-wrap">
-              {data.health?.status !== 'NONE' && <button className="btn-secondary btn-sm" onClick={() => setDialog({ t: 'health', mode: 'view' })}>View answers</button>}
-              {data.health?.status !== 'CURRENT' && portal.can('members.edit') && m.active && (
-                <button className="btn-secondary btn-sm" onClick={() => setDialog({ t: 'health', mode: 'sign' })}>Fill in at the desk</button>
+              {data.health?.status !== 'NONE' && portal.can('health.view') && <button className="btn-secondary btn-sm" onClick={() => setDialog({ t: 'health', mode: 'view' })}>View answers</button>}
+              {portal.can('health.record') && m.active && (
+                <button className="btn-secondary btn-sm" onClick={() => setDialog({ t: 'health', mode: 'sign' })}>{data.health?.status === 'CURRENT' ? 'Fill in again at the desk' : 'Fill in at the desk'}</button>
               )}
             </div>
           </div>
@@ -213,7 +216,8 @@ export default function MemberDetail() {
       </div>
 
       {portal.can('documents.view', 'documents.manage') && (
-        <MemberDocumentsCard clientId={m.id} canManage={portal.can('documents.manage')} onChanged={setToast} />
+        <MemberDocumentsCard clientId={m.id} memberName={m.name} canManage={portal.can('documents.manage')}
+          canDesk={portal.can('members.edit') && m.active} onChanged={setToast} />
       )}
 
       {portal.can('bookings.manage', 'classes.manage') && <MemberClassesCard clientId={m.id} />}
@@ -318,7 +322,8 @@ export default function MemberDetail() {
         </Card>
       </div>
 
-      {dialog?.t === 'health' && <HealthModal memberId={m.id} mode={dialog.mode} onClose={close} onSigned={doneWith('Health declaration saved')} />}
+      {dialog?.t === 'health' && <HealthModal memberId={m.id} mode={dialog.mode} onClose={close}
+        onSaved={(msg) => { reload({ silent: true }); setToast(msg); }} />}
       {dialog?.t === 'edit' && <EditMemberModal member={m} onClose={close} onDone={doneWith('Details saved')} />}
       {dialog?.t === 'deactivate' && <ReasonModal title={`Deactivate ${m.name}?`} body="They won't be able to sign in. Their memberships, payments and history are kept, and you can reactivate them later." label="Deactivate" danger path={`/manager/members/${m.id}/deactivate`} onClose={close} onDone={doneWith('Member deactivated')} />}
       {dialog?.t === 'reactivate' && <ReasonModal title={`Reactivate ${m.name}?`} label="Reactivate" path={`/manager/members/${m.id}/reactivate`} onClose={close} onDone={doneWith('Member reactivated')} />}

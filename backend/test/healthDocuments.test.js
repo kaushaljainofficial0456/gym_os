@@ -18,6 +18,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import PDFDocument from 'pdfkit';
+import { deleteObject } from '../src/storage.js';
 import jwt from 'jsonwebtoken';
 import { config } from '../src/config.js';
 import { JWT_ALGORITHM } from '../src/auth.js';
@@ -350,6 +352,31 @@ test('desk signing: the member signs in person with their own name; marked DESK;
   assert.equal((await w.call('POST', '/me/delete-account', { token: gone.token, body: { confirm: gone.email } })).status, 200);
   const r = await w.call('POST', `/documents/clients/${gone.id}/${doc.id}/sign-in-person`, { token: desk.token, body });
   assert.equal(r.status, 409, JSON.stringify(r.body));
+});
+
+test('desk signing: a PDF document can be opened on the gym device by desk staff only', async (t) => {
+  const w = await world(t);
+  const m = await newMember(w);
+  const doc = new PDFDocument({ size: 'A6' });
+  const chunks = [];
+  doc.on('data', (c) => chunks.push(c));
+  const done = new Promise((r) => doc.on('end', r));
+  doc.text('Contract'); doc.end(); await done;
+  const pdf = Buffer.concat(chunks);
+  const created = await w.call('POST', '/documents', { token: owner('A'), body: {
+    kind: 'CONTRACT', title: 'Membership contract', requirement: 'ALL_MEMBERS', publish: true,
+    content: { format: 'PDF', fileDataUrl: `data:application/pdf;base64,${pdf.toString('base64')}`, fileName: 'contract.pdf' } } });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const v = await w.db.q1('SELECT file_key FROM gym_document_versions WHERE document_id = ?', [created.body.id]);
+  t.after(() => deleteObject(v.file_key).catch(() => {}));
+  const desk = await managerOf(w, 'A', ['members.view', 'members.edit']);
+  const viewOnly = await managerOf(w, 'A', ['members.view']);
+  const path = `/documents/clients/${m.id}/${created.body.id}/sign-in-person/file`;
+  const ok = await w.call('GET', path, { token: desk.token });
+  assert.equal(ok.status, 200);
+  assert.ok(Buffer.isBuffer(ok.body) && ok.body.subarray(0, 5).toString() === '%PDF-', 'the PDF itself');
+  assert.equal((await w.call('GET', path, { token: viewOnly.token })).status, 403);
+  assert.equal((await w.call('GET', path, { token: owner('B') })).status, 404, 'another gym cannot');
 });
 
 test('member signatures hash exactly as before desk signing existed', async (t) => {

@@ -79,7 +79,7 @@ export default function DocumentSign() {
 
 /* ─────────────── reading ─────────────── */
 
-function Reader({ doc, version, documentId, onRead, signed = false }) {
+function Reader({ doc, version, documentId, onRead, signed = false, fileUrl = null }) {
   const box = useRef(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
@@ -94,7 +94,7 @@ function Reader({ doc, version, documentId, onRead, signed = false }) {
   if (version.format === 'PDF') {
     const open = async () => {
       setBusy(true); setProblem('');
-      try { await downloadFile(`/documents/mine/${documentId}/file`, version.fileName || fileNameFor(doc.title, `v${version.versionNumber}`)); onRead(); }
+      try { await downloadFile(fileUrl || `/documents/mine/${documentId}/file`, version.fileName || fileNameFor(doc.title, `v${version.versionNumber}`)); onRead(); }
       catch (e) { setProblem(errText(e)); }
       finally { setBusy(false); }
     };
@@ -116,7 +116,16 @@ function Reader({ doc, version, documentId, onRead, signed = false }) {
 
 /* ─────────────── signing ─────────────── */
 
-function SignFlow({ data, documentId, onSigned, onVersionChanged }) {
+/**
+ * Read, then sign. Also used outside this page, with the same rules:
+ *  - the "Before you train" sheet (components/HealthDeclarationGate.jsx),
+ *    for the waiver linked to the health form -- the member's own URLs;
+ *  - desk signing (components/documents/DeskSignModal.jsx): the member signs
+ *    on the gym's device; signUrl/fileUrl point at the staff in-person
+ *    routes and extraBody carries memberPresent.
+ * Defaults are this page's own URLs, so the member page is unchanged.
+ */
+export function SignFlow({ data, documentId, onSigned, onVersionChanged, signUrl = null, fileUrl = null, extraBody = null }) {
   const { document: doc, version } = data;
   const [read, setRead] = useState(false);
   const [name, setName] = useState('');
@@ -133,9 +142,9 @@ function SignFlow({ data, documentId, onSigned, onVersionChanged }) {
     if (!ready) return;
     setBusy(true); setProblem('');
     try {
-      const out = await api(`/documents/mine/${documentId}/sign`, {
+      const out = await api(signUrl || `/documents/mine/${documentId}/sign`, {
         method: 'POST',
-        body: JSON.stringify({ versionId: version.id, signerName: name.trim(), agree: true, signatureImage: ink || null }),
+        body: JSON.stringify({ versionId: version.id, signerName: name.trim(), agree: true, signatureImage: ink || null, ...(extraBody || {}) }),
       });
       onSigned(out);
     } catch (e) {
@@ -147,7 +156,7 @@ function SignFlow({ data, documentId, onSigned, onVersionChanged }) {
 
   return (
     <div className="space-y-5">
-      <Reader doc={doc} version={version} documentId={documentId} onRead={markRead} />
+      <Reader doc={doc} version={version} documentId={documentId} onRead={markRead} fileUrl={fileUrl} />
       {!read && <p className="t-sub text-sm">{version.format === 'PDF' ? 'Download and read the PDF to continue.' : 'Scroll to the end of the document to continue.'}</p>}
       <Card>
         <fieldset disabled={!read || busy} className="space-y-4" style={{ border: 0, padding: 0, margin: 0, minWidth: 0, opacity: read ? 1 : 0.55 }}>

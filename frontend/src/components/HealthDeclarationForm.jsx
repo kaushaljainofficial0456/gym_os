@@ -1,14 +1,17 @@
 /**
- * The health declaration and waiver, as one form. Used by the member in
- * their own app (HealthDeclarationGate.jsx) and at the front desk on the
- * gym's device (pages/manager/HealthModal.jsx), so both ask the same thing
- * in the same way. The questions, the waiver text and the version all come
- * from the server (services/manager/healthDeclaration.js); nothing about the
- * form is decided here.
+ * The health declaration form. Used by the member in their own app (the
+ * "Before you train" sheet, HealthDeclarationGate.jsx) and at the front desk
+ * on the gym's device (pages/manager/HealthModal.jsx), so both ask the same
+ * thing in the same way. The questions, the confirmation text and the
+ * version all come from the server (services/manager/healthDeclaration.js);
+ * nothing about the form is decided here.
  *
  * Every question needs an explicit Yes or No (a blank is not a "no"), a yes
- * needs a few words, and the waiver is signed by ticking the box and typing
- * a full name. The server checks all of it again.
+ * needs a few words, and the member confirms their answers by ticking the
+ * box and typing their full name. The server checks all of it again.
+ *
+ * The gym's liability waiver is NOT part of this form: it is a gym document
+ * (docs/GYM_OPERATIONS.md §14), signed in the next step of the same sheet.
  */
 import { useState } from 'react';
 
@@ -19,7 +22,7 @@ const choice = (on) => ({
   color: on ? 'var(--accent)' : 'var(--ink)',
 });
 
-export default function HealthDeclarationForm({ form, defaultName = '', submitLabel = 'Sign and submit', onSubmit, onCancel, cancelLabel = 'Cancel' }) {
+export default function HealthDeclarationForm({ form, defaultName = '', submitLabel = 'Submit', onSubmit, onCancel, cancelLabel = 'Cancel' }) {
   const [answers, setAnswers] = useState({});
   const [details, setDetails] = useState('');
   const [agree, setAgree] = useState(false);
@@ -35,7 +38,7 @@ export default function HealthDeclarationForm({ form, defaultName = '', submitLa
     setError('');
     if (unanswered) { setError(`Answer every question (${unanswered} left).`); return; }
     if (anyYes && details.trim().length < 3) { setError('You answered yes to a question. Tell us a little about it.'); return; }
-    if (!agree) { setError('Tick the box to agree to the waiver.'); return; }
+    if (!agree) { setError('Tick the box to confirm your answers.'); return; }
     if (name.trim().length < 2) { setError('Type your full name to sign.'); return; }
     setBusy(true);
     try {
@@ -73,14 +76,14 @@ export default function HealthDeclarationForm({ form, defaultName = '', submitLa
       )}
 
       <div className="grid gap-2">
-        <div className="font-semibold">Waiver</div>
-        <div tabIndex={0} aria-label="Waiver text"
+        <div className="font-semibold">Confirm your answers</div>
+        <div tabIndex={0} aria-label="What you confirm"
           style={{ maxHeight: 180, overflowY: 'auto', whiteSpace: 'pre-line', fontSize: '.84rem', lineHeight: 1.55, padding: 12, borderRadius: 10, border: '1px solid var(--line)', color: 'var(--mute)' }}>
-          {form.waiver}
+          {form.attestation}
         </div>
         <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: '.9rem' }}>
-          <input type="checkbox" aria-label="I agree to the waiver" checked={agree} onChange={(e) => setAgree(e.target.checked)} style={{ marginTop: 3, width: 18, height: 18, accentColor: 'var(--accent)' }} />
-          <span>My answers are true, and I have read and agree to the waiver.</span>
+          <input type="checkbox" aria-label="I confirm the statements above" checked={agree} onChange={(e) => setAgree(e.target.checked)} style={{ marginTop: 3, width: 18, height: 18, accentColor: 'var(--accent)' }} />
+          <span>I confirm the statements above.</span>
         </label>
       </div>
 

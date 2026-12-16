@@ -948,6 +948,20 @@ The migration is additive and idempotent, and runs with `npm run db:init`:
 - Take a backup or Neon branch, run `db:init`, then `db:check`.
 - Not yet done: no production access from this work.
 
+### 14.7a Screens
+- **Member app: "Before you train"** (`components/HealthDeclarationGate.jsx`). One sheet, driven by `GET /me/gym-requirements`.
+  - Step 1 is the health form (`HealthDeclarationForm.jsx`). Step 2 is the linked waiver, signed through Person 3's own read-then-sign flow (`SignFlow`, exported from `pages/client/DocumentSign.jsx`).
+  - It ends with a link to Documents when other documents are waiting.
+  - When it shows is unchanged: never over onboarding, the tour, a shared item or a workout; "Later" hides it for the visit.
+- **Member page (portal).**
+  - Everyone with `members.view` sees "Health form: current / due / none".
+  - "View answers" needs `health.view`, and the header "Health flag" appears only when the server sent it.
+  - "Fill in at the desk" needs `health.record`. Staff confirm the member is here, hand the device over, and the member types their own name, which is never prefilled. If a waiver is linked and unsigned, "Next: sign …" continues to desk signing.
+- **Documents card.** "Sign at the desk" (`members.edit`) for any document the member has not signed (`components/documents/DeskSignModal.jsx`).
+  - It uses `GET`/`POST /api/documents/clients/:clientId/:documentId/sign-in-person`, plus `…/sign-in-person/file` for PDFs.
+- **Settings (owner).** "Ask members in the Barbell app", plus the waiver signed with the health form: one of the gym's published waivers, or "Use Barbell's standard waiver".
+- **Members filter** "Health form: Training, form due" (`healthForm=due`). The dashboard alert links to it.
+
 ### 14.8 Account deletion and retention (DRAFT: needs legal/privacy approval)
 - **Deleted with the account:** health declarations (all or nothing, including those from gyms the member left). This is unchanged.
 - **Kept:** signed gym documents (`gym_document_signatures`), because a signed waiver is the gym's evidence.

@@ -31,7 +31,7 @@ export default function Members() {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') || '');
-  const [showFilters, setShowFilters] = useState(() => ['plan', 'payment', 'waiver', 'from', 'to', 'branch'].some((k) => params.get(k)) || MORE_STATUSES.some(([v]) => v === params.get('status')));
+  const [showFilters, setShowFilters] = useState(() => ['plan', 'payment', 'healthForm', 'from', 'to', 'branch'].some((k) => params.get(k)) || MORE_STATUSES.some(([v]) => v === params.get('status')));
   const { data: plans } = useFetch(() => api('/manager/plans').catch(() => ({ plans: [] })), []);
 
   // Search waits for typing to pause, so every keystroke is not a request.
@@ -54,7 +54,7 @@ export default function Members() {
   if (!portal.can('members.view')) return <Forbidden what="members" />;
   const sort = params.get('sort') || 'registered';
   const tab = params.get('owes') === '1' ? 'OWES' : (params.get('status') || '');
-  const extra = ['payment', 'plan', 'waiver', 'from', 'to', 'branch'].filter((k) => params.get(k)).length + (MORE_STATUSES.some(([v]) => v === tab) ? 1 : 0);
+  const extra = ['payment', 'plan', 'healthForm', 'from', 'to', 'branch'].filter((k) => params.get(k)).length + (MORE_STATUSES.some(([v]) => v === tab) ? 1 : 0);
   const branches = portal.branches || [];
   const filtered = !!(tab || extra || params.get('q'));
   const counts = data?.counts || {};
@@ -103,10 +103,10 @@ export default function Members() {
               <select className="input" value={params.get('payment') || ''} onChange={(e) => update({ payment: e.target.value, page: '' })}>
                 {PAY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select></label>
-            <label className="field"><span className="field-label">Health & waiver</span>
-              <select className="input" value={params.get('waiver') || ''} onChange={(e) => update({ waiver: e.target.value, page: '' })}>
+            <label className="field"><span className="field-label">Health form</span>
+              <select className="input" value={params.get('healthForm') || ''} onChange={(e) => update({ healthForm: e.target.value, page: '' })}>
                 <option value="">Any</option>
-                <option value="missing">Training, not signed{data?.counts?.NO_WAIVER ? ` (${data.counts.NO_WAIVER})` : ''}</option>
+                <option value="due">Training, form due{data?.counts?.HEALTH_FORM_DUE ? ` (${data.counts.HEALTH_FORM_DUE})` : ''}</option>
               </select></label>
             <label className="field"><span className="field-label">Other status</span>
               <select className="input" value={MORE_STATUSES.some(([v]) => v === tab) ? tab : ''} onChange={(e) => update({ status: e.target.value, owes: '', page: '' })}>

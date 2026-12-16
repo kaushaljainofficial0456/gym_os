@@ -107,40 +107,73 @@ function SelfCheckin() {
   return <SelfCheckinSetting enabled={data.selfCheckinEnabled} onChanged={() => reload({ silent: true })} />;
 }
 
-/** Whether members are asked for the health declaration and waiver in
- *  their own Barbell app. The desk can always take it on the gym's device
- *  from a member's profile, whatever this says. */
+/** The health declaration and the waiver signed with it (owner only;
+ *  docs/GYM_OPERATIONS.md §14). Whether members are asked in their own app,
+ *  and which gym document is the waiver: one of the gym's published waivers,
+ *  or Barbell's standard wording created as a new document. The desk can
+ *  always take both from a member's profile, whatever this says. */
 function HealthFormSetting() {
   const portal = usePortal();
   const [on, setOn] = useState(!!portal.settings?.healthFormInApp);
+  const [linked, setLinked] = useState(portal.settings?.healthWaiver || null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
-  const save = async (next) => {
+  const docs = useFetch(() => api('/documents'), []);
+  const waivers = (docs.data?.documents || []).filter((d) => d.kind === 'WAIVER' && d.status === 'ACTIVE' && d.currentVersionId);
+
+  const run = async (fn, ok) => {
     setBusy(true); setMsg(null);
-    try {
-      await api('/manager/settings', { method: 'PUT', body: JSON.stringify({ healthFormInApp: next }) });
-      setOn(next);
-      setMsg({ tone: 'good', text: next ? 'On. Members who have not signed are asked the next time they open the app.' : 'Off. Members are no longer asked in the app.' });
-      portal.reload({ silent: true });
-    } catch (e) { setMsg({ tone: 'bad', text: errText(e) }); } finally { setBusy(false); }
+    try { await fn(); setMsg({ tone: 'good', text: ok }); portal.reload({ silent: true }); }
+    catch (e) { setMsg({ tone: 'bad', text: errText(e) }); }
+    finally { setBusy(false); }
   };
+  const save = (next) => run(async () => {
+    await api('/manager/settings', { method: 'PUT', body: JSON.stringify({ healthFormInApp: next }) });
+    setOn(next);
+  }, next ? 'On. Members whose form is due are asked the next time they open the app.' : 'Off. Members are no longer asked in the app.');
+  const link = (id) => run(async () => {
+    await api('/manager/settings', { method: 'PUT', body: JSON.stringify({ healthWaiverDocumentId: id || null }) });
+    const d = waivers.find((w) => w.id === id);
+    setLinked(d ? { id: d.id, title: d.title, versionId: d.currentVersionId } : null);
+  }, id ? 'Linked. Members sign it together with the health form.' : 'No waiver is asked with the health form.');
+  const standard = () => run(async () => {
+    const out = await api('/manager/settings/standard-waiver', { method: 'POST' });
+    setLinked(out.settings?.healthWaiver || null);
+    docs.reload({ silent: true });
+  }, 'The standard waiver was added to Documents and linked. You can edit it there.');
+
   return (
     <Card>
       <div className="mp-section-title">Health declaration and waiver</div>
       <p className="t-sub mb-4" style={{ fontSize: '.86rem' }}>
-        Eight yes/no health questions and a liability waiver, signed by typing their name. A "yes" puts a health flag on the member's profile.
-        It lasts a year. You can always take it at the desk from a member's profile.
+        Eight yes/no health questions, confirmed by typing their name. A "yes" puts a health flag on the member's profile, which only staff with
+        the "health" permission can see. It lasts a year. You can always take it at the desk from a member's profile.
       </p>
       <label className="flex items-start gap-3" style={{ cursor: busy ? 'wait' : 'pointer' }}>
         <input type="checkbox" checked={on} disabled={busy} onChange={(e) => save(e.target.checked)}
           style={{ marginTop: 3, width: 18, height: 18, accentColor: 'var(--accent)' }} />
         <span>
           <span className="font-semibold">Ask members in the Barbell app</span>
-          <span className="t-sub block" style={{ fontSize: '.8rem' }}>Members who have not signed, or whose form is over a year old, are asked when they open the app. They can choose "Later".</span>
+          <span className="t-sub block" style={{ fontSize: '.8rem' }}>Members whose form is due, or who have not signed the waiver below, see one "Before you train" step when they open the app. They can choose "Later".</span>
         </span>
       </label>
+
+      <div className="mt-5 grid gap-2">
+        <label className="field">
+          <span className="field-label">Waiver signed with the health form</span>
+          <select className="input" value={linked?.id || ''} disabled={busy || docs.loading} onChange={(e) => link(e.target.value)}>
+            <option value="">No waiver</option>
+            {linked && !waivers.some((w) => w.id === linked.id) && <option value={linked.id}>{linked.title}</option>}
+            {waivers.map((w) => <option key={w.id} value={w.id}>{w.title}</option>)}
+          </select>
+          <span className="field-hint">A published waiver from your Documents. It is versioned and signed there like any other document.</span>
+        </label>
+        {!waivers.length && !docs.loading && (
+          <div><Button variant="secondary" size="sm" loading={busy} onClick={standard}>Use Barbell&apos;s standard waiver</Button></div>
+        )}
+      </div>
       {msg && <div className="mt-3"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
-      <p className="t-sub mt-4" style={{ fontSize: '.76rem' }}>The waiver is standard wording with your gym's name in it. Have your own lawyer check it suits your gym.</p>
+      <p className="t-sub mt-4" style={{ fontSize: '.76rem' }}>The standard waiver is general wording with your gym's name in it, not legal advice. Have your own lawyer check it suits your gym.</p>
     </Card>
   );
 }

@@ -12,10 +12,14 @@ import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { Card, Spinner } from '../UI.jsx';
 import { Badge, DocStatus, SIGNATURE_STATUS, SignatureRecordModal, errText, fmtDay, reasonText } from './docShared.jsx';
+import DeskSignModal from './DeskSignModal.jsx';
 
-export default function MemberDocumentsCard({ clientId, canManage, onChanged }) {
+/** canDesk (members.edit): offer "Sign at the desk" for documents the member
+ *  still has to sign -- the member signs on the gym's device themselves. */
+export default function MemberDocumentsCard({ clientId, memberName, canManage, canDesk = false, onChanged }) {
   const { data, loading, error, reload } = useFetch(() => api(`/documents/clients/${clientId}`), [clientId]);
   const [record, setRecord] = useState(null);
+  const [desk, setDesk] = useState(null);
 
   return (
     <Card>
@@ -40,6 +44,7 @@ export default function MemberDocumentsCard({ clientId, canManage, onChanged }) 
                     {it.dueOn && it.status !== 'SIGNED' ? ` · ${it.overdue ? 'was due' : 'due'} ${fmtDay(it.dueOn)}` : ''}
                   </span>
                   {it.signature && <button className="btn-ghost btn-sm" onClick={() => setRecord(it.signature.id)}>Record</button>}
+                  {canDesk && it.status !== 'SIGNED' && <button className="btn-ghost btn-sm" onClick={() => setDesk(it.document.id)}>Sign at the desk</button>}
                 </li>
               ))}
             </ul>
@@ -60,6 +65,10 @@ export default function MemberDocumentsCard({ clientId, canManage, onChanged }) 
             </details>
           )}
         </div>
+      )}
+      {desk && (
+        <DeskSignModal clientId={clientId} documentId={desk} memberName={memberName} onClose={() => setDesk(null)}
+          onSigned={() => { setDesk(null); reload({ silent: true }); onChanged?.('Signed at the desk'); }} />
       )}
       {record && (
         <SignatureRecordModal signatureId={record} canManage={canManage} onClose={() => setRecord(null)}
