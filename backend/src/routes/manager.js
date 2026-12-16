@@ -26,6 +26,7 @@
 // retried request lands once.
 // ============================================================
 import { Router } from 'express';
+import { markMemberAttendance } from '../services/attendance/memberAttendance.js';
 import { z } from 'zod';
 import { requireAuth, invalidateUserActive } from '../auth.js';
 import { validate } from '../validate.js';
@@ -1604,11 +1605,9 @@ export default function managerRoutes(db) {
       const { rows } = await loadGym(tx, req);
       const m = rows.find((x) => x.id === exists.id);
       if (!m.active) return { status: 422, error: 'This member is deactivated. Reactivate them before checking them in.' };
-      const prior = await tx.q1('SELECT id, present FROM attendance WHERE org_id = ? AND client_id = ? AND date = ?', [req.orgId, m.id, t]);
-      let already = false;
-      if (prior && Number(prior.present) === 1) already = true;
-      else if (prior) await tx.run('UPDATE attendance SET present = 1 WHERE id = ?', [prior.id]);
-      else await tx.run('INSERT INTO attendance (id, org_id, client_id, date, present) VALUES (?, ?, ?, ?, 1)', [id('att'), req.orgId, m.id, t]);
+      // Locked + conflict-safe: a desk click racing a QR scan for the same
+      // member cannot write two rows (services/attendance/memberAttendance.js).
+      const { already } = await markMemberAttendance(tx, { orgId: req.orgId, clientId: m.id, day: t });
       if (!already) await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'member.checked_in', entityType: 'member', entityId: m.id, ip: req.ip, after: { date: t } });
       return { body: { already, date: t, member: { id: m.id, name: m.name, status: m.status, planName: m.current?.planName || null, endDate: m.current?.endDate || null }, warnings: checkinWarnings(m) } };
     });

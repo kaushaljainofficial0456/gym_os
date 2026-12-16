@@ -4090,3 +4090,26 @@ CREATE TABLE IF NOT EXISTS qr_token_uses (
 );
 CREATE INDEX IF NOT EXISTS idx_qr_token_uses_expiry ON qr_token_uses(org_id, expires_at);
 CREATE INDEX IF NOT EXISTS idx_qr_token_uses_client ON qr_token_uses(org_id, client_id, used_at);
+
+--   checkin_displays  entrance screens (audit fix 3). A screen at the door
+--                  shows the gym's entrance code WITHOUT a staff login: staff
+--                  create a display key for one branch, open the link on the
+--                  screen, and that key can do exactly one thing -- fetch the
+--                  current entrance code for its branch (GET
+--                  /api/checkins/display/code). It reads no member data and
+--                  opens no portal page. Only a SHA-256 hash of the key's
+--                  secret is stored; the key is shown once. Revoking it stops
+--                  the screen at its next refresh.
+CREATE TABLE IF NOT EXISTS checkin_displays (
+  id            TEXT PRIMARY KEY,
+  org_id        TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  branch_id     TEXT REFERENCES branches(id) ON DELETE CASCADE,
+  label         TEXT NOT NULL,
+  secret_hash   TEXT NOT NULL,
+  created_by    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at    TEXT NOT NULL,
+  last_seen_at  TEXT,
+  revoked_at    TEXT,
+  revoked_by    TEXT REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_checkin_displays_org ON checkin_displays(org_id, revoked_at);

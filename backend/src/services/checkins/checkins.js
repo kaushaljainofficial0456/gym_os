@@ -26,23 +26,34 @@
 //     the branch, the DENIED log for refusals, and the engine's own audit of
 //     manual events. No access provider is created, so a gym's crowd figure
 //     keeps coming from wherever it came from before.
+//   * AT A GYM WITH A LIVE DOOR FEED (hasLiveAccessFeed), the door owns
+//     "who is inside": a QR arrival must not add a person the door will
+//     never let out. So there the presence session the QR entry opened is
+//     closed again at once (exit time unknown, 'estimated') and the event's
+//     occupancy delta is set to 0. Attendance and the access event stay; the
+//     door's own sessions are never touched, and the member's next door
+//     scan opens a session as usual. Without a door feed nothing changes:
+//     the crowd figure comes from the manual log, not from sessions.
 // QR CHECK-IN DOES NOT OPEN A DOOR. It records that the member came in.
 //
 // REPLAY: every use of a code is a row in qr_token_uses, keyed by the use
 // ('M:<jti>' -- a personal code works once; 'G:<jti>:<client>' -- an
 // entrance code works once per member). DUPLICATES: a member already inside
 // the branch (an open presence session from the last four hours, the access
-// engine's own rule) is told so, and nothing new is counted.
+// engine's own rule -- or, at a door-feed gym, a QR arrival at the branch in
+// those four hours) is told so, and nothing new is counted.
 // CONCURRENCY: on PostgreSQL every write here first locks the member's row,
 // so simultaneous scans for one member run one after another; SQLite has one
 // writer. The ledger's primary key is the last line of defence.
 // ============================================================
 import { ServiceError } from '../../utils/serviceError.js';
-import { id, now } from '../../ids.js';
+import { lockMemberRow, markMemberAttendance } from '../attendance/memberAttendance.js';
+import { now } from '../../ids.js';
 import { dayKey } from '../../utils/time.js';
 import { audit } from '../manager/audit.js';
 import { ingestAccessEvent } from '../access/ingest.js';
-import { RE_ENTRY_RECONCILE_MS } from '../access/presence.js';
+import { RE_ENTRY_RECONCILE_MS, closeSession } from '../access/presence.js';
+import { hasLiveAccessFeed } from '../access/liveCrowd.js';
 import { requireScope } from '../branches/branches.js';
 import { checkEligibility, eligibilityContext, permittedBranchesOn } from '../eligibility/memberEligibility.js';
 import { GYM_CODE_REFRESH_SEC, MEMBER_PASS_REFRESH_SEC, signQr, verifyQr } from './qrTokens.js';
@@ -50,7 +61,6 @@ import { GYM_CODE_REFRESH_SEC, MEMBER_PASS_REFRESH_SEC, signQr, verifyQr } from 
 /** Staff may still decide on a pass this long after it expired, if they inspected it in time. */
 export const DECISION_GRACE_SEC = 120;
 const LEDGER_KEEP_MS = 24 * 3600_000;
-const pg = (q) => q.driver === 'postgres';
 
 /* ─────────────── settings ─────────────── */
 
@@ -97,9 +107,8 @@ async function resolveBranch(q, orgId, branchId) {
 
 const localDay = (branch, gymTz) => dayKey(new Date(), branch?.timezone || gymTz);
 
-async function lockMember(q, orgId, clientId) {
-  if (pg(q)) await q.q1('SELECT id FROM clients WHERE id = ? AND org_id = ? FOR UPDATE', [clientId, orgId]);
-}
+// The same member-row lock the desk check-in takes (one queue per member).
+const lockMember = (q, orgId, clientId) => lockMemberRow(q, orgId, clientId);
 
 async function loadMember(q, orgId, clientId) {
   return q.q1(
@@ -113,11 +122,24 @@ const maskPhone = (p) => {
 };
 
 /** Already inside this branch: the access engine's own "same arrival" window. */
-async function openVisit(q, { orgId, branchId, userId }) {
+async function openVisit(q, { orgId, branchId, userId, clientId = null }) {
   const since = new Date(Date.now() - RE_ENTRY_RECONCILE_MS).toISOString();
-  return branchId == null
+  const session = await (branchId == null
     ? q.q1(`SELECT id, entered_at FROM gym_presence_sessions WHERE org_id = ? AND user_id = ? AND branch_id IS NULL AND status = 'OPEN' AND entered_at >= ?`, [orgId, userId, since])
-    : q.q1(`SELECT id, entered_at FROM gym_presence_sessions WHERE org_id = ? AND user_id = ? AND branch_id = ? AND status = 'OPEN' AND entered_at >= ?`, [orgId, userId, branchId, since]);
+    : q.q1(`SELECT id, entered_at FROM gym_presence_sessions WHERE org_id = ? AND user_id = ? AND branch_id = ? AND status = 'OPEN' AND entered_at >= ?`, [orgId, userId, branchId, since]));
+  if (session || !clientId || !(await hasLiveAccessFeed(q, orgId))) return session;
+  // Door-feed gym: a QR arrival leaves no open session (see recordEntry).
+  const qr = await recentQrEntry(q, { orgId, branchId, clientId, since });
+  return qr ? { id: qr.id, entered_at: qr.occurred_at } : null;
+}
+
+/** The member's last counted QR arrival at this branch since `since`. */
+async function recentQrEntry(q, { orgId, branchId, clientId, since }) {
+  const where = `org_id = ? AND client_id = ? AND event_type = 'ENTRY' AND processing_status = 'PROCESSED'
+    AND source = 'manual' AND payload_json LIKE '{"method":"qr_%' AND occurred_at >= ?`;
+  return branchId == null
+    ? q.q1(`SELECT id, occurred_at FROM access_events WHERE ${where} AND branch_id IS NULL ORDER BY occurred_at DESC LIMIT 1`, [orgId, clientId, since])
+    : q.q1(`SELECT id, occurred_at FROM access_events WHERE ${where} AND branch_id = ? ORDER BY occurred_at DESC LIMIT 1`, [orgId, clientId, since, branchId]);
 }
 
 async function ledgerUse(q, useId) {
@@ -142,15 +164,27 @@ const replayed = () => new ServiceError(409, 'qr_replayed', 'This code has alrea
  */
 async function recordEntry(tx, { orgId, branchId, member, method, actorUserId, attendanceDay }) {
   const at = now();
+  const doorFeed = await hasLiveAccessFeed(tx, orgId);
+  if (doorFeed) {
+    // Same arrival scanned again (no session is left open to say so).
+    const since = new Date(Date.parse(at) - RE_ENTRY_RECONCILE_MS).toISOString();
+    const prior = await recentQrEntry(tx, { orgId, branchId, clientId: member.id, since });
+    if (prior) {
+      const { already } = await markMemberAttendance(tx, { orgId, clientId: member.id, day: attendanceDay });
+      return { duplicate: true, attendanceAlready: already, eventId: prior.id, at: prior.occurred_at };
+    }
+  }
   const ev = await ingestAccessEvent(tx, {
     orgId, branchId, eventType: 'ENTRY', occurredAt: at, source: 'manual', verificationStatus: 'verified',
     payload: { method }, actorUserId, identity: { userId: member.user_id, clientId: member.id },
   });
-  const prior = await tx.q1('SELECT id, present FROM attendance WHERE org_id = ? AND client_id = ? AND date = ?', [orgId, member.id, attendanceDay]);
-  let attendanceAlready = false;
-  if (prior && Number(prior.present) === 1) attendanceAlready = true;
-  else if (prior) await tx.run('UPDATE attendance SET present = 1 WHERE id = ?', [prior.id]);
-  else await tx.run('INSERT INTO attendance (id, org_id, client_id, date, present) VALUES (?, ?, ?, ?, 1)', [id('att'), orgId, member.id, attendanceDay]);
+  if (doorFeed && ev.outcome === 'entered') {
+    // The door owns occupancy here: close only the session THIS event opened.
+    const opened = await tx.q1(`SELECT * FROM gym_presence_sessions WHERE org_id = ? AND entry_event_id = ? AND status = 'OPEN'`, [orgId, ev.eventId]);
+    if (opened) await closeSession(tx, opened, { exitedAt: null, reason: 'unknown', confidence: 'estimated' });
+    await tx.run('UPDATE access_events SET affected_occupancy = 0 WHERE id = ? AND org_id = ?', [ev.eventId, orgId]);
+  }
+  const { already: attendanceAlready } = await markMemberAttendance(tx, { orgId, clientId: member.id, day: attendanceDay });
   return { duplicate: ev.outcome === 'duplicate_entry', attendanceAlready, eventId: ev.eventId, at };
 }
 
@@ -197,7 +231,7 @@ export async function inspectPass(q, { orgId, token, branchId = null, portal, gy
   if (!member) throw new ServiceError(404, 'member_not_found', 'This member is no longer at this gym.');
   const day = localDay(branch, gymTz);
   const el = await checkEligibility(q, { orgId, clientId: member.id, branchId: branch?.id ?? null, day, purpose: 'CHECKIN' });
-  const inside = await openVisit(q, { orgId, branchId: branch?.id ?? null, userId: member.user_id });
+  const inside = await openVisit(q, { orgId, branchId: branch?.id ?? null, userId: member.user_id, clientId: member.id });
   return {
     member: { id: member.id, name: member.name, phone: maskPhone(member.phone) },
     branch: branch ? { id: branch.id, name: branch.name } : null,

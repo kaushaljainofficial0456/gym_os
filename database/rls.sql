@@ -899,3 +899,15 @@ CREATE POLICY tenant_isolation ON qr_token_uses USING (
   NULLIF(current_setting('app.org_id', true), '') IS NULL
   OR org_id = current_setting('app.org_id', true)
 );
+
+-- QR check-in entrance screens (docs/GYM_OPERATIONS.md §13.9).
+ALTER TABLE checkin_displays ENABLE ROW LEVEL SECURITY;
+ALTER TABLE checkin_displays FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON checkin_displays;
+CREATE POLICY tenant_isolation ON checkin_displays USING (
+  NULLIF(current_setting('app.org_id', true), '') IS NULL
+  OR org_id = current_setting('app.org_id', true)
+) WITH CHECK (
+  NULLIF(current_setting('app.org_id', true), '') IS NULL
+  OR org_id = current_setting('app.org_id', true)
+);

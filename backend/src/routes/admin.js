@@ -16,6 +16,7 @@ import { requirePermission } from '../permissions.js';
 import { createTicket, listTicketsForOrg, getTicket, listMessages, addMessage } from '../services/support/tickets.js';
 import { createBranch, setBranchStatus } from '../services/branches/branches.js';
 import { isServiceError } from '../utils/serviceError.js';
+import { markMemberAttendance } from '../services/attendance/memberAttendance.js';
 
 /** Postgres returns COUNT()/SUM() as a bigint STRING. Every numeric
  *  comparison downstream needs a real number, not "40". */
@@ -382,14 +383,9 @@ export default function adminRoutes(db) {
     const today = dayKey(new Date(), req.tz);
     if (req.body.date && req.body.date > today) return res.status(422).json({ error: 'You cannot mark attendance for a future day.' });
     const d = req.body.date || today;
-    const existing = await db.q1('SELECT id FROM attendance WHERE org_id = ? AND client_id = ? AND date = ?',
-      [req.orgId, req.body.client_id, d]);
-    if (existing) {
-      await db.run('UPDATE attendance SET present = ? WHERE id = ?', [req.body.present ? 1 : 0, existing.id]);
-    } else {
-      await db.run('INSERT INTO attendance (id, org_id, client_id, date, present) VALUES (?, ?, ?, ?, ?)',
-        [id('att'), req.orgId, req.body.client_id, d, req.body.present ? 1 : 0]);
-    }
+    // One row per member per day, even when the desk or a QR scan marks
+    // the same member at the same moment (services/attendance/memberAttendance.js).
+    await db.tx((tx) => markMemberAttendance(tx, { orgId: req.orgId, clientId: req.body.client_id, day: d, present: req.body.present }), { orgId: req.orgId });
     res.status(201).json({ ok: true });
   });
 

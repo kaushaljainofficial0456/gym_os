@@ -22,12 +22,20 @@ import { config } from '../src/config.js';
 import { JWT_ALGORITHM } from '../src/auth.js';
 import checkinsRoutes from '../src/routes/checkins.js';
 import attendanceRoutes from '../src/routes/attendance.js';
+import managerRoutes from '../src/routes/manager.js';
+import adminRoutes from '../src/routes/admin.js';
 import { memDb, pgPoolDb, PG_URL, schemaSql, rlsSql } from './helpers/followupsDb.js';
 import { applyManagerPortalSqlite, applyManagerPortalPg } from '../scripts/lib/managerPortalSchema.js';
 import {
   applyGymOperationsSqlite, applyGymOperationsPg, QR_CHECKIN_COLUMNS, QR_CHECKIN_TABLES,
   QR_CHECKIN_ROLLBACK_SQLITE, QR_CHECKIN_ROLLBACK_PG,
+  ensureAttendanceUniqueSqlite, ensureAttendanceUniquePg, ATTENDANCE_UNIQUE_ROLLBACK,
 } from '../scripts/lib/gymOperationsSchema.js';
+import { markMemberAttendance } from '../src/services/attendance/memberAttendance.js';
+import { ingestAccessEvent } from '../src/services/access/ingest.js';
+import { liveOccupancy, occupancyByBranch } from '../src/services/access/presence.js';
+import { liveCrowd } from '../src/services/access/liveCrowd.js';
+import { tallyToday } from '../src/services/access/analytics.js';
 import { buildRequired } from '../scripts/db-check.js';
 import { signQr, verifyQr, sniffQr, MEMBER_PASS_TTL_SEC } from '../src/services/checkins/qrTokens.js';
 import { createBranch } from '../src/services/branches/branches.js';
@@ -119,16 +127,18 @@ async function serve(t, w) {
   app.use(express.json());
   app.use('/api/checkins', checkinsRoutes(w.db));
   app.use('/api/attendance', attendanceRoutes(w.db));
+  app.use('/api/manager', managerRoutes(w.db));
+  app.use('/api/admin', adminRoutes(w.db));
   // eslint-disable-next-line no-unused-vars
   app.use((err, _req, res, _next) => res.status(500).json({ error: String(err?.message || err) }));
   const server = app.listen(0);
   await new Promise((r) => server.on('listening', r));
   t.after(() => new Promise((r) => { server.closeAllConnections(); server.close(r); }));
   const base = `http://127.0.0.1:${server.address().port}/api`;
-  return async (method, path, { token, body } = {}) => {
+  return async (method, path, { token, body, headers = {} } = {}) => {
     const res = await fetch(base + path, {
       method,
-      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
     const type = res.headers.get('content-type') || '';
@@ -567,6 +577,270 @@ test('attendance and access events agree: one attendance row per member per day,
   assert.equal(await count(w.db, `SELECT COUNT(*) AS n FROM attendance WHERE client_id = 'c4_A'`), 0, 'a refused member has no attendance');
 });
 
+/* ─────────────── one attendance row per member per day (audit fix 1) ─────────────── */
+
+const attRows = (db, clientId, org = 'A') => count(db, 'SELECT COUNT(*) AS n FROM attendance WHERE org_id = ? AND client_id = ?', [org, clientId]);
+const indexExists = async (db) => (db.driver === 'sqlite'
+  ? !!(await db.q1(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'uq_attendance_member_day'`))
+  : !!(await db.q1(`SELECT indexname FROM pg_indexes WHERE indexname = 'uq_attendance_member_day' AND schemaname = current_schema()`)));
+
+test('attendance: desk, QR and the owner screen share one writer; any order gives one row per member per day', async (t) => {
+  const w = await world();
+  const call = await serve(t, w);
+  assert.equal(await indexExists(w.db), true, 'a clean database gets the unique index');
+  // Desk first, then a QR admit: one row, QR reports "already".
+  const d1 = await call('POST', '/manager/members/c1_A/checkin', { token: T.mgr() });
+  assert.equal(d1.status, 201, JSON.stringify(d1.body));
+  const q1 = await call('POST', '/checkins/admit', { token: T.mgr(), body: { token: pass('c1_A'), branchId: w.b.andheri.id } });
+  assert.equal(q1.status, 201, JSON.stringify(q1.body));
+  assert.equal(await attRows(w.db, 'c1_A'), 1);
+  // QR first, then the desk: the desk says already checked in.
+  await call('POST', '/checkins/admit', { token: T.mgr(), body: { token: pass('c2_A'), branchId: w.b.andheri.id } });
+  const d2 = await call('POST', '/manager/members/c2_A/checkin', { token: T.mgr() });
+  assert.equal(d2.status, 200);
+  assert.equal(d2.body.already, true);
+  assert.equal(await attRows(w.db, 'c2_A'), 1);
+  // The owner's attendance screen: absent then present again updates the same row.
+  for (const present of [false, true, true]) {
+    const r = await call('POST', '/admin/attendance', { token: T.owner(), body: { client_id: 'c2_A', present } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+  }
+  assert.equal(await attRows(w.db, 'c2_A'), 1);
+  assert.equal(Number((await w.db.q1(`SELECT present FROM attendance WHERE client_id = 'c2_A'`)).present), 1);
+  // Marking yesterday is a different day: its own row.
+  const yday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  await call('POST', '/admin/attendance', { token: T.owner(), body: { client_id: 'c2_A', present: true, date: yday } });
+  assert.equal(await attRows(w.db, 'c2_A'), 2);
+  // The database refuses a second row for the same member and day outright.
+  const day = (await w.db.q1(`SELECT date FROM attendance WHERE client_id = 'c1_A'`)).date;
+  await assert.rejects(w.db.run(`INSERT INTO attendance (id, org_id, client_id, date, present) VALUES ('att_dupe', 'A', 'c1_A', ?, 1)`, [day]), /unique|UNIQUE|duplicate/);
+  // The helper itself: idempotent, reports what it did, and is per gym.
+  const again = await w.tx((tx) => markMemberAttendance(tx, { orgId: 'A', clientId: 'c3_A', day }));
+  assert.deepEqual(again, { already: false, created: true });
+  assert.deepEqual(await w.tx((tx) => markMemberAttendance(tx, { orgId: 'A', clientId: 'c3_A', day })), { already: true, created: false });
+  assert.deepEqual(await w.tx((tx) => markMemberAttendance(tx, { orgId: 'B', clientId: 'c3_B', day }), 'B'), { already: false, created: true });
+});
+
+test('attendance migration: the unique index is skipped (nothing changed) when existing data already has duplicates', async () => {
+  const db = await freshDb();
+  await seedGym(db, 'A');
+  // Production-style data from before the fix: a duplicate member-day.
+  const drop = db.driver === 'sqlite' ? (s) => db.raw.exec(s) : (s) => db.exec(s);
+  await drop(ATTENDANCE_UNIQUE_ROLLBACK);
+  for (const [i, present] of [['att_old1', 1], ['att_old2', 0], ['att_old3', 1]]) {
+    await db.run(`INSERT INTO attendance (id, org_id, client_id, date, present) VALUES (?, 'A', 'c1_A', '2025-06-01', ?)`, [i, present]);
+  }
+  await db.run(`INSERT INTO attendance (id, org_id, client_id, date, present) VALUES ('att_ok', 'A', 'c2_A', '2025-06-01', 1)`);
+  const before = await db.q(`SELECT id, present FROM attendance ORDER BY id`);
+  const logs = [];
+  const res = db.driver === 'sqlite'
+    ? ensureAttendanceUniqueSqlite(db.raw, (m) => logs.push(m))
+    : await ensureAttendanceUniquePg((s) => db.q(s), (m) => logs.push(m));
+  assert.deepEqual(res, { created: false, duplicates: 1 });
+  assert.match(logs.join('\n'), /1 member-day\(s\).*NOT created \(no data was changed\)/);
+  assert.equal(await indexExists(db), false);
+  assert.deepEqual(await db.q(`SELECT id, present FROM attendance ORDER BY id`), before, 'existing rows untouched');
+  // The writer still works on such data: it updates the first row, adds none.
+  const day = '2025-06-01';
+  const r = await db.tx((tx) => markMemberAttendance(tx, { orgId: 'A', clientId: 'c1_A', day }), { orgId: 'A' });
+  assert.equal(r.created, false);
+  assert.equal(await attRows(db, 'c1_A'), 3);
+  // Once the gym has cleaned up by hand, the next init-db adds the index.
+  await db.run(`DELETE FROM attendance WHERE id IN ('att_old2', 'att_old3')`);
+  const res2 = db.driver === 'sqlite' ? ensureAttendanceUniqueSqlite(db.raw, () => {}) : await ensureAttendanceUniquePg((s) => db.q(s), () => {});
+  assert.deepEqual(res2, { created: true, duplicates: 0 });
+  assert.equal(await indexExists(db), true);
+});
+
+/* ─────────────── live occupancy at a gym with a door feed (audit fix 2) ─────────────── */
+
+async function doorFeed(w, org = 'A') {
+  await w.db.run(`INSERT INTO access_providers (id, org_id, provider_key, display_name, status, created_at, updated_at) VALUES (?, ?, 'generic_webhook', 'Main door', 'ACTIVE', ?, ?)`, [`door_${org}`, org, TS, TS]);
+  for (const n of [1, 2, 3]) {
+    await w.db.run(`INSERT INTO access_member_mappings (id, org_id, user_id, client_id, provider_id, external_user_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [`map${n}_${org}`, org, `m${n}_${org}`, `c${n}_${org}`, `door_${org}`, `card${n}`, TS, TS]);
+  }
+}
+const door = (w, type, n, branchId, org = 'A') => w.tx((tx) => ingestAccessEvent(tx, {
+  orgId: org, providerId: `door_${org}`, externalUserId: `card${n}`, branchId, eventType: type,
+  occurredAt: new Date().toISOString(), verificationStatus: 'verified', source: 'webhook',
+}), org);
+
+test('live occupancy: at a door-feed gym QR admissions keep attendance but do not add people the door will never let out', async (t) => {
+  const w = await world();
+  const call = await serve(t, w);
+  await enableSelf(w);
+  await doorFeed(w);
+  const inside = () => liveOccupancy(w.db, 'A');
+  // Member 1 comes through the door: the door counts them.
+  assert.equal((await door(w, 'ENTRY', 1, w.b.andheri.id)).outcome, 'entered');
+  assert.equal(await inside(), 1);
+  // Member 2 is admitted by QR at the desk, member 3 checks themselves in.
+  const a = await call('POST', '/checkins/admit', { token: T.mgr(), body: { token: pass('c2_A'), branchId: w.b.andheri.id } });
+  assert.equal(a.status, 201, JSON.stringify(a.body));
+  assert.equal(a.body.result, 'ADMITTED');
+  const sc = await call('POST', '/checkins/mine/self', { token: T.member(3), body: { code: gymCode(w.b.andheri.id) } });
+  assert.equal(sc.body.result, 'CHECKED_IN');
+  // The door's figure is unchanged everywhere it is read...
+  assert.equal(await inside(), 1, 'live occupancy is the door\'s count');
+  assert.deepEqual((await occupancyByBranch(w.db, 'A')).map((r) => [r.branch_id, Number(r.occupancy)]), [[w.b.andheri.id, 1]]);
+  const crowd = await liveCrowd(w.db, 'A', 'Asia/Kolkata', null, { showExactCount: true });
+  assert.equal(crowd.source, 'access_control');
+  assert.equal(crowd.current, 1);
+  const recent = await w.db.q(`SELECT event_type, affected_occupancy, processing_status, occurred_at, source FROM access_events WHERE org_id = 'A'`);
+  assert.equal(tallyToday(recent, 'UTC').entries, 1, 'today\'s door entries are door entries');
+  // ...while attendance and the QR history are all there.
+  for (const c of ['c2_A', 'c3_A']) {
+    assert.equal(await attRows(w.db, c), 1);
+    const k = await counts(w.db, c);
+    assert.equal(k.entries, 1, 'the QR arrival is recorded as an entry event');
+    assert.equal(k.open, 0, 'and leaves no open presence session');
+  }
+  const closed = await w.db.q1(`SELECT closure_reason, confidence, exited_at FROM gym_presence_sessions WHERE client_id = 'c2_A'`);
+  assert.deepEqual({ ...closed }, { closure_reason: 'unknown', confidence: 'estimated', exited_at: null });
+  const hist = await call('GET', '/checkins', { token: T.mgr() });
+  assert.deepEqual(hist.body.recent.map((e) => e.outcome).sort(), ['CHECKED_IN', 'CHECKED_IN']);
+  // A second scan of the same arrival is still a duplicate, and adds nothing.
+  const again = await call('POST', '/checkins/admit', { token: T.mgr(), body: { token: pass('c2_A'), branchId: w.b.andheri.id } });
+  assert.equal(again.body.result, 'DUPLICATE');
+  const ins = await call('POST', '/checkins/inspect', { token: T.mgr(), body: { token: pass('c2_A'), branchId: w.b.andheri.id } });
+  assert.ok(ins.body.alreadyInside, JSON.stringify(ins.body));
+  assert.equal((await counts(w.db, 'c2_A')).events, 1);
+  // A member the door already counted who also shows a QR code: the door's
+  // session is left alone, and the QR scan is a duplicate.
+  const d1 = await call('POST', '/checkins/admit', { token: T.mgr(), body: { token: pass('c1_A'), branchId: w.b.andheri.id } });
+  assert.equal(d1.body.result, 'DUPLICATE');
+  assert.equal(await inside(), 1);
+  // The QR-admitted member then badges through the door: counted as usual,
+  // and let out by the door as usual. Door behaviour is unchanged.
+  assert.equal((await door(w, 'ENTRY', 2, w.b.andheri.id)).outcome, 'entered');
+  assert.equal(await inside(), 2);
+  assert.equal((await door(w, 'EXIT', 2, w.b.andheri.id)).outcome, 'exited');
+  assert.equal((await door(w, 'EXIT', 1, w.b.andheri.id)).outcome, 'exited');
+  assert.equal(await inside(), 0);
+});
+
+test('live occupancy: a gym without a door feed is unchanged (QR opens a presence session; the crowd figure comes from the manual log)', async (t) => {
+  const w = await world();
+  const call = await serve(t, w);
+  await call('POST', '/checkins/admit', { token: T.mgr(), body: { token: pass('c1_A'), branchId: w.b.andheri.id } });
+  assert.equal((await counts(w.db, 'c1_A')).open, 1);
+  assert.equal(Number((await w.db.q1(`SELECT affected_occupancy AS n FROM access_events WHERE client_id = 'c1_A'`)).n), 1);
+  const crowd = await liveCrowd(w.db, 'A', 'Asia/Kolkata', null, { showExactCount: true });
+  assert.notEqual(crowd.source, 'access_control', 'no provider: the manual log is the crowd source, as before');
+  // Gym B with its own door feed does not change gym A's behaviour.
+  await doorFeed(w, 'B');
+  await call('POST', '/checkins/admit', { token: T.mgr(), body: { token: pass('c2_A'), branchId: w.b.andheri.id } });
+  assert.equal((await counts(w.db, 'c2_A')).open, 1);
+});
+
+/* ─────────────── entrance screens: a display-only key (audit fix 3) ─────────────── */
+
+test('entrance screen: a display key returns only the entrance code for its branch, and works nowhere else', async (t) => {
+  const w = await world();
+  const call = await serve(t, w);
+  await enableSelf(w);
+  // Some activity, so there are member names that must NOT leak.
+  await call('POST', '/checkins/admit', { token: T.mgr(), body: { token: pass('c1_A'), branchId: w.b.andheri.id } });
+  const made = await call('POST', '/checkins/displays', { token: T.mgr(), body: { branchId: w.b.andheri.id, label: 'Front door' } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.equal(made.headers.get('cache-control'), 'no-store');
+  const key = made.body.key;
+  assert.match(key, /^SKD1\.A\.dsp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/);
+  // Only a hash is stored, never the secret.
+  const row = await w.db.q1('SELECT * FROM checkin_displays WHERE id = ?', [made.body.display.id]);
+  assert.ok(!JSON.stringify(row).includes(key.split('.')[3]));
+  assert.equal(await auditCount(w.db, 'checkin.display_created'), 1);
+  // The listing never shows the key again.
+  const list = await call('GET', '/checkins/displays', { token: T.mgr() });
+  assert.deepEqual(list.body.displays.map((d) => [d.label, d.branch.name]), [['Front door', 'Andheri']]);
+  assert.ok(!JSON.stringify(list.body).includes('SKD1'));
+
+  // The screen: no login, just the key. A fresh signed entrance code for ITS branch.
+  const code = await call('GET', '/checkins/display/code', { headers: { 'x-display-key': key } });
+  assert.equal(code.status, 200, JSON.stringify(code.body));
+  assert.equal(code.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(Object.keys(code.body).sort(), ['branch', 'expiresAt', 'gym', 'refreshInSec', 'token']);
+  assert.deepEqual(code.body.branch, { name: 'Andheri' });
+  assert.equal(verifyQr(code.body.token, 'GYM_CODE').payload.branchId, w.b.andheri.id);
+  assert.ok(!/Member|Manager|Owner|98765|@/.test(JSON.stringify(code.body)), 'no names, phones or emails');
+  // A member scans it: a normal self check-in.
+  const self = await call('POST', '/checkins/mine/self', { token: T.member(2), body: { code: code.body.token } });
+  assert.equal(self.body.result, 'CHECKED_IN');
+
+  // The key is NOT a login: every other route refuses it, as a bearer token or as the header.
+  for (const [method, path] of [['GET', '/checkins'], ['GET', '/checkins/display-code'], ['GET', '/checkins/displays'], ['POST', '/checkins/inspect'],
+    ['GET', '/manager/checkins'], ['GET', '/manager/members'], ['GET', '/checkins/mine/pass']]) {
+    const asBearer = await fetchWithBearer(call, method, path, key);
+    assert.equal(asBearer.status, 401, `${method} ${path} with the key as a bearer token`);
+    const asHeader = await call(method, path, { headers: { 'x-display-key': key } });
+    assert.equal(asHeader.status, 401, `${method} ${path} with the key as the display header`);
+  }
+
+  // Tampered, truncated, another gym's id, garbage: refused alike.
+  const [p, org, did, secret] = key.split('.');
+  for (const bad of [`${p}.${org}.${did}.${secret.slice(0, -1)}x`, `${p}.B.${did}.${secret}`, `${p}.${org}.dsp_nope.${secret}`, 'nonsense', '', `${p}.${org}.${did}`]) {
+    const r = await call('GET', '/checkins/display/code', { headers: { 'x-display-key': bad } });
+    assert.equal(r.status, 401, bad);
+    assert.equal(r.body.code, 'display_invalid');
+  }
+
+  // Self check-in off: the screen says so (and gets no code); on again: back.
+  await w.db.run('UPDATE gym_settings SET qr_self_checkin_enabled = 0 WHERE org_id = ?', ['A']);
+  assert.equal((await call('GET', '/checkins/display/code', { headers: { 'x-display-key': key } })).body.code, 'self_checkin_disabled');
+  await enableSelf(w);
+  // The branch closes: refused.
+  await w.db.run(`UPDATE branches SET status = 'INACTIVE' WHERE id = ?`, [w.b.andheri.id]);
+  assert.equal((await call('GET', '/checkins/display/code', { headers: { 'x-display-key': key } })).body.code, 'branch_inactive');
+  await w.db.run(`UPDATE branches SET status = 'ACTIVE' WHERE id = ?`, [w.b.andheri.id]);
+
+  // Revoked: refused at the next refresh; audited; gone from the list.
+  const rv = await call('DELETE', `/checkins/displays/${made.body.display.id}`, { token: T.mgr() });
+  assert.equal(rv.status, 200, JSON.stringify(rv.body));
+  assert.equal(await auditCount(w.db, 'checkin.display_revoked'), 1);
+  const after = await call('GET', '/checkins/display/code', { headers: { 'x-display-key': key } });
+  assert.equal(after.status, 401);
+  assert.equal(after.body.code, 'display_revoked');
+  assert.deepEqual((await call('GET', '/checkins/displays', { token: T.mgr() })).body.displays, []);
+});
+
+async function fetchWithBearer(call, method, path, bearer) {
+  return call(method, path, { headers: { authorization: `Bearer ${bearer}` }, body: method === 'POST' ? {} : undefined });
+}
+
+test('entrance screen: who may set one up -- checkin.record, own branches only; other gyms and members kept out', async (t) => {
+  const w = await world();
+  const call = await serve(t, w);
+  await enableSelf(w);
+  // No checkin.record: refused. Members: refused. Trainers: refused.
+  for (const token of [T.mgrx(), T.member(1), T.trainer()]) {
+    assert.equal((await call('POST', '/checkins/displays', { token, body: { branchId: w.b.andheri.id } })).status, 403);
+    assert.equal((await call('GET', '/checkins/displays', { token })).status, 403);
+  }
+  // A gym with branches must name one; a closed branch or another gym's branch is refused.
+  assert.equal((await call('POST', '/checkins/displays', { token: T.owner(), body: {} })).body.code, 'branch_required');
+  assert.equal((await call('POST', '/checkins/displays', { token: T.owner(), body: { branchId: w.b.other.id } })).body.code, 'branch_required');
+  // A manager limited to Bandra cannot set up (or remove) Andheri's screen.
+  await w.db.run(`INSERT INTO manager_branch_scopes (org_id, membership_id, branch_id) VALUES ('A', 'gm_mgro_A', ?)`, [w.b.bandra.id]);
+  assert.equal((await call('POST', '/checkins/displays', { token: T.mgro(), body: { branchId: w.b.andheri.id } })).body.code, 'branch_out_of_scope');
+  const own = await call('POST', '/checkins/displays', { token: T.mgro(), body: { branchId: w.b.bandra.id } });
+  assert.equal(own.status, 201);
+  const andheri = await call('POST', '/checkins/displays', { token: T.owner(), body: { branchId: w.b.andheri.id } });
+  assert.equal((await call('DELETE', `/checkins/displays/${andheri.body.display.id}`, { token: T.mgro() })).body.code, 'branch_out_of_scope');
+  assert.deepEqual((await call('GET', '/checkins/displays', { token: T.mgro() })).body.displays.map((d) => d.branch.name), ['Bandra'], 'a scoped manager sees only their branches');
+  // Gym B cannot see or remove gym A's screens.
+  assert.deepEqual((await call('GET', '/checkins/displays', { token: T.owner('B') })).body.displays, []);
+  assert.equal((await call('DELETE', `/checkins/displays/${own.body.display.id}`, { token: T.owner('B') })).status, 404);
+  // A gym with no branches: one screen for the whole gym.
+  await enableSelf(w, 'C');
+  const c = await call('POST', '/checkins/displays', { token: T.owner('C'), body: {} });
+  assert.equal(c.status, 201, JSON.stringify(c.body));
+  const cc = await call('GET', '/checkins/display/code', { headers: { 'x-display-key': c.body.key } });
+  assert.equal(cc.status, 200);
+  assert.equal(cc.body.branch, null);
+  assert.equal(verifyQr(cc.body.token, 'GYM_CODE').payload.orgId, 'C');
+});
+
 test('trainer attendance QR and enrollment QR are unchanged and do not accept the new codes (and vice versa)', async (t) => {
   const w = await world();
   const call = await serve(t, w);
@@ -653,11 +927,43 @@ test('postgres: ten simultaneous Admits of one code admit once; ten simultaneous
   assert.equal(await count(w.db, `SELECT COUNT(*) AS n FROM gym_presence_sessions WHERE org_id = 'A' AND branch_id = ? AND status = 'OPEN'`, [w.b.bandra.id]), 20);
 });
 
-test('postgres: row-level security hides another gym’s code uses', { skip: !PG_URL && 'needs TEST_DATABASE_URL' }, async (t) => {
+test('postgres: a desk check-in racing a QR check-in (or another desk, or the owner screen) writes one attendance row', { skip: !PG_URL && 'needs TEST_DATABASE_URL' }, async (t) => {
+  const w = await pgWorld(t);
+  const call = await serve(t, w);
+  await enableSelf(w);
+  const reset = () => w.db.run(`DELETE FROM attendance WHERE org_id = 'A' AND client_id IN ('c1_A', 'c2_A', 'c3_A')`);
+  const failures = [];
+  for (let round = 0; round < 8; round++) {
+    await reset();
+    // Desk by name + staff QR admit for the same member at the same moment.
+    // Desk by name + the member's own self check-in.
+    // Desk + desk (two staff at two counters) + the owner's attendance screen.
+    const rs = await Promise.all([
+      call('POST', '/manager/members/c1_A/checkin', { token: T.mgr() }),
+      call('POST', '/checkins/admit', { token: T.mgro(), body: { token: pass('c1_A'), branchId: w.b.andheri.id } }),
+      call('POST', '/manager/members/c2_A/checkin', { token: T.mgro() }),
+      call('POST', '/checkins/mine/self', { token: T.member(2), body: { code: gymCode(w.b.andheri.id) } }),
+      call('POST', '/manager/members/c3_A/checkin', { token: T.mgr() }),
+      call('POST', '/manager/members/c3_A/checkin', { token: T.mgro() }),
+      call('POST', '/admin/attendance', { token: T.owner(), body: { client_id: 'c3_A', present: true } }),
+    ]);
+    for (const r of rs) if (r.status >= 300 && r.status !== 409) failures.push([round, r.status, r.body]);
+    for (const c of ['c1_A', 'c2_A', 'c3_A']) {
+      const n = await attRows(w.db, c);
+      if (n !== 1) failures.push([round, c, n]);
+    }
+  }
+  assert.deepEqual(failures, [], 'every round: one row per member, no request failed');
+  assert.equal(await indexExists(w.db), true);
+});
+
+test('postgres: row-level security hides another gym’s code uses and entrance screens', { skip: !PG_URL && 'needs TEST_DATABASE_URL' }, async (t) => {
   const w = await pgWorld(t);
   const call = await serve(t, w);
   await call('POST', '/checkins/admit', { token: T.mgr(), body: { token: pass('c1_A'), branchId: w.b.andheri.id } });
   await call('POST', '/checkins/admit', { token: T.owner('B'), body: { token: pass('c1_B', 'B'), branchId: w.b.other.id } });
+  await call('POST', '/checkins/displays', { token: T.owner(), body: { branchId: w.b.andheri.id } });
+  await call('POST', '/checkins/displays', { token: T.owner('B'), body: { branchId: w.b.other.id } });
   const role = `checkins_${process.pid}_app`;
   await w.pool.query(`DROP ROLE IF EXISTS ${role}`).catch(() => {});
   await w.pool.query(`CREATE ROLE ${role} NOLOGIN NOBYPASSRLS`);
@@ -678,6 +984,9 @@ test('postgres: row-level security hides another gym’s code uses', { skip: !PG
     };
     assert.deepEqual((await asApp('A', 'SELECT DISTINCT org_id FROM qr_token_uses')).rows.map((r) => r.org_id), ['A']);
     assert.equal((await asApp('A', `DELETE FROM qr_token_uses WHERE org_id = 'B'`)).rowCount, 0, 'gym A cannot erase gym B’s replay ledger');
+    assert.deepEqual((await asApp('A', 'SELECT DISTINCT org_id FROM checkin_displays')).rows.map((r) => r.org_id), ['A'], 'entrance screens are per gym');
+    assert.equal((await asApp('A', `UPDATE checkin_displays SET revoked_at = 'x' WHERE org_id = 'B'`)).rowCount, 0, 'gym A cannot switch off gym B’s screens');
+    await assert.rejects(asApp('A', `INSERT INTO checkin_displays (id, org_id, label, secret_hash, created_at) VALUES ('dsp_x', 'B', 'x', 'x', $1)`, [TS]), /row-level security/);
     await assert.rejects(asApp('A', `INSERT INTO qr_token_uses (id, org_id, purpose, outcome, used_at, expires_at) VALUES ('M:x', 'B', 'MEMBER_PASS', 'ADMITTED', $1, $1)`, [TS]), /row-level security/);
   } finally {
     await w.pool.query(`REVOKE ALL ON ALL TABLES IN SCHEMA ${w.schema} FROM ${role}`).catch(() => {});

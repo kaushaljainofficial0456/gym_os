@@ -27,3 +27,9 @@ export const selfSchema = z.object({ code }).strict();
 export const settingsSchema = z.object({ selfCheckinEnabled: z.boolean() }).strict();
 
 export const displayQuery = z.object({ branchId: id.optional() }).strict();
+
+/** A new entrance screen: which branch it stands at, and a name staff recognise. */
+export const displayCreateSchema = z.object({
+  branchId: id.nullable().optional(),
+  label: z.string().trim().max(60).optional(),
+}).strict();

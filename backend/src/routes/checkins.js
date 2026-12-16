@@ -11,6 +11,11 @@
 //                         the owner alone turns member self check-in on/off.
 //                         A manager limited to some branches works only at
 //                         those (Feature 3, D2).
+//   /api/checkins/display/code  the ENTRANCE SCREEN, with no login: a display
+//                         key (X-Display-Key header) made by staff for one
+//                         branch returns the current entrance code and the
+//                         branch name, and nothing else (audit fix 3,
+//                         services/checkins/displays.js).
 //
 // Thin on purpose: shapes in validation/checkins.js, rules in
 // services/checkins/*, eligibility in the shared eligibility service. The gym
@@ -33,6 +38,7 @@ import {
   admitPass, checkinBranches, denyPass, inspectPass, issueGymCode, issueMemberPass, memberCheckins,
   recentCheckins, selfCheckIn, selfCheckinEnabled, setSelfCheckin,
 } from '../services/checkins/checkins.js';
+import { createDisplay, displayCode, listDisplays, parseDisplayKey, revokeDisplay } from '../services/checkins/displays.js';
 
 export default function checkinsRoutes(db) {
   const r = Router();
@@ -41,6 +47,19 @@ export default function checkinsRoutes(db) {
   const today = (req) => dayKey(new Date(), req.tz);
   const userLimit = (max) => rateLimit({ windowMs: 60_000, max, keyFn: (req) => req.user?.sub || req.ip || 'anon' });
   const wrap = (fn) => async (req, res, next) => { try { await fn(req, res, next); } catch (e) { next(e); } };
+
+  /* ─────────────── entrance screen (no login) ───────────────
+     Mounted BEFORE requireAuth: the display key is the only credential this
+     route accepts, and this is the only route that accepts it. A session
+     token sent here is ignored. Rate-limited per screen and per address. */
+  const displayLimit = rateLimit({ windowMs: 60_000, max: 30, keyFn: (req) => `${parseDisplayKey(req.get('x-display-key'))?.displayId || 'bad'}:${req.ip || 'anon'}` });
+  const badKeyLimit = rateLimit({ windowMs: 60_000, max: 20, keyFn: (req) => `display-bad:${req.ip || 'anon'}` });
+  r.get('/display/code', displayLimit, wrap(async (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    const parsed = parseDisplayKey(req.get('x-display-key'));
+    if (!parsed) return badKeyLimit(req, res, () => next(new ServiceError(401, 'display_invalid', 'This entrance screen link is not valid. Ask the gym to set the screen up again.')));
+    res.json(await orgWrite(db, parsed.orgId, (tx) => displayCode(tx, parsed)));
+  }));
 
   r.use(requireAuth);
 
@@ -131,6 +150,23 @@ export default function checkinsRoutes(db) {
     const out = await read(req, (q) => issueGymCode(q, { orgId: req.orgId, branchId: qy.data.branchId || null, portal: req.portal }));
     res.set('Cache-Control', 'no-store');
     res.json(out);
+  }));
+
+  /* Entrance screens: staff who may show the entrance code may set up a
+     screen for it (their branches only), see the gym's screens and switch
+     one off. The key is in the POST answer once and never again. */
+  staff.get('/displays', canCheckin, wrap(async (req, res) => {
+    res.json({ displays: await read(req, (q) => listDisplays(q, { orgId: req.orgId, branchScope: req.portal.branchScope ?? null })) });
+  }));
+
+  staff.post('/displays', userLimit(10), canCheckin, validate(V.displayCreateSchema), wrap(async (req, res) => {
+    const out = await write(req, (tx) => createDisplay(tx, { orgId: req.orgId, branchId: req.body.branchId || null, label: req.body.label, portal: req.portal, actor: actorOf(req), ip: req.ip }));
+    res.set('Cache-Control', 'no-store');
+    res.status(201).json(out);
+  }));
+
+  staff.delete('/displays/:id', userLimit(20), canCheckin, wrap(async (req, res) => {
+    res.json(await write(req, (tx) => revokeDisplay(tx, { orgId: req.orgId, displayId: String(req.params.id).slice(0, 64), portal: req.portal, actor: actorOf(req), ip: req.ip })));
   }));
 
   staff.get('/settings', ownerOnly, wrap(async (req, res) => {

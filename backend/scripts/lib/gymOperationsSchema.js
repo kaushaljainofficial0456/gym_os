@@ -273,7 +273,7 @@ export const MULTI_LOCATION_ROLLBACK_PG = [
 export const QR_CHECKIN_COLUMNS = [
   ['gym_settings', 'qr_self_checkin_enabled', 'qr_self_checkin_enabled INTEGER NOT NULL DEFAULT 0'],
 ];
-export const QR_CHECKIN_TABLES = ['qr_token_uses'];
+export const QR_CHECKIN_TABLES = ['checkin_displays', 'qr_token_uses'];
 
 /**
  * ROLLBACK for QR check-in. Drops the replay ledger (history of code uses
@@ -290,6 +290,46 @@ export const QR_CHECKIN_ROLLBACK_PG = [
   ...QR_CHECKIN_COLUMNS.map(([t, c]) => `ALTER TABLE ${t} DROP COLUMN IF EXISTS ${c}`),
 ];
 
+// ATTENDANCE: ONE ROW PER MEMBER PER DAY (audit fix). The attendance table
+// never had a unique key, so two check-ins racing could write two rows for
+// the same member and day. services/attendance/memberAttendance.js now locks
+// the member and inserts ON CONFLICT DO NOTHING; this index is the database
+// backstop. It is created ONLY when the existing data has no duplicates:
+// existing rows are never merged or deleted by a migration. If a gym's data
+// already holds duplicates, init-db prints how many and skips the index
+// (check-ins stay safe through the lock); docs/GYM_OPERATIONS.md §13.9 has
+// the read-only query to find them and how to clean them up by hand before
+// re-running init-db.
+export const ATTENDANCE_UNIQUE_INDEX = 'CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_member_day ON attendance(org_id, client_id, date)';
+export const ATTENDANCE_DUPLICATES_SQL =
+  'SELECT COUNT(*) AS n FROM (SELECT org_id, client_id, date FROM attendance GROUP BY org_id, client_id, date HAVING COUNT(*) > 1) d';
+export const ATTENDANCE_UNIQUE_ROLLBACK = 'DROP INDEX IF EXISTS uq_attendance_member_day';
+const dupWarning = (n) => `[init-db] attendance: ${n} member-day(s) already have more than one row; ` +
+  'the unique index uq_attendance_member_day was NOT created (no data was changed). ' +
+  'Check-ins are still protected by row locking. See docs/GYM_OPERATIONS.md §13.9.';
+const isUniqueViolation = (e) => e?.code === '23505' || /UNIQUE constraint failed|could not create unique index/i.test(String(e?.message || ''));
+
+/** SQLite: returns { created, duplicates }. */
+export function ensureAttendanceUniqueSqlite(raw, log = console.warn) {
+  const n = Number(raw.prepare(ATTENDANCE_DUPLICATES_SQL).get()?.n || 0);
+  if (n > 0) { log(dupWarning(n)); return { created: false, duplicates: n }; }
+  try { raw.exec(ATTENDANCE_UNIQUE_INDEX); } catch (e) { if (!isUniqueViolation(e)) throw e; log(dupWarning('some')); return { created: false, duplicates: null }; }
+  return { created: true, duplicates: 0 };
+}
+
+/**
+ * PostgreSQL: returns { created, duplicates }. The count may read 0 for a
+ * role that RLS limits; the CREATE then still refuses duplicates (index
+ * builds see every row), which is caught and reported the same way.
+ */
+export async function ensureAttendanceUniquePg(query, log = console.warn) {
+  const r = await query(ATTENDANCE_DUPLICATES_SQL);
+  const n = Number((r?.rows ? r.rows[0] : Array.isArray(r) ? r[0] : null)?.n || 0);
+  if (n > 0) { log(dupWarning(n)); return { created: false, duplicates: n }; }
+  try { await query(ATTENDANCE_UNIQUE_INDEX); } catch (e) { if (!isUniqueViolation(e)) throw e; log(dupWarning('some')); return { created: false, duplicates: null }; }
+  return { created: true, duplicates: 0 };
+}
+
 /** Apply everything to a node:sqlite database (dev DB or a test DB). */
 export function applyGymOperationsSqlite(raw) {
   for (const s of GYM_DOCUMENTS_TRIGGERS_SQLITE) raw.exec(s);
@@ -298,6 +338,7 @@ export function applyGymOperationsSqlite(raw) {
   for (const s of MULTI_LOCATION_INDEXES) raw.exec(s);
   for (const s of MULTI_LOCATION_TRIGGERS_SQLITE) raw.exec(s);
   for (const [t, c, ddl] of QR_CHECKIN_COLUMNS) if (!has(t, c)) raw.exec(`ALTER TABLE ${t} ADD COLUMN ${ddl}`);
+  ensureAttendanceUniqueSqlite(raw);
 }
 
 /** Apply everything through a pg pool/client (`query(sql)`). */
@@ -307,4 +348,5 @@ export async function applyGymOperationsPg(query) {
   for (const s of MULTI_LOCATION_INDEXES) await query(s);
   for (const s of MULTI_LOCATION_TRIGGERS_PG) await query(s);
   for (const [t, , ddl] of QR_CHECKIN_COLUMNS) await query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS ${ddl}`);
+  await ensureAttendanceUniquePg(query);
 }
