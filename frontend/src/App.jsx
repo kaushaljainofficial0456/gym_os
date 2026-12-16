@@ -87,6 +87,7 @@ const FriendCommunity = lazy(() => import('./pages/client/FriendCommunity.jsx'))
 const Membership = lazy(() => import('./pages/client/Membership.jsx'));
 const MyDocuments = lazy(() => import('./pages/client/Documents.jsx'));
 const MyClasses = lazy(() => import('./pages/client/Classes.jsx'));
+const MyCheckIn = lazy(() => import('./pages/client/CheckIn.jsx'));
 const TrainerClasses = lazy(() => import('./pages/trainer/Classes.jsx'));
 const DocumentSign = lazy(() => import('./pages/client/DocumentSign.jsx'));
 const Plan = lazy(() => import('./pages/client/Plan.jsx'));
@@ -420,6 +421,7 @@ export default function App() {
         <Route path="documents" element={page(MyDocuments)} />
         <Route path="documents/:documentId" element={page(DocumentSign)} />
         <Route path="classes" element={page(MyClasses)} />
+        <Route path="checkin" element={page(MyCheckIn)} />
         <Route path="plan" element={page(Plan)} />
         <Route path="settings" element={page(Settings)} />
         <Route path="community" element={page(CommunityHub)} />

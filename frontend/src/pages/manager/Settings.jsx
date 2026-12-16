@@ -1,12 +1,15 @@
 /**
  * PROFILE & SETTINGS -- your own account (password change through the
  * existing /api/auth/change-password), and, for the owner, when a
- * membership sold at the desk becomes active.
+ * membership sold at the desk becomes active and whether members may check
+ * themselves in with a QR code.
  */
 import { useState } from 'react';
 import { api } from '../../api.js';
+import { useFetch } from '../../utils.js';
 import { Card, PageHeader, PasswordInput, Button } from '../../components/UI.jsx';
 import { usePortal, Field, Notice, errText } from './portal.jsx';
+import SelfCheckinSetting from './SelfCheckinSetting.jsx';
 
 const POLICIES = [
   ['ON_CREATE', 'As soon as it is registered', 'Members can train straight away; any balance shows as outstanding.'],
@@ -31,6 +34,7 @@ export default function Settings() {
       </Card>
       <ChangePassword />
       {portal.isOwner && <ActivationPolicy />}
+      {portal.isOwner && <SelfCheckin />}
     </div>
   );
 }
@@ -93,4 +97,11 @@ function ActivationPolicy() {
       <div className="mt-4"><Button loading={busy} disabled={value === portal.settings?.activationPolicy} onClick={save}>Save</Button></div>
     </Card>
   );
+}
+
+/* A failure to load hides the card rather than the settings page. */
+function SelfCheckin() {
+  const { data, error, reload } = useFetch(() => api('/checkins/settings'), []);
+  if (error || !data) return null;
+  return <SelfCheckinSetting enabled={data.selfCheckinEnabled} onChanged={() => reload({ silent: true })} />;
 }

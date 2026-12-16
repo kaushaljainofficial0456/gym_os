@@ -8,13 +8,13 @@ import { useState } from 'react';
 import { Seg } from '../UI.jsx';
 import { KIND_OPTIONS, RENEWAL_OPTIONS, readPdf, fileSize } from './docShared.jsx';
 
-export const emptySettings = () => ({ kind: 'WAIVER', title: '', description: '', requirement: 'ALL_MEMBERS', renewalMonths: '', branchId: '', requiredForBooking: false });
+export const emptySettings = () => ({ kind: 'WAIVER', title: '', description: '', requirement: 'ALL_MEMBERS', renewalMonths: '', branchId: '', requiredForBooking: false, requiredForCheckin: false });
 
 export function settingsFromDocument(d) {
   return {
     kind: d.kind, title: d.title, description: d.description || '', requirement: d.requirement,
     renewalMonths: d.renewalMonths ? String(d.renewalMonths) : '', branchId: d.branchId || '',
-    requiredForBooking: !!d.requiredForBooking,
+    requiredForBooking: !!d.requiredForBooking, requiredForCheckin: !!d.requiredForCheckin,
   };
 }
 
@@ -28,6 +28,7 @@ export function settingsBody(f) {
     renewalMonths: f.renewalMonths ? Number(f.renewalMonths) : null,
     branchId: f.branchId || null,
     requiredForBooking: !!f.requiredForBooking,
+    requiredForCheckin: !!f.requiredForCheckin,
   };
 }
 
@@ -69,6 +70,12 @@ export function SettingsFields({ f, setF, branches = [] }) {
         <label className="flex items-start gap-2 text-sm" style={{ cursor: 'pointer' }}>
           <input type="checkbox" checked={!!f.requiredForBooking} onChange={(e) => setF({ ...f, requiredForBooking: e.target.checked })} style={{ marginTop: 3 }} />
           <span>Must be signed before booking a class<span className="field-hint block">Members who have not signed it cannot book until they do.</span></span>
+        </label>
+      </div>
+      <div className="mp-span">
+        <label className="flex items-start gap-2 text-sm" style={{ cursor: 'pointer' }}>
+          <input type="checkbox" checked={!!f.requiredForCheckin} onChange={(e) => setF({ ...f, requiredForCheckin: e.target.checked })} style={{ marginTop: 3 }} />
+          <span>Must be signed before checking in with a QR code<span className="field-hint block">Members who have not signed it are refused at QR check-in until they do.</span></span>
         </label>
       </div>
       <Field label="Renewal" hint="After this, the member is asked to sign again.">

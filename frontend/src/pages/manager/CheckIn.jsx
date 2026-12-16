@@ -60,7 +60,8 @@ export default function CheckIn() {
 
   return (
     <div className="grid gap-5">
-      <PageHeader title="Check-in" sub={`${fmtDate(portal.today)} · ${list.data?.count ?? '…'} checked in today`} />
+      <PageHeader title="Check-in" sub={`${fmtDate(portal.today)} · ${list.data?.count ?? '…'} checked in today`}
+        right={canCheck && <Link className="btn-secondary btn-sm" to="/manager/checkin/qr">Scan QR codes</Link>} />
       <div className="grid gap-5 lg:grid-cols-5">
         <div className="lg:col-span-3 grid gap-4 content-start">
           <Card>

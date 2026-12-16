@@ -24,6 +24,7 @@ const Staff = lazy(() => import('./Staff.jsx'));
 const Settings = lazy(() => import('./Settings.jsx'));
 const Today = lazy(() => import('./Today.jsx'));
 const CheckIn = lazy(() => import('./CheckIn.jsx'));
+const QrCheckIn = lazy(() => import('./QrCheckIn.jsx'));
 const Leads = lazy(() => import('./Leads.jsx'));
 const Documents = lazy(() => import('./Documents.jsx'));
 const DocumentDetail = lazy(() => import('./DocumentDetail.jsx'));
@@ -42,6 +43,7 @@ export default function ManagerRoutes() {
         <Route index element={page(Dashboard)} />
         <Route path="today" element={page(Today)} />
         <Route path="checkin" element={page(CheckIn)} />
+        <Route path="checkin/qr" element={page(QrCheckIn)} />
         <Route path="leads" element={page(Leads)} />
         <Route path="members" element={page(Members)} />
         <Route path="members/new" element={page(MemberNew)} />

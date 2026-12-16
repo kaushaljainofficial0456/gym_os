@@ -103,7 +103,7 @@ describe('manager: documents list', () => {
     const body = JSON.parse(apiMock.mock.calls.find((c) => c[1]?.method === 'POST')[1].body);
     expect(body).toEqual({
       kind: 'WAIVER', title: 'House rules', description: null, requirement: 'ALL_MEMBERS', renewalMonths: null, branchId: null,
-      requiredForBooking: false, content: { format: 'TEXT', bodyText: 'Re-rack your weights.' }, publish: true,
+      requiredForBooking: false, requiredForCheckin: false, content: { format: 'TEXT', bodyText: 'Re-rack your weights.' }, publish: true,
     });
   });
 });

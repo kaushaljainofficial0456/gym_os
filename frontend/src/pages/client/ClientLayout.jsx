@@ -218,12 +218,12 @@ export default function ClientLayout() {
     setPlanPaidUntil(null);
   }, [loc.pathname]);
 
-  // Gym members get Classes (booking) and Documents (waivers and
-  // agreements from their gym); independent members, who have no gym, get
-  // their Barbell plan instead.
+  // Gym members get Check in (their QR code), Classes (booking) and
+  // Documents (waivers and agreements from their gym); independent members,
+  // who have no gym, get their Barbell plan instead.
   const menu = useMemo(() => (isIndependent
     ? PROFILE_MENU.map((g, i) => (i === 1 ? [...g, { to: '/app/client/plan', label: 'Barbell plan', icon: 'card' }] : g))
-    : PROFILE_MENU.map((g, i) => (i === 1 ? [...g, { to: '/app/client/classes', label: 'Classes', icon: 'calendar' }, { to: '/app/client/documents', label: 'Documents', icon: 'doc' }] : g))), [isIndependent]);
+    : PROFILE_MENU.map((g, i) => (i === 1 ? [...g, { to: '/app/client/checkin', label: 'Check in', icon: 'qr' }, { to: '/app/client/classes', label: 'Classes', icon: 'calendar' }, { to: '/app/client/documents', label: 'Documents', icon: 'doc' }] : g))), [isIndependent]);
 
   const handleMenuClick = useCallback((item) => {
     setDropdownOpen(false);
