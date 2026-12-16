@@ -4071,8 +4071,8 @@ CREATE INDEX IF NOT EXISTS idx_branch_transfer_org ON branch_transfer_requests(o
 --                  Rows past expires_at are only history: an expired code is
 --                  refused before the ledger is read, so old rows are purged.
 -- The check-in itself is recorded where every other check-in already is: the
--- daily `attendance` row and the access engine's `access_events` /
--- `gym_presence_sessions` (source 'manual'). No parallel log.
+-- daily attendance row and the access engine's access_events /
+-- gym_presence_sessions (source 'manual'). No parallel log.
 -- The owner's switch for member self check-in is
 -- gym_settings.qr_self_checkin_enabled (0 = off, the default), a column added
 -- by backend/scripts/lib/gymOperationsSchema.js.

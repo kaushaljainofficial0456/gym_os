@@ -369,6 +369,8 @@ checkEligibility(db, { orgId, clientId, branchId, day, purpose /* 'BOOKING' | 'C
 
 ### 5.6 Feature 3: QR self-service
 
+> **Numbering.** Built fourth, as "Feature 4" in §13. As built, this section differs in a few places (no `qr` access provider row, no `expected_exit_at`, an entrance code used once per member, a 120 s decision window for staff); see "Feature 4" in §13.
+
 **Token** (`services/access/qrTokens.js`):
 
 ```
@@ -744,3 +746,87 @@ Planned in §5.5 as "Feature 4"; built third. Decisions approved for this featur
 - **Plan rules have their own owner-only endpoint** (`PUT /api/branches/plans/:id/access`). `/api/manager/plans` and `/api/admin/packages` do not take `branchAccess`/`branchIds` (§12 item 2). This keeps the plan routes unchanged and puts the D1 preview next to the rule. `GET /api/manager/plans` gains `branchAccess`.
 - **`admin.js` branch create and open/close** keep their request and response shapes but now go through the branch service. They can therefore answer 409 `branch_name_taken` and 422 `invalid_timezone` (§12 item 6 said "stay as they are").
 - **`effective_date` on change requests** was not added (see limitations).
+
+### Feature 4: QR self-service check-in (completed 2026-12-16)
+
+Planned in §5.6 as "Feature 3"; built fourth. Decisions that apply: D1 (both flows; member self check-in off until the owner turns it on), D2 (staff see the result and tap Admit; nothing is admitted automatically), D3 (one access event plus the day's attendance row, never twice), D4 (unpaid memberships are refused at QR check-in; the door rule is unchanged), D5, D7 (`checkin.override` off by default), D8 (trainer QR unchanged), D9 (`access_events.source = 'manual'`, no CHECK change), §12 item 1 (optional identity on `ingestAccessEvent`).
+
+**Two flows, kept apart.**
+
+| | Method A: staff scan the member | Method B: the member scans the gym |
+|---|---|---|
+| Code | The member's personal pass, in the app (**Check in** in the member menu). New every 30 s, valid 45 s. | The entrance code, on a staff screen (**Check-in → Scan QR codes → Entrance code**, full-screen button). New every 15 s, valid 45 s, per branch. |
+| Who is checked | The member the pass was issued to (verified signature), at the branch the desk chose. | The signed-in member, at the branch in the code. The member never chooses the branch. |
+| Decision | `inspect` shows who it is and whether they may come in, and records nothing. Staff tap **Admit**, **Deny**, or (with `checkin.override` and a reason) **Override & admit**. Admit checks everything again in the same transaction. | The server decides: checked in, already in, or refused with the reasons. |
+| Off switch | Always available to staff with `checkin.record`. | Off for every gym until the owner turns it on (Settings, or the Entrance code tab). Off = 403 `self_checkin_disabled` for members, 409 for the display code. |
+
+**Codes** (`services/checkins/qrTokens.js`). `SKQ1.<payload>.<HMAC-SHA256>`, key = HMAC(JWT_SECRET, `sk-os/qr/v1/<kind>`), so a member pass, an entrance code, a JWT and a trainer QR cannot stand in for each other. Payload: kind, gym id, a 96-bit random id, issued and expiry times, plus the member's client id (pass) or the branch id (entrance code). It holds no name, phone, email or membership detail. Verification is constant-time; another kind is reported as such only after its own signature checks out. Clock leeway 5 s. A code from another gym is refused (`qr_other_gym`); the gym always comes from the verified session.
+
+**Replay and duplicates.**
+- `qr_token_uses` is the ledger: a member pass is used once (`M:<jti>`), an entrance code once per member (`G:<jti>:<clientId>`). Its primary key makes a second use fail even when two arrive together, and a second use is 409 `qr_replayed`. Rows are purged a day after the code expired.
+- A second entry within 4 hours of an open visit at that branch is the access engine's `duplicate_entry`: the code is used up, the answer is DUPLICATE, and no second attendance or visit is counted.
+- Staff get 120 s after a pass expires to finish deciding on a code they already looked up; a fresh scan of an expired code is refused.
+
+**Eligibility.** One call to the shared service (`checkEligibility`, purpose CHECKIN), the same one class booking and branch access use; nothing is re-implemented. Refused: no membership, expired, paused, awaiting payment, a branch no valid membership covers (F3 rules, including D5), a closed branch, and unsigned documents marked "Must be signed before checking in". Every reason is returned in words.
+
+**Recording** (`services/checkins/checkins.js`, all in one transaction with the member's row locked on PostgreSQL):
+- **Admitted:** one `access_events` row through `ingestAccessEvent` (source `manual`, verified, branch, the member already identified, `payload.method` = `qr_staff`, `qr_staff_override` or `qr_self`), which opens the presence session; then the day's `attendance` row (gym time zone), the same row the desk check-in writes, so the desk's "In today" list, reports and follow-ups see QR check-ins.
+- **Refused:** a DENIED access event with the reason codes; never presence or attendance.
+- **Audit** (`gym_audit_logs`): `checkin.qr_admitted`, `checkin.qr_override` (with the reason and the failed checks), `checkin.qr_denied`, `checkin.self_enabled`, `checkin.self_disabled`. `ingestAccessEvent` also writes its own `access.event.manual` audit row.
+
+**Screens.**
+- **Member app → Check in** (`/app/client/checkin`): the pass (refreshed only while the page is visible), the member's name, where they can check in today, the last 5 QR check-ins, and **Scan the gym's code** when self check-in is on. Success, already-in and refusal (with reasons and links to membership and documents) are each worded plainly.
+- **Manager Portal → Check-in → Scan QR codes** (`/manager/checkin/qr`): branch picker (the manager's open branches), **Scan a member** with the result card and Admit / Deny / Override & admit, today's QR check-ins and refusals, and **Entrance code**.
+- **Settings** (owner): Member self check-in on/off.
+- **Documents:** "Must be signed before checking in with a QR code" in a document's settings (the column existed since Feature 1; it had no control).
+- All of it says that a check-in records the visit and does not open a door. The camera uses the existing `QrScanner` (native `BarcodeDetector`) with a typed/pasted fallback.
+
+**Security review.**
+- Server-side for everything: signature, expiry, one use, gym, branch, eligibility, permissions, branch scope, the owner-only switch. The screens only show answers.
+- Rate limits per user per minute: pass 20, self check-in 10, inspect/admit/deny 60, entrance code 30, settings 20. Bodies are zod-validated (codes at most 600 characters); every query is parameterised and filtered by `org_id`, with RLS on `qr_token_uses` on PostgreSQL. Code responses are `Cache-Control: no-store`.
+- The staff screen shows a masked phone (`•••• 3210`), not the full number.
+- **Screenshot and remote check-in risk (method B).** A photo of the entrance code, sent to someone outside, works for at most 45 s, once per member, and only for a signed-in member with a valid membership for that branch, and every check-in is recorded and attributable. What remains: a member could check in from outside within those seconds if someone at the entrance sends them the code. The mitigations are the short life, the off-by-default switch, attribution and the audit trail. Location checks (GPS or Wi-Fi) were not added: they are easy to fake in a browser and would need consent and a privacy review. A gym that cares should keep method A, where a person sees who is at the desk.
+- **Screenshot risk (method A).** A screenshot of a member's pass is useless after 45 s and after one use, and staff see the member's name at the desk.
+
+**Migrations.** Additive: table `qr_token_uses` (with indexes and an RLS `tenant_isolation` policy) and column `gym_settings.qr_self_checkin_enabled INTEGER NOT NULL DEFAULT 0`, applied by `init-db.js` through `gymOperationsSchema.js`; idempotent; rollback exported and tested. `db-check` requires both.
+
+**APIs.** `/api/checkins`; routes, responses and error codes are in `docs/TEAM-CONTRACT.md` §5.5.
+
+**Tests and results** (2026-12-16):
+- `backend/test/checkins.test.js`: 17 tests. They cover:
+  - codes: signed, no personal data; tampering, expiry, wrong kind, other formats and other keys refused;
+  - migration twice, defaults off, db-check and RLS, rollback and re-apply;
+  - method A: inspect records nothing; admit records one access event and one attendance row; replay; duplicate within 4 hours; another branch; expired, tampered, other-gym and wrong-kind codes; the staff decision window;
+  - refusals: awaiting payment, expired, a branch not covered, an unsigned required waiver; override needs the permission and a reason; deny is recorded;
+  - permissions and branch scope; owner-only switch;
+  - method B: off by default; owner switch; display code; check-in; replay; duplicate; refusals (other gym, member pass used as a gym code, disabled, closed branch, not eligible);
+  - a gym with no branches; attendance and access events agree;
+  - trainer QR and enrollment QR still work and are refused here (and vice versa);
+  - rate limits;
+  - PostgreSQL only: ten simultaneous Admits of one code admit once, ten simultaneous self check-ins by one member count once; RLS under a role without BYPASSRLS.
+
+  Results: SQLite 15 pass, 2 skipped (PostgreSQL-only). PostgreSQL 16: 17 pass.
+- Regression, unchanged suites: `trainerAttendanceQr`, `trainerAttendance`, `enrollmentToken`, `accessPresence`, `accessApi`, `accessOperations`, `multiGymAccess`, `branches`, `classes`, `gymDocuments`: SQLite 205 pass, 10 skipped; PostgreSQL 215 pass.
+- `frontend/test/checkins.test.jsx`: 20 tests (both flows, override, replay, expiry, duplicate, branch scope and switching branch, today's list, the switch, the entrance code, member success / duplicate / refusal / error, not a member, the document flag).
+- `frontend/e2e/checkins.spec.js`: the member opens their pass; the owner scans it, sees why the member cannot come in, overrides with a reason; the same code is refused as used; a fresh code counts once; the owner turns self check-in on and shows the entrance code; the member scans it and gets the server's answer, and a personal pass used as an entrance code is refused; the owner turns it off; the desk's "In today" list shows the member. Seven axe WCAG 2.2 AA scans.
+
+**Deploy notes.**
+- Run `npm run db:init` against the production database before deploying, or `db-check` blocks the build.
+- No new environment variables, dependencies or scheduler. Codes are keyed from the existing `JWT_SECRET`: rotating it invalidates codes on screen, which refresh within 30 s.
+- Nothing changes for members until a gym uses it: method A needs staff to scan; method B is off until the owner turns it on.
+
+**Known limitations.**
+- **No door is opened.** QR records attendance and the visit; it is not connected to door hardware.
+- **Entry only.** There is no QR check-out. A QR visit stays open in presence until the engine's existing stale-session handling closes it, so live occupancy from QR alone can over-count; the crowd figure still comes from the source it used before (see differences below).
+- **The entrance screen is a staff session** (a manager or owner with `checkin.record` signed in on that screen). There is no separate kiosk device login.
+- **No location check** for method B (see the security review).
+- **Owner reports** of QR check-ins by branch are not built; today's list is on the QR check-in screen, refusals and overrides are in the access event log and the audit log.
+
+**Differences from the approved plan (§5.6, §12), and why.**
+- **No built-in `qr` access provider row** (§5.6 recording item 2, §12 item 5). `liveCrowd.hasLiveAccessFeed` switches a gym's crowd figure to the access engine as soon as an active (or reporting) provider row exists; creating one for QR would have silently changed every QR gym's crowd number, which the brief said not to change. QR events are `source = 'manual'` with no provider, as D9 allows, and are identified by `payload.method`.
+- **No `expected_exit_at`** (§5.6 recording item 3, §12 item 4). It would change occupancy counting in the access engine; without a provider row, QR visits do not feed the crowd figure, so it was not needed. No member check-out button either.
+- **Entrance code is used once per member,** not freely within its life (§5.6 said reusable): this closes repeat check-ins from one photo of the code.
+- **Inspect is `POST /checkins/inspect`** (the plan said `/verify`), and the staff decision window (120 s) is new: a member's pass can expire while staff read the result.
+- **Codes carry `c` (client id) and `b` (branch id)** instead of `s`/`b`, and kinds are `M`/`G` (`MEMBER_PASS`/`GYM_CODE`); the entrance code lives 45 s, not 60 s.
+- **The service lives in `services/checkins/`** rather than `services/access/qrTokens.js`, so the access engine's folder is unchanged except the one optional parameter.
+- **No public demo-booking QR exists** in this codebase (the brief asked to keep it separate). The only public QR is the tournament join code, which is untouched.

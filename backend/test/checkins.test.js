@@ -485,7 +485,7 @@ test('self check-in: records attendance and the access event; replay and duplica
   assert.equal(mine.body.selfCheckinEnabled, true);
 });
 
-test('self check-in: expired, tampered, other-gym and member codes refused; ineligible members refused and logged', async (t) => {
+test('self check-in: expired, tampered, other-gym and member codes refused; ineligible members and closed branches refused and logged', async (t) => {
   const w = await world();
   const call = await serve(t, w);
   await enableSelf(w);
@@ -527,6 +527,13 @@ test('self check-in: expired, tampered, other-gym and member codes refused; inel
   const list = (await call('GET', '/checkins', { token: T.owner() })).body.recent;
   assert.ok(list.some((r) => r.outcome === 'REFUSED' && r.reasons.includes('PAYMENT_PENDING') && r.method === 'qr_self'));
   assert.ok(list.some((r) => r.outcome === 'CHECKED_IN' && r.member.id === 'c6_A'));
+  // A code shown at a branch that has since closed.
+  const early = gymCode(w.b.bandra.id);
+  await w.db.run(`UPDATE branches SET status = 'INACTIVE' WHERE id = ?`, [w.b.bandra.id]);
+  const closed = await self(1, early);
+  assert.equal(closed.status, 403);
+  assert.equal(closed.body.result, 'REFUSED');
+  assert.ok(closed.body.reasons.some((r) => r.code === 'BRANCH_INACTIVE'));
 });
 
 test('a gym without branches: both methods work with no branch, as before branches existed', async (t) => {

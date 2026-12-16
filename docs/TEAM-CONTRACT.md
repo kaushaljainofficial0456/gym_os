@@ -385,6 +385,86 @@ IMPACT — Deploy: run `npm run db:init` against the production database before
       unchanged.
 ```
 
+### 5.5 QR self-service check-in: member pass, staff scan, entrance code (NEW, additive)
+
+Design and decisions: `docs/GYM_OPERATIONS.md` (§5.6, §11 D1–D4, D7–D9,
+and Feature 4 in §13). In the build order this is Feature 4; the Phase 1
+plan in that doc calls it "Feature 3".
+
+```
+OLD — members checked in only at the desk (POST /api/manager/members/:id/
+      checkin, by name) or through door hardware (the access engine). QR
+      codes existed for trainer attendance and for joining a gym.
+NEW — API under /api/checkins (routes/checkins.js), two separate flows:
+        member  GET  /mine/pass       a fresh personal code (every 30 s while
+                                      on screen), branches usable today,
+                                      whether self check-in is on, the last 5
+                                      QR check-ins. Cache-Control: no-store.
+                POST /mine/self       { code } -- scan the gym's entrance code.
+                                      201 CHECKED_IN, 200 DUPLICATE,
+                                      403 { code:'not_eligible', result:
+                                      'REFUSED', reasons } (recorded)
+        staff   GET  /                branches, self check-in on/off, today's
+                                      QR check-ins (own branches), canOverride
+                POST /inspect         { token, branchId } -- read-only: who,
+                                      eligible, reasons, membership, already
+                                      inside. Records nothing.
+                POST /admit           { token, branchId, override?: { reason } }
+                                      201 ADMITTED | OVERRIDDEN, 200 DUPLICATE;
+                                      403 not_eligible (nothing recorded)
+                POST /deny            { token, branchId, reason? } -- recorded
+                GET  /display-code?branchId=   the entrance code (every 15 s)
+                GET/PUT /settings     { selfCheckinEnabled } -- owner only
+      Codes: SKQ1.<base64url payload>.<base64url HMAC-SHA256>, keyed by
+      HMAC(JWT_SECRET, 'sk-os/qr/v1/' + kind), so they are separate from JWTs,
+      trainer QR and each other. Payload: kind, gym, a random id, issued and
+      expiry times, plus the client id (member pass) or branch id (entrance
+      code). No name, phone, email or membership detail. Member pass 45 s,
+      entrance code 45 s, 5 s clock leeway; staff have 120 s after expiry to
+      finish deciding on a code they already looked up.
+      Each code counts once: a member pass once in all, an entrance code once
+      per member (ledger qr_token_uses). A second use is 409 qr_replayed.
+      Other refusals: 410 qr_expired, 422 qr_invalid / qr_unrecognised /
+      qr_wrong_kind, 403 qr_other_gym, 409|403 self_checkin_disabled,
+      422 branch_required, 404 branch_not_found, 409 branch_inactive,
+      403 branch_out_of_scope, 403 owner_only. Errors keep the { error } shape.
+      Eligibility is the Feature 2/3 service with purpose CHECKIN: unpaid
+      (PENDING_PAYMENT), expired, paused or no membership, a branch no valid
+      membership covers, and unsigned documents marked "required for
+      check-in" are refused, with the reasons.
+      Recording: an admission writes one access event (ingestAccessEvent,
+      source 'manual', payload.method qr_staff | qr_staff_override | qr_self)
+      and upserts the day's attendance row -- the same row the desk check-in
+      writes. A second entry within 4 hours is the engine's duplicate_entry:
+      no new attendance and no second visit. Refusals write a DENIED access
+      event with the reason codes. Admit, override, deny and the self
+      check-in switch write gym_audit_logs (checkin.qr_*, checkin.self_*).
+      ingestAccessEvent gains an optional `identity: { userId, clientId }`
+      for a member already identified; omitted, its path is unchanged.
+      Permissions: checkin.record (existing) to scan, admit, deny and show
+      the entrance code; NEW checkin.override (OFF by default, D7) to admit a
+      member whose check fails, with a reason. A branch-limited manager works
+      only at their branches.
+      Member self check-in is OFF for every gym until the owner turns it on
+      (gym_settings.qr_self_checkin_enabled, default 0).
+      Changed: gym documents' existing requiredForCheckin flag now has a
+      control in the document form and is enforced by QR check-in.
+      Unchanged on purpose: trainer attendance QR, enrollment QR, the desk
+      check-in by name, door hardware and biometric integrations, and the
+      live crowd source (no access provider row is created for QR).
+WHY — Person 3, Feature 4 (build order): members check in with a phone,
+      without biometric hardware, at the desk or by themselves.
+IMPACT — Deploy: run `npm run db:init` against the production database before
+      deploying, or db-check blocks the build (one table, one column). No
+      backfill, no new env var or dependency. Rate limits per user per minute:
+      pass 20, self 10, inspect/admit/deny 60, display-code 30, settings 20.
+      Manavi: new screens pages/manager/QrCheckIn.jsx (/manager/checkin/qr,
+      linked from Check-in), SelfCheckinSetting.jsx (also in Settings for the
+      owner), pages/client/CheckIn.jsx (/app/client/checkin, "Check in" in
+      the member menu); a checkbox in components/documents/DocumentForms.jsx.
+      None of it opens a door: the screens say so.
+```
+
 ## 6. Change log
 
 | Date | Change | Owner |
@@ -405,3 +485,4 @@ IMPACT — Deploy: run `npm run db:init` against the production database before
 | 2026-12-12 | Gym documents (waivers, contracts, policies): `/api/documents`, five `gym_document_*` tables, `documents.view`/`documents.manage` permissions, `/uploads/documents` closed, `notifyMany`, PDF storage helpers (§5.2, docs/GYM_OPERATIONS.md) | Person 3 |
 | 2026-12-13 | Class booking: `/api/classes`, four `class_*` tables, `bookings.manage`/`classes.manage` permissions, member booking eligibility service, `zonedTimeToUtc`, five `class_*` notification types (§5.3, docs/GYM_OPERATIONS.md) | Person 3 |
 | 2026-12-13 | Multi-location memberships: `/api/branches`, four branch tables and three columns, plan branch rules copied onto each new membership, home branches with change requests, `branches.manage`/`branches.transfers` permissions and manager branch scopes, the branch gate in member eligibility, added fields on `/api/manager` session/plans/members/staff and staff `/api/classes` reads, new error codes on `/api/admin/branches` (§5.4, docs/GYM_OPERATIONS.md) | Person 3 |
+| 2026-12-16 | QR self-service check-in: `/api/checkins` (member pass, staff inspect/admit/deny, entrance code, owner switch), signed short-lived codes, `qr_token_uses` table, `gym_settings.qr_self_checkin_enabled`, `checkin.override` permission, optional `identity` on `ingestAccessEvent`, `requiredForCheckin` enforced (§5.5, docs/GYM_OPERATIONS.md) | Person 3 |
