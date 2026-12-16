@@ -19,7 +19,8 @@
 // every membership valid on the day is considered, and the member may use a
 // branch when at least one of them permits it (services/branches/
 // branchAccess.js interprets each membership's saved rule). A membership
-// sold before branches existed keeps every branch. Asked about no branch (a
+// sold before branches existed keeps every branch, and so does a home-branch
+// membership whose member has no home branch yet (D5). Asked about no branch (a
 // gym without branches, a class with no branch), nothing about branches is
 // checked -- exactly as before. Booking and QR check-in both ask here; no
 // route checks branches itself.
@@ -50,7 +51,7 @@ const PRIORITY = ['PAYMENT_PENDING', 'MEMBERSHIP_PAUSED', 'MEMBERSHIP_SUSPENDED'
 export const ELIGIBILITY_CODES = [
   'NOT_A_MEMBER', 'USER_INACTIVE', 'NO_MEMBERSHIP', 'MEMBERSHIP_NOT_STARTED', 'MEMBERSHIP_EXPIRED',
   'MEMBERSHIP_PAUSED', 'MEMBERSHIP_SUSPENDED', 'MEMBERSHIP_CANCELLED', 'PAYMENT_PENDING',
-  'BRANCH_INACTIVE', 'BRANCH_NOT_INCLUDED', 'HOME_BRANCH_NOT_SET', 'DOCUMENTS_PENDING',
+  'BRANCH_INACTIVE', 'BRANCH_NOT_INCLUDED', 'DOCUMENTS_PENDING',
 ];
 
 const listNames = (names) => (names.length <= 1 ? names.join('')
@@ -72,7 +73,6 @@ function message(code, extra = {}) {
       const names = (extra.permittedBranches || []).map((b) => b.name);
       return `The membership does not include ${extra.branch?.name || 'this branch'}.${names.length ? ` It covers ${listNames(names)}.` : ''}`;
     }
-    case 'HOME_BRANCH_NOT_SET': return 'The membership is for a home branch, and no home branch is set yet. Ask the gym to set one.';
     case 'DOCUMENTS_PENDING': return `Sign ${extra.documents.map((d) => `"${d.title}"`).join(', ')} first.`;
     default: return 'Not allowed.';
   }
@@ -226,10 +226,10 @@ export async function evaluateEligibility(ctx, { day, branchId = null }) {
       // membership reason below already says why.
       const p = combinePermitted(coveringMemberships(ctx.subs, { day, graceDays: ctx.grace }), access);
       if (!p.all && !p.ids.includes(branchId)) {
-        const branch = { id: b.id, name: b.name };
-        branchRefusal = !p.ids.length && p.homeMissing
-          ? reason('HOME_BRANCH_NOT_SET', { branch })
-          : reason('BRANCH_NOT_INCLUDED', { branch, permittedBranches: p.ids.map((id) => ({ id, name: access.byId.get(id).name })) });
+        branchRefusal = reason('BRANCH_NOT_INCLUDED', {
+          branch: { id: b.id, name: b.name },
+          permittedBranches: p.ids.map((id) => ({ id, name: access.byId.get(id).name })),
+        });
       }
     }
   }

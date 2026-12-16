@@ -29,6 +29,10 @@ import { inScope, managerScopes, requireScope } from './branches.js';
 import { eligibilityContext, permittedBranchesOn } from '../eligibility/memberEligibility.js';
 import { isUniqueViolation } from '../classes/shared.js';
 
+/** Where each notice opens: the member's "Where you can train" card; staff's change requests. */
+const MEMBER_LINK = '/app/client/membership';
+const STAFF_LINK = '/manager/branches?tab=requests';
+
 const MAX_BULK = 500;
 const clean = (v, max) => {
   if (v == null) return null;
@@ -129,7 +133,7 @@ export async function setHomeBranch(tx, { orgId, clientId, branchId, portal, act
     homeBranch: { id: branch.id, name: branch.name },
     notices: [{
       userId: member.user_id, type: 'home_branch_changed', title: `Your home branch is now ${branch.name}`,
-      data: { branchId: branch.id },
+      data: { link: MEMBER_LINK, branchId: branch.id },
     }],
   };
 }
@@ -167,7 +171,7 @@ export async function bulkAssignHome(tx, { orgId, clientIds, branchId, portal, a
     assigned: assigned.length,
     skipped: ids.length - assigned.length,
     notices: assigned.map((m) => ({
-      userId: m.user_id, type: 'home_branch_changed', title: `Your home branch is now ${branch.name}`, data: { branchId },
+      userId: m.user_id, type: 'home_branch_changed', title: `Your home branch is now ${branch.name}`, data: { link: MEMBER_LINK, branchId },
     })),
   };
 }
@@ -269,7 +273,7 @@ export async function requestTransfer(tx, { orgId, clientId, userId, toBranchId,
     notices: staff.map((u) => ({
       userId: u, type: 'home_branch_request', title: `${member.name} asked to move to ${to.name}`,
       body: request.fromBranch ? `From ${request.fromBranch.name}.` : 'They have no home branch yet.',
-      data: { requestId: reqId, branchId: toBranchId },
+      data: { link: STAFF_LINK, requestId: reqId, branchId: toBranchId },
     })),
   };
 }
@@ -347,7 +351,7 @@ export async function decideTransfer(tx, { orgId, requestId, decision, note = nu
       type: status === 'APPROVED' ? 'home_branch_changed' : 'home_branch_request_rejected',
       title: status === 'APPROVED' ? `Your home branch is now ${t.to_name}` : `Your request to move to ${t.to_name} was not approved`,
       body: clean(note, 300),
-      data: { requestId, branchId: t.to_branch_id },
+      data: { link: MEMBER_LINK, requestId, branchId: t.to_branch_id },
     }],
   };
 }

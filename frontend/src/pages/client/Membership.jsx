@@ -21,6 +21,7 @@ import { useFetch } from '../../utils.js';
 import { Card, PageHeader, ErrorState, Empty, Modal } from '../../components/UI.jsx';
 import PaymentCheckout from '../../components/PaymentCheckout.jsx';
 import PaymentResult from '../../components/PaymentResult.jsx';
+import WhereYouTrain from '../../components/branches/WhereYouTrain.jsx';
 
 /* Was a class-string map including `bg-white/5` for CANCELLED/REFUNDED —
    a 5% white wash, which is invisible on the light theme's near-white
@@ -317,6 +318,9 @@ export default function Membership() {
           </div>
         )}
       </Card>
+
+      {/* Multi-location: shows nothing at a gym with no branches. */}
+      <WhereYouTrain />
 
       {err && <div className="field-error" role="alert" style={{ marginTop: 0 }}>{err}</div>}
 

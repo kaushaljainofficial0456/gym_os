@@ -1442,8 +1442,9 @@ export default function managerRoutes(db) {
     const rows = await scoped(req, (q) => q.q(
       `SELECT m.*, u.name, u.email, u.phone, u.active, u.email_verified FROM gym_memberships m JOIN users u ON u.id = m.user_id
         WHERE m.org_id = ? AND m.role = 'MANAGER' ORDER BY u.name`, [req.orgId]));
-    // Multi-location: each manager's branches (null = every branch).
-    const scopes = await scoped(req, (q) => managerScopes(q, req.orgId));
+    // Multi-location: each manager's branches (null = every branch). Before
+    // the migration no scope can exist, so every manager has every branch.
+    const scopes = (await multiLocationReady(db)) ? await scoped(req, (q) => managerScopes(q, req.orgId)) : new Map();
     res.json({ staff: rows.map((m) => ({ ...staffOut(m), branchIds: scopes.get(m.id) || null })), defaults: DEFAULT_MANAGER_PERMISSIONS });
   });
 

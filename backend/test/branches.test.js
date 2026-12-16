@@ -35,7 +35,7 @@ import { dayKey, shiftDayKey } from '../src/utils/time.js';
 import { branchesForMembership, combinePermitted, setPlanBranchAccess, planBranchAccess, previewApplyToCurrent, applyPlanRuleToCurrent, membershipsBranchRules } from '../src/services/branches/branchAccess.js';
 import { createBranch, updateBranch, setBranchStatus, branchImpact, listBranchesWithCounts, setManagerScope, managerScope, inScope } from '../src/services/branches/branches.js';
 import { setHomeBranch, bulkAssignHome, listUnassigned, requestTransfer, cancelTransfer, decideTransfer, listTransfers, memberBranchView } from '../src/services/branches/homeBranch.js';
-import { checkEligibility, coveringMemberships, membershipCoverage, ELIGIBILITY_CODES } from '../src/services/eligibility/memberEligibility.js';
+import { checkEligibility, coveringMemberships, membershipCoverage, eligibilityContext, permittedBranchesOn, ELIGIBILITY_CODES } from '../src/services/eligibility/memberEligibility.js';
 import { createType, createSession } from '../src/services/classes/catalog.js';
 import { bookSession } from '../src/services/classes/bookings.js';
 import { seedDemoTenant } from '../src/services/demo/seed.js';
@@ -151,7 +151,7 @@ test('branchesForMembership: every rule, legacy NULL, inactive branches, missing
   assert.deepEqual(branchesForMembership({ id: 'x', branch_access: null }, ACCESS), { all: true, ids: ['a', 'b'], homeMissing: false }, 'legacy: every open branch');
   assert.deepEqual(branchesForMembership({ id: 'x', branch_access: 'ALL' }, ACCESS), { all: true, ids: ['a', 'b'], homeMissing: false });
   assert.deepEqual(branchesForMembership({ id: 'x', branch_access: 'HOME' }, ACCESS), { all: false, ids: ['b'], homeMissing: false });
-  assert.deepEqual(branchesForMembership({ id: 'x', branch_access: 'HOME' }, { ...ACCESS, homeBranchId: null }), { all: false, ids: [], homeMissing: true }, 'no home branch: nothing, never everything');
+  assert.deepEqual(branchesForMembership({ id: 'x', branch_access: 'HOME' }, { ...ACCESS, homeBranchId: null }), { all: true, ids: ['a', 'b'], homeMissing: true }, 'no home branch yet: every open branch until one is set (D5), flagged');
   assert.deepEqual(branchesForMembership({ id: 'x', branch_access: 'HOME' }, { ...ACCESS, homeBranchId: 'c' }), { all: false, ids: [], homeMissing: false }, 'closed home branch');
   assert.deepEqual(branchesForMembership({ id: 'sel', branch_access: 'SELECTED' }, ACCESS), { all: false, ids: ['a'], homeMissing: false }, 'closed branch dropped');
   assert.deepEqual(branchesForMembership({ id: 'empty', branch_access: 'SELECTED' }, ACCESS).ids, []);
@@ -165,7 +165,8 @@ test('combinePermitted: a branch is permitted when ANY valid membership permits 
   assert.deepEqual(combinePermitted([home, sel], ACCESS), { all: false, ids: ['a', 'b'], homeMissing: false });
   assert.deepEqual(combinePermitted([home, { id: 'l', branch_access: null }], ACCESS).all, true);
   assert.deepEqual(combinePermitted([], ACCESS), { all: false, ids: [], homeMissing: false });
-  assert.deepEqual(combinePermitted([home], { ...ACCESS, homeBranchId: null }), { all: false, ids: [], homeMissing: true });
+  assert.deepEqual(combinePermitted([home], { ...ACCESS, homeBranchId: null }), { all: true, ids: ['a', 'b'], homeMissing: true });
+  assert.deepEqual(combinePermitted([sel, home], { ...ACCESS, homeBranchId: null }), { all: true, ids: ['a', 'b'], homeMissing: true });
 });
 
 test('coveringMemberships agrees with membershipCoverage and lists every valid one', () => {
@@ -174,7 +175,7 @@ test('coveringMemberships agrees with membershipCoverage and lists every valid o
   assert.deepEqual(coveringMemberships(subs, { day: D, graceDays: 3 }).map((s) => s.id), [1, 3, 5]);
   assert.deepEqual(coveringMemberships(subs, { day: D, graceDays: 0 }).map((s) => s.id), [1, 5]);
   assert.equal(membershipCoverage(subs, { day: D }).covering.id, 1);
-  assert.ok(ELIGIBILITY_CODES.includes('BRANCH_NOT_INCLUDED') && ELIGIBILITY_CODES.includes('HOME_BRANCH_NOT_SET'));
+  assert.ok(ELIGIBILITY_CODES.includes('BRANCH_NOT_INCLUDED') && ELIGIBILITY_CODES.includes('BRANCH_INACTIVE'));
   assert.equal(inScope(null, null), true);
   assert.equal(inScope(['a'], null), false, 'a whole-gym item is outside a branch scope');
   assert.equal(inScope(['a'], 'a'), true);
@@ -402,7 +403,12 @@ test('apply to current members also covers memberships sold before the feature (
   assert.equal((await subRow(w.db, 'sub1_A')).branch_access, 'HOME');
   assert.equal((await elig(w.db, 'c1_A', w.b.andheri.id)).ok, true);
   assert.deepEqual(codes(await elig(w.db, 'c1_A', w.b.colaba.id)), ['BRANCH_NOT_INCLUDED']);
-  assert.deepEqual(codes(await elig(w.db, 'c2_A', w.b.colaba.id)), ['HOME_BRANCH_NOT_SET']);
+  // Applying a home-branch rule never locks out a member without a home
+  // branch: they keep every branch until one is set (D5), then just that one.
+  for (const b of [w.b.andheri, w.b.bandra, w.b.colaba]) assert.equal((await elig(w.db, 'c2_A', b.id)).ok, true);
+  await w.tx((t) => setHomeBranch(t, { orgId: 'A', clientId: 'c2_A', branchId: w.b.bandra.id, portal: UNSCOPED, actor: OWNER() }));
+  assert.equal((await elig(w.db, 'c2_A', w.b.bandra.id)).ok, true);
+  assert.deepEqual(codes(await elig(w.db, 'c2_A', w.b.colaba.id)), ['BRANCH_NOT_INCLUDED']);
   // An ALL rule on a plan whose current members are legacy changes nobody.
   await setRule(w, 'pkg_all_A', 'ALL');
   assert.equal((await previewApplyToCurrent(w.db, { orgId: 'A', packageId: 'pkg_all_A', today: D })).affectedMembers, 0);
@@ -444,9 +450,17 @@ test('eligibility: HOME and SELECTED plans enforced the same way; refusals name 
   assert.equal((await elig(w.db, 'c2_A', w.b.andheri.id)).ok, true);
   assert.equal((await elig(w.db, 'c2_A', w.b.bandra.id)).ok, true);
   assert.equal((await elig(w.db, 'c2_A', w.b.colaba.id)).reasons[0].message, 'The membership does not include Colaba. It covers Andheri and Bandra.');
-  // A HOME membership with no home branch: refused everywhere with a clear reason, never "every branch".
+  // A HOME membership with no home branch yet (sold online, say): every open
+  // branch until one is set (D5), flagged for staff and the member; once it
+  // is set, only that branch, exactly like any other home-branch member.
   await moveToPlan(w, 'c3_A', 'pkg_home_A');
-  for (const b of [w.b.andheri, w.b.bandra, w.b.colaba]) assert.deepEqual(codes(await elig(w.db, 'c3_A', b.id)), ['HOME_BRANCH_NOT_SET']);
+  for (const b of [w.b.andheri, w.b.bandra, w.b.colaba]) assert.equal((await elig(w.db, 'c3_A', b.id)).ok, true);
+  const unset = await permittedBranchesOn(await eligibilityContext(w.db, { orgId: 'A', clientId: 'c3_A', documents: false }), { day: D });
+  assert.equal(unset.all, true);
+  assert.equal(unset.homeMissing, true);
+  await w.tx((t) => setHomeBranch(t, { orgId: 'A', clientId: 'c3_A', branchId: w.b.colaba.id, portal: UNSCOPED, actor: OWNER() }));
+  assert.equal((await elig(w.db, 'c3_A', w.b.colaba.id)).ok, true);
+  assert.deepEqual(codes(await elig(w.db, 'c3_A', w.b.andheri.id)), ['BRANCH_NOT_INCLUDED']);
   // Closing the home branch: refused there as closed, elsewhere as not included.
   await w.tx((t) => setBranchStatus(t, { orgId: 'A', branchId: w.b.bandra.id, status: 'INACTIVE' }));
   assert.deepEqual(codes(await elig(w.db, 'c1_A', w.b.bandra.id)), ['BRANCH_INACTIVE']);
@@ -503,6 +517,7 @@ test('staff set home branches: scope checked on both ends, pending request close
   const r = await set('c1_A', w.b.andheri.id, scoped);
   assert.equal(r.changed, true);
   assert.equal(r.notices[0].userId, 'm1_A');
+  assert.equal(r.notices[0].data.link, '/app/client/membership', 'the notice opens the member’s branch card');
   assert.equal((await set('c1_A', w.b.andheri.id, scoped)).changed, false);
   await assert.rejects(set('c1_A', w.b.bandra.id, scoped), { code: 'branch_out_of_scope' });
   await set('c2_A', w.b.bandra.id);
@@ -554,6 +569,7 @@ test('member requests: one pending at a time, withdraw, approve moves access wit
   assert.deepEqual(first.request.fromBranch, { id: w.b.andheri.id, name: 'Andheri' });
   assert.ok(first.notices.some((n) => n.userId === 'owner_A') && first.notices.some((n) => n.userId === 'mgrt_A'), 'owner and the manager who can decide are told');
   assert.ok(!first.notices.some((n) => n.userId === 'mgr_A'), 'a manager without branches.transfers is not');
+  assert.ok(first.notices.every((n) => n.data.link === '/manager/branches?tab=requests'), 'staff notices open the change requests');
   await assert.rejects(ask(w.b.colaba.id), { code: 'transfer_pending' });
   await w.tx((t) => cancelTransfer(t, { orgId: 'A', clientId: 'c1_A', requestId: first.request.id, userId: 'm1_A' }));
   await assert.rejects(w.tx((t) => cancelTransfer(t, { orgId: 'A', clientId: 'c1_A', requestId: first.request.id, userId: 'm1_A' })), { code: 'transfer_decided' });
@@ -567,6 +583,7 @@ test('member requests: one pending at a time, withdraw, approve moves access wit
   const ok = await w.tx((t) => decideTransfer(t, { orgId: 'A', requestId: second.request.id, decision: 'APPROVE', note: 'Welcome', portal: { branchScope: [w.b.bandra.id] }, actor: { id: 'mgrt_A', role: 'MANAGER' } }));
   assert.equal(ok.request.status, 'APPROVED');
   assert.equal(ok.notices[0].userId, 'm1_A');
+  assert.equal(ok.notices[0].data.link, '/app/client/membership');
   assert.equal(await home(w.db, 'c1_A'), w.b.bandra.id);
   assert.equal((await elig(w.db, 'c1_A', w.b.bandra.id)).ok, true, 'access follows the approved home branch');
   assert.deepEqual(codes(await elig(w.db, 'c1_A', w.b.andheri.id)), ['BRANCH_NOT_INCLUDED']);
@@ -1072,7 +1089,7 @@ test('admin.js branch routes keep their responses and now share the service’s 
   assert.equal(list.body.branches.length, 4);
 });
 
-test('resolvePortalAccess carries a manager’s branch scope; a database without the migration has none', async () => {
+test('resolvePortalAccess carries a manager’s branch scope; a database without the migration has none', async (t) => {
   const w = await world();
   await scopeTo(w, 'mgr_A', [w.b.andheri.id]);
   assert.deepEqual((await resolvePortalAccess(w.db, { userId: 'mgr_A', role: 'MANAGER', orgId: 'A' })).branchScope, [w.b.andheri.id]);
@@ -1085,6 +1102,17 @@ test('resolvePortalAccess carries a manager’s branch scope; a database without
   const access = await resolvePortalAccess(old, { userId: 'mgr_A', role: 'MANAGER', orgId: 'A' });
   assert.equal(access.role, 'MANAGER');
   assert.equal(access.branchScope, null);
+  // The Manager Portal screens this feature adds to still answer, exactly
+  // as a one-location gym, on a database the migration has not reached.
+  const call = await serve(t, { db: old });
+  for (const path of ['/manager/session', '/manager/plans', '/manager/members', '/manager/staff']) {
+    const r = await call('GET', path, { token: T.owner() });
+    assert.equal(r.status, 200, `${path}: ${JSON.stringify(r.body)}`);
+  }
+  const staff = await call('GET', '/manager/staff', { token: T.owner() });
+  assert.ok(staff.body.staff.length > 0 && staff.body.staff.every((m) => m.branchIds === null));
+  const plans = await call('GET', '/manager/plans', { token: T.owner() });
+  assert.ok(plans.body.plans.every((p) => p.branchAccess.access === 'ALL' && !p.branchAccess.configured));
 });
 
 /* ─────────────── PostgreSQL only: concurrency and row-level security ─────────────── */

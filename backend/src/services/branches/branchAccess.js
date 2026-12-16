@@ -17,8 +17,12 @@
 // existed: it keeps every branch (D5). New memberships always have a rule.
 //
 // Inactive branches are never permitted, whatever the rule. A HOME
-// membership whose member has no home branch permits NO branch until one is
-// assigned -- a missing home branch never turns into "every branch".
+// membership whose member has no home branch yet keeps every open branch
+// until one is assigned (D5, as approved in the Feature 3 plan), and is
+// flagged homeMissing so staff see it in "members without a home branch"
+// and the member is asked to choose one. The desk cannot sell a HOME plan
+// without a home branch (homeBranch.js#prepareSaleHomeBranch), so this
+// covers online sales and the owner's "apply to current members".
 //
 // This module only interprets rules. Whether a member may book or check in
 // is decided in ONE place, services/eligibility/memberEligibility.js, which
@@ -49,7 +53,8 @@ const sameSet = (a, b) => a.length === b.length && [...a].sort().join('|') === [
  * Which branches does ONE membership permit? Pure.
  *   access = { branches: [{ id, name, status }], homeBranchId, selected: Map(subscriptionId -> [branchId]) }
  * Returns { all, ids, homeMissing }: all = every open branch (ids then lists
- * them); homeMissing = a HOME rule with no home branch set.
+ * them); homeMissing = a HOME rule with no home branch set (every open
+ * branch until one is, D5).
  */
 export function branchesForMembership(sub, access) {
   const open = access.branches.filter((b) => b.status === 'ACTIVE').map((b) => b.id);
@@ -58,7 +63,7 @@ export function branchesForMembership(sub, access) {
   if (rule === null || rule === 'ALL') return { all: true, ids: open, homeMissing: false };
   if (rule === 'HOME') {
     const home = access.homeBranchId || null;
-    if (!home) return { all: false, ids: [], homeMissing: true };
+    if (!home) return { all: true, ids: open, homeMissing: true };
     return { all: false, ids: openSet.has(home) ? [home] : [], homeMissing: false };
   }
   if (rule === 'SELECTED') {

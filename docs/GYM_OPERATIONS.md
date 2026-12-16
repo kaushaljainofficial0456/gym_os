@@ -337,6 +337,8 @@ checkEligibility(db, { orgId, clientId, branchId, day, purpose /* 'BOOKING' | 'C
 
 ### 5.5 Feature 4: Multi-location memberships
 
+> **Numbering.** This plan numbers features in the order of §3. The build order approved later is 1 waivers and contracts, 2 class booking, **3 multi-location memberships**, 4 QR self-service, and the implementation record (§13) uses that order. As built, this section differs in a few places (the snapshot is a database trigger, plan rules have their own endpoint, transfers take effect when approved); see "Feature 3" in §13.
+
 **Schema:**
 | Change | Type | Default (keeps today's behaviour) |
 |---|---|---|
@@ -652,3 +654,93 @@ Filled in as each feature is completed. Each entry lists files, migrations, APIs
 - Sessions are generated up to 90 days ahead on read (the plan said 28), so the booking window can be up to 60 days.
 - Personal training appointments (`kind = 'PT'`) are included now in their minimal form (one-off 1:1 sessions), as the plan's extension point described.
 - Sessions have no COMPLETED status: past/future is read from the time, so nothing needs to flip it without a scheduler.
+
+### Feature 3: multi-location memberships (completed 2026-12-13)
+
+Planned in §5.5 as "Feature 4"; built third. Decisions approved for this feature on 2026-12-13 (named F3-D1 to F3-D4 here so they are not confused with §11):
+
+| # | Decision |
+|---|---|
+| F3-D1 | Changing a plan's branch rule applies to **new** memberships. Current memberships change only when the owner chooses "Apply to current members", which shows the number of members affected and is audited. |
+| F3-D2 | Managers can be limited to some branches. A limit covers branch-owned work only: branch details, home-branch changes, classes, bookings (and check-ins, Feature 4). Members, memberships, payments, plans and documents stay gym-wide. |
+| F3-D3 | Biometric and physical door access, the access-control engine and the trainer QR are unchanged. |
+| F3-D4 | A member asks to change home branch; an authorised manager or the owner approves or rejects. A member never changes it directly. |
+
+**Model.**
+- **Branches** (existing `branches` table): name, address, phone, time zone, open or closed. Created and edited in the Manager Portal; `admin.js` create and open/close now call the same service.
+- **Plan rule** (`packages.branch_access` + `package_branches`): ALL, HOME (the member's home branch) or SELECTED (one or several branches). NULL = never configured = every branch (D5).
+- **Membership rule** (`subscriptions.branch_access` + `subscription_branches`): a copy of the plan's rule made when the membership is inserted, by a database trigger (`trg_sub_branch_snapshot`), so every sale path saves it, including ones outside the Manager Portal. A plan with no rule saves ALL explicitly. A second trigger (`trg_sub_branch_guard`) refuses to clear a saved rule back to NULL. Memberships sold before the migration keep NULL = every branch; nothing is backfilled.
+- **Home branch** (`clients.home_branch_id`). NULL = none yet.
+- **Change requests** (`branch_transfer_requests`): PENDING → APPROVED, REJECTED or CANCELLED (withdrawn). A partial unique index allows one pending request per member. Approval moves the home branch at once; no new membership is created.
+- **Manager branch limits** (`manager_branch_scopes`): no rows = every branch, which is every manager before this feature.
+
+**Rules.**
+- **Where a member may train** is answered in one place, the Feature 2 eligibility service (`services/eligibility/memberEligibility.js`); `services/branches/branchAccess.js` only interprets rules. A member may use a branch when **at least one membership valid that day** permits it. Expired, paused, cancelled or unpaid memberships add nothing. Closed branches are never permitted.
+- **HOME and SELECTED** are enforced the same way: a refusal is `BRANCH_NOT_INCLUDED` and names the branches that are included.
+- **No home branch yet on a home-branch plan:** every open branch until one is set (D5). The member's card asks them to choose one, staff see "Every branch until a home branch is set", and the member is listed under Branches → Home branches. The desk cannot sell a home-branch plan without choosing a home branch (422 `home_branch_required`), so this arises from online sales and from "apply to current members".
+- **Gyms with no branches** and classes with no branch: no branch check at all, exactly as before.
+- **Selling at the desk** saves the plan's current rule. A sale can set a member's **first** home branch; moving an existing one needs `branches.transfers` (403 `home_branch_change_forbidden`), so a sale is not a back door. If the sale is refused, the home-branch change rolls back with it.
+- **Renewals:** a desk renewal is a new membership and takes the plan's current rule; an online renewal extends the existing membership and keeps its rule.
+- **Home-branch changes by staff** need the manager's limit to cover both the old and the new branch; approving a member's request needs it to cover the requested branch.
+- **Class types** and classes with no branch are whole-gym: a branch-limited manager can book members into them but cannot create or change them.
+- **Closing a branch** first shows the impact: members with it as home branch, plans that list it, upcoming classes and their bookings, timetable entries, pending change requests, and managers limited to it. Nothing is cancelled; members cannot book there or choose it while it is closed. Reopening restores it.
+- **Audit:** branch create/edit/open/close, plan rule changes, apply to current members (with every membership's rule before), manager limits, home-branch changes, and request decisions all write `gym_audit_logs`.
+- **Notifications** (in-app): `home_branch_request` to the owner and the managers who can decide it; `home_branch_changed` and `home_branch_request_rejected` to the member. Each carries `data.link` to the screen that handles it.
+
+**Migrations.** Additive only: four tables, three nullable columns, two triggers per dialect, indexes and RLS `tenant_isolation` policies, applied by `init-db.js` through `gymOperationsSchema.js`; idempotent; rollback exported and tested. `db-check` requires the tables and columns. The legacy `users.branch_id` and `gym_memberships.branch_id` columns are not used and are unchanged.
+
+**APIs.** `/api/branches`; the route list and every changed response are in `docs/TEAM-CONTRACT.md` §5.4. Staff routes need Manager Portal access plus `branches.manage` (branch details) or `branches.transfers` (home branches and requests); both are off by default (D7). Plan rules, time zones and manager limits are owner-only. Members need a CLIENT account on the gym's member list; independent members get `{ enabled: false, reason: 'no_gym' }`. Every write is rate-limited and validated with zod; every query is parameterised and filtered by `org_id`, with RLS behind it on PostgreSQL.
+
+**Screens.**
+- **Manager Portal → Branches** (Admin section; owner, or a manager with a branch permission). Tabs:
+  - **Branches:** list with home members and upcoming classes; add, edit; close with impact; reopen.
+  - **Home branches:** members without one, the members whose plan needs one listed first, with bulk assignment.
+  - **Change requests:** waiting, approved, rejected; approve or reject with a note to the member.
+- **Plans:** a Branches column. The owner sets a plan's rule, then chooses "Apply to N current members" or "Keep current members as they are".
+- **Register and Sell:** a "Covers:" line, and a Home branch field. It is required for a home-branch plan, and read-only once the member has one.
+- **A member's page:** a Branches card showing the home branch (Change, with permission), where they can train today, each membership's rule, and a pending request with approve and reject.
+- **Members:** a Home branch filter, including "No home branch".
+- **Staff:** each manager's branches; the owner limits them.
+- **Classes:** a branch filter on the week; class forms offer only the manager's branches.
+- **Member app → Membership:** a "Where you can train" card showing the home branch and today's branches. It lets the member ask to change, or ask for a first home branch, with a reason, withdraw a request, and see the last decision. **Book a class:** a branch filter, and a refusal for a branch the plan does not include links to that card.
+- A gym with no branches sees none of this.
+
+**Tests and results** (2026-12-13):
+- `backend/test/branches.test.js`: 33 tests. They cover:
+  - pure rules;
+  - migration (twice) and rollback;
+  - the sale snapshot and its guard;
+  - branches, limits and plan rules;
+  - F3-D1 apply to current members;
+  - eligibility for single-branch and no-branch gyms, HOME versus SELECTED, combining memberships, and booking through Feature 2;
+  - home branches, bulk assignment, requests and decisions;
+  - identical eligibility for every existing member before the migration, after it, and after branches are configured;
+  - routes: the permission matrix, member routes, class limits, desk sales on every sale path, portal fields, `admin.js`, and an unmigrated database.
+
+  The PostgreSQL-only tests cover:
+  - ten simultaneous requests leave one pending, and of simultaneous decisions exactly one wins;
+  - a sale racing a rule change saves one whole rule;
+  - RLS on the four tables under a role without BYPASSRLS.
+
+  Results: SQLite 30 pass, 3 skipped (PostgreSQL-only). PostgreSQL 16: 33 pass.
+- `frontend/test/branches.test.jsx`: 26 tests.
+- `frontend/e2e/branches.spec.js`: the owner adds two branches and a home-branch plan, registers a member (the home branch is asked for), and sees the member's card. A member asks to move and the owner approves with a note. The member sees the change, and the owner filters members by home branch and closes then reopens a branch after seeing its impact. Nine axe WCAG 2.2 AA scans.
+
+**Deploy notes.**
+- Run `npm run db:init` against the production database before deploying, or `db-check` blocks the build.
+- No new environment variables, dependencies or scheduler.
+- Nothing changes for a gym until it adds branches and sets plan rules.
+
+**Known limitations.**
+- **Door hardware is not branch-aware (F3-D3).** A member can still enter any branch's door that the access engine admits. Branch rules apply to class booking now, and to QR check-in when Feature 4 asks the same service.
+- **No branch reports yet** (check-ins or revenue by branch); `access_events` are unchanged. Members can be filtered by home branch, and classes by branch.
+- **No effective date on a change request:** approval moves the home branch at once.
+- **Notifications are in-app only,** as elsewhere.
+- **"Apply to current members" applies the whole rule;** it does not pick individual members.
+- **A branch's time zone** is used for its classes, as in Feature 2. Changing it does not move classes already generated.
+
+**Differences from the approved plan (§5.5, §12), and why.**
+- **Snapshot.** The plan described a function called from the four sale sites, with NULL falling back to the plan. It is a database trigger, so no sale path, current or future, can skip it (approval requirement 5). NULL now means "sold before this feature, every branch" and never falls back to the plan, so a later rule change cannot reach existing members (F3-D1, requirement 2).
+- **Plan rules have their own owner-only endpoint** (`PUT /api/branches/plans/:id/access`). `/api/manager/plans` and `/api/admin/packages` do not take `branchAccess`/`branchIds` (§12 item 2). This keeps the plan routes unchanged and puts the D1 preview next to the rule. `GET /api/manager/plans` gains `branchAccess`.
+- **`admin.js` branch create and open/close** keep their request and response shapes but now go through the branch service. They can therefore answer 409 `branch_name_taken` and 422 `invalid_timezone` (§12 item 6 said "stay as they are").
+- **`effective_date` on change requests** was not added (see limitations).

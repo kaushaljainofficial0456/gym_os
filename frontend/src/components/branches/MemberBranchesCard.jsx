@@ -33,8 +33,8 @@ export default function MemberBranchesCard({ clientId, memberships = [], onChang
   const live = (data?.memberships || []).filter((x) => planOf(x.membershipId) && !['EXPIRED', 'CANCELLED', 'REFUNDED', 'TRANSFERRED'].includes(planOf(x.membershipId).status));
   const p = data?.permitted;
   const today = !p ? null : !p.valid ? 'No valid membership today'
-    : p.all ? 'Every branch' : p.branches.length ? p.branches.map((b) => b.name).join(', ')
-      : p.homeMissing ? 'No branch yet: their plan covers the home branch, and none is set' : 'No branch';
+    : p.all && p.homeMissing ? 'Every branch until a home branch is set (their plan covers the home branch)'
+      : p.all ? 'Every branch' : p.branches.length ? p.branches.map((b) => b.name).join(', ') : 'No branch';
 
   return (
     <Card>
@@ -64,15 +64,16 @@ export default function MemberBranchesCard({ clientId, memberships = [], onChang
             </dd>
             <dt>Can train today at</dt><dd>{today}</dd>
             {live.map((x) => (
-              <span key={x.membershipId} style={{ display: 'contents' }}>
+              // A <div> is the one wrapper a <dl> allows around a dt/dd pair.
+              <div key={x.membershipId} style={{ display: 'contents' }}>
                 <dt>{planOf(x.membershipId).planName}</dt>
                 <dd>{x.legacy ? 'Every branch (sold before branch rules)' : ruleText(portal, x)}{x.rule === 'HOME' && data.homeBranch ? ` · ${data.homeBranch.name}` : ''}</dd>
-              </span>
+              </div>
             ))}
           </dl>
           {data.pendingRequest && (
             <Notice tone="warn">
-              Asked on {fmtDate(data.pendingRequest.createdAt)} to move to <b>{data.pendingRequest.toBranch.name}</b>
+              Asked on {fmtDate(data.pendingRequest.createdAt)} {data.pendingRequest.fromBranch ? 'to move to' : 'for'} <b>{data.pendingRequest.toBranch.name}</b>{data.pendingRequest.fromBranch ? '' : ' as their home branch'}
               {data.pendingRequest.reason ? ` · “${data.pendingRequest.reason}”` : ''}.
               {data.canChangeHome && (
                 <span className="flex gap-2 mt-2">

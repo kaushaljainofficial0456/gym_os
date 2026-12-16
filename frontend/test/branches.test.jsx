@@ -330,10 +330,11 @@ describe('manager: a member\'s branches', () => {
   });
 
   it('without branches.transfers: no Change and no decision buttons; a home-branch plan without a home says why', async () => {
-    serve({ 'GET /branches/members/c1': view({ canChangeHome: false, homeBranch: null, permitted: { valid: true, all: false, branches: [], homeMissing: true }, pendingRequest: { id: 'btr_1', toBranch: { id: 'b_ban', name: 'Bandra' }, createdAt: '2026-12-10T10:00:00Z', reason: null } }) });
+    serve({ 'GET /branches/members/c1': view({ canChangeHome: false, homeBranch: null, permitted: { valid: true, all: true, branches: [{ id: 'b_and', name: 'Andheri' }, { id: 'b_ban', name: 'Bandra' }], homeMissing: true }, pendingRequest: { id: 'btr_1', fromBranch: null, toBranch: { id: 'b_ban', name: 'Bandra' }, createdAt: '2026-12-10T10:00:00Z', reason: null } }) });
     at(<MemberBranchesCard clientId="c1" memberships={subs} />);
-    expect(await screen.findByText(/their plan covers the home branch, and none is set/)).toBeTruthy();
-    expect(screen.getByText(/to move to/)).toBeTruthy();
+    // D5: every branch until a home branch is set, and staff are told why.
+    expect(await screen.findByText('Every branch until a home branch is set (their plan covers the home branch)')).toBeTruthy();
+    expect(screen.getByText(/as their home branch/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
   });
@@ -382,5 +383,99 @@ describe('manager: classes at a scoped manager\'s branches', () => {
     const options = within(select).getAllByRole('option');
     expect(options.map((o) => o.textContent)).toEqual(['Choose a branch', 'Bandra']);
     expect(options[0].disabled).toBe(true);
+  });
+});
+
+/* ─────────────── member ─────────────── */
+
+const { default: WhereYouTrain } = await import('../src/components/branches/WhereYouTrain.jsx');
+const { default: MyClasses } = await import('../src/pages/client/Classes.jsx');
+
+describe('member: where I can train', () => {
+  const mine = (over = {}) => ({
+    enabled: true, today: '2026-12-14', hasBranches: true, homeBranch: { id: 'b_and', name: 'Andheri' },
+    permitted: { valid: true, all: false, branches: [{ id: 'b_and', name: 'Andheri' }], homeMissing: false },
+    branches: [{ id: 'b_and', name: 'Andheri' }, { id: 'b_ban', name: 'Bandra' }], pendingRequest: null, recentRequests: [], ...over,
+  });
+
+  it('a gym with no branches (or no gym) shows nothing at all', async () => {
+    serve({ 'GET /branches/mine': mine({ hasBranches: false, branches: [], homeBranch: null }) });
+    const { container, unmount } = render(<MemoryRouter><WhereYouTrain /></MemoryRouter>);
+    await waitFor(() => expect(apiMock).toHaveBeenCalled());
+    expect(container.textContent).toBe('');
+    unmount();
+    serve({ 'GET /branches/mine': { enabled: false, reason: 'no_gym' } });
+    const again = render(<MemoryRouter><WhereYouTrain /></MemoryRouter>);
+    await waitFor(() => expect(apiMock).toHaveBeenCalledTimes(2));
+    expect(again.container.textContent).toBe('');
+  });
+
+  it('shows the home branch and today\'s branches; asks to move (never moves directly) and can withdraw', async () => {
+    let pending = null;
+    serve({
+      'GET /branches/mine': () => mine({ pendingRequest: pending }),
+      'POST /branches/mine/transfer-requests': (_p, o) => { pending = { id: 'btr_1', fromBranch: { id: 'b_and', name: 'Andheri' }, toBranch: { id: 'b_ban', name: 'Bandra' }, createdAt: '2026-12-14T09:00:00Z', ...JSON.parse(o.body) }; return { request: pending }; },
+      'POST /branches/mine/transfer-requests/btr_1/cancel': () => { pending = null; return { request: { id: 'btr_1', status: 'CANCELLED' } }; },
+    });
+    render(<MemoryRouter><WhereYouTrain /></MemoryRouter>);
+    expect(await screen.findByText('Where you can train')).toBeTruthy();
+    expect(screen.getAllByText('Andheri')).toHaveLength(2); // home, and today
+    fireEvent.click(screen.getByRole('button', { name: 'Ask to change home branch' }));
+    const select = screen.getByRole('combobox', { name: 'New home branch' });
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose a branch…', 'Bandra']);
+    fireEvent.change(select, { target: { value: 'b_ban' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /Reason/ }), { target: { value: 'Closer to work' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await waitFor(() => expect(bodyOf('POST', '/branches/mine/transfer-requests')).toEqual({ toBranchId: 'b_ban', reason: 'Closer to work' }));
+    expect(await screen.findByText((_, el) => el?.tagName === 'SPAN' && el.textContent === 'You asked on 14 Dec 2026 to move to Bandra. Waiting for the gym.')).toBeTruthy();
+    expect(apiMock.mock.calls.some((c) => c[0].includes('/home') && c[1]?.method === 'PUT')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
+    await waitFor(() => expect(callsTo('POST', '/branches/mine/transfer-requests/btr_1/cancel')).toHaveLength(1));
+    expect(await screen.findByRole('button', { name: 'Ask to change home branch' })).toBeTruthy();
+  });
+
+  it('a home-branch plan with no home branch says so; a decision is reported; a refusal is shown', async () => {
+    serve({
+      'GET /branches/mine': mine({ homeBranch: null, permitted: { valid: true, all: true, branches: [{ id: 'b_and', name: 'Andheri' }, { id: 'b_ban', name: 'Bandra' }], homeMissing: true },
+        recentRequests: [{ id: 'btr_0', toBranch: { id: 'b_ban', name: 'Bandra' }, status: 'REJECTED', decisionNote: 'Bandra is full' }] }),
+      'POST /branches/mine/transfer-requests': () => { throw apiError(409, { error: 'You already have a request waiting.', code: 'transfer_pending' }); },
+    });
+    render(<MemoryRouter><WhereYouTrain /></MemoryRouter>);
+    expect(await screen.findByText(/Your plan is for your home branch, and you don’t have one yet, so you can use every branch until one is set/)).toBeTruthy();
+    expect(screen.getByText('Every branch')).toBeTruthy(); // today
+    // A member with no home branch asked for a first one, not a move.
+    expect(screen.getByText(/Your request for Bandra as your home branch was not approved: “Bandra is full”/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Ask for a home branch' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'New home branch' }), { target: { value: 'b_ban' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'You already have a request waiting.');
+  });
+});
+
+describe('member: classes at branches', () => {
+  const s = (over) => ({
+    id: 'cls', classTypeId: 't1', name: 'Spin', color: '#2f6fed', kind: 'GROUP', trainerName: null, date: '2026-12-14', time: '18:00', durationMin: 45,
+    capacity: 10, booked: 2, waitlisted: 0, spotsLeft: 8, waitlistCapacity: 0, status: 'SCHEDULED', myBooking: null, canBook: true, action: 'BOOK', blocked: null, ...over,
+  });
+  it('filters by branch, and a class at a branch the membership does not include says so and links to where I can train', async () => {
+    serve({
+      'GET /classes/mine/sessions': {
+        enabled: true, from: '2026-12-14', to: '2026-12-27', today: '2026-12-14', classTypes: [{ id: 't1', name: 'Spin' }],
+        branches: [{ id: 'b_and', name: 'Andheri' }, { id: 'b_ban', name: 'Bandra' }],
+        sessions: [
+          s({ id: 'c_and', branchId: 'b_and', branchName: 'Andheri' }),
+          s({ id: 'c_ban', time: '19:00', branchId: 'b_ban', branchName: 'Bandra', canBook: false, action: null,
+            blocked: { code: 'BRANCH_NOT_INCLUDED', message: 'The membership does not include Bandra. It covers Andheri.' } }),
+        ],
+      },
+      'GET /classes/mine/bookings': { upcoming: [], history: [] },
+    });
+    render(<MemoryRouter><MyClasses /></MemoryRouter>);
+    expect(await screen.findByText('The membership does not include Bandra. It covers Andheri.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'See where you can train' }).getAttribute('href')).toBe('/app/client/membership');
+    expect(screen.getAllByRole('button', { name: /^Book Spin/ })).toHaveLength(1);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter by branch' }), { target: { value: 'b_and' } });
+    expect(screen.queryByText(/does not include Bandra/)).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Book Spin/ })).toHaveLength(1);
   });
 });

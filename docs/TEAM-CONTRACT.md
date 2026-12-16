@@ -284,6 +284,107 @@ IMPACT — Deploy: run `npm run db:init` against the production database before
       booking a class". No existing API changed shape.
 ```
 
+### 5.4 Multi-location memberships: branches, plan branch rules, home branches (NEW, additive)
+
+Design and decisions: `docs/GYM_OPERATIONS.md` (§5.5, §11 D1–D4 for this
+feature, and Feature 3 in §13). In the build order this is Feature 3; the
+Phase 1 plan in that doc calls it "Feature 4".
+
+```
+OLD — branches existed (admin.js create/list/open-close) but nothing used
+      them: every membership covered the whole gym, members had no home
+      branch, and every manager saw every branch.
+NEW — API under /api/branches (routes/branches.js):
+        member  GET  /mine                       home branch, branches usable
+                                                 today, own requests
+                POST /mine/transfer-requests     ask to change home branch
+                POST /mine/transfer-requests/:id/cancel
+        staff   GET  /, /:id/impact, /members/unassigned, /members/:clientId,
+                     /transfers?status=, /plans/:id/access (owner)
+                POST /, /:id/status, /members/home (bulk first home branch),
+                     /transfers/:id/approve, /transfers/:id/reject,
+                     /plans/:id/access/apply (owner; "apply to current members")
+                PATCH /:id
+                PUT  /members/:clientId/home, /plans/:id/access (owner),
+                     /staff/:id/scope (owner)
+      Errors keep the { error } shape and add a machine `code`, e.g.
+      409 branch_name_taken, 422 invalid_timezone, 409 transfer_pending,
+      409 transfer_decided, 422 already_home, 422 home_branch_required,
+      403 home_branch_change_forbidden, 403 branch_out_of_scope,
+      409 preview_changed (the "apply to current members" count moved).
+      Plan branch rule: packages.branch_access ALL / HOME / SELECTED
+      (+ package_branches); NULL = never configured = every branch.
+      Every NEW membership copies its plan's rule when it is inserted
+      (subscriptions.branch_access + subscription_branches, by a database
+      trigger, so no sale path can skip it); a saved rule can never be
+      cleared back to NULL. Memberships sold before this feature keep NULL =
+      every branch. Changing a plan's rule changes only future sales unless
+      the owner applies it to current members (preview count, audited).
+      Home branch: clients.home_branch_id. A member asks; staff with
+      branches.transfers approve or reject (D4). The desk can set a member's
+      FIRST home branch as part of a sale; moving it needs branches.transfers.
+      Eligibility (services/eligibility/memberEligibility.js, the Feature 2
+      service) gains the branch gate: a member may use a branch when at least
+      one valid membership permits it. A home-branch membership whose member
+      has no home branch yet covers every open branch until one is set (D5).
+      New reason code BRANCH_NOT_INCLUDED (with permittedBranches); a closed
+      branch is BRANCH_INACTIVE as before. Asked without a branch, or for a gym
+      with no branches, it answers exactly as before.
+      Changed responses (fields ADDED, nothing removed or renamed):
+        GET /api/manager/session        + branches [{id,name,status}],
+                                          branchScope (null = every branch)
+        GET /api/manager/plans          + plans[].branchAccess
+                                          {access, configured, branchIds}
+        GET /api/manager/members        + members[].homeBranchId; new optional
+                                          query ?branch=<id>|none
+        GET /api/manager/members/:id    + homeBranchId
+        GET /api/manager/staff          + staff[].branchIds (null = every branch)
+        every staff read under /api/classes (overview, types, schedules,
+          sessions/:id, clients/:clientId/bookings)
+                                        + branchScope (next to canManage…)
+        POST /api/manager/members/:id/memberships and POST /api/manager/members
+                                        + optional body homeBranchId; refusals
+                                          may now carry `code`
+        POST /api/admin/branches, POST /api/admin/branches/:id/status
+                                        same shapes; new refusals 409
+                                          branch_name_taken, 422 invalid_timezone
+                                          (both go through the branch service)
+      Manager Portal permissions gain branches.manage (branch details) and
+      branches.transfers (home branches and change requests); both OFF by
+      default (D7). The owner can limit a manager to some branches
+      (manager_branch_scopes; no rows = every branch). A scope limits only
+      branch-owned work: branch details, home-branch changes, classes and
+      bookings at those branches (D2). Members, memberships, payments, plans
+      and documents stay gym-wide. Class types and classes with no branch are
+      whole-gym, so a branch-limited manager cannot change them.
+      New notification types (in-app): home_branch_request (to the owner and
+      managers who can decide it; data.link /manager/branches?tab=requests),
+      home_branch_changed and home_branch_request_rejected (to the member;
+      data.link /app/client/membership).
+      Every branch, rule, scope, home-branch and request change writes
+      gym_audit_logs.
+      Tables: package_branches, subscription_branches, manager_branch_scopes,
+      branch_transfer_requests (database/schema.sql,
+      backend/scripts/lib/gymOperationsSchema.js, RLS in database/rls.sql);
+      columns clients.home_branch_id, packages.branch_access,
+      subscriptions.branch_access; triggers trg_sub_branch_snapshot and
+      trg_sub_branch_guard. db-check requires the new tables.
+      Unchanged on purpose (D3): the door's access engine, biometric and
+      physical door access, and the trainer QR. They do not read branch rules.
+WHY — Person 3, Feature 3 (build order): memberships that cover one branch,
+      several, or all, with home branches and branch-limited managers.
+IMPACT — Deploy: run `npm run db:init` against the production database before
+      deploying, or db-check blocks the build. No backfill: existing members
+      keep every branch, and nothing changes for a gym until it configures a
+      plan's rule. Manavi: new screens pages/manager/Branches.jsx and
+      branchBits.jsx, components/branches/*, and branch fields on Plans,
+      register/sell, member page, Members filter, Staff and Classes; the
+      member Membership page gains "Where you can train", and member Classes a
+      branch filter. The nav gains Branches (Admin). The legacy
+      users.branch_id and gym_memberships.branch_id columns are unused and
+      unchanged.
+```
+
 ## 6. Change log
 
 | Date | Change | Owner |
@@ -303,3 +404,4 @@ IMPACT — Deploy: run `npm run db:init` against the production database before
 | 2026-11-05 | Coupons: optional `couponCodes` on `/enterprise/billing/quote`, `pricing` in its response, `billing_quotes.discount_amount`/`coupons_json`, new `coupons`/`coupon_redemptions` tables, `/api/console/coupons/*` (SUPER_ADMIN) (§5.1, docs/COUPONS.md) | Kaushal |
 | 2026-12-12 | Gym documents (waivers, contracts, policies): `/api/documents`, five `gym_document_*` tables, `documents.view`/`documents.manage` permissions, `/uploads/documents` closed, `notifyMany`, PDF storage helpers (§5.2, docs/GYM_OPERATIONS.md) | Person 3 |
 | 2026-12-13 | Class booking: `/api/classes`, four `class_*` tables, `bookings.manage`/`classes.manage` permissions, member booking eligibility service, `zonedTimeToUtc`, five `class_*` notification types (§5.3, docs/GYM_OPERATIONS.md) | Person 3 |
+| 2026-12-13 | Multi-location memberships: `/api/branches`, four branch tables and three columns, plan branch rules copied onto each new membership, home branches with change requests, `branches.manage`/`branches.transfers` permissions and manager branch scopes, the branch gate in member eligibility, added fields on `/api/manager` session/plans/members/staff and staff `/api/classes` reads, new error codes on `/api/admin/branches` (§5.4, docs/GYM_OPERATIONS.md) | Person 3 |

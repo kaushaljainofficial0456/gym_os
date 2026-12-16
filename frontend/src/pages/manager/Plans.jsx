@@ -183,7 +183,7 @@ function PlanBranchesModal({ plan, onClose, onSaved, onDone }) {
       footer={<div className="flex gap-2 justify-end"><button className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button><Button loading={busy} onClick={save}>Save</Button></div>}>
       <div className="grid gap-3 text-sm" role="radiogroup" aria-label="Branch access">
         {[['ALL', 'Every branch', 'Members can use any open branch.'],
-          ['HOME', 'Home branch only', "Members use the branch set as their home branch. You'll be asked for it when you sell the plan."],
+          ['HOME', 'Home branch only', "Members use the branch set as their home branch. You'll be asked for it when you sell the plan; a member without one can use every branch until one is set."],
           ['SELECTED', 'Chosen branches', 'Members can use only the branches you tick.']].map(([v, l, hint]) => (
           <label key={v} className="flex items-start gap-2.5">
             <input type="radio" name="access" className="mt-1" checked={f.access === v} onChange={() => setF({ ...f, access: v })} />

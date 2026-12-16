@@ -54,11 +54,13 @@ function Browse({ data, onChanged }) {
   const firstWithClasses = days.find((d) => data.sessions.some((s) => s.date === d)) || days[0];
   const [day, setDay] = useState(firstWithClasses);
   const [type, setType] = useState('');
+  const [branch, setBranch] = useState('');
   const [busy, setBusy] = useState(null);
   const [problem, setProblem] = useState(null);
   const [cancelling, setCancelling] = useState(null);
-  const list = data.sessions.filter((s) => s.date === day && (!type || s.classTypeId === type));
-  const counts = Object.fromEntries(days.map((d) => [d, data.sessions.filter((s) => s.date === d && (!type || s.classTypeId === type)).length]));
+  const shown = (s) => (!type || s.classTypeId === type) && (!branch || s.branchId === branch);
+  const list = data.sessions.filter((s) => s.date === day && shown(s));
+  const counts = Object.fromEntries(days.map((d) => [d, data.sessions.filter((s) => s.date === d && shown(s)).length]));
 
   const book = async (s) => {
     setBusy(s.id); setProblem(null);
@@ -83,6 +85,12 @@ function Browse({ data, onChanged }) {
           </button>
         ))}
       </div>
+      {data.branches?.length > 1 && (
+        <select className="input" value={branch} onChange={(e) => setBranch(e.target.value)} aria-label="Filter by branch">
+          <option value="">All branches</option>
+          {data.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select>
+      )}
       {data.classTypes.length > 1 && (
         <select className="input" value={type} onChange={(e) => setType(e.target.value)} aria-label="Filter by class">
           <option value="">All classes</option>
@@ -133,6 +141,8 @@ function Blocked({ blocked }) {
   const docs = blocked.reasons?.find((r) => r.code === 'DOCUMENTS_PENDING')?.documents || [];
   const code = blocked.code || '';
   const membershipIssue = code === 'NO_MEMBERSHIP' || code === 'PAYMENT_PENDING' || code.startsWith('MEMBERSHIP_');
+  // Multi-location: the class is at a branch the membership does not cover.
+  const branchIssue = code === 'BRANCH_NOT_INCLUDED';
   return (
     <div className="text-sm mt-2 t-sub">
       {blocked.message}
@@ -142,6 +152,7 @@ function Blocked({ blocked }) {
         ))}</span>
       )}
       {membershipIssue && <span> <Link to="/app/client/membership" style={{ color: 'var(--accent)' }}>See membership</Link></span>}
+      {branchIssue && <span> <Link to="/app/client/membership" style={{ color: 'var(--accent)' }}>See where you can train</Link></span>}
     </div>
   );
 }
