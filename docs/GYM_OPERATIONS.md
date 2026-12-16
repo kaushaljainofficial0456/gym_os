@@ -859,7 +859,7 @@ The final independent audit of the branch found one high, two medium and five lo
 
 **5. Activity labels.** All 45 gym-operations audit actions (QR, entrance screens, documents, classes, bookings, branches, home branch, plan branch rules, staff branches) read as words in the activity feeds (`ACTION_LABEL`, `portal.jsx`).
 
-**6. Document branch hint** no longer promises branch rules that are yet to come. *(Correction, handover review.)* The new hint says documents apply across the whole gym. That holds for who must sign, but the "must be signed before booking / QR check-in" gates of a branch-tagged document apply at that branch only (see Feature 1 limitations). The on-screen hint (`DocumentForms.jsx`) still has the shorter wording; changing it is a code change left for approval.
+**6. Document branch hint** no longer promises branch rules that are yet to come. *(Correction, handover review.)* The new hint says documents apply across the whole gym. That holds for who must sign, but the "must be signed before booking / QR check-in" gates of a branch-tagged document apply at that branch only (see Feature 1 limitations). The on-screen hint (`DocumentForms.jsx`) now reads: “Who must sign is gym-wide. If you pick a branch, the ‘before booking’ and ‘before QR check-in’ rules apply only at that branch.” (test: `checkins.test.jsx` “document branch hint”).
 
 **7. Phone Branches list:** each number says what it counts ("12 home members", "4 upcoming classes"); the table keeps its headings on a computer.
 

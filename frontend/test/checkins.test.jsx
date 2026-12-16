@@ -460,9 +460,18 @@ describe('activity feed labels (audit fix 5)', () => {
 });
 
 describe('document branch hint (audit fix 6)', () => {
-  it('no longer promises branch rules that have shipped; says documents apply gym-wide', () => {
+  // Matches the server: who must sign is gym-wide, but a branch-tagged
+  // document's booking / QR check-in gates apply at that branch only
+  // (pendingGates; backend gymDocuments.test.js "gates ... by branch").
+  it('says signing is gym-wide and that a branch limits the booking and QR check-in rules to that branch', () => {
     render(<SettingsFields f={{ ...emptySettings(), branchId: '' }} setF={() => {}} branches={[{ id: 'b_and', name: 'Andheri' }]} />);
+    const hint = screen.getByText(/Who must sign is gym-wide/);
+    expect(hint.textContent).toBe('Who must sign is gym-wide. If you pick a branch, the “before booking” and “before QR check-in” rules apply only at that branch.');
     expect(screen.queryByText(/arrive with multi-location/)).toBeNull();
-    expect(screen.getByText(/documents apply across the whole gym/)).toBeTruthy();
+    expect(screen.queryByText(/whichever branch a member visits/)).toBeNull();
+  });
+  it('shows no branch field (or hint) for a gym without branches', () => {
+    render(<SettingsFields f={emptySettings()} setF={() => {}} branches={[]} />);
+    expect(screen.queryByText(/Who must sign is gym-wide/)).toBeNull();
   });
 });
