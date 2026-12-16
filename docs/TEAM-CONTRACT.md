@@ -465,6 +465,62 @@ IMPACT — Deploy: run `npm run db:init` against the production database before
       None of it opens a door: the screens say so.
 ```
 
+#### 5.5.1 Audit fixes to QR check-in and attendance (2026-12-16, additive)
+
+```
+OLD — (1) desk, QR and the owner's attendance screen each did "read today's
+      row, insert if missing" with no lock, and attendance had no unique key:
+      a desk click racing a QR scan could write two rows for one member-day.
+      (2) at a gym with a live door feed, every QR admission left an open
+      presence session the door never closed, so live occupancy went up by
+      one per QR check-in for up to access_auto_close_hours.
+      (3) the entrance code could only be shown by signing a staff member in
+      on the screen at the door.
+NEW — (1) services/attendance/memberAttendance.js#markMemberAttendance: one
+      writer for all three paths; locks the member's clients row FOR UPDATE
+      (PostgreSQL) and inserts ON CONFLICT DO NOTHING. init-db adds UNIQUE
+      INDEX uq_attendance_member_day ON attendance(org_id, client_id, date)
+      ONLY when existing data has no duplicates; otherwise it prints a
+      warning, skips the index and changes no data. Responses unchanged
+      (POST /api/admin/attendance still 201 { ok: true }).
+      (2) at a gym where hasLiveAccessFeed() is true, a QR admission still
+      writes its access event (affected_occupancy 0) and attendance, and the
+      presence session it opened is closed at once (closure_reason
+      'unknown', confidence 'estimated', exited_at NULL). Door sessions are
+      never touched. A second QR scan within 4 hours at that branch is
+      DUPLICATE (from the QR event, as there is no open session). Gyms
+      without a door feed: unchanged.
+      (3) entrance screens, staff with checkin.record (own branches only):
+        GET    /api/checkins/displays       { displays: [{ id, label,
+                                            branch, createdAt, lastSeenAt }] }
+        POST   /api/checkins/displays       { branchId?, label? } -> 201
+                                            { display, key } -- the key is
+                                            returned ONCE (Cache-Control:
+                                            no-store); only a hash is kept
+        DELETE /api/checkins/displays/:id   { revoked: true }
+      and the screen itself, NO login:
+        GET    /api/checkins/display/code   header X-Display-Key: SKD1.<org>.
+                                            <id>.<secret> -> { token,
+                                            expiresAt, refreshInSec,
+                                            gym: { name }, branch: { name } |
+                                            null }. 401 display_invalid |
+                                            display_revoked, 409
+                                            self_checkin_disabled |
+                                            branch_inactive, 429.
+      The key is not a session: requireAuth refuses it and no other route
+      reads it. New table checkin_displays (RLS tenant_isolation). Audit:
+      checkin.display_created, checkin.display_revoked. Frontend: /entrance
+      (public page; key in the URL #fragment, sent only in the header,
+      credentials omitted). GET /display-code (staff session) is kept.
+WHY — Final Person 3 audit: issues 1-3 (duplicate attendance, live-occupancy
+      over-count at door gyms, staff session on a public screen).
+IMPACT — Deploy: `npm run db:init` (one table; the attendance index when the
+      data allows -- see docs/GYM_OPERATIONS.md §13.9 for the duplicate
+      check). No new env var or dependency. Rate limits: display/code 30 per
+      screen per address per minute (20 per address for malformed keys),
+      create 10, delete 20 per user per minute.
+```
+
 ## 6. Change log
 
 | Date | Change | Owner |
@@ -486,3 +542,4 @@ IMPACT — Deploy: run `npm run db:init` against the production database before
 | 2026-12-13 | Class booking: `/api/classes`, four `class_*` tables, `bookings.manage`/`classes.manage` permissions, member booking eligibility service, `zonedTimeToUtc`, five `class_*` notification types (§5.3, docs/GYM_OPERATIONS.md) | Person 3 |
 | 2026-12-13 | Multi-location memberships: `/api/branches`, four branch tables and three columns, plan branch rules copied onto each new membership, home branches with change requests, `branches.manage`/`branches.transfers` permissions and manager branch scopes, the branch gate in member eligibility, added fields on `/api/manager` session/plans/members/staff and staff `/api/classes` reads, new error codes on `/api/admin/branches` (§5.4, docs/GYM_OPERATIONS.md) | Person 3 |
 | 2026-12-16 | QR self-service check-in: `/api/checkins` (member pass, staff inspect/admit/deny, entrance code, owner switch), signed short-lived codes, `qr_token_uses` table, `gym_settings.qr_self_checkin_enabled`, `checkin.override` permission, optional `identity` on `ingestAccessEvent`, `requiredForCheckin` enforced (§5.5, docs/GYM_OPERATIONS.md) | Person 3 |
+| 2026-12-16 | Audit fixes: one locked attendance writer + guarded unique index, QR admissions do not add to door-feed occupancy, entrance screens with a display-only key (`/api/checkins/displays`, `/api/checkins/display/code`, `checkin_displays`) (§5.5.1) | Person 3 |

@@ -764,13 +764,13 @@ Planned in §5.6 as "Feature 3"; built fourth. Decisions that apply: D1 (both fl
 
 **Replay and duplicates.**
 - `qr_token_uses` is the ledger: a member pass is used once (`M:<jti>`), an entrance code once per member (`G:<jti>:<clientId>`). Its primary key makes a second use fail even when two arrive together, and a second use is 409 `qr_replayed`. Rows are purged a day after the code expired.
-- A second entry within 4 hours of an open visit at that branch is the access engine's `duplicate_entry`: the code is used up, the answer is DUPLICATE, and no second attendance or visit is counted.
+- A second entry within 4 hours of an open visit at that branch is the access engine's `duplicate_entry`: the code is used up, the answer is DUPLICATE, and no second attendance or visit is counted. At a gym with a live door feed (where QR leaves no open session, see §13.9) the same 4-hour rule is applied to the member's last QR arrival at that branch.
 - Staff get 120 s after a pass expires to finish deciding on a code they already looked up; a fresh scan of an expired code is refused.
 
 **Eligibility.** One call to the shared service (`checkEligibility`, purpose CHECKIN), the same one class booking and branch access use; nothing is re-implemented. Refused: no membership, expired, paused, awaiting payment, a branch no valid membership covers (F3 rules, including D5), a closed branch, and unsigned documents marked "Must be signed before checking in". Every reason is returned in words.
 
 **Recording** (`services/checkins/checkins.js`, all in one transaction with the member's row locked on PostgreSQL):
-- **Admitted:** one `access_events` row through `ingestAccessEvent` (source `manual`, verified, branch, the member already identified, `payload.method` = `qr_staff`, `qr_staff_override` or `qr_self`), which opens the presence session; then the day's `attendance` row (gym time zone), the same row the desk check-in writes, so the desk's "In today" list, reports and follow-ups see QR check-ins.
+- **Admitted:** one `access_events` row through `ingestAccessEvent` (source `manual`, verified, branch, the member already identified, `payload.method` = `qr_staff`, `qr_staff_override` or `qr_self`), which opens the presence session; then the day's `attendance` row (gym time zone), the same row the desk check-in writes, so the desk's "In today" list, reports and follow-ups see QR check-ins. At a gym with a live door feed, the session is closed again at once and the event's occupancy delta set to 0, so the door stays the only source of "who is inside" (§13.9).
 - **Refused:** a DENIED access event with the reason codes; never presence or attendance.
 - **Audit** (`gym_audit_logs`): `checkin.qr_admitted`, `checkin.qr_override` (with the reason and the failed checks), `checkin.qr_denied`, `checkin.self_enabled`, `checkin.self_disabled`. `ingestAccessEvent` also writes its own `access.event.manual` audit row.
 
@@ -817,8 +817,8 @@ Planned in §5.6 as "Feature 3"; built fourth. Decisions that apply: D1 (both fl
 
 **Known limitations.**
 - **No door is opened.** QR records attendance and the visit; it is not connected to door hardware.
-- **Entry only.** There is no QR check-out. A QR visit stays open in presence until the engine's existing stale-session handling closes it, so live occupancy from QR alone can over-count; the crowd figure still comes from the source it used before (see differences below).
-- **The entrance screen is a staff session** (a manager or owner with `checkin.record` signed in on that screen). There is no separate kiosk device login.
+- **Entry only.** There is no QR check-out. *(Corrected in §13.9; this line originally said the crowd figure was unaffected, which was wrong for gyms with door hardware.)* At a gym **without** a door feed, a QR visit stays open in presence until the engine's stale-session handling closes it (`access_auto_close_hours`, default 12, when the maintenance tick runs); the member-facing crowd figure there comes from the manual log, not from sessions, but the owner's Access screen "inside now" count includes these open QR visits. At a gym **with** a door feed, QR visits no longer open sessions (§13.9), so the door's live occupancy is unaffected.
+- **The entrance screen** now runs without a staff login, through an entrance-screen link (§13.9). Showing the code inside the portal is still possible for a staffed desk.
 - **No location check** for method B (see the security review).
 - **Owner reports** of QR check-ins by branch are not built; today's list is on the QR check-in screen, refusals and overrides are in the access event log and the audit log.
 
@@ -830,3 +830,44 @@ Planned in §5.6 as "Feature 3"; built fourth. Decisions that apply: D1 (both fl
 - **Codes carry `c` (client id) and `b` (branch id)** instead of `s`/`b`, and kinds are `M`/`G` (`MEMBER_PASS`/`GYM_CODE`); the entrance code lives 45 s, not 60 s.
 - **The service lives in `services/checkins/`** rather than `services/access/qrTokens.js`, so the access engine's folder is unchanged except the one optional parameter.
 - **No public demo-booking QR exists** in this codebase (the brief asked to keep it separate). The only public QR is the tournament join code, which is untouched.
+
+### 13.9 Audit fixes (2026-12-16)
+
+The final independent audit of the branch found one high, two medium and five low issues. All eight are fixed, with regression tests for each. Design notes and the contract are in `docs/TEAM-CONTRACT.md` §5.5.1.
+
+**1. Duplicate attendance (high).** Desk check-in by name, QR check-in and the owner's attendance screen each read "is there a row for today?" and then inserted one, without a lock; `attendance` had no unique key. On PostgreSQL a desk click racing a QR scan wrote two rows in 7 of 8 rounds (two desk clicks: 5 of 8, already on the baseline).
+- One writer now: `services/attendance/memberAttendance.js#markMemberAttendance`, used by `routes/manager.js` (desk), `services/checkins/checkins.js` (QR) and `routes/admin.js` (owner screen, now in a transaction). It locks the member's `clients` row `FOR UPDATE` (the same lock QR already took), then reads, then inserts `ON CONFLICT DO NOTHING`.
+- Database backstop: `UNIQUE INDEX uq_attendance_member_day ON attendance(org_id, client_id, date)`, created by init-db **only if the existing data has no duplicates** (`gymOperationsSchema.js#ensureAttendanceUnique*`). Existing rows are never merged or deleted by a migration. If duplicates exist, init-db prints `attendance: N member-day(s) already have more than one row; the unique index ... was NOT created (no data was changed)` and check-ins stay safe through the lock.
+- To find duplicates (read-only), as the database owner:
+  `SELECT org_id, client_id, date, COUNT(*) AS n, MAX(present) AS present FROM attendance GROUP BY org_id, client_id, date HAVING COUNT(*) > 1;`
+  Clean-up is a business decision: keep one row per member-day (present = 1 if any row was present) after a backup, then run `npm run db:init` again to add the index.
+- Note: creating the index takes a brief write lock on `attendance` during deploy (one pass over the table).
+
+**2. Live occupancy at gyms with door hardware (medium).** Each QR admission opened a presence session that only a door exit or the 12-hour auto-close would end, so live occupancy rose by one per QR check-in (measured 1 → 2).
+- At a gym where `hasLiveAccessFeed()` is true, `recordEntry` now closes the session its own QR event opened (`closure_reason 'unknown'`, `confidence 'estimated'`, exit time unknown) and sets that event's `affected_occupancy` to 0. Attendance, the access event, the QR history and the audit trail are all kept.
+- Every reader of open sessions (live occupancy, branch breakdown, capacity alerts, the Access screen) and of `affected_occupancy` (today's entry tally, hourly charts) is therefore door-only at such gyms, with no change to the access engine.
+- Door sessions are never touched: a member the door already counted who also shows a QR code gets DUPLICATE; a QR-admitted member who then badges through the door is counted and let out by the door as usual.
+- Gyms without a door feed: unchanged.
+
+**3. Entrance display privacy (medium).** The entrance code was shown by signing a staff member in on the screen at the door (a 7-day session that could open any portal page the account reaches; the scan tab lists member names).
+- **Entrance screens:** staff with `checkin.record` (their branches only) set up a screen on the QR check-in → Entrance code tab. The server returns a display key `SKD1.<gym>.<id>.<secret>` once; only a SHA-256 hash of the secret is stored (`checkin_displays`, RLS). The link is `/entrance#key=…`: the key stays in the URL fragment (never sent to the server, never in access logs) and goes only in the `X-Display-Key` header of `GET /api/checkins/display/code`.
+- **Enforced on the server:** that route is mounted before the auth gate and is the only one that reads the key; the key is not a JWT, so every other route answers 401 to it. The answer holds the entrance code, its expiry and the gym and branch name: no member names, no lists. Refused once revoked, once self check-in is off, or once the branch closes. Rate-limited per screen and address. Creating and switching off a screen is audited (`checkin.display_created`, `checkin.display_revoked`).
+- The `/entrance` page sends no cookies (`credentials: 'omit'`) and has no links. Showing the code inside the portal is still available behind "Show the code on this device", labelled for a staffed desk only.
+
+**4. Status chips clipped** on the staff QR page (desktop page 1320 px wide in a 1280 px window; chips spilling out of the card on phones): the row text now truncates (`min-w-0`) and the chip does not shrink (`shrink-0`).
+
+**5. Activity labels.** All 45 gym-operations audit actions (QR, entrance screens, documents, classes, bookings, branches, home branch, plan branch rules, staff branches) read as words in the activity feeds (`ACTION_LABEL`, `portal.jsx`).
+
+**6. Document branch hint** no longer promises branch rules; it says documents apply across the whole gym.
+
+**7. Phone Branches list:** each number says what it counts ("12 home members", "4 upcoming classes"); the table keeps its headings on a computer.
+
+**8. Member pass after a failed refresh:** the last code is kept only until it expires, then replaced by "Code expired" with Try again; a failed refresh retries after 5 s instead of 30 s.
+
+**9. CI.** New job `postgres-app-role`: the Person 3 PostgreSQL suites run while connected as `skos_app` (NOSUPERUSER, NOBYPASSRLS, owns its database; CREATEROLE only so the RLS tests can create their throwaway role), after a step that fails unless the role really has neither superuser nor BYPASSRLS. The existing jobs are unchanged.
+
+**Remaining limitations.**
+- At a door-feed gym, a QR arrival and a later door entry for the same visit are two visits in the presence history (the QR one closed with unknown duration).
+- Duplicate attendance rows that already exist in a production database stay until someone cleans them up; until then that database has no unique index (the lock still prevents new duplicates).
+- The app-wide cookie banner also appears on a new entrance screen; staff dismiss it once while setting the screen up (the choice is remembered on that device). The shared consent component was not changed.
+- Anyone who obtains a screen's link can show that branch's entrance code (which still only lets signed-in, eligible members check in, once each) until staff switch the screen off.
