@@ -931,7 +931,7 @@ CREATE POLICY tenant_isolation ON checkin_displays USING (
 -- account deletion. WITH CHECK stays gym-only: nothing is ever written
 -- through the exception.
 -- One DO block, one statement: there is no moment without a policy.
-DO $
+DO $$
 BEGIN
   DROP POLICY IF EXISTS tenant_isolation ON health_declarations;
   CREATE POLICY tenant_isolation ON health_declarations
@@ -940,4 +940,4 @@ BEGIN
       OR client_id = NULLIF(current_setting('app.self_client_id', true), '')
     )
     WITH CHECK (org_id = NULLIF(current_setting('app.org_id', true), ''));
-END $;
+END $$;
