@@ -40,6 +40,9 @@ export const PERMISSION_CATALOGUE = [
   { key: 'reports.financial', label: 'See collections, dues and financial reports', group: 'Reports' },
   { key: 'attendance.view', label: 'See check-ins', group: 'General' },
   { key: 'checkin.record', label: 'Check members in at the desk', group: 'General' },
+  // QR check-in (routes/checkins.js): admit a member the check finds not
+  // eligible, with a reason. Off by default (D7).
+  { key: 'checkin.override', label: 'Admit a member at the desk even when their QR check fails (with a reason)', group: 'General' },
   { key: 'leads.manage', label: 'Manage enquiries and follow-ups', group: 'Members' },
   // Gym documents (waivers, contracts, policies -- routes/documents.js).
   { key: 'documents.view', label: 'See who has signed documents and download signed records', group: 'Documents' },

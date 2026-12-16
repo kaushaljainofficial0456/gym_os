@@ -4058,3 +4058,35 @@ CREATE TABLE IF NOT EXISTS branch_transfer_requests (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_branch_transfer_pending ON branch_transfer_requests(client_id) WHERE status = 'PENDING';
 CREATE INDEX IF NOT EXISTS idx_branch_transfer_org ON branch_transfer_requests(org_id, status, created_at);
+
+-- ============================================================
+-- QR SELF-SERVICE CHECK-IN (docs/GYM_OPERATIONS.md §5.6).
+--
+--   qr_token_uses  the replay ledger: one row per USE of a signed check-in
+--                  code (services/checkins/qrTokens.js). The primary key is
+--                  the use itself -- 'M:<jti>' for a member's personal code
+--                  (single use, whoever scans it) and 'G:<jti>:<client>' for
+--                  the gym's entrance code (one use per member) -- so two
+--                  simultaneous uses of the same code cannot both succeed.
+--                  Rows past expires_at are only history: an expired code is
+--                  refused before the ledger is read, so old rows are purged.
+-- The check-in itself is recorded where every other check-in already is: the
+-- daily `attendance` row and the access engine's `access_events` /
+-- `gym_presence_sessions` (source 'manual'). No parallel log.
+-- The owner's switch for member self check-in is
+-- gym_settings.qr_self_checkin_enabled (0 = off, the default), a column added
+-- by backend/scripts/lib/gymOperationsSchema.js.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS qr_token_uses (
+  id          TEXT PRIMARY KEY,
+  org_id      TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  purpose     TEXT NOT NULL CHECK (purpose IN ('MEMBER_PASS','GYM_CODE')),
+  client_id   TEXT REFERENCES clients(id) ON DELETE CASCADE,
+  branch_id   TEXT REFERENCES branches(id) ON DELETE SET NULL,
+  outcome     TEXT NOT NULL CHECK (outcome IN ('ADMITTED','DUPLICATE','DENIED','OVERRIDDEN')),
+  used_by     TEXT REFERENCES users(id) ON DELETE SET NULL,
+  used_at     TEXT NOT NULL,
+  expires_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_qr_token_uses_expiry ON qr_token_uses(org_id, expires_at);
+CREATE INDEX IF NOT EXISTS idx_qr_token_uses_client ON qr_token_uses(org_id, client_id, used_at);

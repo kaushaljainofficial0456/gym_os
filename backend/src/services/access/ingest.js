@@ -104,6 +104,10 @@ export async function ingestAccessEvent(db, {
   source = 'webhook',
   payload = null,
   actorUserId = null,
+  // QR check-in only (services/checkins/checkins.js): the member was
+  // already identified by a verified, signed code, so there is no vendor id
+  // to map. Omitted by every other caller, whose path is unchanged.
+  identity = null,
 }) {
   const receivedAt = nowIso();
   const at = parseInstant(occurredAt);
@@ -156,7 +160,9 @@ export async function ingestAccessEvent(db, {
     }
   }
 
-  const { userId, clientId } = await resolveMember(db, { orgId, providerId, externalUserId });
+  const { userId, clientId } = identity?.userId
+    ? { userId: identity.userId, clientId: identity.clientId || null }
+    : await resolveMember(db, { orgId, providerId, externalUserId });
   const eventId = randomUUID();
 
   /* THE EVENT ROW IS WRITTEN FIRST, then processed.

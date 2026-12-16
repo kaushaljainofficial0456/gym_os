@@ -266,6 +266,30 @@ export const MULTI_LOCATION_ROLLBACK_PG = [
   ...MULTI_LOCATION_COLUMNS.map(([t, c]) => `ALTER TABLE ${t} DROP COLUMN IF EXISTS ${c}`),
 ];
 
+// FEATURE: QR SELF-SERVICE CHECK-IN (docs/GYM_OPERATIONS.md §5.6). Its
+// replay ledger (qr_token_uses) is portable SQL in database/schema.sql; this
+// adds the owner's switch for member self check-in, OFF by default (D1: the
+// self-service code stays disabled until the owner turns it on).
+export const QR_CHECKIN_COLUMNS = [
+  ['gym_settings', 'qr_self_checkin_enabled', 'qr_self_checkin_enabled INTEGER NOT NULL DEFAULT 0'],
+];
+export const QR_CHECKIN_TABLES = ['qr_token_uses'];
+
+/**
+ * ROLLBACK for QR check-in. Drops the replay ledger (history of code uses
+ * only; check-ins themselves live in attendance and access_events and are
+ * untouched) and the switch. Never run by init-db; tested in
+ * test/checkins.test.js.
+ */
+export const QR_CHECKIN_ROLLBACK_SQLITE = [
+  ...QR_CHECKIN_TABLES.map((t) => `DROP TABLE IF EXISTS ${t}`),
+  ...QR_CHECKIN_COLUMNS.map(([t, c]) => `ALTER TABLE ${t} DROP COLUMN ${c}`),
+];
+export const QR_CHECKIN_ROLLBACK_PG = [
+  ...QR_CHECKIN_TABLES.map((t) => `DROP TABLE IF EXISTS ${t}`),
+  ...QR_CHECKIN_COLUMNS.map(([t, c]) => `ALTER TABLE ${t} DROP COLUMN IF EXISTS ${c}`),
+];
+
 /** Apply everything to a node:sqlite database (dev DB or a test DB). */
 export function applyGymOperationsSqlite(raw) {
   for (const s of GYM_DOCUMENTS_TRIGGERS_SQLITE) raw.exec(s);
@@ -273,6 +297,7 @@ export function applyGymOperationsSqlite(raw) {
   for (const [t, c, ddl] of MULTI_LOCATION_COLUMNS) if (!has(t, c)) raw.exec(`ALTER TABLE ${t} ADD COLUMN ${ddl}`);
   for (const s of MULTI_LOCATION_INDEXES) raw.exec(s);
   for (const s of MULTI_LOCATION_TRIGGERS_SQLITE) raw.exec(s);
+  for (const [t, c, ddl] of QR_CHECKIN_COLUMNS) if (!has(t, c)) raw.exec(`ALTER TABLE ${t} ADD COLUMN ${ddl}`);
 }
 
 /** Apply everything through a pg pool/client (`query(sql)`). */
@@ -281,4 +306,5 @@ export async function applyGymOperationsPg(query) {
   for (const [t, , ddl] of MULTI_LOCATION_COLUMNS) await query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS ${ddl}`);
   for (const s of MULTI_LOCATION_INDEXES) await query(s);
   for (const s of MULTI_LOCATION_TRIGGERS_PG) await query(s);
+  for (const [t, , ddl] of QR_CHECKIN_COLUMNS) await query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS ${ddl}`);
 }

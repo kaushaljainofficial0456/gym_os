@@ -887,3 +887,15 @@ BEGIN
     )', t);
   END LOOP;
 END $$;
+
+-- QR self-service check-in: the replay ledger (docs/GYM_OPERATIONS.md §5.6).
+ALTER TABLE qr_token_uses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE qr_token_uses FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON qr_token_uses;
+CREATE POLICY tenant_isolation ON qr_token_uses USING (
+  NULLIF(current_setting('app.org_id', true), '') IS NULL
+  OR org_id = current_setting('app.org_id', true)
+) WITH CHECK (
+  NULLIF(current_setting('app.org_id', true), '') IS NULL
+  OR org_id = current_setting('app.org_id', true)
+);
