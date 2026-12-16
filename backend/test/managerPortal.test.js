@@ -759,9 +759,12 @@ test('RLS: inside a gym-scoped transaction the database itself hides other gyms\
     db.tx((tx) => tx.run(`INSERT INTO health_declarations (id, org_id, client_id, answers_json, details, flagged, waiver_version, waiver_text, signed_name, source, created_at)
       VALUES ('h_self', 'A', 'c_A', '{}', '', 0, 'v1', 'w', 'x', 'MEMBER', ?)`, [ts]), { selfClientId: 'c_A' }),
     /row-level security/i, 'nothing is written through the self exception');
-  await assert.rejects(
-    db.tx((tx) => tx.run(`UPDATE health_declarations SET org_id = 'B' WHERE id = 'h_A'`), { selfClientId: 'c_A', orgId: 'B' }),
-    /row-level security/i, 'nor moved into another gym through it');
+  // Nor moved into another gym through it, with that gym's context set too:
+  // an UPDATE never sees a row reached only through the self exception.
+  assert.equal((await db.tx((tx) => tx.run(`UPDATE health_declarations SET org_id = 'B' WHERE id = 'h_A'`), { selfClientId: 'c_A', orgId: 'B' })).changes, 0,
+    'nor moved into another gym through it');
+  assert.equal((await db.tx((tx) => tx.run(`UPDATE health_declarations SET details = 'edited' WHERE id = 'h_A'`), { selfClientId: 'c_A' })).changes, 0,
+    'nor edited through it');
   assert.equal(await count('A'), 1);
 
   // And the real routes run on this database too, with legitimate access intact.

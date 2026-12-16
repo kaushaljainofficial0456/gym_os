@@ -928,16 +928,22 @@ CREATE POLICY tenant_isolation ON checkin_displays USING (
 -- declaration keeps the gym it was signed at, and a member can move gyms
 -- (gymExit.js, enrollment.js) -- without this, their own declarations from
 -- a gym they left would be invisible to their export and survive their
--- account deletion. WITH CHECK stays gym-only: nothing is ever written
--- through the exception.
+-- account deletion. Nothing is ever written through the exception: it is
+-- two policies of its own, FOR SELECT and FOR DELETE, so an UPDATE (or
+-- INSERT) only ever sees rows of the gym in context -- a row reached
+-- through the member's own context cannot be edited or moved to another
+-- gym even when a gym context is set too, as routes/me.js sets both.
 -- One DO block, one statement: there is no moment without a policy.
 DO $$
 BEGIN
   DROP POLICY IF EXISTS tenant_isolation ON health_declarations;
+  DROP POLICY IF EXISTS member_self_read ON health_declarations;
+  DROP POLICY IF EXISTS member_self_delete ON health_declarations;
   CREATE POLICY tenant_isolation ON health_declarations
-    USING (
-      org_id = NULLIF(current_setting('app.org_id', true), '')
-      OR client_id = NULLIF(current_setting('app.self_client_id', true), '')
-    )
+    USING (org_id = NULLIF(current_setting('app.org_id', true), ''))
     WITH CHECK (org_id = NULLIF(current_setting('app.org_id', true), ''));
+  CREATE POLICY member_self_read ON health_declarations FOR SELECT
+    USING (client_id = NULLIF(current_setting('app.self_client_id', true), ''));
+  CREATE POLICY member_self_delete ON health_declarations FOR DELETE
+    USING (client_id = NULLIF(current_setting('app.self_client_id', true), ''));
 END $$;
