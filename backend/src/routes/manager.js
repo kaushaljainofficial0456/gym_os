@@ -32,6 +32,7 @@ import { validate } from '../validate.js';
 import { rateLimit } from '../rateLimit.js';
 import { id, now } from '../ids.js';
 import { dayKey, shiftDayKey } from '../utils/time.js';
+import { requireDeliverableEmail } from '../services/signupVerification.js';
 import { track } from '../services/events.js';
 import { notify, notifyOwners } from '../services/enterprise/notifications.js';
 import { syncPrimaryMembership } from '../services/enterprise/gymMemberships.js';
@@ -402,7 +403,7 @@ export default function managerRoutes(db) {
   }
   const paidAtFor = (req, paidOn) => (paidOn && paidOn !== today(req) ? `${paidOn}T12:00:00.000Z` : now());
 
-  r.post('/members', writeLimit, can('members.create'), validate(registerBody), async (req, res) => {
+  r.post('/members', writeLimit, can('members.create'), validate(registerBody), requireDeliverableEmail, async (req, res) => {
     const b = req.body;
     const orgId = req.orgId;
     if (b.payment.status !== 'UNPAID' && !req.portal.permissions.includes('payments.record')) {
@@ -633,7 +634,7 @@ export default function managerRoutes(db) {
     emergencyContactPhone: optText(20),
     referralSource: optText(80),
     registrationNotes: optText(1000),
-  })), async (req, res) => {
+  })), requireDeliverableEmail, async (req, res) => {
     const b = req.body;
     const t = today(req);
     if (b.dateOfBirth && b.dateOfBirth >= t) return res.status(422).json({ error: 'Date of birth must be in the past.' });
@@ -1413,7 +1414,7 @@ export default function managerRoutes(db) {
     email: z.string().trim().toLowerCase().email().max(160),
     phone: z.string().trim().max(20).optional().nullable(),
     permissions: z.array(z.string()).max(30).optional(),
-  })), async (req, res) => {
+  })), requireDeliverableEmail, async (req, res) => {
     const b = req.body;
     const existing = await db.q1('SELECT id FROM users WHERE email = ?', [b.email]);
     if (existing) return res.status(409).json({ error: 'This email already has a Barbell account. Use a different email for the manager.' });
