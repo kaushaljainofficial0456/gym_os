@@ -286,3 +286,7 @@ html.mp-portal .btn-secondary:hover:not(:disabled) { border-color: rgb(var(--tin
 }
 html.mp-portal .mp-today-title { font-stretch: 82%; font-size: 1.3rem; }
 .mp-today-title .mp-count { background: var(--accent-soft); color: var(--accent); }
+
+/* Check-in: someone already in today shows a tick, not a second button. */
+.mp-in-today { flex: none; display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; border-radius: 999px;
+  font-size: 13px; font-weight: 650; color: rgb(var(--good-rgb)); background: rgb(var(--good-rgb) / .12); white-space: nowrap; }

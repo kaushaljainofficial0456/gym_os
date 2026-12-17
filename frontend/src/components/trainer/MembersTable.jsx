@@ -166,7 +166,7 @@ export default function MembersTable({ members = [], renderActions }) {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="w-full text-sm ls-table ls-table--tags">
           <thead>
             <tr className="text-left text-[10px] uppercase tracking-wider font-grotesk"
               style={{ color: 'var(--mute)', borderBottom: '1px solid var(--line)' }}>
@@ -185,13 +185,13 @@ export default function MembersTable({ members = [], renderActions }) {
               const renew = renewalLabel(m.end_date);
               return (
                 <tr key={m.id} style={{ borderBottom: '1px solid rgb(var(--line-rgb, 128 128 128) / .3)' }}>
-                  <td className="py-2.5 pr-3 font-grotesk font-semibold" style={{ color: 'var(--ink)' }}>{m.name}</td>
-                  <td className="py-2.5 pr-3 text-xs" style={{ color: 'var(--mute)' }}>
+                  <td data-ls="primary" className="py-2.5 pr-3 font-grotesk font-semibold" style={{ color: 'var(--ink)' }}>{m.name}</td>
+                  <td data-ls="meta" className="py-2.5 pr-3 text-xs" style={{ color: 'var(--mute)' }}>
                     {GOAL_LABEL[m.goal] || String(m.goal || '').replace(/_/g, ' ') || '—'}
                   </td>
-                  <td className="py-2.5 pr-3 text-xs tabular-nums whitespace-nowrap">{m.current_weight ? `${kg1(m.current_weight)} kg` : '—'}</td>
-                  <td className="py-2.5 pr-3 text-xs">{m.plan_name || '—'}</td>
-                  <td className="py-2.5 pr-3 text-xs tabular-nums whitespace-nowrap">
+                  <td data-ls="meta" className="py-2.5 pr-3 text-xs tabular-nums whitespace-nowrap">{m.current_weight ? `${kg1(m.current_weight)} kg` : '—'}</td>
+                  <td data-ls="meta" className="py-2.5 pr-3 text-xs">{m.plan_name || '—'}</td>
+                  <td data-ls="meta" className="py-2.5 pr-3 text-xs tabular-nums whitespace-nowrap">
                     <span style={{ color: renew.muted ? 'var(--faint)' : 'var(--ink)' }}>{renew.text}</span>
                     {renew.note && (
                       <span className="ml-1.5 font-semibold" style={{ color: renew.urgent ? 'var(--bad)' : 'var(--mute)' }}>
@@ -199,15 +199,15 @@ export default function MembersTable({ members = [], renderActions }) {
                       </span>
                     )}
                   </td>
-                  <td className="py-2.5 pr-3">
+                  <td data-ls="meta" className="py-2.5 pr-3">
                     <Tag tone={PAYMENT_TONE[m.payment_status]}>{m.payment_status || '—'}</Tag>
                   </td>
-                  <td className="py-2.5 pr-3">
+                  <td data-ls="meta" className="py-2.5 pr-3">
                     {m.lifecycle_status
                       ? <Tag tone={MEMBERSHIP_TONE[m.lifecycle_status]}>{m.lifecycle_status}</Tag>
                       : <span className="text-xs" style={{ color: 'var(--faint)' }}>—</span>}
                   </td>
-                  <td className="py-2.5 pr-3">{renderActions?.(m)}</td>
+                  <td data-ls="end" className="py-2.5 pr-3">{renderActions?.(m)}</td>
                 </tr>
               );
             })}

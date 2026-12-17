@@ -53,7 +53,14 @@ export function useRingColors(over) {
   return colors;
 }
 
-const frac = (v, max) => (max > 0 ? Math.max(0, Math.min(v / max, 1)) : 0);
+// A missing number (a macro never logged: undefined, null) is 0, never NaN.
+// NaN reached the 3D rings as a target they could never reach, and they
+// asked for a new frame forever: Nutrition redrew ~60 times a second while
+// nobody touched it.
+const frac = (v, max) => {
+  const n = Number(v); const m = Number(max);
+  return Number.isFinite(n) && m > 0 ? Math.max(0, Math.min(n / m, 1)) : 0;
+};
 
 /** Radius of the clear hole inside the innermost ring, as a share of the
  *  dial's size -- the smaller of the flat rings and the tilted 3D ones. */

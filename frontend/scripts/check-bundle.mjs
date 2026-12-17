@@ -39,7 +39,9 @@ const BUDGET = {
   initialJs: 95 * KB,
   initialCss: 21 * KB,
   routeChunk: 50 * KB,
-  heavy: { 'three.module': 200 * KB, charts: 115 * KB },
+  // faro: Grafana monitoring, started after the app is idle (main.jsx). It
+  // must never be preloaded on first paint.
+  heavy: { 'three.module': 200 * KB, charts: 115 * KB, faro: 80 * KB },
 };
 
 const gz = (file) => zlib.gzipSync(fs.readFileSync(path.join(DIST, file))).length;

@@ -5,6 +5,7 @@ import { announceArrival } from '../components/ArrivalHost.jsx';
 import { PasswordInput } from '../components/UI.jsx';
 import { useAuthStage } from '../components/auth/AuthLayout.jsx';
 import { AuthTitle, Cta, Divider, ErrorNote, Field, GoogleButton, googleAvailable, googleBlockedHere } from '../components/auth/authKit.jsx';
+import EmailCode, { useEmailCode } from '../components/auth/EmailCode.jsx';
 
 const HEADLINE = [{ text: 'No gym.' }, { text: 'No problem.', accent: true }];
 const PERKS = ['Workouts', 'Nutrition', 'Progress'];
@@ -32,6 +33,7 @@ export default function IndependentLogin() {
   const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const otp = useEmailCode(email);
 
   const run = async (fn) => {
     setBusy(true); setErr('');
@@ -39,14 +41,14 @@ export default function IndependentLogin() {
       const u = await fn();
       announceArrival(u?.name);
     } catch (ex) {
-      setErr(ex.message);
+      if (!otp.handle(ex)) setErr(ex.message);
       setBusy(false);
     }
   };
   const google = (credential) => run(() => loginWithGoogle(credential));
   const submit = (e) => {
     e.preventDefault();
-    run(() => registerIndependent({ name: name.trim(), email: email.trim(), password }));
+    run(() => registerIndependent({ name: name.trim(), email: email.trim(), password, ...otp.body }));
   };
 
   return (
@@ -74,8 +76,9 @@ export default function IndependentLogin() {
           <PasswordInput id="ind-password" className="auth-input" autoComplete="new-password" value={password}
             onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" required minLength={6} />
         </Field>
+        <EmailCode otp={otp} id="ind-code" busy={busy} />
         <ErrorNote>{err}</ErrorNote>
-        <Cta busy={busy}>Create account</Cta>
+        <Cta busy={busy} {...otp.cta}>{otp.label('Create account')}</Cta>
       </form>
 
       <p className="auth-foot">Already have an account? <Link to="/login" state={{ view: 'signin' }}>Sign in</Link></p>
