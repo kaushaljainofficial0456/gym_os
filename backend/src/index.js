@@ -47,6 +47,7 @@ import brandingRoutes from './routes/branding.js';
 import tournamentRoutes, { tournamentPublicRoutes } from './routes/tournaments.js';
 import receiptRoutes from './routes/receipts.js';
 import managerRoutes from './routes/manager.js';
+import memberClaimRoutes from './routes/memberClaim.js';
 import planRoutes, { planGate } from './routes/plan.js';
 import attendanceRoutes from './routes/attendance.js';
 import followupRoutes, { followupPublicRoutes } from './routes/followups.js';
@@ -209,6 +210,9 @@ export async function buildApp() {
   // A member photo set at the front desk (Manager Portal): a <=1 MB image as
   // a base64 data URL, which is ~1.37 MB of JSON -- over the 1 MB default.
   app.use('/api/manager/members/:id/photo', express.json({ limit: '2mb' }));
+  // A member list uploaded to import existing members: up to 5 MB of
+  // CSV/Excel as base64 (~6.7 MB of JSON). See routes/memberOnboarding.js.
+  app.use('/api/manager/onboarding/imports/upload', express.json({ limit: '8mb' }));
   // Razorpay webhook signature verification needs the EXACT raw request
   // bytes (re-serializing parsed JSON can silently change byte layout
   // and break a genuinely authentic signature) -- this one path gets its
@@ -301,6 +305,7 @@ app.use('/api/community', communityRoutes(db)); // gym community: leaderboards, 
 app.use('/api/communities', communitiesRoutes(db)); // friend communities: private, invite-only, cross-gym -- see routes/communities.js
 app.use('/api/app-shares', appShareRoutes(db)); // in-app sharing: a workout or meal sent to a person -- see routes/appShares.js
 app.use('/api/receipts', receiptRoutes(db)); // the PDF receipt for a payment: the member who paid, or that gym's owner
+app.use('/api/member-invite', memberClaimRoutes(db)); // PUBLIC: a member claims the membership their gym imported (single-use link + emailed code) -- see memberClaim.js
 app.use('/api/manager', managerRoutes(db)); // Manager Portal: the gym's front office -- members, memberships, desk payments, receipts, reports, staff (see routes/manager.js)
 app.use('/api/tournaments-public', tournamentPublicRoutes(db)); // PUBLIC: what a tournament QR opens, with guest sign-up
 app.use('/api/tournaments', tournamentRoutes(db)); // gym wars: hosting, QR enrolment, co-hosts, live scoring, results

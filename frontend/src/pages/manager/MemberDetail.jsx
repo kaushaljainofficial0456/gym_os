@@ -16,6 +16,14 @@ import {
   usePortal, inr, fmtDate, fmtDateTime, MemberStatus, PayStatus, Chip, Table, Notice, Forbidden,
   METHOD_LABEL, GENDER_LABEL, KIND_LABEL, actionText, errText, inviteNotice, ContactButtons, messages,
 } from './portal.jsx';
+import { OnboardingChip, InviteButtons, InviteHistory } from './onboardingKit.jsx';
+
+// The same words as Members > On Barbell, for a member the gym added.
+function unclaimedStatus(account) {
+  if (account.declinedAt) return 'DECLINED';
+  if (account.invite?.status !== 'AVAILABLE') return 'IMPORTED';
+  return account.invite.expiresAt && new Date(account.invite.expiresAt) < new Date() ? 'INVITATION_EXPIRED' : 'INVITATION_SENT';
+}
 
 const LIVE = ['ACTIVE', 'UPCOMING', 'PAUSED', 'SUSPENDED', 'PENDING_PAYMENT'];
 
@@ -25,6 +33,7 @@ export default function MemberDetail() {
   const nav = useNavigate();
   const { data, loading, error, reload } = useFetch(() => api(`/manager/members/${id}`), [id]);
   const { data: planData } = useFetch(() => api('/manager/plans').catch(() => ({ plans: [] })), []);
+  const invites = useFetch(() => api(`/manager/onboarding/members/${id}/invites`).catch(() => null), [id]);
   const [dialog, setDialog] = useState(null);
   const [toast, setToast] = useState('');
   const [notice, setNotice] = useState(null);
@@ -165,7 +174,7 @@ export default function MemberDetail() {
         <Card>
           <div className="flex items-center gap-3 mb-4">
             <Avatar name={m.name} src={m.photo || undefined} size={64} />
-            {portal.can('members.edit') && (
+            {portal.can('members.edit') && m.account.hasAccount !== false && (
               <div className="flex gap-2 flex-wrap">
                 <label className={`btn-secondary btn-sm cursor-pointer${photoBusy ? ' opacity-50 pointer-events-none' : ''}`}>
                   {m.photo ? 'Change photo' : 'Add photo'}
@@ -177,7 +186,7 @@ export default function MemberDetail() {
           </div>
           <div className="mp-section-title">Contact</div>
           <dl className="mp-dl">
-            <dt>Email</dt><dd>{m.email}</dd>
+            <dt>Email</dt><dd>{m.email || '—'}</dd>
             <dt>Phone</dt><dd>{m.phone || '—'}</dd>
             <dt>Gender</dt><dd>{GENDER_LABEL[m.gender] || '—'}</dd>
             {m.dateOfBirth && (<><dt>Born</dt><dd>{fmtDate(m.dateOfBirth)}</dd></>)}
@@ -186,6 +195,14 @@ export default function MemberDetail() {
             {m.referralSource && (<><dt>Heard via</dt><dd>{m.referralSource}</dd></>)}
             {m.registeredBy && (<><dt>Registered by</dt><dd>{m.registeredBy}</dd></>)}
           </dl>
+          {m.account.hasAccount === false ? (
+          <div className="mt-4 pt-3 grid gap-2" style={{ borderTop: '1px solid var(--line)' }}>
+            <div className="text-sm">Barbell account: <OnboardingChip status={unclaimedStatus(m.account)} /></div>
+            <div className="t-sub text-xs">Added by the gym. They can use the gym as normal; with an account they also see their membership and workouts.</div>
+            {m.active && portal.can('members.edit', 'members.create') && <InviteButtons member={{ id: m.id, name: m.name, email: m.email, phone: m.phone }} onDone={() => { reload(); invites.reload(); }} />}
+            {invites.data?.invites?.length > 0 && <InviteHistory invites={invites.data.invites} />}
+          </div>
+          ) : (
           <div className="mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
             <div className="text-sm mb-2">
               Barbell account: {m.account.claimed ? <Chip tone="good">Set up</Chip>
@@ -196,6 +213,7 @@ export default function MemberDetail() {
               <Button variant="secondary" size="sm" loading={inviteBusy} onClick={resendInvite}>{m.account.invite ? 'Resend invite' : 'Send invite'}</Button>
             )}
           </div>
+          )}
         </Card>
       </div>
 

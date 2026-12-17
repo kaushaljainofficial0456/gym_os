@@ -49,6 +49,7 @@ if (storedRole && storedRole !== 'MANAGER') (isTrainerRole(storedRole) ? loadTra
 // pulls in Google's own GSI script on top -- both split like every other
 // non-entry page rather than joining Login/SignUp's eager pair.
 const SetupOrg = lazy(() => import('./pages/SetupOrg.jsx'));
+const ClaimMembership = lazy(() => import('./pages/ClaimMembership.jsx'));
 const IndependentLogin = lazy(() => import('./pages/IndependentLogin.jsx'));
 const TrainerSignUp = lazy(() => import('./pages/TrainerSignUp.jsx'));
 const JoinGym = lazy(() => import('./pages/JoinGym.jsx'));
@@ -245,6 +246,9 @@ export default function App() {
         <Route path="/signup/trainer" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(TrainerSignUp)}</GuestOnly>} />
         <Route path="/setup-org" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(SetupOrg)}</GuestOnly>} />
         <Route path="/independent" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(IndependentLogin)}</GuestOnly>} />
+        {/* A gym's invitation to a member it imported. Not GuestOnly: the
+            link is often tested on the front-desk device, which is signed in. */}
+        <Route path="/claim" element={authPage(ClaimMembership)} />
       </Route>
       {/* Design-system showcase. Intentionally unauthenticated: it renders
           only static demo data, and needing a login to check a colour token

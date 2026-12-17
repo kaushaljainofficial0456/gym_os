@@ -24,6 +24,7 @@ export const PERMISSION_CATALOGUE = [
   { key: 'members.view', label: 'View members', group: 'Members' },
   { key: 'members.create', label: 'Register new members', group: 'Members' },
   { key: 'members.edit', label: 'Edit member details', group: 'Members' },
+  { key: 'members.import', label: 'Import existing members from a spreadsheet', group: 'Members' },
   { key: 'members.deactivate', label: 'Deactivate and reactivate members', group: 'Members' },
   { key: 'memberships.manage', label: 'Renew, change, extend, freeze and cancel memberships', group: 'Memberships' },
   { key: 'plans.manage', label: 'Create and edit membership plans', group: 'Memberships' },

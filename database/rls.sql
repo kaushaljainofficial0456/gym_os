@@ -807,3 +807,34 @@ BEGIN
     )', t);
   END LOOP;
 END $$;
+
+-- ============================================================
+-- EXISTING-MEMBER ONBOARDING (backend/src/routes/memberOnboarding.js).
+-- Staff routes run inside db.tx() with the caller's org, so these policies
+-- are a real second line under every query's own org_id filter. A member
+-- opening an invite is not signed in yet: that lookup runs without an org
+-- context, where the policy leaves rows visible exactly like the tables
+-- above -- and the route finds the row only by its unguessable token.
+-- ============================================================
+ALTER TABLE member_import_batches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE member_import_batches FORCE ROW LEVEL SECURITY;
+ALTER TABLE member_import_rows    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE member_import_rows    FORCE ROW LEVEL SECURITY;
+ALTER TABLE member_invites        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE member_invites        FORCE ROW LEVEL SECURITY;
+ALTER TABLE gym_setup_progress    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gym_setup_progress    FORCE ROW LEVEL SECURITY;
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['member_import_batches','member_import_rows','member_invites','gym_setup_progress'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (
+      NULLIF(current_setting(''app.org_id'', true), '''') IS NULL
+      OR org_id = current_setting(''app.org_id'', true)
+    ) WITH CHECK (
+      NULLIF(current_setting(''app.org_id'', true), '''') IS NULL
+      OR org_id = current_setting(''app.org_id'', true)
+    )', t);
+  END LOOP;
+END $$;

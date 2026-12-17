@@ -197,13 +197,16 @@ async function sendCode(db, email, res) {
 
 // Express middleware for the self sign-up routes, after validate().
 // Sets req.emailProven when the code checked out.
-export function proveEmail(db) {
+// { always: true } -- for claiming a membership a gym imported: the code is
+// required in every environment (in development it goes to the mock
+// outbox), because there the code is the only proof of who is claiming.
+export function proveEmail(db, { always = false } = {}) {
   return async (req, res, next) => {
     const email = req.body.email.toLowerCase().trim();
     if (domainCheckOn() && !(await domainAcceptsMail(email.split('@').pop()))) {
       return res.status(422).json(UNDELIVERABLE);
     }
-    if (!codeRequired()) return next();
+    if (!always && !codeRequired()) return next();
 
     const missing = missingEmailConfig();
     if (missing.length) {
