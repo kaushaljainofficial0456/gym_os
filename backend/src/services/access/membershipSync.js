@@ -39,19 +39,11 @@
 // ============================================================
 import { getProvider, effectiveCapabilities } from './providers/index.js';
 import { writeAudit } from './audit.js';
+import { effectiveMembershipStatus } from '../enterprise/membershipLifecycle.js';
 import { dayKey, DEFAULT_TZ } from '../../utils/time.js';
 
 const nowIso = () => new Date().toISOString();
 const safeParse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
-
-/* Lifecycle states that end access regardless of dates -- taken from the
-   actual CHECK on subscriptions.lifecycle_status (init-db.js), not from
-   what the states might be called. A first draft listed FROZEN and
-   BLOCKED, which that column cannot hold, and missed PAUSED -- so a
-   paused membership would have kept its door access. */
-const BLOCKING_LIFECYCLE = new Set([
-  'PAUSED', 'SUSPENDED', 'EXPIRED', 'CANCELLED', 'REFUND_PENDING', 'REFUNDED', 'TRANSFERRED',
-]);
 
 /** YYYY-MM-DD, `days` before `from`, in the GYM's calendar.
  *
@@ -66,19 +58,43 @@ function dayMinus(from, days, tz) {
 /**
  * Does this client hold a membership that should open the door today?
  *
- * 'overdue' counts as active: an overdue PAYMENT is a billing problem the
- * gym handles at the desk, not a reason for the turnstile to refuse
- * someone mid-contract. The end date, plus grace, is what ends access.
+ * THE STATUS IS THE SHARED ONE. Whether a membership is live comes from
+ * effectiveMembershipStatus -- the rule the Manager Portal shows the desk
+ * -- so the door cannot disagree with the screen about who is a member.
+ * Only ACTIVE opens it. That blocks PAUSED, SUSPENDED, EXPIRED, CANCELLED,
+ * REFUND_PENDING, REFUNDED and TRANSFERRED as before, and now also
+ * PENDING_PAYMENT: the Manager Portal stores that state with the coarse
+ * status 'overdue' (routes/manager.js), and the previous door rule, which
+ * kept its own list of blocking states, let it through -- a membership
+ * the gym had not activated opened the door.
+ *
+ * Two door rules sit on top, both read in the GYM's calendar:
+ *
+ *   * Grace. A membership that ended up to `graceDays` ago still opens the
+ *     door. Done by asking the shared rule about the grace cutoff day
+ *     rather than today, so expiry itself is still judged by that rule.
+ *
+ *   * Not started. A membership whose start_date is after today is what
+ *     the Manager Portal calls UPCOMING (services/manager/memberships.js).
+ *     It does not open the door yet -- the previous rule never looked at
+ *     start_date at all.
+ *
+ * A late PAYMENT on a running contract still counts: an ACTIVE lifecycle
+ * with the coarse status 'overdue' is a billing conversation for the desk,
+ * not a locked turnstile. The coarse-status filter stays in the query so a
+ * legacy row with no lifecycle_status (read as ACTIVE by the shared rule)
+ * is still excluded when its coarse status says expired or cancelled.
  */
 export async function membershipAllowsAccess(db, { orgId, clientId, graceDays = 3, now = new Date(), tz = DEFAULT_TZ }) {
-  const cutoff = dayMinus(now, Math.max(0, graceDays), tz);
+  const today = dayKey(now, tz);
+  const graceCutoff = dayMinus(now, Math.max(0, graceDays), tz);
   const rows = await db.q(
-    `SELECT status, end_date, lifecycle_status FROM subscriptions
+    `SELECT status, start_date, end_date, lifecycle_status FROM subscriptions
       WHERE org_id = ? AND client_id = ? AND status IN ('active','overdue')`, [orgId, clientId]);
   return rows.some((r) => {
-    if (r.lifecycle_status && BLOCKING_LIFECYCLE.has(String(r.lifecycle_status).toUpperCase())) return false;
-    if (!r.end_date) return true;
-    return String(r.end_date).slice(0, 10) >= cutoff;
+    if (effectiveMembershipStatus(r, { tz, today: graceCutoff }) !== 'ACTIVE') return false;
+    const start = String(r.start_date || '').slice(0, 10);
+    return !start || start <= today;
   });
 }
 
