@@ -46,7 +46,7 @@ import {
   membershipView, pickCurrent, memberStatus, DURATION_UNITS, PAYMENT_METHODS, ACTIVATION_POLICIES,
 } from '../services/manager/memberships.js';
 import { audit } from '../services/manager/audit.js';
-import { issueInvite, sendInviteEmail, unusablePasswordHash, previewInvite, acceptInvite } from '../services/manager/invites.js';
+import { issueInvite, sendInviteEmail, unusablePasswordHash, previewInvite, acceptInvite, revokeInvites } from '../services/manager/invites.js';
 import { renderMembershipReceiptPdf } from '../services/manager/receiptPdf.js';
 import {
   WAIVER_VERSION, formFor, checkSubmission, recordDeclaration, isDeletedAccount, latestDeclaration, declarationStatus, declarationView,
@@ -92,6 +92,7 @@ export default function managerRoutes(db) {
     used: 'This link has already been used. Sign in, or ask the gym to send a new one.',
     revoked: 'A newer link has been sent. Use the most recent email.',
     expired: 'This link has expired. Ask the gym to send a new one.',
+    inactive: 'This account has been switched off. Ask the gym.',
   };
   r.get('/invites/preview', inviteLimit, async (req, res) => {
     const out = await previewInvite(db, String(req.query.token || ''));
@@ -700,6 +701,7 @@ export default function managerRoutes(db) {
         // The account stops signing in; nothing is deleted. Memberships,
         // payments and receipts stay exactly as they are.
         await tx.run('UPDATE users SET active = ? WHERE id = ?', [active, m.user_id]);
+        if (!active) await revokeInvites(tx, m.user_id);
         await tx.run('UPDATE clients SET status = ? WHERE id = ? AND org_id = ?', [active ? 'ON_TRACK' : 'INACTIVE', m.id, req.orgId]);
         await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: `member.${action}d`, entityType: 'member', entityId: m.id, after: { reason: req.body.reason }, ip: req.ip });
         return { userId: m.user_id };
@@ -812,6 +814,7 @@ export default function managerRoutes(db) {
     const m = await scoped(req, (q) => getMember(q, req.orgId, req.params.id));
     if (!m) return res.status(404).json({ error: 'Member not found' });
     if (Number(m.email_verified)) return res.status(409).json({ error: 'This member has already set up their account.' });
+    if (Number(m.user_active) !== 1) return res.status(409).json({ error: 'This member is deactivated. Reactivate them first.' });
     const org = await db.q1('SELECT name FROM organizations WHERE id = ?', [req.orgId]);
     const token = await issueInvite(db, { userId: m.user_id, orgId: req.orgId, kind: 'MEMBER', createdBy: req.user.sub });
     const invite = await sendInviteEmail({ to: m.email, name: m.name, gymName: org?.name || 'your gym', kind: 'MEMBER', payload: token.payload });
@@ -1296,7 +1299,7 @@ export default function managerRoutes(db) {
       const nameOf = new Map(rows.map((m) => [m.id, m.name]));
       const upcoming = live.filter((m) => m.current && ['ACTIVE'].includes(m.current.status) && m.current.daysLeft != null && m.current.daysLeft <= 14)
         .sort((a, b) => a.current.endDate.localeCompare(b.current.endDate)).slice(0, 8)
-        .map((m) => ({ id: m.id, name: m.name, planName: m.current.planName, endDate: m.current.endDate, daysLeft: m.current.daysLeft, outstanding: m.outstanding }));
+        .map((m) => ({ id: m.id, name: m.name, planName: m.current.planName, endDate: m.current.endDate, daysLeft: m.current.daysLeft, outstanding: fin || req.portal.permissions.includes('payments.record') ? m.outstanding : null }));
       const recentMembers = [...rows].sort((a, b) => String(b.registeredAt).localeCompare(String(a.registeredAt))).slice(0, 6)
         .map((m) => ({ id: m.id, name: m.name, registeredAt: m.registeredAt, planName: m.current?.planName || null, paymentState: m.current?.paymentState || null }));
       const seeVisits = req.portal.permissions.includes('attendance.view') || req.portal.permissions.includes('checkin.record');
@@ -1536,6 +1539,8 @@ export default function managerRoutes(db) {
         // account itself is switched off too -- every open session ends on
         // its next request (requireAuth's deactivated-account check).
         if (m.user_role === 'MANAGER') await tx.run('UPDATE users SET active = ? WHERE id = ? AND org_id = ?', [on ? 1 : 0, m.user_id, req.orgId]);
+        // A set-up link sent before the switch-off must stop working too.
+        if (!on) await revokeInvites(tx, m.user_id);
         await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: `manager.${action}d`, entityType: 'staff', entityId: m.id, ip: req.ip });
         return { userId: m.user_id };
       });
@@ -1549,6 +1554,7 @@ export default function managerRoutes(db) {
     const m = await scoped(req, (q) => getStaff(q, req.orgId, req.params.id));
     if (!m) return res.status(404).json({ error: 'Manager not found' });
     if (Number(m.email_verified)) return res.status(409).json({ error: 'This manager has already set up their account.' });
+    if (m.status !== 'ACTIVE' || Number(m.active) !== 1) return res.status(409).json({ error: 'This manager is deactivated. Reactivate them first.' });
     const org = await db.q1('SELECT name FROM organizations WHERE id = ?', [req.orgId]);
     const token = await issueInvite(db, { userId: m.user_id, orgId: req.orgId, kind: 'MANAGER', createdBy: req.user.sub });
     const invite = await sendInviteEmail({ to: m.email, name: m.name, gymName: org?.name || 'your gym', kind: 'MANAGER', payload: token.payload });
@@ -1658,7 +1664,13 @@ export default function managerRoutes(db) {
     const out = await scoped(req, async (q) => {
       const { rows, today: t } = await loadGym(q, req);
       const live = rows.filter((m) => m.active);
-      const pick = (m) => ({ id: m.id, name: m.name, phone: m.phone, planName: m.current?.planName || null, endDate: m.current?.endDate || null, daysLeft: m.current?.daysLeft ?? null, outstanding: m.outstanding, status: m.status });
+      // Each list carries member contact details (and dues carry money), so
+      // each follows the permission that guards the same data elsewhere:
+      // dashboard.view alone opens the page, not the member directory.
+      const has = (k) => req.portal.permissions.includes(k);
+      const seesMembers = has('members.view');
+      const seesMoney = has('payments.record') || has('reports.financial');
+      const pick = (m) => ({ id: m.id, name: m.name, phone: m.phone, planName: m.current?.planName || null, endDate: m.current?.endDate || null, daysLeft: m.current?.daysLeft ?? null, outstanding: seesMoney ? m.outstanding : null, status: m.status });
       const hasLater = (m) => m.memberships.some((v) => v.id !== m.current?.id && ['ACTIVE', 'UPCOMING', 'PENDING_PAYMENT', 'PAUSED'].includes(v.status) && m.current && v.startDate > m.current.startDate);
       const renewals = live.filter((m) => m.current && !hasLater(m) && (
         (m.status === 'EXPIRING') || (m.status === 'EXPIRED' && m.current.endDate >= shiftDayKey(t, -30))))
@@ -1678,8 +1690,9 @@ export default function managerRoutes(db) {
       const checkins = await q.q1('SELECT COUNT(DISTINCT client_id) AS n FROM attendance WHERE org_id = ? AND date = ? AND present = 1', [req.orgId, t]);
       return {
         today: t,
-        renewals, dues: req.portal.permissions.includes('payments.record') || req.portal.permissions.includes('reports.financial') ? dues : null,
-        birthdays,
+        renewals: seesMembers ? renewals : null,
+        dues: seesMembers && seesMoney ? dues : null,
+        birthdays: seesMembers ? birthdays : null,
         leads: leads && leads.map((l) => ({ id: l.id, name: l.name, phone: l.phone, status: l.status, source: l.source, interest: l.interest, nextFollowUp: l.next_follow_up })),
         checkinsToday: Number(checkins?.n || 0),
       };

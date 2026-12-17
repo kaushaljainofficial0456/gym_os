@@ -11,6 +11,7 @@ import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 // Login/SignUp stay eager: they're the first thing an unauthenticated visitor
 // needs, so there's no "next page" to defer them in favor of.
 import Login from './pages/Login.jsx';
+import { loginHome, readPickedRole } from './loginDestination.js';
 // Password recovery is lazy: it is reached from an email link or a
 // single tap off the login form, never on first paint.
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword.jsx'));
@@ -235,6 +236,9 @@ export default function App() {
   const needsTerms = authed && !termsAccepted;
   const isManager = user?.role === 'MANAGER';
   const home = authedHome(needsTerms, pendingGym, isTrainer, isManager);
+  // A gym owner who signed in on /login with the "Manager" tab picked goes
+  // to the Manager Portal instead of the workspace (see loginDestination.js).
+  const signedInHome = loginHome(user?.role, readPickedRole(), home);
 
   return (
     <ClickSparkLazy>
@@ -244,7 +248,7 @@ export default function App() {
           brand mark and its draw-in -- carries on from screen to screen instead
           of being torn down and redrawn at every step. */}
       <Route element={<AuthLayout />}>
-        <Route path="/login" element={<GuestOnly ready={ready} authed={authed} target={home}><Login /></GuestOnly>} />
+        <Route path="/login" element={<GuestOnly ready={ready} authed={authed} target={signedInHome}><Login /></GuestOnly>} />
         {/* The reset emails already linked to /reset-password; the route
             did not exist, so every one of them landed on a 404. Both are
             public on purpose -- someone who cannot sign in is by

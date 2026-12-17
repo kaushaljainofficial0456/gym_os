@@ -1,12 +1,17 @@
 import { Router } from 'express';
-import { requireAuth, orgScope } from '../auth.js';
+import { requireAuth, requireRole, orgScope } from '../auth.js';
 import { validate, schemas } from '../validate.js';
 import { z } from 'zod';
 import { id, now } from '../ids.js';
 
 export default function messageRoutes(db) {
   const r = Router();
-  r.use(requireAuth, orgScope);
+  // Coaching threads are between a member and their trainer (the owner and
+  // platform admin oversee them). The handlers below treat every non-CLIENT
+  // as the trainer side, so any other role -- the Manager Portal's MANAGER
+  // accounts -- is refused here: a front-desk manager must not read or
+  // write members' private coaching messages.
+  r.use(requireAuth, requireRole('CLIENT', 'TRAINER', 'GYM_OWNER', 'SUPER_ADMIN'), orgScope);
 
   // Thread between the requesting user and a client (trainer side) or trainer (client side).
   r.get('/', async (req, res) => {

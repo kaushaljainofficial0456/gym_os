@@ -36,6 +36,15 @@ function periodRange(key, today) {
 }
 const PERIODS = [{ value: 'month', label: 'This month' }, { value: 'last', label: 'Last month' }, { value: '30', label: '30 days' }, { value: 'year', label: 'This year' }, { value: 'custom', label: 'Custom' }];
 
+/** Check-ins count everyone the desk let in -- including people whose
+ *  membership has lapsed -- so the share of active members can pass 100%.
+ *  Show a percentage only when it is one; otherwise say what it means. */
+function checkinNote(checkins, active) {
+  if (!active) return null;
+  if (checkins > active) return 'More than your active members: some have lapsed memberships';
+  return `${Math.round((checkins / active) * 100)}% of active members`;
+}
+
 function Delta({ now, before }) {
   if (before == null) return null;
   if (!before && !now) return <span className="mp-delta">no change</span>;
@@ -160,7 +169,7 @@ export default function ManagerDashboard() {
           : <Kpi label="Ending this week" value={m.expiringSoon} to="/manager/members?status=EXPIRING" />}
         <Kpi label="New members" value={m.newInRange} delta={<Delta now={m.newInRange} before={p.newInRange} />} sub={`${m.renewalsInRange} renewal${m.renewalsInRange === 1 ? '' : 's'}`} to="/manager/members" />
         {data.checkinsToday != null
-          ? <Kpi label="Checked in today" value={data.checkinsToday} sub={m.active ? `${Math.round((data.checkinsToday / m.active) * 100)}% of active members` : null} to="/manager/checkin" />
+          ? <Kpi label="Checked in today" value={data.checkinsToday} sub={checkinNote(data.checkinsToday, m.active)} to="/manager/checkin" />
           : <Kpi label="Renewals" value={m.renewalsInRange} delta={<Delta now={m.renewalsInRange} before={p.renewalsInRange} />} />}
       </div>
 

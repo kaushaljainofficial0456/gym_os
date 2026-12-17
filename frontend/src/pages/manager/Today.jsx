@@ -48,7 +48,9 @@ export default function Today() {
   const gym = portal.gym?.name || 'the gym';
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const total = data.renewals.length + (data.dues?.length || 0) + (data.leads?.length || 0) + data.birthdays.filter((b) => b.today).length;
+  // A list the server left out (null) is one this account may not see.
+  const total = (data.renewals?.length || 0) + (data.dues?.length || 0) + (data.leads?.length || 0) + (data.birthdays?.filter((b) => b.today).length || 0);
+  const nothingVisible = !data.renewals && !data.dues && !data.leads && !data.birthdays;
 
   return (
     <div className="grid gap-5">
@@ -64,6 +66,7 @@ export default function Today() {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
+        {data.renewals && (
         <Section title="Renewals" sub="Ending within 7 days, or ended in the last 30 and not renewed" count={data.renewals.length} empty="No memberships ending this week.">
           {data.renewals.map((m) => (
             <Row key={m.id} to={`/manager/members/${m.id}`} name={m.name}
@@ -72,6 +75,7 @@ export default function Today() {
             </Row>
           ))}
         </Section>
+        )}
 
         {data.dues && (
           <Section title="Dues to collect" sub="Money owed on current memberships" count={data.dues.length} empty="Nobody owes anything. 🎉">
@@ -97,6 +101,7 @@ export default function Today() {
           </Section>
         )}
 
+        {data.birthdays && (
         <Section title="Birthdays" sub="Today and this week" count={data.birthdays.length} empty="No birthdays this week.">
           {data.birthdays.map((m) => (
             <Row key={m.id} to={`/manager/members/${m.id}`} name={m.name} sub={m.today ? 'Today 🎂' : fmtDate(`2000-${m.dateOfBirth.slice(5)}`).replace(' 2000', '')}>
@@ -104,7 +109,11 @@ export default function Today() {
             </Row>
           ))}
         </Section>
+        )}
       </div>
+      {nothingVisible && (
+        <p className="t-sub">Your account can't see member lists. Ask your gym owner for “View members” if you need renewals and birthdays here.</p>
+      )}
       <p className="t-sub" style={{ fontSize: '.74rem' }}>WhatsApp opens with the message typed out; it is sent only when you press send.</p>
     </div>
   );

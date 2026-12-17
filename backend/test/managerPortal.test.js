@@ -17,6 +17,8 @@ import { applyManagerPortalSqlite, applyManagerPortalPg } from '../scripts/lib/m
 import managerRoutes from '../src/routes/manager.js';
 import authRoutes from '../src/routes/auth.js';
 import meRoutes from '../src/routes/me.js';
+import messageRoutes from '../src/routes/messages.js';
+import communityRoutes from '../src/routes/community.js';
 import { endGymMembership } from '../src/services/enterprise/gymExit.js';
 import { checkSubmission, declarationStatus, QUESTIONS, WAIVER_VERSION, VALID_DAYS } from '../src/services/manager/healthDeclaration.js';
 import { hashPassword, JWT_ALGORITHM } from '../src/auth.js';
@@ -142,6 +144,8 @@ async function world(t, { dbOverride } = {}) {
   app.use('/api/auth', authRoutes(db));
   app.use('/api/manager', managerRoutes(db));
   app.use('/api/me', meRoutes(db));
+  app.use('/api/messages', messageRoutes(db));
+  app.use('/api/community', communityRoutes(db));
   app.use((err, _req, res, _next) => { res.status(500).json({ error: String(err?.message || err) }); });
   const server = app.listen(0);
   await new Promise((r) => server.on('listening', r));
@@ -254,6 +258,94 @@ test('managers: a token for another gym is useless without a membership there', 
   const sub = jwt.decode(m.token).sub;
   const forged = tokenFor({ sub, role: 'MANAGER', org: 'B' }); // what a mis-minted or switch-gym token would carry
   assert.equal((await w.call('GET', '/manager/members', { token: forged })).status, 403);
+});
+
+test('managers: no back door into members\' private coaching messages or the community', async (t) => {
+  const w = await world(t);
+  // Narrowest possible manager: dashboard only. The refusal must not depend
+  // on which portal permissions the owner granted.
+  const m = await managerOf(w, 'A', { permissions: ['dashboard.view'] });
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
+  assert.equal(reg.status, 201, JSON.stringify(reg.body));
+  const clientId = reg.body.memberId || reg.body.id || reg.body.member?.id;
+  assert.ok(clientId, `registration returns the member id: ${JSON.stringify(reg.body)}`);
+  await w.db.run(`INSERT INTO messages (id, org_id, from_user, to_user, client_id, type, body, channel, read, created_at)
+                  VALUES ('msg_private', 'A', 'trainer_A', NULL, ?, 'message', 'private coaching note', 'inapp', 0, '2026-01-02T00:00:00Z')`, [clientId]);
+
+  const thread = await w.call('GET', `/messages?client_id=${clientId}`, { token: m.token });
+  assert.equal(thread.status, 403, 'a manager cannot read a coaching thread');
+  assert.ok(!JSON.stringify(thread.body).includes('private coaching note'));
+  assert.equal((await w.call('POST', '/messages', { token: m.token, body: { client_id: clientId, type: 'message', body: 'hi' } })).status, 403, 'nor write into one');
+  assert.equal((await w.call('POST', '/messages/read', { token: m.token, body: { client_id: clientId } })).status, 403);
+  assert.equal((await w.call('GET', '/messages/unread', { token: m.token })).status, 403);
+  assert.equal((await w.call('GET', '/community/feed', { token: m.token })).status, 403, 'nor the trainer/owner view of the community');
+
+  // Today opens with dashboard.view, but its member lists (names, phones,
+  // birthdays, dues) follow members.view and the money permissions.
+  const narrow = await w.call('GET', '/manager/today', { token: m.token });
+  assert.equal(narrow.status, 200);
+  assert.equal(narrow.body.renewals, null);
+  assert.equal(narrow.body.dues, null);
+  assert.equal(narrow.body.birthdays, null);
+  assert.equal(typeof narrow.body.checkinsToday, 'number', 'the aggregate count is still shown');
+  await w.call('PATCH', `/manager/staff/${m.membershipId}`, { token: owner('A'), body: { permissions: ['dashboard.view', 'members.view'] } });
+  const viewer = await w.call('GET', '/manager/today', { token: m.token });
+  assert.ok(Array.isArray(viewer.body.renewals) && Array.isArray(viewer.body.birthdays), 'members.view shows the lists');
+  assert.equal(viewer.body.dues, null, 'but not dues without a money permission');
+  assert.ok(viewer.body.renewals.every((r) => r.outstanding === null), 'nor amounts owed inside other lists');
+
+  // Unchanged for the roles that own these threads: the gym's owner and trainer.
+  assert.equal((await w.call('GET', `/messages?client_id=${clientId}`, { token: owner('A') })).status, 200);
+  assert.equal((await w.call('GET', `/messages?client_id=${clientId}`, { token: tokenFor({ sub: 'trainer_A', role: 'TRAINER', org: 'A' }) })).status, 403, 'a trainer still sees only their own clients');
+});
+
+test('manager invites: switching an account off kills its open set-up link, and no new link is sent', async (t) => {
+  const w = await world(t);
+  const email = `pending${++keySeq}@a.in`;
+  const created = await w.call('POST', '/manager/staff', { token: owner('A'), body: { name: 'Pending Manager', email } });
+  assert.equal(created.status, 201);
+  const mail = outbox().filter((x) => x.to === email).pop();
+  const link = decodeURIComponent(/token=([^\s"<]+)/.exec(mail.text)[1]);
+  assert.equal((await w.call('GET', `/manager/invites/preview?token=${encodeURIComponent(link)}`)).status, 200, 'the link works before deactivation');
+
+  assert.equal((await w.call('POST', `/manager/staff/${created.body.id}/deactivate`, { token: owner('A') })).status, 200);
+  const preview = await w.call('GET', `/manager/invites/preview?token=${encodeURIComponent(link)}`);
+  assert.equal(preview.status, 422);
+  assert.equal(preview.body.reason, 'revoked');
+  const accept = await w.call('POST', '/manager/invites/accept', { body: { token: link, password: 'correct horse 42' } });
+  assert.equal(accept.status, 422, 'a deactivated manager cannot claim the account');
+  const row = await w.db.q1('SELECT email_verified FROM users WHERE email = ?', [email]);
+  assert.equal(Number(row.email_verified), 0, 'nothing about the account changed');
+  assert.equal((await w.call('POST', `/manager/staff/${created.body.id}/invite`, { token: owner('A') })).status, 409, 'no fresh link for a deactivated manager');
+
+  // Reactivated, the owner can send a new link and it works.
+  assert.equal((await w.call('POST', `/manager/staff/${created.body.id}/reactivate`, { token: owner('A') })).status, 200);
+  assert.equal((await w.call('POST', `/manager/staff/${created.body.id}/invite`, { token: owner('A') })).status, 200);
+  const fresh = outbox().filter((x) => x.to === email).pop();
+  const freshLink = decodeURIComponent(/token=([^\s"<]+)/.exec(fresh.text)[1]);
+  assert.notEqual(freshLink, link);
+  assert.equal((await w.call('POST', '/manager/invites/accept', { body: { token: freshLink, password: 'correct horse 42' } })).status, 200);
+});
+
+test('member invites: a link issued before the account was switched off cannot claim it', async (t) => {
+  const w = await world(t);
+  const body = registration({ sendInvite: true });
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body });
+  assert.equal(reg.status, 201, JSON.stringify(reg.body));
+  const clientId = reg.body.memberId || reg.body.id || reg.body.member?.id;
+  const mail = outbox().filter((x) => x.to === body.email).pop();
+  const link = decodeURIComponent(/token=([^\s"<]+)/.exec(mail.text)[1]);
+  // Simulate an account switched off by some other path (not the portal's
+  // deactivate, which also revokes the link): the link must still refuse.
+  await w.db.run('UPDATE users SET active = 0 WHERE email = ?', [body.email]);
+  const accept = await w.call('POST', '/manager/invites/accept', { body: { token: link, password: 'correct horse 42' } });
+  assert.equal(accept.status, 422);
+  assert.equal(accept.body.reason, 'inactive');
+  await w.db.run('UPDATE users SET active = 1 WHERE email = ?', [body.email]);
+  // The portal's own deactivate revokes the open link outright.
+  assert.equal((await w.call('POST', `/manager/members/${clientId}/deactivate`, { token: owner('A'), body: { reason: 'left the gym' } })).status, 200);
+  assert.equal((await w.call('GET', `/manager/invites/preview?token=${encodeURIComponent(link)}`)).body.reason, 'revoked');
+  assert.equal((await w.call('POST', `/manager/members/${clientId}/invite`, { token: owner('A') })).status, 409);
 });
 
 /* ─────────────── members ─────────────── */

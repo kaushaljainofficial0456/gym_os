@@ -4,6 +4,7 @@ import { ArrowRight, Building2, Dumbbell, UserRound } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
 import { readLastGym, useBrand } from '../brand/BrandProvider.jsx';
 import { consumeReturnTo } from '../api.js';
+import { ROLE_KEY, opensManagerPortal } from '../loginDestination.js';
 import { announceArrival } from '../components/ArrivalHost.jsx';
 import { PasswordInput } from '../components/UI.jsx';
 import { useAuthStage } from '../components/auth/AuthLayout.jsx';
@@ -19,7 +20,7 @@ import { AuthTitle, ChoiceRow, Cta, Divider, ErrorNote, Field, GoogleButton, Rol
 //     POST /auth/google).
 const PATHS = [
   { id: 'enterprise', icon: Building2, title: 'Enterprise', sub: 'Set up a new gym' },
-  { id: 'ecosystem', icon: Dumbbell, title: 'Gym ecosystem', sub: 'Clients, trainers and owners' },
+  { id: 'ecosystem', icon: Dumbbell, title: 'Gym ecosystem', sub: 'Clients, trainers, managers and owners' },
   { id: 'independent', icon: UserRound, title: 'Independent client', sub: 'Train solo, no gym needed' },
 ];
 
@@ -29,15 +30,18 @@ const PATHS = [
 const ROLES = [
   { id: 'CLIENT', label: 'Client' },
   { id: 'TRAINER', label: 'Trainer' },
+  { id: 'MANAGER', label: 'Manager' },
   { id: 'GYM_OWNER', label: 'Owner' },
 ];
-const DEMO = { CLIENT: 'client1@ironforge.in', TRAINER: 'trainer1@ironforge.in', GYM_OWNER: 'owner@ironforge.in' };
+// The demo has no manager account; the owner can open the Manager Portal too.
+const DEMO = { CLIENT: 'client1@ironforge.in', TRAINER: 'trainer1@ironforge.in', MANAGER: 'owner@ironforge.in', GYM_OWNER: 'owner@ironforge.in' };
 const NEW_HERE = {
   CLIENT: ['New here?', 'Create an account', '/signup'],
   TRAINER: ['New trainer?', 'Create an account', '/signup/trainer'],
+  // Managers are added by their gym owner and get a setup link by email.
+  MANAGER: ['New manager?', 'Use the setup link your gym owner sent you.', null],
   GYM_OWNER: ['New gym?', 'Set it up', '/setup-org'],
 };
-const ROLE_KEY = 'barbell-last-role';
 
 function lastRole() {
   try {
@@ -84,6 +88,9 @@ export default function Login() {
   };
 
   const go = (u) => {
+    // A manager account, or an owner who picked Manager, goes straight to
+    // the Manager Portal (see loginDestination.js).
+    if (opensManagerPortal(u.role, role)) return nav('/manager');
     if (u.role !== 'CLIENT') return nav('/app/trainer');
     announceArrival(u.name);
     // A shared-meal preview (or similar) that sent this visitor to log in
@@ -188,7 +195,8 @@ export default function Login() {
 
           <p className="auth-foot">
             {newQ}{' '}
-            {gym && newTo === '/signup' ? <Link to={`/signup?gym=${encodeURIComponent(gym.code)}`}>{newA}</Link>
+            {!newTo ? newA
+              : gym && newTo === '/signup' ? <Link to={`/signup?gym=${encodeURIComponent(gym.code)}`}>{newA}</Link>
               : newTo === '/setup-org' ? <Link to={newTo} onClick={() => setGuestBrand(null)}>{newA}</Link>
                 : <Link to={newTo}>{newA}</Link>}
           </p>

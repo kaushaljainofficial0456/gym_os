@@ -48,6 +48,12 @@ export async function issueInvite(db, { userId, orgId, kind, createdBy, ttlMs = 
   return { payload: `${rowId}.${secret}`, id: rowId, expiresAt };
 }
 
+/** Make every unused link for this person stop working -- when the gym
+ *  switches their account off. `q` may be a transaction. */
+export async function revokeInvites(q, userId) {
+  await q.run(`UPDATE account_invites SET status = 'REVOKED' WHERE user_id = ? AND status = 'AVAILABLE'`, [userId]);
+}
+
 function parse(payload) {
   if (typeof payload !== 'string') return null;
   const dot = payload.indexOf('.');
@@ -64,6 +70,11 @@ export async function previewInvite(db, payload) {
   if (!row || !safeEqualHex(sha256Hex(p.secret), row.token_hash)) return { ok: false, reason: 'invalid' };
   if (row.status !== 'AVAILABLE') return { ok: false, reason: row.status === 'CONSUMED' ? 'used' : 'revoked' };
   if (row.expires_at < now()) return { ok: false, reason: 'expired' };
+  // An account the gym has switched off since the link was sent must not
+  // be claimable through it (deactivation also revokes open links; this
+  // covers links issued before that rule, and any other path to inactive).
+  const user = await db.q1('SELECT active FROM users WHERE id = ?', [row.user_id]);
+  if (!user || Number(user.active) !== 1) return { ok: false, reason: 'inactive' };
   return { ok: true, invite: row };
 }
 
