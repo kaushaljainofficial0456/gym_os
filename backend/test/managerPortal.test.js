@@ -861,8 +861,8 @@ test('RLS: inside a gym-scoped transaction the database itself hides other gyms\
   // from another gym: it matches nothing (no error -- there is no row for
   // WITH CHECK to reject). This once succeeded when the exception sat in
   // the FOR ALL policy, and moved gym A's medical answers into gym B.
-  const moved = await db.tx((tx) => tx.run(`UPDATE health_declarations SET org_id = 'B' WHERE id = 'h_A'`), { selfClientId: 'c_A', orgId: 'B' });
-  assert.equal(moved.changes, 0, 'nor moved into another gym through it');
+  const crossMove = await db.tx((tx) => tx.run(`UPDATE health_declarations SET org_id = 'B' WHERE id = 'h_A'`), { selfClientId: 'c_A', orgId: 'B' });
+  assert.equal(crossMove.changes, 0, 'nor moved into another gym through it');
   const selfEdit = await db.tx((tx) => tx.run(`UPDATE health_declarations SET details = 'edited' WHERE client_id = 'c_A'`), { selfClientId: 'c_A' });
   assert.equal(selfEdit.changes, 0, 'the self exception is read and delete only: no UPDATE through it');
   const stillA = await db.tx((tx) => tx.q1(`SELECT org_id, details FROM health_declarations WHERE id = 'h_A'`), { orgId: 'A' });
