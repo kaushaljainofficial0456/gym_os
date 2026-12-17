@@ -177,9 +177,13 @@ export async function ingestAccessEvent(db, {
         JSON.stringify(redactPayload(payload)), receivedAt]);
   } catch (e) {
     if (/UNIQUE|duplicate key/i.test(String(e?.message || ''))) {
+      // Scoped exactly like the dedup index and the check above: two
+      // providers may legitimately share an event id, and the copy that
+      // won the race is the one from THIS provider.
       const existing = await db.q1(
-        'SELECT id FROM access_events WHERE org_id = ? AND external_event_id = ?',
-        [orgId, String(externalEventId)]);
+        `SELECT id FROM access_events
+          WHERE org_id = ? AND external_event_id = ? AND (provider_id = ? OR (provider_id IS NULL AND ? IS NULL))`,
+        [orgId, String(externalEventId), providerId, providerId]);
       return { status: 'duplicate', eventId: existing?.id || null, outcome: 'duplicate_event', duplicate: true, occupancyDelta: 0 };
     }
     throw e;

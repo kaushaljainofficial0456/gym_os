@@ -39,7 +39,7 @@ import { writeAudit, listAudit } from '../services/access/audit.js';
 import { storeSecret, describeSecrets } from '../services/access/secrets.js';
 import { listProviders, getProvider, invoke, effectiveCapabilities } from '../services/access/providers/index.js';
 import { reprocessUnmatched } from '../services/access/ingest.js';
-import { createJob, runChunk, getJob, listJobs, retryJob, cancelJob, parseCsv } from '../services/access/jobs.js';
+import { createJob, runChunk, getJob, listJobs, retryJob, cancelJob, parseCsv, derivedEventId } from '../services/access/jobs.js';
 import { syncMapping, evaluateOrgAccess, setOverride } from '../services/access/membershipSync.js';
 import { evaluateAlerts, listAlerts, acknowledgeAlert } from '../services/access/alerts.js';
 import { hourlyAnalytics, maybeSnapshot, tallyToday } from '../services/access/analytics.js';
@@ -1355,6 +1355,15 @@ export function accessWebhookRoutes(db) {
             source: 'webhook',
             payload: item,
             ...normalized,
+            /* REPLAY INSIDE THE SIGNATURE WINDOW. The timestamp check stops
+               a captured request being replayed after five minutes; within
+               them only the dedup key can, and an event that arrived with
+               no id of its own had none -- the same signed delivery sent
+               twice was stored twice. The id is derived from the event's
+               own facts, exactly as the poller does (jobs.js), so an
+               identical event always maps to the same key and the unique
+               index refuses the second copy. */
+            externalEventId: normalized.externalEventId ?? derivedEventId(normalized),
           }));
         }
         res.json({
