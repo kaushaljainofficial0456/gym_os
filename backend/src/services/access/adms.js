@@ -44,14 +44,16 @@
 // connection is labelled beta until it has been confirmed on the gym's own
 // device -- the device's first handshake shows up as "last seen".
 // ============================================================
+import { MAX_CLOCK_AHEAD_MS, resolvePunchDirection } from './punchMode.js';
+
+// Shared with every vendor adapter since punch-mode logic moved to
+// punchMode.js; re-exported so existing importers keep working.
+export { MAX_CLOCK_AHEAD_MS };
 
 /** Tables we acknowledge but never read: biometric templates and photos. */
 export const BIOMETRIC_TABLES = new Set([
   'FPLOG', 'FINGERTMP', 'BIODATA', 'FACE', 'FVEIN', 'BIOPHOTO', 'USERPIC', 'ATTPHOTO',
 ]);
-
-/** How far ahead of the server clock a punch may be before it is refused. */
-export const MAX_CLOCK_AHEAD_MS = 15 * 60 * 1000;
 
 /**
  * Everything of a punch that is stored with its event: the terminal's
@@ -118,22 +120,30 @@ export function localToUtcIso(local, tz) {
 }
 
 /**
+ * What a ZKTeco state code says about direction, read on its own: 0
+ * check-in, 1 check-out; 4 / 5 are overtime-in / -out; no code, or 255,
+ * is a plain punch. 2 and 3 are break states, which a gym has no use for.
+ */
+export function admsStatusDirection(status) {
+  if (status === 1 || status === 5) return 'EXIT';
+  if (status === 0 || status === 4 || status == null || status === 255) return 'ENTRY';
+  return 'UNKNOWN';
+}
+
+/**
  * Which way a punch went.
  *
  * A reader installed as an entry-only or exit-only door says so itself, and
  * that beats the status key a member may or may not have pressed. On a
- * both-way terminal the device's own state decides: 0 check-in, 1
- * check-out (2-5 are break/overtime states, which a gym has no use for).
+ * both-way terminal the device's own state decides (admsStatusDirection).
  * In 'toggle' mode -- one terminal, members punch on the way in AND out,
  * nobody presses a key -- a punch while inside is the way out.
+ *
+ * The rules are the shared ones in punchMode.js; only the reading of the
+ * ZKTeco state code is ADMS's own.
  */
 export function punchDirection({ status, device, punchMode = 'status', isInside = false }) {
-  if (device?.direction === 'entry') return 'ENTRY';
-  if (device?.direction === 'exit') return 'EXIT';
-  if (punchMode === 'toggle') return isInside ? 'EXIT' : 'ENTRY';
-  if (status === 1 || status === 5) return 'EXIT';
-  if (status === 0 || status === 4 || status == null || status === 255) return 'ENTRY';
-  return 'UNKNOWN';
+  return resolvePunchDirection({ device, punchMode, isInside, statusDirection: admsStatusDirection(status) });
 }
 
 /**

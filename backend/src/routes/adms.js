@@ -26,18 +26,19 @@
 import { Router } from 'express';
 import { rateLimit } from '../rateLimit.js';
 import { getOrgTzCached } from '../utils/time.js';
-import { ingestAccessEvent, resolveMember } from '../services/access/ingest.js';
+import { ingestAccessEvent } from '../services/access/ingest.js';
 import { writeAudit } from '../services/access/audit.js';
 import {
-  parseAttlog, localToUtcIso, punchDirection, handshakeResponse, clientIp, allowedIps,
-  punchEventId, MAX_CLOCK_AHEAD_MS, ADMS_PAYLOAD_FIELDS,
+  parseAttlog, localToUtcIso, admsStatusDirection, handshakeResponse, clientIp, allowedIps,
+  punchEventId, ADMS_PAYLOAD_FIELDS,
 } from '../services/access/adms.js';
+import { normalizePunchMode, isClockAhead, resolvePunchType } from '../services/access/punchMode.js';
 
 const SERIAL = /^[A-Za-z0-9._-]{1,64}$/;
-/** Two punches by one member this close together are one arrival scanned
- *  twice, not an arrival and a departure -- in toggle mode the second
- *  would otherwise check them straight back out. */
-export const DOUBLE_PUNCH_MS = 2 * 60 * 1000;
+// Toggle mode, the double-punch window and the clock-ahead guard are shared
+// with every vendor adapter (services/access/punchMode.js). Re-exported so
+// existing importers of this module keep working.
+export { DOUBLE_PUNCH_MS } from '../services/access/punchMode.js';
 
 const safeParse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
 const plain = (res, status, body) => res.status(status).type('text/plain').send(body);
@@ -85,25 +86,12 @@ export default function admsRoutes(db) {
     return { sn, row, config };
   }
 
-  /** Is this member inside right now, and since when -- for toggle mode. */
-  async function openVisit(orgId, providerId, branchId, pin) {
-    const { userId } = await resolveMember(db, { orgId, providerId, externalUserId: pin });
-    if (!userId) return null;
-    return branchId
-      ? db.q1(`SELECT entered_at FROM gym_presence_sessions
-                WHERE org_id = ? AND user_id = ? AND branch_id = ? AND status = 'OPEN'`, [orgId, userId, branchId])
-      : db.q1(`SELECT entered_at FROM gym_presence_sessions
-                WHERE org_id = ? AND user_id = ? AND branch_id IS NULL AND status = 'OPEN'`, [orgId, userId]);
-  }
-
   async function ingestAttlog({ sn, row, config }, body) {
     const { punches, bad } = parseAttlog(body);
     const tz = await getOrgTzCached(db, row.org_id);
     const branchId = row.branch_id ?? row.provider_branch_id ?? null;
-    // Toggle unless the owner said members press In / Out: one terminal at
-    // reception with no keys pressed is the common gym, and read as
-    // 'status' every one of its punches would be an arrival.
-    const mode = config.punch_mode === 'status' ? 'status' : 'toggle';
+    // Toggle unless the owner said members press In / Out (punchMode.js).
+    const punchMode = normalizePunchMode(config.punch_mode);
     let unreadable = bad;
     let ahead = 0;
     // In order: in toggle mode each punch's meaning depends on the last.
@@ -112,15 +100,17 @@ export default function admsRoutes(db) {
       if (!occurredAt) { unreadable += 1; continue; }
       // A clock running fast writes punches "in the future", which would
       // wedge the presence state machine. Refused, and the owner told.
-      if (Date.parse(occurredAt) > Date.now() + MAX_CLOCK_AHEAD_MS) { ahead += 1; continue; }
-      let eventType;
-      if (mode === 'toggle') {
-        const open = await openVisit(row.org_id, row.provider_id, branchId, punch.pin);
-        const doubleScan = open && Date.parse(occurredAt) - Date.parse(open.entered_at) < DOUBLE_PUNCH_MS;
-        eventType = doubleScan ? 'ENTRY' : punchDirection({ status: punch.status, device: row, punchMode: 'toggle', isInside: !!open });
-      } else {
-        eventType = punchDirection({ status: punch.status, device: row, punchMode: 'status' });
-      }
+      if (isClockAhead(occurredAt)) { ahead += 1; continue; }
+      const eventType = await resolvePunchType(db, {
+        orgId: row.org_id,
+        providerId: row.provider_id,
+        branchId,
+        externalUserId: punch.pin,
+        occurredAt,
+        device: row,
+        punchMode,
+        statusDirection: admsStatusDirection(punch.status),
+      });
       await ingestAccessEvent(db, {
         orgId: row.org_id,
         providerId: row.provider_id,
