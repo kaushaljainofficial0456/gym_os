@@ -30,7 +30,7 @@ import { ingestAccessEvent, resolveMember } from '../services/access/ingest.js';
 import { writeAudit } from '../services/access/audit.js';
 import {
   parseAttlog, localToUtcIso, punchDirection, handshakeResponse, clientIp, allowedIps,
-  punchEventId, MAX_CLOCK_AHEAD_MS,
+  punchEventId, MAX_CLOCK_AHEAD_MS, ADMS_PAYLOAD_FIELDS,
 } from '../services/access/adms.js';
 
 const SERIAL = /^[A-Za-z0-9._-]{1,64}$/;
@@ -134,6 +134,7 @@ export default function admsRoutes(db) {
         source: 'webhook',
         // The device's own codes only: PIN, wall time, state, verify method.
         payload: { sn, pin: punch.pin, local: punch.local, status: punch.status, verify: punch.verify },
+        payloadFields: ADMS_PAYLOAD_FIELDS,
       });
     }
     if (ahead) {

@@ -25,7 +25,7 @@
 // ============================================================
 import { randomUUID, createHash } from 'node:crypto';
 import { ingestAccessEvent } from './ingest.js';
-import { getProvider } from './providers/index.js';
+import { getProvider, payloadFieldsFor } from './providers/index.js';
 import { writeAudit } from './audit.js';
 
 const nowIso = () => new Date().toISOString();
@@ -127,6 +127,8 @@ async function ingestRaw(db, provider, adapter, raw, source) {
     verificationStatus: 'unverified',
     source,
     payload: raw,
+    // Only what this adapter reads is stored -- see payloadFieldsFor.
+    payloadFields: payloadFieldsFor(adapter, provider.config),
     ...n,
     externalEventId: n.externalEventId ?? derivedEventId(n),
   });

@@ -36,6 +36,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { registerProvider } from './index.js';
 import { readSecret } from '../secrets.js';
 import { safeFetch } from '../safeUrl.js';
+import { ADMS_PAYLOAD_FIELDS } from '../adms.js';
 
 /* ── demo ──────────────────────────────────────────────────────────── */
 
@@ -71,6 +72,8 @@ registerProvider({
   async updateAccessPermission(_ctx, { externalUserId, allowed }) {
     return { ok: true, simulated: true, message: `Demo: ${externalUserId} would be ${allowed ? 'allowed' : 'denied'}.` };
   },
+  // Simulated events carry no vendor payload, so nothing is kept.
+  payloadFields: () => [],
 });
 
 /* ── generic webhook ───────────────────────────────────────────────── */
@@ -160,6 +163,7 @@ registerProvider({
   },
 
   normalizeEvent: normalizeWithFieldMap,
+  payloadFields: fieldMapPayloadFields,
 });
 
 /* ── generic REST (polling) ────────────────────────────────────────── */
@@ -273,6 +277,7 @@ registerProvider({
   },
 
   normalizeEvent: normalizeWithFieldMap,
+  payloadFields: fieldMapPayloadFields,
 });
 
 /* ── CSV import ───────────────────────────────────────────────────────
@@ -295,6 +300,9 @@ registerProvider({
     supportsBranchMapping: true,
   },
   normalizeEvent: normalizeWithFieldMap,
+  // An export's other columns -- names, phone numbers, whatever the old
+  // software had -- are never kept: only the columns the mapping reads.
+  payloadFields: fieldMapPayloadFields,
 });
 
 /* ── shared helpers ────────────────────────────────────────────────── */
@@ -304,6 +312,22 @@ function getPath(obj, path) {
   return String(path).split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
 }
 const nullable = (v) => (v === undefined ? null : v);
+
+/**
+ * The common vendor spellings read when the owner has not mapped a field.
+ *
+ * One list, used twice: by normalizeWithFieldMap to READ an event, and by
+ * fieldMapPayloadFields to decide what of the raw payload may be KEPT. A
+ * spelling added here is therefore both read and retained, and nothing
+ * the normaliser does not read can ever be retained.
+ */
+export const FIELD_FALLBACKS = Object.freeze({
+  externalUserId: Object.freeze(['user_id', 'employee_code', 'person_id', 'member_id', 'badge_id']),
+  occurredAt: Object.freeze(['timestamp', 'punch_time', 'event_time', 'occurred_at', 'time']),
+  externalEventId: Object.freeze(['event_id', 'id', 'transaction_id']),
+  deviceIdentifier: Object.freeze(['device_id', 'device_serial', 'terminal_id']),
+  eventType: Object.freeze(['direction', 'event_type', 'punch_type', 'in_out']),
+});
 
 /**
  * Map a vendor payload onto our event shape, using the owner's field
@@ -320,26 +344,46 @@ const nullable = (v) => (v === undefined ? null : v);
  */
 export function normalizeWithFieldMap(ctx, payload) {
   const map = ctx?.provider?.config?.fieldMap || {};
-  const pick = (ourKey, ...fallbacks) => {
+  const pick = (ourKey) => {
     const path = map[ourKey];
     const direct = path ? getPath(payload, path) : undefined;
     if (direct !== undefined && direct !== null) return direct;
-    for (const f of fallbacks) {
+    for (const f of FIELD_FALLBACKS[ourKey]) {
       const v = getPath(payload, f);
       if (v !== undefined && v !== null) return v;
     }
     return undefined;
   };
-  const externalUserId = pick('externalUserId', 'user_id', 'employee_code', 'person_id', 'member_id', 'badge_id');
-  const occurredAt = pick('occurredAt', 'timestamp', 'punch_time', 'event_time', 'occurred_at', 'time');
+  const externalUserId = pick('externalUserId');
+  const occurredAt = pick('occurredAt');
   if (externalUserId == null || occurredAt == null) return null;
   return {
     externalUserId: String(externalUserId),
-    externalEventId: nullable(pick('externalEventId', 'event_id', 'id', 'transaction_id')),
-    deviceIdentifier: nullable(pick('deviceIdentifier', 'device_id', 'device_serial', 'terminal_id')),
-    eventType: nullable(pick('eventType', 'direction', 'event_type', 'punch_type', 'in_out')),
+    externalEventId: nullable(pick('externalEventId')),
+    deviceIdentifier: nullable(pick('deviceIdentifier')),
+    eventType: nullable(pick('eventType')),
     occurredAt: String(occurredAt),
   };
+}
+
+/**
+ * What of a field-mapped payload may be stored: exactly the paths the
+ * normaliser reads -- the owner's mapped paths for our five fields, and
+ * the fallback spellings above -- and nothing else.
+ *
+ * This is the allowlist for the webhook, REST and CSV adapters. A vendor
+ * that also sends a member's name, phone number, a face-capture URL or a
+ * fingerprint slot id has none of it kept, whatever the field is called,
+ * because none of it is on this list. (ingest.js still runs its name-based
+ * redaction over what IS kept, so a mapped path that happens to name
+ * biometric material is caught there too.)
+ */
+export function fieldMapPayloadFields(config = {}) {
+  const map = config?.fieldMap || {};
+  const mapped = Object.keys(FIELD_FALLBACKS)
+    .map((k) => map[k])
+    .filter((p) => typeof p === 'string' && p);
+  return [...new Set([...mapped, ...Object.values(FIELD_FALLBACKS).flat()])];
 }
 
 
@@ -415,6 +459,9 @@ registerProvider({
       [ctx.orgId, ctx.provider.id, String(externalId)]);
     return { online: isAdmsDeviceOnline(d?.last_seen_at), lastSeenAt: d?.last_seen_at || null };
   },
+
+  // The device's own codes only -- see ADMS_PAYLOAD_FIELDS in adms.js.
+  payloadFields: () => [...ADMS_PAYLOAD_FIELDS],
 });
 
 /* ── vendors we do NOT claim to support ────────────────────────────── */
@@ -452,4 +499,4 @@ for (const [key, name] of [
   });
 }
 
-export default { WEBHOOK_MAX_SKEW_SEC, normalizeWithFieldMap };
+export default { WEBHOOK_MAX_SKEW_SEC, normalizeWithFieldMap, fieldMapPayloadFields, FIELD_FALLBACKS };

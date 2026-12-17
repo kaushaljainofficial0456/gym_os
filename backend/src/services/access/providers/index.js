@@ -52,6 +52,14 @@ export const DEFAULT_CAPABILITIES = Object.freeze({
  *   verifyWebhook(ctx, { headers, rawBody }) -> { ok, reason? }
  *   normalizeEvent(ctx, payload)        -> normalized event | null
  *   getProviderHealth(ctx)              -> { state, detail }
+ *   payloadFields(config)               -> [dotted path] of the raw payload
+ *                                          that may be stored with an event
+ *
+ * payloadFields IS THE STORAGE ALLOWLIST. Ingestion keeps only those paths
+ * (primitive values only) of what a vendor sent, so a field the adapter
+ * does not read -- a member's name, a face-capture URL, a fingerprint slot
+ * id -- is never written down, whatever the vendor calls it. An adapter
+ * that declares none stores no payload at all: see payloadFieldsFor.
  */
 
 const registry = new Map();
@@ -84,6 +92,20 @@ export function effectiveCapabilities(adapter, config = {}) {
 
 export function getProvider(key) {
   return registry.get(key) || null;
+}
+
+/**
+ * The payload paths this connection may store -- the adapter's allowlist.
+ *
+ * FAILS CLOSED. An unknown adapter, or one that does not declare
+ * payloadFields, yields an empty list, which ingestion reads as "store
+ * nothing". A new vendor adapter therefore has to say what it keeps before
+ * anything it receives is kept.
+ */
+export function payloadFieldsFor(adapter, config = {}) {
+  if (!adapter || typeof adapter.payloadFields !== 'function') return [];
+  const fields = adapter.payloadFields(config || {});
+  return Array.isArray(fields) ? fields.filter((f) => typeof f === 'string' && f.length > 0) : [];
 }
 
 /** Everything the owner can choose from, with what each one can actually do. */
@@ -130,4 +152,4 @@ export async function invoke(providerKey, capability, method, ctx, ...args) {
   return adapter[method](ctx, ...args);
 }
 
-export default { registerProvider, getProvider, listProviders, invoke, effectiveCapabilities, DEFAULT_CAPABILITIES };
+export default { registerProvider, getProvider, listProviders, invoke, effectiveCapabilities, payloadFieldsFor, DEFAULT_CAPABILITIES };

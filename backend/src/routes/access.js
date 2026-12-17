@@ -37,7 +37,7 @@ import {
 import { ingestAccessEvent } from '../services/access/ingest.js';
 import { writeAudit, listAudit } from '../services/access/audit.js';
 import { storeSecret, describeSecrets } from '../services/access/secrets.js';
-import { listProviders, getProvider, invoke, effectiveCapabilities } from '../services/access/providers/index.js';
+import { listProviders, getProvider, invoke, effectiveCapabilities, payloadFieldsFor } from '../services/access/providers/index.js';
 import { reprocessUnmatched } from '../services/access/ingest.js';
 import { createJob, runChunk, getJob, listJobs, retryJob, cancelJob, parseCsv, derivedEventId } from '../services/access/jobs.js';
 import { syncMapping, evaluateOrgAccess, setOverride } from '../services/access/membershipSync.js';
@@ -1354,6 +1354,8 @@ export function accessWebhookRoutes(db) {
             verificationStatus: 'verified',
             source: 'webhook',
             payload: item,
+            // Only what this adapter reads is stored -- see payloadFieldsFor.
+            payloadFields: payloadFieldsFor(adapter, ctx.provider.config),
             ...normalized,
             /* REPLAY INSIDE THE SIGNATURE WINDOW. The timestamp check stops
                a captured request being replayed after five minutes; within

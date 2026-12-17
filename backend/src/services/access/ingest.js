@@ -15,9 +15,17 @@
 // count looks wrong" and "here are the fourteen events that explain why".
 //
 // BIOMETRIC BOUNDARY: this module accepts an opaque `externalUserId` that
-// the vendor assigned, and nothing else about the person. Raw payloads
-// are stored only after being passed through redactPayload, which drops
-// any field whose name suggests a template, image or credential.
+// the vendor assigned, and nothing else about the person. What is stored
+// of a raw payload is decided in two layers:
+//
+//   1. ALLOWLIST. Provider paths (webhook, poller, CSV, ADMS) pass the
+//      adapter's payloadFields, and only those paths are kept -- see
+//      retainPayload. Anything the adapter does not read is not stored,
+//      whatever it is called.
+//   2. BLOCKLIST. redactPayload then drops any field whose NAME suggests a
+//      template, image, biometric identifier or credential. It runs over
+//      everything stored, and is the whole of the protection for a direct
+//      caller that passes no allowlist.
 // ============================================================
 import { randomUUID } from 'node:crypto';
 import { applyAccessEvent, parseInstant } from './presence.js';
@@ -28,8 +36,18 @@ const nowIso = () => new Date().toISOString();
 /* Field names we refuse to persist even if a vendor sends them. Matched
    loosely on purpose -- the cost of dropping a field we could have kept
    is nothing; the cost of storing a fingerprint template is the whole
-   privacy promise of this feature. */
-const FORBIDDEN_FIELD = /(finger|biometr|template|minutia|face[_-]?(data|image|template|embedding)|iris|palm|vein|photo|image|base64|password|secret|token|api[_-]?key)/i;
+   privacy promise of this feature.
+
+   `face` and `picture` are matched on their own, not only as face_image
+   and the like: access terminals name a capture link pictureURL or
+   faceURL, and a fingerprint slot FPID or fpId, and the narrower pattern
+   let all four through. */
+const FORBIDDEN_FIELD = /(finger|fpid|fp[_-]id|biometr|template|minutia|face|iris|palm|vein|photo|picture|snapshot|image|base64|password|secret|token|api[_-]?key)/i;
+
+/* Path segments that would reach an object's prototype rather than a
+   field of it. Field maps are owner-typed, so a path of "__proto__.x" must
+   be refused, not walked. */
+const UNSAFE_SEGMENT = new Set(['__proto__', 'prototype', 'constructor']);
 
 /** Strip anything that looks like biometric or credential material. */
 export function redactPayload(payload, depth = 0) {
@@ -46,6 +64,47 @@ export function redactPayload(payload, depth = 0) {
     out[k] = redactPayload(v, depth + 1);
   }
   return out;
+}
+
+/**
+ * Keep only the allowlisted paths of a payload, then redact what is kept.
+ *
+ * `fields` are dotted paths (e.g. "data.user.id"). A path is kept only
+ * when it resolves, through the payload's OWN properties, to a primitive
+ * -- a string, number or boolean. An object or array at a path is not
+ * kept wholesale, because a subtree is where an unexpected field would
+ * hide. The result is rebuilt from nothing, so nothing that was not asked
+ * for can come along with what was.
+ *
+ * Returns null when nothing on the list was present.
+ */
+export function retainPayload(payload, fields) {
+  if (payload == null || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const out = {};
+  let kept = 0;
+  for (const path of fields || []) {
+    const parts = String(path).split('.');
+    if (!parts.length || parts.some((p) => !p || UNSAFE_SEGMENT.has(p))) continue;
+    let v = payload;
+    for (const k of parts) {
+      v = v != null && typeof v === 'object' && !Array.isArray(v) && Object.hasOwn(v, k) ? v[k] : undefined;
+    }
+    if (v == null || typeof v === 'object' || typeof v === 'function') continue;
+    let node = out;
+    for (const k of parts.slice(0, -1)) {
+      if (!Object.hasOwn(node, k)) node[k] = {};
+      node = node[k];
+    }
+    node[parts.at(-1)] = v;
+    kept += 1;
+  }
+  return kept ? redactPayload(out) : null;
+}
+
+/** What of `payload` is written to access_events.payload_json. */
+function storedPayload(payload, payloadFields) {
+  const kept = Array.isArray(payloadFields) ? retainPayload(payload, payloadFields) : redactPayload(payload);
+  return JSON.stringify(kept);
 }
 
 /**
@@ -103,6 +162,9 @@ export async function ingestAccessEvent(db, {
   verificationStatus = 'unverified',
   source = 'webhook',
   payload = null,
+  // The adapter's storage allowlist (payloadFieldsFor). Given: only these
+  // paths of `payload` are kept. Omitted: name-based redaction only.
+  payloadFields = null,
   actorUserId = null,
 }) {
   const receivedAt = nowIso();
@@ -120,7 +182,7 @@ export async function ingestAccessEvent(db, {
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'REJECTED',?,0,?,?)`,
       [id, orgId, branchId, providerId, deviceId, externalUserId, externalEventId,
         'UNKNOWN', receivedAt, receivedAt, verificationStatus, source,
-        'unparseable timestamp', JSON.stringify(redactPayload(payload)), receivedAt]);
+        'unparseable timestamp', storedPayload(payload, payloadFields), receivedAt]);
     return { status: 'rejected', eventId: id, outcome: 'invalid', duplicate: false, occupancyDelta: 0 };
   }
 
@@ -174,7 +236,7 @@ export async function ingestAccessEvent(db, {
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING',0,?,?)`,
       [eventId, orgId, resolvedBranchId, providerId, resolvedDeviceId, externalUserId, externalEventId,
         userId, clientId, type, at, receivedAt, verificationStatus, source,
-        JSON.stringify(redactPayload(payload)), receivedAt]);
+        storedPayload(payload, payloadFields), receivedAt]);
   } catch (e) {
     if (/UNIQUE|duplicate key/i.test(String(e?.message || ''))) {
       // Scoped exactly like the dedup index and the check above: two
@@ -283,4 +345,4 @@ export async function reprocessUnmatched(db, orgId, { limit = 500, externalUserI
   return summary;
 }
 
-export default { ingestAccessEvent, resolveMember, resolveEventType, redactPayload, reprocessUnmatched };
+export default { ingestAccessEvent, resolveMember, resolveEventType, redactPayload, retainPayload, reprocessUnmatched };

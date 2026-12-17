@@ -53,6 +53,15 @@ export const BIOMETRIC_TABLES = new Set([
 /** How far ahead of the server clock a punch may be before it is refused. */
 export const MAX_CLOCK_AHEAD_MS = 15 * 60 * 1000;
 
+/**
+ * Everything of a punch that is stored with its event: the terminal's
+ * serial, the member's PIN, the device wall time, its state code and its
+ * verify-method code (which says HOW they were matched -- e.g. finger or
+ * face -- never the match itself). The ADMS route builds exactly this
+ * object, and ingestion keeps only these keys.
+ */
+export const ADMS_PAYLOAD_FIELDS = Object.freeze(['sn', 'pin', 'local', 'status', 'verify']);
+
 const LOCAL_TS = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/;
 
 /**
