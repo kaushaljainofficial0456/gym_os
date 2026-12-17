@@ -145,6 +145,26 @@ export function resolveEventType(rawType, device) {
 }
 
 /**
+ * The stored copy of an event, scoped exactly like the dedup index
+ * (org, provider, external id): two providers may legitimately share an
+ * event id.
+ *
+ * A NULL provider is matched with IS NULL, and the choice is made here
+ * rather than in SQL. The previous `(provider_id = ? OR (provider_id IS
+ * NULL AND ? IS NULL))` worked on SQLite and failed on every call on
+ * PostgreSQL ("could not determine data type of parameter", 42P18: a
+ * parameter that is only tested for NULL has no type to infer) -- so on
+ * PostgreSQL every event that carried an id was refused before storage.
+ */
+function findStoredEvent(db, { orgId, providerId, externalEventId }) {
+  return providerId == null
+    ? db.q1(`SELECT id, processing_status FROM access_events
+              WHERE org_id = ? AND provider_id IS NULL AND external_event_id = ?`, [orgId, String(externalEventId)])
+    : db.q1(`SELECT id, processing_status FROM access_events
+              WHERE org_id = ? AND provider_id = ? AND external_event_id = ?`, [orgId, providerId, String(externalEventId)]);
+}
+
+/**
  * Ingest one normalized event.
  *
  * @returns {{ status, eventId, outcome, duplicate, occupancyDelta }}
@@ -209,10 +229,7 @@ export async function ingestAccessEvent(db, {
      by a unique index so a genuinely concurrent redelivery still cannot
      get through. */
   if (externalEventId) {
-    const existing = await db.q1(
-      `SELECT id, processing_status FROM access_events
-        WHERE org_id = ? AND external_event_id = ? AND (provider_id = ? OR (provider_id IS NULL AND ? IS NULL))`,
-      [orgId, String(externalEventId), providerId, providerId]);
+    const existing = await findStoredEvent(db, { orgId, providerId, externalEventId });
     if (existing) {
       return { status: 'duplicate', eventId: existing.id, outcome: 'duplicate_event', duplicate: true, occupancyDelta: 0 };
     }
@@ -239,13 +256,9 @@ export async function ingestAccessEvent(db, {
         storedPayload(payload, payloadFields), receivedAt]);
   } catch (e) {
     if (/UNIQUE|duplicate key/i.test(String(e?.message || ''))) {
-      // Scoped exactly like the dedup index and the check above: two
-      // providers may legitimately share an event id, and the copy that
-      // won the race is the one from THIS provider.
-      const existing = await db.q1(
-        `SELECT id FROM access_events
-          WHERE org_id = ? AND external_event_id = ? AND (provider_id = ? OR (provider_id IS NULL AND ? IS NULL))`,
-        [orgId, String(externalEventId), providerId, providerId]);
+      // Scoped exactly like the dedup index and the check above: the copy
+      // that won the race is the one from THIS provider.
+      const existing = await findStoredEvent(db, { orgId, providerId, externalEventId });
       return { status: 'duplicate', eventId: existing?.id || null, outcome: 'duplicate_event', duplicate: true, occupancyDelta: 0 };
     }
     throw e;
