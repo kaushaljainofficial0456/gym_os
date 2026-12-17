@@ -856,9 +856,17 @@ test('RLS: inside a gym-scoped transaction the database itself hides other gyms\
     db.tx((tx) => tx.run(`INSERT INTO health_declarations (id, org_id, client_id, answers_json, details, flagged, waiver_version, waiver_text, signed_name, source, created_at)
       VALUES ('h_self', 'A', 'c_A', '{}', '', 0, 'v1', 'w', 'x', 'MEMBER', ?)`, [ts]), { selfClientId: 'c_A' }),
     /row-level security/i, 'nothing is written through the self exception');
-  await assert.rejects(
-    db.tx((tx) => tx.run(`UPDATE health_declarations SET org_id = 'B' WHERE id = 'h_A'`), { selfClientId: 'c_A', orgId: 'B' }),
-    /row-level security/i, 'nor moved into another gym through it');
+  // Nor moved into another gym through it. The exception lives only in the
+  // SELECT and DELETE policies, so an UPDATE never sees the member's rows
+  // from another gym: it matches nothing (no error -- there is no row for
+  // WITH CHECK to reject). This once succeeded when the exception sat in
+  // the FOR ALL policy, and moved gym A's medical answers into gym B.
+  const moved = await db.tx((tx) => tx.run(`UPDATE health_declarations SET org_id = 'B' WHERE id = 'h_A'`), { selfClientId: 'c_A', orgId: 'B' });
+  assert.equal(moved.changes, 0, 'nor moved into another gym through it');
+  const selfEdit = await db.tx((tx) => tx.run(`UPDATE health_declarations SET details = 'edited' WHERE client_id = 'c_A'`), { selfClientId: 'c_A' });
+  assert.equal(selfEdit.changes, 0, 'the self exception is read and delete only: no UPDATE through it');
+  const stillA = await db.tx((tx) => tx.q1(`SELECT org_id, details FROM health_declarations WHERE id = 'h_A'`), { orgId: 'A' });
+  assert.deepEqual({ ...stillA }, { org_id: 'A', details: 'secret A' }, 'gym A\'s declaration is where it was, untouched');
   assert.equal(await count('A'), 1);
 
   // And the real routes run on this database too, with legitimate access intact.
