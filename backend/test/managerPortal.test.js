@@ -269,6 +269,23 @@ test('managers: permissions are enforced on the server, and revocation is immedi
   assert.equal((await w.call('POST', `/manager/staff/${m.membershipId}/reactivate`, { token: owner('B') })).status, 404);
   assert.equal((await w.call('POST', `/manager/staff/${m.membershipId}/reactivate`, { token: owner('A') })).status, 200);
   assert.equal((await w.call('GET', '/manager/session', { token: m.token })).status, 200);
+
+  // ANOTHER SERVER INSTANCE: its account-active cache (30 s, per process)
+  // was never invalidated, so requireAuth still lets the token through.
+  // Simulated by switching the manager off directly in the database, which
+  // skips invalidateUserActive(). The portal gate re-reads the membership
+  // on every request, uncached, so every portal route still refuses at once:
+  // no member data, no writes, no money.
+  assert.equal((await w.call('GET', '/manager/members', { token: m.token })).status, 200, 'cache warm: the manager is in');
+  await w.db.run(`UPDATE gym_memberships SET status = 'SUSPENDED' WHERE id = ?`, [m.membershipId]);
+  await w.db.run(`UPDATE users SET active = 0 WHERE email = ?`, [m.email]);
+  for (const [method, path, body] of [
+    ['GET', '/manager/members'], ['GET', '/manager/today'], ['GET', '/manager/dashboard'],
+    ['GET', '/manager/payments'], ['POST', '/manager/members', registration()],
+  ]) {
+    const res = await w.call(method, path, { token: m.token, body });
+    assert.equal(res.status, 403, `${method} ${path} refused while the account cache is stale`);
+  }
 });
 
 test('managers: a token for another gym is useless without a membership there', async (t) => {
