@@ -39,6 +39,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANAGER_PORTAL_COLUMNS } from './lib/managerPortalSchema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..', '..');
@@ -109,10 +110,22 @@ export function mergeMigrations(tables, initSrc) {
   return tables;
 }
 
+// ---- Merge the Manager Portal's own column migrations ----
+// init-db.js adds these through applyManagerPortalPg (lib/managerPortalSchema.js),
+// not its MIGRATIONS list, so mergeMigrations never saw them: a database
+// missing e.g. gym_settings.health_form_in_app or subscriptions.lifecycle_status
+// passed db:check, and the deploy went live against a column that isn't there.
+export function mergeColumnList(tables, columns) {
+  for (const [table, col] of columns) {
+    if (tables[table] && !tables[table].includes(col)) tables[table].push(col);
+  }
+  return tables;
+}
+
 export function buildRequired() {
   const schema = fs.readFileSync(path.join(root, 'database', 'schema.sql'), 'utf8');
   const init = fs.readFileSync(path.join(root, 'backend', 'scripts', 'init-db.js'), 'utf8');
-  return mergeMigrations(parseSchema(schema), init);
+  return mergeColumnList(mergeMigrations(parseSchema(schema), init), MANAGER_PORTAL_COLUMNS);
 }
 
 async function main() {
