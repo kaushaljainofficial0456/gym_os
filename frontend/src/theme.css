@@ -1,0 +1,1688 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ═══════════════════════════════════════════════
+   TYPEFACES — self-hosted, see index.html for why
+
+   TWO faces, each with one job, because a premium UI reads as premium
+   through restraint rather than variety:
+
+   DM SANS (variable, 400–1000) carries everything functional — UI,
+   labels, and above all NUMBERS. It has true tabular figures, which is
+   what stops a counting animation from making the whole row jitter as
+   digit widths change. One family across a full weight range does the
+   work that a second sans would otherwise be brought in to do. See the
+   block below for why the variable file specifically matters.
+
+   SENTIENT is a serif, used for exactly one thing: the greeting line at
+   the top of a screen. It is the human sentence on an otherwise numeric
+   page. It is deliberately NOT used for data, headings, or buttons — a
+   serif on a metric reads as decorative, and decoration on a number is
+   what makes an interface look designed-at rather than designed.
+
+   `font-display: block` on Sentient: it appears once, large, and a
+   visible swap from a fallback serif to Sentient at 40px is more
+   distracting than a ~100 ms wait on a preloaded, self-hosted file.
+
+   SATOSHI'S @font-face BLOCK IS DELIBERATELY GONE. Tailwind's `font-brand`
+   / `font-display` aliases now resolve to DM Sans, but a dozen components
+   had `style={{ fontFamily: 'Satoshi, system-ui, sans-serif' }}` written
+   inline — an inline style outranks every class, so those headings kept
+   loading and rendering Satoshi while the page around them switched. Two
+   typefaces on one screen, one of them un-preloaded. Removing the face
+   declaration means such a leftover can only ever fall through to the same
+   system stack, never to a second real typeface; the inline styles
+   themselves were removed at the same time.
+   ═══════════════════════════════════════════════ */
+@font-face { font-family: 'Sentient'; src: url('/fonts/sentient-400.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: 'Sentient'; src: url('/fonts/sentient-500.woff2') format('woff2'); font-weight: 500; font-style: normal; font-display: block; }
+/* ─────────────────────────────────────────────────────────────
+   DM SANS — the primary application typeface (variable, 400–1000)
+
+   ONE face now carries the whole product: headings, numbers, body,
+   buttons, forms, navigation, dashboards and the admin console. The
+   previous two-face split (Satoshi for headlines/numbers, DM Sans for
+   supporting text) is gone — a single well-cut family used across a
+   full weight range reads more considered than two families competing,
+   and it removes an entire class of "which face is this?" inconsistency.
+
+   WHY THE VARIABLE FILE MATTERS HERE: the three static `dmsans-400/500/
+   700.woff2` files this replaces were BYTE-IDENTICAL (same md5) — one
+   single weight served under three names. Every `font-bold` DM Sans
+   label in the app was therefore browser-SYNTHESISED faux-bold, which
+   is exactly the smeared, slightly-too-wide look that reads as
+   unfinished at small sizes. This is one real file spanning 400–1000,
+   so 500/600/700/800/900 are now genuine cuts.
+
+   Two subsets, both required: `latin` covers the UI, `latin-ext` carries
+   U+20B9 ₹ — the rupee sign is used throughout payments, billing and the
+   owner dashboard, and without this subset every price would silently
+   fall back to a system face mid-sentence.
+
+   94 kB for the full weight range, replacing 110 kB of duplicates. */
+@font-face {
+  font-family: 'DM Sans';
+  src: url('/fonts/dmsans-var-latin.woff2') format('woff2');
+  font-weight: 400 1000; font-style: normal; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'DM Sans';
+  src: url('/fonts/dmsans-var-latin-ext.woff2') format('woff2');
+  font-weight: 400 1000; font-style: normal; font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* The one switch every font utility reads (tailwind.config.js). */
+:root { --font-ui: 'DM Sans'; }
+
+/* Bricolage Grotesque's three @font-face declarations were removed with
+   the same reasoning as Satoshi's above. It existed for exactly one
+   element — the trainer Dashboard's 50px headline — and that element's
+   inline `fontFamily` override named the face while the app never actually
+   loaded it, so the headline rendered in the browser's default sans the
+   whole time. With the override gone the declarations were dead, and a
+   dead face declaration is an invitation to reintroduce a third typeface
+   by accident. The eleven now-unreferenced font files were deleted with it:
+   `bricolage-400|500|700|800`, `satoshi-400|500|700|900` and the superseded
+   `dmsans-400|500|700` — 367 kB of woff2 that shipped in the repo and could
+   never be requested. (The four Bricolage files were byte-identical to each
+   other, the same one-weight-under-four-names duplication as DM Sans.) */
+
+/* ═══════════════════════════════════════════════
+   DARK MODE (default — premium SK OS signature)
+
+   PALETTE OWNERSHIP: these values ARE the SK OS design system, for every
+   role — trainer, client and owner alike. They were previously the client
+   app's electric-lime identity, with the trainer running a scoped
+   terracotta override (`.trainer-theme`) on top. That split is gone: the
+   trainer palette proved to be the product's visual direction, so its
+   values were promoted here rather than duplicated in two places.
+
+   Why promote instead of adding `.trainer-theme` to the client tree:
+   every page in this app — both roles — already reads these same token
+   NAMES through the same Tailwind classes (bg-panel, text-ink, .card,
+   .btn). Changing the values here restyles all three role areas without
+   editing a single line of page markup, so no layout, button position or
+   workflow moves. That property is the whole reason this unification is
+   safe.
+   ═══════════════════════════════════════════════ */
+:root {
+  color-scheme: dark;
+  /* True black canvas, blush highlights. Was a warm near-black
+     (#1C1210) with off-white (#F7ECE7) text/highlights -- both replaced
+     on request: the canvas drops its brown cast entirely (neutral,
+     R=G=B, no hue) and everything that used to read as "white" in dark
+     mode (ink, hairlines, hover/active washes, card sheen, scrollbar)
+     now reads as blush (#FFDFDD) -- the exact colour that IS light
+     mode's own canvas below, reused here as dark mode's highlight so
+     the two themes share one deliberate hue instead of one being warm
+     and the other neutral. Contrast only improved by this swap: blush
+     ink on the new black scale is 12.6:1+ (was ~11:1 on the old warm
+     scale); --mute/--faint keep the alpha values already tuned for AA
+     in the last contrast pass, just recoloured from ink's old RGB to
+     blush's. accent/accent-contrast are untouched -- terracotta stays
+     the brand accent, this only changes canvas + highlight. */
+  /* DARK CANVAS (Progress 2.0 pass): was pure #000 with near-neutral greys.
+     Pure black is a default, not a choice -- it crushes the surface
+     hierarchy (every elevation has to fight an absolute floor) and reads
+     as an OLED test card rather than as a designed ground. These are
+     near-blacks carrying a faint warm bias toward the blush ink and
+     terracotta accent, so the neutrals look chosen rather than inherited,
+     and each step up is a legible surface level:
+       --bg      page ground
+       --bg2     recessed / inset areas
+       --panel   card surface
+       --panel2  elevated surface (sheets, popovers) */
+  --bg: #0A0909;
+  --bg2: #121011;
+  --panel: #1A1717;
+  --panel2: #241F20;
+  --line: rgba(255,223,221,.08);
+  /* THE EDGE OF A FORM CONTROL, which is not the same thing as a divider.
+     `--line` is a decorative separator and is deliberately faint -- but
+     .input borrowed it, so a field sitting directly on the page (the
+     search and filter row on Clients, for one) had a 1.19:1 edge and a
+     1.05:1 fill: a box you genuinely could not see the boundary of.
+     WCAG 1.4.11 asks 3:1 for a control's boundary, and this is measured
+     to clear it against the field fill, a card and the page alike.
+     Scoped to controls on purpose -- pushing every border this dark would
+     make the whole product heavy to look at. */
+  --field-edge: rgba(255,223,221,.40);
+  --ink: #FFDFDD;                      /* blush -- was warm off-white */
+  --mute: rgba(255,223,221,.68);
+  /* CONTRAST PASS (Part 33). --faint was .44, which composites to 3.61:1
+     on the black canvas and 2.80:1 on light mode's off-white — a WCAG AA
+     failure for normal-size text in BOTH themes. It is not decorative:
+     it carries dates, units, "started at 94 kg", every field hint and
+     every tertiary line in the product. .60 is the lowest value that
+     clears 4.5:1 on the worst surface of either theme (light 4.51,
+     dark 5.90) while staying visibly quieter than --mute. */
+  --faint: rgba(255,223,221,.60);
+  /* Primary accent: PLATINUM.
+     Terracotta (#E07A63) was a hot, high-chroma orange: on a near-black
+     ground every active state, border, ring and filled button lit at once
+     and the interface read as warning-coloured. Desaturating it kept the
+     hue and so kept the problem.
+     This is a cool, light, low-chroma blue-grey. On near-black it reads
+     as brushed metal rather than as a colour, which is exactly what an
+     accent should do on a dark ground -- it complements by contrast and
+     never competes. ~9:1 as text on --bg, and distinct from every metric
+     hue so an accent is never mistaken for data.
+     LIGHT MODE USES OLIVE, deliberately. The two grounds are not
+     equivalent: a pale accent that reads as metal on black turns washed
+     out on warm paper, where a deep olive keeps the warmth the light
+     palette is built on and still carries white text. Same restraint,
+     different hue, because the backgrounds ask for different things. */
+  --accent: #B4C2CE;
+  --accent-deep: #8FA1B2;
+  --accent-soft: rgba(180,194,206,.12);
+  /* Secondary colors */
+  --secondary: #FB7185;               /* pink/red */
+  --secondary-deep: #F43F5E;
+  --secondary-soft: rgba(251,113,133,.10);
+  /* Legacy literals from the pre-terracotta palette. --cyan here is
+     SHADOWED by the theme-following alias further down this block; these
+     are kept only because --purple/--orange have no -rgb counterpart. */
+  --cyan: #22D3EE;
+  --purple: #7C3AED;
+  --orange: #FA541C;
+  /* GOLD — retuned, not removed.
+     Was #FBBF24: a saturated primary yellow, the most chromatically distant
+     colour in a palette otherwise built from warm terracotta and blush.
+
+     Scope note, because it is easy to over-claim here: Tailwind's `gold`
+     utility is aliased to `--accent-rgb` in tailwind.config.js, so the ~120
+     `text-gold` / `bg-gold` CLASS usages were already terracotta and are
+     unaffected by this line. What this token actually drives is the handful
+     of sites that read `var(--gold)` directly from an inline style. Those
+     were the ones still rendering the old yellow, and this is a brass/amber
+     that shares the palette's warmth — so where gold genuinely means
+     something (a personal record), it now reads as a medal beside
+     terracotta rather than as a warning label. */
+  --gold: #D9A441;
+  --card-shadow: 0 24px 48px -24px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,223,221,.04);
+  --card-gradient: linear-gradient(168deg, rgba(255,223,221,.03), rgba(255,223,221,.008) 62%);
+
+  /* Channel tokens */
+  /* Softened from 224 122 99. The old value was a hot, fully-saturated
+     coral: on a near-black ground it read as a warning colour, and with
+     the accent used for every active state at once the interface looked
+     lit up rather than composed. This is the same hue with the saturation
+     pulled back, so it still reads as the brand and still clears contrast
+     for text (~6.9:1 on --bg), without shouting. Filled surfaces do not
+     use it at all any more -- see --cta-solid. */
+  --accent-rgb: 180 194 206;
+  --accent-deep-rgb: 143 161 178;
+  /* Ink ON the light accent. The accent is now a LIGHT colour, so
+     anything filled with it needs dark text -- the previous value was a
+     near-black brown chosen to sit on terracotta and would read as a
+     smudge on this. */
+  --accent-contrast: #10151A;
+  --bg-rgb: 10 9 9;
+  --bg2-rgb: 18 16 17;
+  --panel-rgb: 22 22 22;
+  --panel2-rgb: 32 32 32;
+  --ink-rgb: 255 223 221;
+  --secondary-rgb: 251 113 133;
+  --secondary-deep-rgb: 244 63 94;
+  --cyan-rgb: 34 211 238;
+  --violet-rgb: 124 58 237;
+  --orange-rgb: 250 84 28;
+  --gold-rgb: 217 164 65;
+  /* Status, restrained. --good-rgb used to be the lime brand colour doing
+     double duty as "on track", which read as a stray neon dot beside a warm
+     palette. Good and warn now carry quiet, warm-leaning tones and "bad"
+     reuses accent-deep rather than inventing a second red — the MEANING is
+     preserved (good reads positive, bad reads alarm), not the literal hex. */
+  --good-rgb: 122 168 128;
+  --warn-rgb: 199 149 92;
+  /* Lightened from 193 92 76. As a TEXT colour on its own 14% tint over
+     the dark surface it measured 3.59:1 -- the "Expired" membership chip
+     is 11px, so the large-text allowance does not apply and that was a
+     genuine dark-mode AA failure. Same hue, raised to 4.61:1. */
+  --bad-rgb: 226 108 89;
+  /* Bare aliases: several components read `var(--good)` etc. directly in
+     inline styles (not through a Tailwind rgb(var(..)/<alpha>) utility,
+     which is why only the -rgb form existed before) -- FoodLogSheet,
+     GymCrowdDetail, Home's crowd-level map, Workout's completed-set
+     button. Without these three lines those inline styles silently
+     resolved to nothing. Kept as plain rgb() of the same channel tokens
+     so both forms can never drift apart. */
+  --good: rgb(var(--good-rgb));
+  --warn: rgb(var(--warn-rgb));
+  --bad: rgb(var(--bad-rgb));
+  /* --cyan and --violet join them, for exactly the same reason and one
+     trap worse.
+
+     --violet simply did not exist: only --violet-rgb did, so `var(--violet)`
+     in an inline style resolved to nothing and the element painted
+     TRANSPARENT. Found live -- the Biceps slice of the session recap's
+     muscle-split bar was a hole in the bar.
+
+     --cyan did exist, but as a literal (#22D3EE) left over from the old
+     palette, declared once in the dark block and never re-declared in the
+     light one -- so it was the only colour token that did NOT follow the
+     theme, and any inline style reading it put an electric dark-mode cyan
+     on the near-white light ground. Both now derive from the same channel
+     tokens the cyanx/violetx Tailwind utilities use, so the two forms
+     cannot drift apart. */
+  --cyan: rgb(var(--cyan-rgb));
+  --violet: rgb(var(--violet-rgb));
+
+  --tint-rgb: 255 223 221;             /* blush -- was white; drives .btn/.chip/.navlink hover washes */
+
+  /* PRIMARY CTA — a tinted ELEVATED SURFACE, not a coloured slab.
+
+     Two rejected attempts got us here. Saturated terracotta was the
+     loudest object on a near-black screen and out-shouted the content it
+     was meant to serve. A near-white cream fill fixed the shouting but
+     read as a bright cut-out pasted ON the interface rather than part of
+     it -- on a #0A0909 ground a #FBF2ED pill is a ~19:1 luminance jump,
+     which is a spotlight, not a button.
+
+     What actually belongs in a dark UI is a surface a few steps above the
+     card it sits on, carrying the theme's own warm bias, with CREAM TEXT
+     doing the legibility work. The button then reads as the same material
+     as everything around it -- lit, not painted. This is the pattern
+     Apple's dark mode uses for prominent actions, and it keeps terracotta
+     free to mean something (chart lines, active states, PR highlights)
+     instead of being a paint bucket. */
+  --accent-grad: linear-gradient(135deg, #1F2429, #272E34);
+  --accent-grad-shadow: 0 1px 0 rgba(255,223,221,.06) inset, 0 6px 18px -10px rgba(0,0,0,.85);
+  --accent-grad-shadow-hover: 0 1px 0 rgba(255,223,221,.10) inset, 0 8px 22px -10px rgba(0,0,0,.9);
+  /* Cream INK, not a cream fill -- this is the half of the earlier idea
+     that was right. ~12:1 on the fill above. */
+  --cta-ink: #E8EEF3;
+  /* Flat fill for small filled controls (segmented controls, chips). A
+     gradient on a 34px chip is noise; the CTA gradient is reserved for
+     full-width buttons where it reads as depth rather than banding. */
+  --cta-solid: #262D33;
+  /* Hairline that separates the CTA from the card beneath it -- with a
+     low-contrast fill, the edge is what makes it read as pressable. */
+  --cta-edge: rgba(226,238,247,.15);
+
+  /* ─────────────────────────────────────────────
+     METRIC HUES — a calm multi-hue system.
+
+     Progress was monochrome: every chart, ring and active state was the
+     same terracotta, so six different KINDS of information looked like one
+     kind. Giving each metric family its own hue lets the eye sort the page
+     before reading a word of it.
+
+     The discipline that keeps it calm rather than a fruit salad:
+      - hues are LOW SATURATION and share a common warmth, so they read as
+        one family rather than six unrelated brand colours;
+      - the tinted SURFACE is barely there (a wash, not a fill) -- colour
+        identifies, it never shouts;
+      - saturation lives in the small marks (icon, ring, chart line) where
+        it carries meaning, not in large areas.
+
+     Dark mode cannot reuse light mode's pastels: a pastel that is gentle on
+     off-white turns chalky and low-contrast over near-black. So dark gets
+     LIGHTER, slightly desaturated hues for the marks and a very low-alpha
+     wash of the same hue for the surface.
+     ───────────────────────────────────────────── */
+  --m-body: #7FB894;          /* sage — body, weight */
+  --m-body-bg: rgba(127,184,148,.10);
+  --m-training: #9B93E0;      /* periwinkle — volume, sets */
+  --m-training-bg: rgba(155,147,224,.10);
+  /* These three were honey, coral and bronze -- the warm end of the
+     palette, inherited from when the brand hue was terracotta. With the
+     dark accent moved to platinum they were the last orange left on the
+     screen, and they sat in the largest areas (pulse tiles, chart fills),
+     so they read as THE colour of the app.
+     Replaced with hues that stay mutually distinguishable and keep each
+     metric's meaning: rose for food, a warm red for effort, and a low
+     chroma champagne for records -- a medal tone that is metallic rather
+     than orange. Green / violet / cyan below are untouched. */
+  --m-nutrition: #DE9AAE;     /* rose — food */
+  --m-nutrition-bg: rgba(222,154,174,.10);
+  --m-energy: #D97B84;        /* warm red — burn, effort */
+  --m-energy-bg: rgba(217,123,132,.10);
+  --m-recovery: #6FB2C9;      /* slate blue — sleep, recovery */
+  --m-recovery-bg: rgba(111,178,201,.10);
+  --m-strength: #CFC5B4;      /* champagne — records */
+  --m-strength-bg: rgba(207,197,180,.10);
+
+  /* ─────────────────────────────────────────────
+     SHAPE, SPACE, ELEVATION, MOTION
+
+     One scale each, so a card, a sheet and a button can never drift to
+     three unrelated corner radii or five unrelated shadows. Components
+     below consume ONLY these — no literal px radii or hand-rolled
+     box-shadows in the component layer.
+     ───────────────────────────────────────────── */
+  --r-xs: 8px;
+  --r-sm: 10px;
+  --r-md: 12px;
+  --r-lg: 16px;    /* the card radius — the product's default corner */
+  --r-xl: 20px;
+  --r-2xl: 24px;   /* sheets / full-screen surfaces */
+  --r-pill: 999px;
+
+  /* 4px rhythm. Referenced by the layout helpers below and available to
+     inline styles that need to stay on-grid. */
+  --s-1: 4px;  --s-2: 8px;  --s-3: 12px; --s-4: 16px;
+  --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px; --s-12: 48px;
+
+  /* Elevation ladder — dark mode leans on depth+glow, light on soft
+     spread (defined in .light). Never mix the two. */
+  --e-1: 0 1px 2px rgba(0,0,0,.32);
+  --e-2: 0 4px 12px -4px rgba(0,0,0,.45);
+  --e-3: 0 12px 28px -12px rgba(0,0,0,.55);
+  --e-4: 0 28px 60px -28px rgba(0,0,0,.7);
+
+  /* Motion — Part 23's 150–300ms band, named by intent so a "snappy"
+     press and a "settled" sheet entrance can't accidentally use the
+     same curve. */
+  --dur-fast: 140ms;
+  --dur-base: 220ms;
+  --dur-slow: 320ms;
+  --ease-out: cubic-bezier(.22,.8,.3,1);
+  --ease-in-out: cubic-bezier(.6,0,.3,1);
+
+  /* Focus ring — one definition, used by :focus-visible and by any
+     component that needs to show focus on a wrapper instead. */
+  --focus-ring: 0 0 0 2px rgb(var(--bg-rgb)), 0 0 0 4px rgb(var(--accent-rgb) / .85);
+}
+
+/* ═══════════════════════════════════════════════
+   LIGHT MODE — Clean, warm palette
+   ═══════════════════════════════════════════════ */
+.light {
+  color-scheme: light;
+  /* SOFTENED PAGE GROUND (design pass): the canvas was #FFDFDD — a
+     fully-saturated blush used at full-page scale, which left white cards
+     with almost nothing to sit ON and pushed every screen toward "pink
+     app" rather than "premium product with a warm accent". The hue is
+     kept (this is still unmistakably SK OS), the saturation is pulled
+     right down so the page reads as a warm near-white and the WHITE cards
+     above it finally read as elevated. bg2 goes slightly deeper than the
+     canvas so recessed surfaces — inputs, wells, table stripes — read as
+     pressed into the page instead of floating above it. */
+  --bg: #FAF5F3;
+  --bg2: #F2EAE7;
+  --panel: #FFFFFF;
+  --panel2: #FBF6F4;
+  --line: #EBDFDA;
+  /* Light was FAINTER than dark here (1.1:1 both ways), not better. */
+  --field-edge: #9E8176;
+  --ink: #1E1714;                      /* deeper: "strong black text" */
+  /* CONTRAST, MEASURED ON EVERY SURFACE (automated axe scan, e2e/a11y.spec.js).
+     .60 cleared 4.5:1 on the canvas (4.51) but NOT on the surfaces faint
+     text actually sits on: bg2 wells 4.39, tinted metric tiles 4.36, and
+     --line 4.23 -- so every unit, date and field hint on a recessed card
+     failed AA. .64 is the lowest value clearing all of them (worst: --line
+     4.77). --mute moves up with it so the two tiers stay distinguishable
+     (6.75 vs 5.15 on canvas) instead of collapsing into one grey. */
+  --mute: rgba(30,23,20,.72);
+  --faint: rgba(30,23,20,.64);
+  /* Was #C15C4C. That value was marginal in BOTH directions at once:
+     4.28:1 as accent-coloured TEXT on a white panel, and 4.28:1 for the
+     white label sitting ON a primary button — so link text and small
+     button labels (.btn-sm at 12px, which gets no "large text"
+     exemption) both sat just under AA. Nine percent darker fixes both
+     with one token and no call-site churn: 5.17:1 either way, same hue. */
+  /* Primary accent: WINE BURGUNDY.
+     This ground is a warm off-white and its shadows are warm-tinted, so
+     a warm jewel tone belongs on it in a way a cool one never quite
+     does. It replaces a deep olive, which was correct about weight and
+     wrong about presence -- it receded into the warm paper instead of
+     reading as the thing to press.
+
+     Burgundy is deliberately NOT the terracotta #B0503F this theme
+     carried before either: that was a saturated red-ORANGE, bright
+     enough that every filled button read as a warning before it read as
+     an action. Pitched dark instead of bright keeps it unmistakably an
+     action, at 7.61:1 on --bg and 8.23:1 on a white card, so white text
+     clears AA everywhere it is used including 12px .btn-sm labels.
+
+     Dark mode stays platinum. The two themes no longer share a hue, and
+     that is fine: each is chosen for its own ground rather than one
+     being a tint of the other. */
+  --accent: #8E2A3F;
+  --accent-deep: #6E1F30;
+  --accent-soft: rgba(142,42,63,.10);
+  --secondary: #D46A8A;
+  --secondary-deep: #C25A7A;
+  --secondary-soft: rgba(212,106,138,.08);
+  /* Two-layer shadow: a tight contact shadow keeps the card edge crisp
+     against the near-white ground, a wide soft one gives it lift. Warm-
+     tinted rather than neutral grey, so elevation doesn't grey out the
+     palette. */
+  --card-shadow: 0 1px 2px rgba(90,50,42,.06), 0 8px 24px -12px rgba(90,50,42,.12);
+  --card-gradient: none;
+
+  --accent-rgb: 142 42 63;
+  --accent-deep-rgb: 110 31 48;
+  --accent-contrast: #FFFFFF;
+  --bg-rgb: 250 245 243;
+  --bg2-rgb: 242 234 231;
+  --panel-rgb: 255 255 255;
+  --panel2-rgb: 251 246 244;
+  --ink-rgb: 30 23 20;
+  --secondary-rgb: 212 106 138;
+  --secondary-deep-rgb: 194 90 122;
+  --cyan-rgb: 42 122 133;
+  --violet-rgb: 122 96 156;
+  /* Light mode needs its own gold. The dark-mode brass (#D9A441) sits at
+     about 2:1 against this near-white ground — fine as a border or a 10%
+     fill, unreadable as the label text it is also used for (`text-gold` on
+     "FORM CUE", "New personal records"). This is the same hue driven dark
+     enough to clear 4.5:1. */
+  --gold: #9A6D16;
+  --gold-rgb: 154 109 22;
+
+  /* The ambient page tint. Kept WARM on purpose -- the ground is what
+     gives SK OS light mode its character, and cooling it too would make
+     the product feel like a different app rather than a calmer one. Just
+     pulled back so the cool accent does not fight it. */
+  --tint-rgb: 112 104 80;
+
+  /* The CTA follows the accent. A filled button still needs to be the
+     darkest, most definite thing on a pale page -- that part was right --
+     it just should not be orange to achieve it. */
+  --accent-grad: linear-gradient(135deg, #6E1F30, #8E2A3F);
+  --accent-grad-shadow: 0 4px 14px -4px rgba(142,42,63,.26);
+  --accent-grad-shadow-hover: 0 6px 20px -4px rgba(142,42,63,.34);
+  /* Very slightly warm white rather than pure #FFF: on a burgundy fill a
+     pure-white label edge looks to vibrate, and a hair of the accent's
+     own warmth in the ink settles it. */
+  --cta-ink: #FDF6F7;
+  --cta-solid: #82263A;
+  --cta-edge: rgba(36,10,16,.18);
+
+  /* Metric hues, light mode: deeper and more saturated than the dark-mode
+     set, because these sit on an off-white ground where a light tint would
+     disappear. Surfaces stay near-white washes for the same reason the dark
+     ones stay near-black ones -- the colour identifies, the number reads. */
+  /* CONTRAST-SOLVED AGAINST THEIR OWN TINT, not against the card.
+     Every one of these doubles as a text colour at 9-13px sitting on a
+     tile washed with 8-10% of ITSELF (--m-*-bg), which is darker than
+     the card and costs roughly half a point of ratio. Measuring against
+     the plain card said they passed; measuring against the surface they
+     are actually drawn on said 4.09-4.34:1, under the 4.5 needed for
+     small text. The hues are unchanged -- only lightness moved -- so the
+     metric families still read as the same six colours. */
+  --m-body: #3F7154;
+  --m-body-bg: rgba(78,140,104,.09);
+  --m-training: #6459B8;
+  --m-training-bg: rgba(106,95,196,.08);
+  --m-nutrition: #A8446A;
+  --m-nutrition-bg: rgba(168,68,106,.09);
+  --m-energy: #B1434F;
+  --m-energy-bg: rgba(177,67,79,.08);
+  --m-recovery: #336E84;
+  --m-recovery-bg: rgba(59,127,153,.09);
+  --m-strength: #6E6350;
+  --m-strength-bg: rgba(110,99,80,.09);
+
+  /* Status, restrained — see the :root block for the reasoning.
+     Darkened in the contrast pass: as TEXT on a white panel the previous
+     values measured good 3.83:1 and warn 3.08:1, both AA failures, and
+     both are used as label text ("On track", "Expires in 3 days") rather
+     than only as a fill. Now 4.5:1+. The hues are unchanged. */
+  /* ON THEIR OWN TINT, ON EVERY SURFACE. --good and --warn are read as
+     11px text on a 14% tint of themselves (.badge-good/.badge-warn, pace
+     warnings, the unusual-measurement hint), and that tint sits on white,
+     the canvas, or a recessed bg2 well. At 75 111 79 / 133 99 56 they
+     cleared AA only on white; in a well they fell to 4.03 and 3.88, and the
+     axe scan caught "Needs attention" at 4.33 on the owner dashboard. Same
+     hues, darker: worst case now good 4.64, warn 4.67; as plain text on
+     white 6.66 and 6.74. --bad already cleared every surface (4.60+). */
+  --good-rgb: 67 100 71;
+  --warn-rgb: 116 86 48;
+  --bad-rgb: 142 61 48;
+
+  /* Light mode gets its own elevation ladder: soft warm spread, no glow.
+     Reusing dark's near-black shadows here would read as dirty smudges
+     on a near-white ground. */
+  --e-1: 0 1px 2px rgba(90,50,42,.07);
+  --e-2: 0 4px 12px -4px rgba(90,50,42,.10);
+  --e-3: 0 12px 28px -12px rgba(90,50,42,.14);
+  --e-4: 0 28px 60px -28px rgba(90,50,42,.20);
+}
+
+/* The former `.trainer-theme` scoped palette (terracotta / blush) has been
+   PROMOTED to :root and .light above — it is now the whole product's design
+   system, not one role's override. The scoping class and its two duplicate
+   value blocks are gone rather than left as dead overrides restating the
+   same values one specificity level higher.
+   ═══════════════════════════════════════════════ */
+
+html, body, #root { min-height: 100%; }
+
+body {
+  @apply antialiased;
+  font-family: var(--font-ui), system-ui, -apple-system, sans-serif;
+  /* Tabular figures app-wide: this is a numbers product, and proportional
+     digits make every counter and table column shift width as it ticks. */
+  font-variant-numeric: tabular-nums;
+  background-color: var(--bg);
+  color: var(--ink);
+  overflow-x: hidden;
+  overflow-x: clip;   /* where supported: clips without making <body> a scroller */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color .35s ease, color .35s ease;
+}
+
+/* ═══════════════════════════════════════════════
+   LIGHT MODE — the SHORT list
+
+   This block used to be ~102 `!important` rules re-stating every brand
+   colour in brown. Almost all of them are now GONE, because the colours
+   they overrode are token-driven: `bg-panel`, `text-ink`, `text-gold`,
+   `border-ember` and friends resolve through `rgb(var(--x-rgb) / a)`, so
+   redefining the variable in `.light` above already themes them. Keeping
+   the overrides would have meant editing two places for every palette
+   change -- which is exactly what made the peach repaint expensive.
+
+   What is left is only what a token CANNOT reach:
+     1. `line` / `mute` — the documented alpha-baked exception
+        (see src/design/tokens.js).
+     2. Recharts internals, which render their own SVG.
+     3. The two literal whites the photo-compare slider needs to stay
+        white, because it is drawn over a PHOTOGRAPH rather than over a
+        UI surface.
+
+   THE `bg-white/*` OVERRIDES ARE GONE. There used to be sixteen of them,
+   flipping every white wash to a black one under `.light`. They existed
+   because the wash classes were literal colours a token could not reach —
+   but that was treating the symptom. Those ~49 call sites now use
+   `bg-tint/*`, whose channel token is blush on dark and warm brown on
+   light, so each wash themes itself and the override has nothing left to
+   do. One of the deleted rules had also drifted to `rgba(90,140,0,.25)` —
+   a LIME, from the palette before terracotta — and another restated the
+   same selector twice with two different values.
+   ═══════════════════════════════════════════════ */
+
+/* The photo-compare slider handle, drawn ON a photo: white is correct in
+   both themes here, only the alpha is nudged for the lighter ground. */
+.light .bg-white\/80 { background-color: rgba(255,255,255,.88) !important; }
+.light .bg-white\/90 { background-color: rgba(255,255,255,.94) !important; }
+
+/* Scrims */
+.light .bg-black\/70 { background-color: rgba(0,0,0,.35) !important; }
+.light .bg-black\/60 { background-color: rgba(0,0,0,.28) !important; }
+
+/* ── 2. Alpha-baked tokens (the documented exception) ──
+   Warm values, matching --line/--mute/--faint in the .light block above.
+   Restated here because Tailwind's utility classes read this !important
+   rule directly rather than the variable, for this one alpha-baked trio. */
+.light .border-line { border-color: #EBDFDA !important; }
+.light .border-line\/40 { border-color: rgba(235,223,218,.55) !important; }
+.light .border-line\/50 { border-color: rgba(235,223,218,.65) !important; }
+.light .border-line\/60 { border-color: rgba(235,223,218,.75) !important; }
+.light .\!border-line { border-color: #EBDFDA !important; }
+/* These read the tokens rather than repeating their values. They used to
+   repeat them, and drifted: --faint moved to .60 in one contrast pass while
+   this rule stayed at .44, silently keeping every `text-faint` element in
+   light mode at a failing 2.80:1. Referencing the token closes the
+   two-places-to-edit trap this file's header warns about. */
+.light .text-mute  { color: var(--mute) !important; }
+.light .\!text-mute { color: var(--mute) !important; }
+.light .text-faint { color: var(--faint) !important; }
+.light .bg-mute { background-color: rgba(30,23,20,.4) !important; }
+.light .hover\:border-white\/15:hover { border-color: rgba(176,80,63,.28) !important; }
+
+/* ── 3. Recharts draws its own SVG and cannot see Tailwind ── */
+.light .recharts-cartesian-grid-horizontal line,
+.light .recharts-cartesian-grid-vertical line {
+  stroke: #EBDFDA !important;
+}
+
+/* ═══════════════════════════════════════════════
+   AMBIENT ENVIRONMENT (dark only)
+   ═══════════════════════════════════════════════ */
+.dark body::before {
+  content: '';
+  position: fixed;
+  /* Exactly the screen. It was inset -20% (bleed for the old drift
+     animation): a fixed layer 40% wider than the screen, which phone
+     browsers counted as page width -- everything sat shifted sideways. */
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background:
+    radial-gradient(48rem 34rem at 12% -10%, rgb(var(--accent-deep-rgb) / .08), transparent 60%),
+    radial-gradient(40rem 30rem at 94% 2%, rgb(var(--secondary-rgb) / .05), transparent 58%),
+    radial-gradient(50rem 36rem at 38% 122%, rgb(var(--accent-rgb) / .04), transparent 60%),
+    radial-gradient(28rem 20rem at 78% 62%, rgb(var(--secondary-rgb) / .03), transparent 62%);
+  /* STILL, on purpose. This used to drift (ambientDrift: 2% over 52s, never
+     ending). Nobody could see it move, but it changed what sits behind the
+     header's and the tab bar's backdrop blur, so the phone recomputed both
+     blurs on EVERY frame of EVERY page, ~145 compositor commits a second
+     while the app sat idle. That was the lag and the battery drain. */
+}
+
+.dark body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: .30;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+}
+
+/* Token-driven -- the light-mode variants these replaced were the last
+   two places the old brown palette was still written by hand. */
+::selection { background: rgb(var(--accent-rgb) / .28); color: var(--ink); }
+
+/* ── Focus states ──
+   Accessibility-critical, so this is never removed for aesthetics: it is
+   the only thing telling a keyboard user where they are. */
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid rgb(var(--accent-rgb) / .9);
+  outline-offset: 2px;
+  /* `border-radius: 10px` used to be forced here. Outlines already follow
+     the element's own border-radius in every browser this app supports, so
+     the only thing that declaration did was RESHAPE the element while it
+     was focused: a pill button (999px) squared off to 10px the moment you
+     tabbed to it, and a circular avatar became a rounded square. The
+     element should not change shape because you reached it with a
+     keyboard. */
+}
+
+/* ═══════════════════════════════════════════════
+   MOTION KEYFRAMES
+   ═══════════════════════════════════════════════ */
+@keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes scaleIn { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: scale(1); } }
+@keyframes shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+@keyframes softPulse { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
+@keyframes checkPop { 0% { transform: scale(.6); } 55% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@keyframes sheen { 0% { transform: translateX(-260%) skewX(-18deg); } 100% { transform: translateX(360%) skewX(-18deg); } }
+
+.anim-fadeUp { animation: fadeUp .3s cubic-bezier(.22,.8,.3,1) both; }
+/* The page-change fade. NOT `both`: a fill-forwards transform outlives the
+   animation, and a transformed ancestor becomes the containing block of
+   every position:fixed element inside it -- each page's toasts, the
+   workout session's Finish bar -- which then pinned to the bottom of the
+   PAGE, off-screen, instead of the screen. `backwards` drops the
+   transform the moment the page has arrived. */
+.anim-route { animation: fadeUp .3s cubic-bezier(.22,.8,.3,1) backwards; }
+.anim-fadeIn { animation: fadeIn .25s ease both; }
+.anim-scaleIn { animation: scaleIn .22s cubic-bezier(.22,.8,.3,1) both; }
+
+/* Sheets open and close like an app's, not like a page element: up from
+   the bottom edge on a phone, back down when closed; a small settle on
+   larger screens where the sheet is a centred card. A sheet being dragged
+   by its grip follows the finger instead (data-dragged), and the CSS
+   animation stands aside for it. */
+@keyframes sheetUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes sheetDown { from { transform: translateY(0); } to { transform: translateY(100%); } }
+@keyframes scaleOut { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(.97); } }
+@keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
+.sheet-scrim { animation: fadeIn .22s ease both; }
+.sheet-scrim.is-closing { animation: fadeOut .22s ease both; pointer-events: none; }
+.sheet-panel { animation: sheetUp .34s cubic-bezier(.22,.9,.3,1) both; will-change: transform; }
+.sheet-panel.is-closing { animation: sheetDown .23s cubic-bezier(.4,0,1,1) both; }
+@media (min-width: 640px) {
+  .sheet-panel { animation: scaleIn .22s cubic-bezier(.22,.8,.3,1) both; }
+  .sheet-panel.is-closing { animation: scaleOut .16s ease-in both; }
+}
+.sheet-panel[data-dragged] { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .sheet-scrim, .sheet-panel, .sheet-scrim.is-closing, .sheet-panel.is-closing { animation: none !important; }
+}
+.anim-pop { animation: checkPop .3s cubic-bezier(.22,.8,.3,1) both; }
+/* A toast's whole life in one animation: drops in on a spring, holds,
+   lifts away. 2.35 s -- every toast is removed at 2.4-2.8 s, so it has
+   always finished leaving before it is gone. */
+@keyframes toastLife {
+  0% { opacity: 0; transform: translate(-50%, -18px) scale(.94); }
+  10% { opacity: 1; transform: translate(-50%, 2px) scale(1.01); }
+  16% { transform: translate(-50%, 0) scale(1); }
+  88% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -12px) scale(.96); }
+}
+.anim-toast { animation: toastLife 2.35s cubic-bezier(.2,.8,.3,1) both; }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes toastFade { 0%, 100% { opacity: 0; } 8%, 90% { opacity: 1; } }
+  .anim-toast { animation: toastFade 2.35s linear both; }
+}
+.anim-pulse-soft { animation: softPulse 1.8s ease-in-out infinite; }
+
+/* ── Workout animation enhancements ── */
+@keyframes slideUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+.anim-slideUp { animation: slideUp .35s cubic-bezier(.22,.8,.3,1) both; }
+
+@keyframes checkBounce { 0% { transform: scale(0.5); opacity: 0; } 55% { transform: scale(1.15); } 100% { transform: scale(1); opacity: 1; } }
+.anim-checkBounce { animation: checkBounce .3s cubic-bezier(.22,.8,.3,1) both; }
+
+@keyframes confirmPulse { 0% { box-shadow: 0 0 0 0 rgb(var(--accent-rgb) / .45); } 70% { box-shadow: 0 0 0 10px rgb(var(--accent-rgb) / 0); } 100% { box-shadow: 0 0 0 0 rgb(var(--accent-rgb) / 0); } }
+.anim-confirmPulse { animation: confirmPulse .5s ease both; }
+
+@keyframes confirmPop { 0% { transform: scale(1); } 30% { transform: scale(1.06); } 100% { transform: scale(1); } }
+.anim-confirmPop { animation: confirmPop .35s cubic-bezier(.22,.8,.3,1) both; }
+
+/* The object that weighs what you just moved, arriving on the session
+   recap. It lands from slightly behind and below, settles once, and stops
+   -- a looping float would turn a reward into a fidget on a screen the
+   member reads for ten seconds. */
+@keyframes massIn {
+  0%   { opacity: 0; transform: translateY(10px) scale(.86); }
+  62%  { opacity: 1; transform: translateY(-2px) scale(1.04); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.anim-massIn { animation: massIn .62s cubic-bezier(.22,.8,.3,1) 120ms both; }
+
+.shadow-glow { box-shadow: 0 0 18px rgb(var(--accent-rgb) / .4), 0 0 0 1px rgb(var(--accent-rgb) / .22); }
+
+/* ── Micro-interactions ── */
+@keyframes progressFill { from { stroke-dashoffset: var(--circumference, 283); } }
+@keyframes countUp { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes slideInRight { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes breathe { 0%, 100% { opacity: .6; } 50% { opacity: 1; } }
+@keyframes limePulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(var(--accent-rgb) / .3); } 50% { box-shadow: 0 0 0 8px rgb(var(--accent-rgb) / 0); } }
+
+/* SavingOverlay (nutrition redesign): rotating ring / pulsing center /
+   checkmark draw-in, shared by every "save this" flow on the Nutrition
+   page instead of five bespoke animations. */
+@keyframes so-spin { to { transform: rotate(360deg); } }
+@keyframes so-pulse { 0%, 100% { transform: scale(0.85); opacity: .75; } 50% { transform: scale(1); opacity: 1; } }
+@keyframes so-draw { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: scale(1); } }
+
+.anim-progressFill { animation: progressFill .8s cubic-bezier(.22,.8,.3,1) both; }
+.anim-countUp { animation: countUp .4s cubic-bezier(.22,.8,.3,1) both; }
+.anim-slideInRight { animation: slideInRight .3s cubic-bezier(.22,.8,.3,1) both; }
+.anim-breathe { animation: breathe 2s ease-in-out infinite; }
+.anim-limePulse { animation: limePulse 1.5s ease-in-out infinite; }
+
+/* ── Receipt printer (Part 24) ──
+   The paper is revealed by animating its own height rather than sliding a
+   mask over it, so the torn bottom edge always sits at the paper's real
+   end and the container reflows as it grows — a translate-based version
+   would either overlap the buttons below or need a reserved fixed height
+   that's wrong for every receipt with a different number of lines. */
+@keyframes receiptFeed {
+  from { max-height: 0; opacity: .4; }
+  to   { max-height: 620px; opacity: 1; }
+}
+/* Two rollers turning while paper is being fed. */
+@keyframes rollerSpin { to { transform: rotate(360deg); } }
+/* Each printed line lands with a tiny settle, staggered by index — this is
+   what reads as "printing" rather than "a card faded in". */
+@keyframes receiptLine {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+/* The head sweeping across as a line is committed. */
+@keyframes printHead {
+  0%   { transform: translateX(-8%); opacity: 0; }
+  15%  { opacity: .9; }
+  85%  { opacity: .9; }
+  100% { transform: translateX(108%); opacity: 0; }
+}
+.anim-receiptFeed { animation: receiptFeed .9s var(--ease-out) both; overflow: hidden; }
+.anim-receiptLine { animation: receiptLine .28s var(--ease-out) both; }
+.anim-printHead { animation: printHead 1.1s var(--ease-in-out) 2; }
+.anim-rollerSpin { animation: rollerSpin 1.1s linear infinite; transform-origin: center; }
+
+/* Stagger children */
+.stagger > *:nth-child(1) { animation-delay: 0ms; }
+.stagger > *:nth-child(2) { animation-delay: 50ms; }
+.stagger > *:nth-child(3) { animation-delay: 100ms; }
+.stagger > *:nth-child(4) { animation-delay: 150ms; }
+.stagger > *:nth-child(5) { animation-delay: 200ms; }
+.stagger > *:nth-child(6) { animation-delay: 250ms; }
+
+/* ═══════════════════════════════════════════════
+   COMPONENT LAYER
+   ═══════════════════════════════════════════════ */
+@layer components {
+  /* ═══════════════════════════════════════════
+     TYPE SCALE (Part 3)
+
+     Seven steps, one job each. The rule this enforces: hierarchy comes
+     from THIS scale, not from a per-component guess — the app had grown
+     ~20 distinct arbitrary sizes (text-[11px], text-[13px], text-[15px]…)
+     for what were really only a handful of semantic roles.
+
+     Optical sizing: display steps get NEGATIVE tracking (large type looks
+     loose at default spacing) and micro-labels get POSITIVE tracking
+     (small caps-y text looks cramped). That relationship is the single
+     biggest thing separating "set with care" from "set at default".
+     ═══════════════════════════════════════════ */
+  .t-display {
+    @apply font-grotesk leading-[1.05];
+    font-size: clamp(1.9rem, 1.5rem + 2vw, 2.5rem);
+    font-weight: 800; letter-spacing: -.03em; color: var(--ink);
+  }
+  .t-title {
+    @apply font-grotesk leading-[1.15];
+    font-size: clamp(1.45rem, 1.2rem + 1.2vw, 1.75rem);
+    font-weight: 800; letter-spacing: -.025em; color: var(--ink);
+  }
+  .t-section {
+    @apply font-grotesk leading-snug;
+    font-size: 1.0625rem; font-weight: 700; letter-spacing: -.015em; color: var(--ink);
+  }
+  .t-card {
+    @apply font-grotesk leading-snug;
+    font-size: .9375rem; font-weight: 650; letter-spacing: -.01em; color: var(--ink);
+  }
+  .t-body { @apply font-grotesk leading-relaxed; font-size: .875rem; font-weight: 400; color: var(--ink); }
+  .t-sub  { @apply font-grotesk leading-normal;  font-size: .8125rem; font-weight: 400; color: var(--mute); }
+  .t-micro {
+    @apply font-grotesk uppercase leading-none;
+    font-size: .6875rem; font-weight: 600; letter-spacing: .1em; color: var(--faint);
+  }
+  /* Numbers carry more weight than their labels, always (Part 2). */
+  .t-metric {
+    @apply font-grotesk tabular-nums leading-none;
+    font-size: clamp(1.75rem, 1.4rem + 1.8vw, 2.25rem);
+    font-weight: 800; letter-spacing: -.035em; color: var(--ink);
+  }
+
+  /* Kept as aliases: ~90 existing usages reference these names. They now
+     resolve to the scale above instead of four independent definitions. */
+  .page-title { @apply t-title; }
+  .stat-value { @apply t-metric; }
+  .section-title {
+    @apply font-grotesk uppercase leading-none;
+    font-size: .6875rem; font-weight: 700; letter-spacing: .12em; color: var(--mute);
+  }
+  .stat-label {
+    @apply font-grotesk uppercase;
+    font-size: .6875rem; font-weight: 500; letter-spacing: .1em; color: var(--mute);
+  }
+
+  /* ── Cards ── */
+  .card {
+    background-color: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--card-shadow);
+    transition: transform var(--dur-base) var(--ease-out), border-color var(--dur-base) ease, box-shadow var(--dur-base) ease, background-color .35s ease;
+  }
+  .dark .card { background-image: var(--card-gradient); }
+  .light .card { background-image: none; }
+
+  .card-elevated {
+    background-color: var(--panel2);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: var(--card-shadow);
+  }
+
+  .card-hover:hover {
+    transform: translateY(-2px);
+    border-color: rgb(var(--accent-rgb) / .18);
+  }
+  .dark .card-hover:hover {
+    box-shadow: 0 32px 64px -28px rgba(0,0,0,.85),
+                0 0 0 1px rgb(var(--accent-rgb) / .10),
+                0 0 40px -18px rgb(var(--accent-rgb) / .14);
+  }
+  .light .card-hover:hover { box-shadow: 0 6px 22px rgba(0,0,0,.06); }
+
+  /* ── Kicker (section label) ── */
+  .kicker {
+    @apply font-grotesk text-[11px] font-semibold uppercase tracking-[.16em] flex items-center gap-2 mb-3;
+    color: var(--mute);
+  }
+  .kicker::before { content: ''; @apply w-1 h-1 rounded-full; background: var(--accent); }
+
+  /* ═══════════════════════════════════════════
+     BUTTONS (Part 8)
+
+     One base (.btn-base) carries geometry + states so every variant is
+     guaranteed the same height, radius, press feedback, focus ring and
+     disabled treatment — variants only choose COLOUR. Previously each
+     variant restated the whole geometry, which is how four buttons on
+     one row end up three different heights.
+
+     Every variant inherits:
+       :disabled       → 45% opacity, not-allowed, no hover/press
+       [data-loading]  → spinner via ::after, content dimmed, clicks off
+       :active         → the same 0.97 press
+     ═══════════════════════════════════════════ */
+  .btn-base {
+    @apply relative inline-flex items-center justify-center gap-2 font-grotesk whitespace-nowrap select-none;
+    font-size: .8125rem; font-weight: 650; letter-spacing: .005em;
+    padding: 10px 18px;
+    border-radius: var(--r-pill);
+    min-height: 40px;
+    transition: background-color var(--dur-base) ease, border-color var(--dur-base) ease,
+                color var(--dur-base) ease, box-shadow var(--dur-base) ease,
+                transform var(--dur-fast) var(--ease-out), filter var(--dur-base) ease;
+  }
+  .btn-base:active:not(:disabled):not([data-loading="true"]) { transform: scale(.97); }
+  .btn-base:disabled { opacity: .45; cursor: not-allowed; pointer-events: none; }
+  .btn-base[data-loading="true"] { pointer-events: none; color: transparent !important; }
+  .btn-base[data-loading="true"]::after {
+    content: ''; position: absolute; width: 15px; height: 15px;
+    border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent;
+    color: var(--ink);
+    animation: so-spin .6s linear infinite;
+  }
+  .btn-primary[data-loading="true"]::after,
+  .btn-danger[data-loading="true"]::after { color: var(--cta-ink); }
+
+  /* Size modifiers — compose with any variant: `btn-primary btn-lg`.
+     `!` on every declaration because these rules are DEFINED BEFORE the
+     colour variants (.btn, .btn-primary, …) but are meant to override
+     them: without it, `.btn`'s own `padding: 10px 18px` beat `.btn-icon`'s
+     `padding: 0` on equal specificity by source order alone, so an icon
+     button rendered 40px wide with 18px of padding each side and squeezed
+     its 15px icon down to a 4px sliver. */
+  /* 32px is a mouse target. .btn-sm carries the real per-row ACTIONS
+     across this product -- "Mark read", "Follow up", "Dismiss" on every
+     alert, three of them side by side, ~300 to a screen on a busy gym --
+     and at 32px on a phone the wrong one is a routine mis-tap. 36px is
+     the floor; it stays visually small without being unhittable. */
+  .btn-sm { padding: 7px 12px !important; min-height: 36px !important; font-size: .75rem !important; }
+  .btn-lg { padding: 14px 24px !important; min-height: 50px !important; font-size: .9375rem !important; font-weight: 700 !important; }
+  .btn-block { @apply w-full; }
+  .btn-icon { padding: 0 !important; width: 40px; min-height: 40px; }
+  .btn-icon.btn-sm { width: 36px; min-height: 36px !important; }
+
+  .btn {
+    @apply btn-base;
+    border: 1px solid var(--line);
+    color: var(--ink);
+    background: rgb(var(--tint-rgb) / .045);
+  }
+  .btn:hover:not(:disabled) { border-color: rgb(var(--accent-rgb) / .45); background: rgb(var(--tint-rgb) / .085); }
+
+  .btn-primary {
+    @apply btn-base;
+    /* Clips the ::after sheen strip below. `clip`, not `hidden`: hidden
+       makes the button a scroll container, and a scroll container's
+       automatic minimum width in a flex row is 0 -- so `btn-primary flex-1`
+       next to a plain `.btn flex-1` shrank below its own nowrap label and
+       cut it ("ulate succ") while the .btn kept its width. clip clips the
+       same way without being a scroll container, so the button keeps a
+       content-based minimum like every other variant. Browsers without
+       clip (Safari < 16) keep the hidden fallback: today's behaviour. */
+    overflow: hidden;
+    overflow: clip;
+    background: var(--accent-grad);
+    box-shadow: var(--accent-grad-shadow);
+    border: 1px solid var(--cta-edge);
+    color: var(--cta-ink);
+    font-weight: 700;
+  }
+  .btn-primary::after {
+    content: '';
+    position: absolute;
+    top: 0; bottom: 0; width: 34%;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.18), transparent);
+    /* -260%, not -120%: the strip is 34% of the button, so -120% of its own
+       width only parks it at roughly -41% of the button — and skewX then
+       pushes its bottom-left corner back across x=0, leaving a permanent
+       pale sliver on the left edge of every primary button at rest. */
+    transform: translateX(-260%) skewX(-18deg);
+  }
+  .btn-primary[data-loading="true"]::after {
+    /* the spinner rule above wins on geometry; kill the sheen strip so the
+       two ::after roles can't fight over the same pseudo-element */
+    top: auto; bottom: auto; width: 15px;
+    background: none; transform: none;
+  }
+  .btn-primary:hover:not(:disabled)::after { animation: sheen .6s ease; }
+  .btn-primary:hover:not(:disabled) { filter: brightness(1.06); box-shadow: var(--accent-grad-shadow-hover); }
+
+  .btn-secondary {
+    @apply btn-base;
+    border: 1px solid rgb(var(--accent-rgb) / .28);
+    background: rgb(var(--accent-rgb) / .10);
+    color: var(--accent);
+  }
+  .btn-secondary:hover:not(:disabled) { background: rgb(var(--accent-rgb) / .16); border-color: rgb(var(--accent-rgb) / .45); }
+
+  .btn-ghost {
+    @apply btn-base;
+    color: var(--mute);
+    padding: 8px 12px; min-height: 36px;
+  }
+  .btn-ghost:hover:not(:disabled) { color: var(--ink); background: rgb(var(--tint-rgb) / .06); }
+
+  /* Destructive — deliberately NOT the accent. Terracotta and the danger
+     red are close in hue, so a delete button styled as .btn-primary would
+     read as the safe default action. */
+  .btn-danger {
+    @apply btn-base;
+    background: rgb(var(--bad-rgb));
+    color: var(--accent-contrast);
+    font-weight: 700;
+  }
+  .light .btn-danger { color: #fff; }
+  .btn-danger:hover:not(:disabled) { filter: brightness(1.08); box-shadow: 0 4px 14px -4px rgb(var(--bad-rgb) / .5); }
+
+  .btn-danger-quiet {
+    @apply btn-base;
+    border: 1px solid rgb(var(--bad-rgb) / .3);
+    background: rgb(var(--bad-rgb) / .10);
+    color: rgb(var(--bad-rgb));
+  }
+  .btn-danger-quiet:hover:not(:disabled) { background: rgb(var(--bad-rgb) / .18); }
+
+  /* ═══════════════════════════════════════════
+     FORMS (Part 19)
+
+     `.field` is the label+control+message unit. A placeholder is never
+     the only label — the label element is part of the pattern, so the
+     field's meaning survives the moment someone starts typing.
+     ═══════════════════════════════════════════ */
+  .input {
+    @apply w-full font-grotesk;
+    font-size: .875rem;
+    padding: 11px 14px;
+    border-radius: var(--r-md);
+    background-color: var(--bg2);
+    border: 1px solid var(--field-edge);
+    color: var(--ink);
+    min-height: 44px;                    /* touch target (Part 33) */
+    transition: border-color var(--dur-base) ease, box-shadow var(--dur-base) ease, background-color var(--dur-base) ease;
+  }
+  .input::placeholder { color: var(--faint); }
+  .input:hover:not(:focus):not(:disabled) { border-color: rgb(var(--tint-rgb) / .18); }
+  .input:focus {
+    @apply outline-none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .input:disabled { opacity: .5; cursor: not-allowed; }
+  .input[aria-invalid="true"] {
+    border-color: rgb(var(--bad-rgb) / .7);
+    background-color: rgb(var(--bad-rgb) / .04);
+  }
+  .input[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px rgb(var(--bad-rgb) / .15); }
+
+  .field { @apply block; }
+  .field-label {
+    @apply font-grotesk block mb-1.5;
+    font-size: .75rem; font-weight: 600; letter-spacing: .01em; color: var(--mute);
+  }
+  .field-hint { @apply font-grotesk mt-1.5; font-size: .75rem; color: var(--faint); }
+  .field-error {
+    @apply font-grotesk mt-1.5 flex items-center gap-1.5;
+    font-size: .75rem; font-weight: 500; color: rgb(var(--bad-rgb));
+  }
+  /* Error is never colour-only (Part 33) — the glyph carries it too. */
+  .field-error::before { content: '!'; @apply grid place-items-center shrink-0 rounded-full; width: 14px; height: 14px; font-size: 10px; font-weight: 800; background: rgb(var(--bad-rgb) / .16); }
+  /* Unit suffix inside a numeric field ("72 kg") without a second control */
+  .field-suffix {
+    @apply font-grotesk absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none;
+    font-size: .8125rem; font-weight: 500; color: var(--faint);
+  }
+
+  /* ── Chips / Tags ──
+     transition added here, not per call site: dozens of places toggle a
+     chip between idle and an active/selected look (border-gold, bg-gold/10,
+     etc via inline conditional classes) and none of them animated -- the
+     colour just snapped. One line here smooths every chip in the app. */
+  /* TOUCH TARGET. `py-1` gave a chip a ~26px box -- comfortable with a
+     mouse, fiddly with a thumb, and these are filter controls on screens
+     a coach uses standing in a gym holding a phone. The app's own brief
+     sets a 44px floor for primary actions; a filter chip does not need to
+     be that tall, but it does need to be hittable, so 36px is the floor
+     here. Set on the shared class rather than page by page, because the
+     same 26px chip was on Clients, Business and everywhere else that
+     reaches for it. */
+  .chip {
+    @apply inline-flex items-center justify-center gap-1.5 font-grotesk text-[11px] px-3 rounded-full transition-all duration-200;
+    min-height: 36px;
+    border: 1px solid var(--line);
+    color: var(--mute);
+  }
+  .chip { background: rgb(var(--tint-rgb) / .04); }
+
+  .chip-active {
+    @apply inline-flex items-center justify-center gap-1.5 font-grotesk text-[11px] px-3 rounded-full;
+    min-height: 36px;
+    border: 1px solid rgb(var(--accent-rgb) / .4);
+    background: rgb(var(--accent-rgb) / .10);
+    color: var(--accent);
+  }
+
+  /* ── Tabs ── */
+  /* The last shared control under the touch floor: `py-2` gave .tab a
+     32px box, and it carries the status filters on Alerts and the
+     message-type picker among others. 36px, set here rather than at each
+     call site -- the same reasoning as .chip and .btn-sm above. */
+  .tab {
+    @apply relative inline-flex items-center justify-center font-grotesk text-xs font-semibold px-3.5 rounded-full transition-colors whitespace-nowrap;
+    min-height: 36px;
+    color: var(--mute);
+  }
+  .tab:hover { color: var(--ink); }
+  .tab.active {
+    background: var(--accent-grad);
+    box-shadow: var(--accent-grad-shadow);
+    color: var(--accent-contrast);
+  }
+
+  /* ── Navigation Links ── */
+  .navlink {
+    @apply flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-grotesk text-[13px] font-medium transition-all duration-200;
+    color: var(--mute);
+  }
+  .navlink:hover { color: var(--ink); background: rgb(var(--tint-rgb) / .045); }
+  .navlink.active {
+    color: var(--ink);
+    background: linear-gradient(135deg, rgb(var(--accent-deep-rgb) / .10), rgb(var(--accent-rgb) / .03) 70%);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  /* ── Progress Ring ── */
+  .progress-ring-track { stroke: var(--line); }
+  .progress-ring-fill { stroke: var(--accent); transition: stroke-dashoffset .8s cubic-bezier(.22,.8,.3,1); }
+
+  /* ── Skeleton Loading ── */
+  .skeleton {
+    border-radius: 10px;
+    background: linear-gradient(90deg, rgba(128,128,128,.08) 25%, rgba(128,128,128,.14) 37%, rgba(128,128,128,.08) 63%);
+    background-size: 800px 100%;
+    animation: shimmer 1.5s ease-in-out infinite;
+  }
+
+  /* ── Divider ── */
+  .divider {
+    height: 1px;
+    background: var(--line);
+    border: none;
+  }
+
+  /* ── Accent Glow ── */
+  .glow-lime {
+    box-shadow: 0 0 20px rgb(var(--accent-rgb) / .25), 0 0 0 1px rgb(var(--accent-rgb) / .15);
+  }
+  .glow-pink {
+    box-shadow: 0 0 20px rgb(var(--secondary-rgb, 255 134 179) / .25), 0 0 0 1px rgb(var(--secondary-rgb, 255 134 179) / .15);
+  }
+
+  /* ═══════════════════════════════════════════
+     SEGMENTED CONTROL (Part 10)
+
+     The correct control for 2–3 mutually-exclusive views of the SAME
+     thing (Search Food / Custom Macros). Distinct from `.tab` — a
+     segmented control is a *switch*, so it gets a track and a sliding
+     thumb rather than free-floating pills, which is what tells a user
+     these options are alternatives rather than separate destinations.
+     ═══════════════════════════════════════════ */
+  /* `overflow-x: auto` + `scrollbar-width: none` is what stops a six-tab
+     control from bursting its own container on a phone. ClientProfile has
+     six tabs ending in "AI Coach"; at 375px the last label wrapped to two
+     lines and rendered OUTSIDE the control's border. Tabs now scroll
+     horizontally instead, which is the standard mobile behaviour and keeps
+     every label on one line. */
+  .segmented {
+    @apply relative flex items-center gap-1 w-full overflow-x-auto;
+    padding: 4px;
+    border-radius: var(--r-md);
+    background: var(--bg2);
+    border: 1px solid var(--line);
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+  }
+  .segmented::-webkit-scrollbar { display: none; }
+  /* Seg's sliding thumb: one raised pill under the selected option. */
+  .segmented-thumb {
+    position: absolute; top: 4px; bottom: 4px; left: 0; z-index: 0;
+    border-radius: calc(var(--r-md) - 4px); background: var(--panel); box-shadow: var(--e-1);
+    transition: transform .42s cubic-bezier(.2,.9,.25,1), width .42s cubic-bezier(.2,.9,.25,1);
+  }
+  .segmented.has-thumb .segmented-item { z-index: 1; }
+  .segmented.has-thumb .segmented-item[aria-selected="true"] { background: transparent; box-shadow: none; }
+  /* A sideways chip row (units on a plate item) that scrolls by touch
+     without drawing a scrollbar under every row. */
+  .no-scrollbar { scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  /* A text input inside a rounded field: the focus ring goes on the FIELD,
+     following its shape, instead of a square outline drawn inside it. */
+  .pill-field input:focus-visible { outline: none; }
+  .pill-field:focus-within { outline: 2px solid rgb(var(--accent-rgb) / .9); outline-offset: 2px; }
+  .segmented-item {
+    @apply relative font-grotesk text-center whitespace-nowrap;
+    /* `flex: 1 0 auto` not `flex-1`: shrinking to 0 is what let long labels
+       wrap. Items still share the width when they fit, and overflow into
+       the scroll when they don't. */
+    flex: 1 0 auto;
+    scroll-snap-align: center;
+    font-size: .8125rem; font-weight: 600;
+    padding: 8px 12px;
+    min-height: 36px;
+    border-radius: var(--r-sm);
+    color: var(--mute);
+    transition: color var(--dur-base) ease, background-color var(--dur-base) ease, box-shadow var(--dur-base) ease;
+  }
+  .segmented-item:hover:not([aria-selected="true"]) { color: var(--ink); }
+  .segmented-item[aria-selected="true"] {
+    background: var(--panel);
+    color: var(--ink);
+    font-weight: 700;
+    box-shadow: var(--e-1);
+  }
+  .dark .segmented-item[aria-selected="true"] { background: var(--panel2); }
+
+  /* ═══════════════════════════════════════════
+     BADGES — status that never relies on colour alone (Part 33).
+     Each carries a leading dot AND a distinct label, so the meaning
+     survives greyscale and colour-blindness.
+     ═══════════════════════════════════════════ */
+  .badge {
+    @apply inline-flex items-center gap-1.5 font-grotesk whitespace-nowrap;
+    font-size: .6875rem; font-weight: 650; letter-spacing: .02em;
+    padding: 3px 9px;
+    border-radius: var(--r-pill);
+    background: rgb(var(--tint-rgb) / .06);
+    color: var(--mute);
+    border: 1px solid transparent;
+  }
+  .badge::before { content: ''; @apply rounded-full shrink-0; width: 5px; height: 5px; background: currentColor; }
+  .badge-accent  { background: rgb(var(--accent-rgb) / .12); color: var(--accent); }
+  .badge-good    { background: rgb(var(--good-rgb) / .14);   color: rgb(var(--good-rgb)); }
+  .badge-warn    { background: rgb(var(--warn-rgb) / .14);   color: rgb(var(--warn-rgb)); }
+  .badge-bad     { background: rgb(var(--bad-rgb) / .14);    color: rgb(var(--bad-rgb)); }
+  .badge-plain::before { display: none; }
+
+  /* ═══════════════════════════════════════════
+     EMPTY STATE (Part 20) — icon, title, one sentence, one action.
+     A shared shell so no screen invents its own blank-space treatment.
+     ═══════════════════════════════════════════ */
+  .empty-state { @apply flex flex-col items-center text-center; padding: 32px 20px; }
+  .empty-state-icon {
+    @apply grid place-items-center mb-3 shrink-0;
+    width: 52px; height: 52px;
+    border-radius: var(--r-lg);
+    background: rgb(var(--accent-rgb) / .10);
+    color: var(--accent);
+  }
+  .empty-state-title { @apply font-grotesk; font-size: .9375rem; font-weight: 700; color: var(--ink); }
+  .empty-state-body {
+    @apply font-grotesk mt-1;
+    font-size: .8125rem; font-weight: 400; color: var(--mute); max-width: 30ch; line-height: 1.5;
+  }
+
+  /* ═══════════════════════════════════════════
+     SURFACES — bottom sheet (short contextual actions) vs. full-screen
+     flow (complex tasks), per Part 18. Both share the scrim so a sheet
+     can never be half a modal.
+     ═══════════════════════════════════════════ */
+  .scrim {
+    @apply fixed inset-0 z-50;
+    background: rgb(var(--bg-rgb) / .72);
+    backdrop-filter: blur(4px);
+  }
+  .sheet {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--r-2xl) var(--r-2xl) 0 0;
+    box-shadow: var(--e-4);
+  }
+  @media (min-width: 640px) { .sheet { border-radius: var(--r-2xl); } }
+  /* A sheet that is CENTRED rather than docked to the bottom edge — an
+     alert, a confirmation, a first-run explainer. Same surface treatment,
+     but rounded on all four corners at every width, because the top-only
+     radius above only reads correctly when the panel is touching an edge. */
+  .sheet-centered { @apply sheet; border-radius: var(--r-xl); }
+  /* The grab handle is what makes a bottom sheet read as draggable-dismissable
+     rather than as a modal that happens to be at the bottom. */
+  .sheet-handle {
+    @apply mx-auto rounded-full shrink-0;
+    width: 36px; height: 4px; margin-top: 8px;
+    background: rgb(var(--tint-rgb) / .22);
+  }
+
+  /* Sticky sheet header — title + actions stay reachable while content
+     scrolls, which is the single most common modal failure on mobile. */
+  .sheet-header {
+    @apply sticky top-0 z-10 flex items-center gap-3;
+    padding: 14px 16px 12px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+
+  /* ═══════════════════════════════════════════
+     LIST ROW — the repeated unit behind saved foods, members, payments,
+     exercises. One definition so row height, press feedback and hairline
+     treatment match across every list in the product.
+     ═══════════════════════════════════════════ */
+  .row {
+    @apply flex items-center gap-3 w-full text-left;
+    padding: 12px 14px;
+    border-radius: var(--r-md);
+    background: rgb(var(--tint-rgb) / .04);
+    border: 1px solid var(--line);
+    transition: background-color var(--dur-base) ease, border-color var(--dur-base) ease, transform var(--dur-fast) var(--ease-out);
+  }
+  .row-interactive:hover { background: rgb(var(--tint-rgb) / .07); border-color: rgb(var(--accent-rgb) / .22); }
+  .row-interactive:active { transform: scale(.99); }
+  .row-selected { background: rgb(var(--accent-rgb) / .10); border-color: rgb(var(--accent-rgb) / .35); }
+
+  /* Skeleton block that matches the type scale, so a loading row is the
+     same height as the row it becomes (no layout shift on resolve). */
+  .skeleton-text { @apply skeleton; height: .875rem; }
+  .skeleton-title { @apply skeleton; height: 1.0625rem; }
+  .skeleton-row { @apply skeleton; height: 60px; border-radius: var(--r-md); }
+
+  /* ═══════════════════════════════════════════
+     APP CHROME — header, bottom nav, menus.
+
+     These exist because the layouts were doing hover with inline
+     onMouseEnter/onMouseLeave handlers that assign element.style. That
+     pattern has three real costs: keyboard focus gets no feedback at all
+     (a mouse event never fires), :active never gets a state, and an
+     inline style beats every media query — the exact class of bug that
+     broke the admin console's responsive layout. Hover belongs in CSS.
+     ═══════════════════════════════════════════ */
+
+  /* Quiet, tappable chrome control: header buttons, menu rows, icon
+     affordances that shouldn't read as buttons until you reach for them. */
+  .chrome-btn {
+    @apply flex items-center transition-colors;
+    border-radius: var(--r-sm);
+    color: var(--mute);
+    background: transparent;
+    transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+  }
+  .chrome-btn:hover { background: rgb(var(--tint-rgb) / .08); color: var(--ink); }
+  .chrome-btn:active { background: rgb(var(--tint-rgb) / .13); }
+  .chrome-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+  /* Menu row inside the profile dropdown. Full-bleed hover (no inset
+     radius) so the pointer target and the highlight are the same shape. */
+  .menu-row {
+    @apply w-full flex items-center gap-3 text-left font-grotesk;
+    padding: 10px 16px;
+    font-size: .8125rem;
+    font-weight: 500;
+    color: var(--ink);
+    background: transparent;
+    transition: background-color var(--dur-fast) ease;
+  }
+  .menu-row:hover { background: rgb(var(--tint-rgb) / .08); }
+  .menu-row:active { background: rgb(var(--tint-rgb) / .13); }
+  .menu-row:focus-visible { outline: none; background: rgb(var(--tint-rgb) / .10); box-shadow: inset var(--focus-ring); }
+  .menu-row[aria-current='page'] { background: rgb(var(--accent-rgb) / .10); color: var(--accent); }
+  .menu-row-danger { color: rgb(var(--bad-rgb) / .92); }
+  .menu-row-danger:hover { background: rgb(var(--bad-rgb) / .10); color: rgb(var(--bad-rgb)); }
+  .menu-icon { @apply grid place-items-center shrink-0; width: 18px; color: currentColor; opacity: .8; }
+
+  /* Sticky top bar. `env(safe-area-inset-top)` matters on notched phones
+     added to the home screen, where the status bar overlaps the page. */
+  .app-header {
+    @apply sticky top-0 z-40 backdrop-blur-md;
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+    padding-bottom: 8px;
+    background-color: color-mix(in srgb, rgb(var(--bg-rgb)) 88%, transparent);
+    border-bottom: 1px solid var(--line);
+  }
+
+  /* ═══════════════════════════════════════════
+     SECTION HEADER — the "label + optional action" pattern that repeats
+     above every list and card group in the app.
+     ═══════════════════════════════════════════ */
+  .section-head { @apply flex items-baseline justify-between gap-3; margin-bottom: var(--s-3); }
+  .section-head-action {
+    @apply font-grotesk;
+    font-size: .75rem; font-weight: 600; color: var(--accent);
+    background: transparent; padding: 2px 0;
+    transition: opacity var(--dur-fast) ease;
+  }
+  .section-head-action:hover { opacity: .75; }
+  .section-head-action:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--r-xs); }
+
+  /* ═══════════════════════════════════════════
+     PROGRESS BAR — one definition for calorie rings' linear cousin,
+     workout completion, plan adherence.
+     ═══════════════════════════════════════════ */
+  .meter {
+    @apply w-full overflow-hidden;
+    height: 6px; border-radius: var(--r-pill);
+    background: rgb(var(--tint-rgb) / .10);
+  }
+  .meter-fill {
+    @apply h-full block;
+    border-radius: var(--r-pill);
+    background: var(--accent);
+    transition: width var(--dur-slow) var(--ease-out);
+  }
+  .meter-fill-good { background: rgb(var(--good-rgb)); }
+  .meter-fill-warn { background: rgb(var(--warn-rgb)); }
+  .meter-fill-bad  { background: rgb(var(--bad-rgb)); }
+
+  /* ═══════════════════════════════════════════
+     TOAST — every page had rewritten this from scratch
+     (`fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5
+     rounded-full bg-panel border border-gold/40 …`), which is why the
+     bottom offset, the border colour and the radius all differed by page.
+     `bottom` clears the tab bar and the home indicator on every screen.
+     ═══════════════════════════════════════════ */
+  /* Above sheets and dialogs (z-60): a toast confirming something done
+     inside a sheet ("Copied Push A") was drawn under it, unseen. */
+  /* NOW AT THE TOP, AS A FLOATING CAPSULE (iOS's own confirmations).
+     At the bottom it landed on whatever was there -- the Finish bar, the
+     tab bar, the card being edited -- and read as a smudge over the
+     content. Up here it covers only the header for two seconds, on a
+     frosted material, and never takes a tap (pointer-events: none). */
+  .toast {
+    @apply fixed left-1/2 z-[70] font-grotesk;
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+    transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px;
+    width: max-content; max-width: min(calc(100vw - 24px), 440px);
+    padding: 11px 18px 11px 15px;
+    font-size: .875rem; font-weight: 600; line-height: 1.35; letter-spacing: -.01em;
+    color: var(--ink);
+    background: color-mix(in srgb, var(--panel2) 84%, transparent);
+    -webkit-backdrop-filter: blur(22px) saturate(1.6);
+    backdrop-filter: blur(22px) saturate(1.6);
+    border: 1px solid rgb(var(--tint-rgb) / .1);
+    border-radius: 22px;
+    box-shadow: 0 18px 40px -16px rgb(0 0 0 / .55), 0 2px 6px rgb(0 0 0 / .16);
+    pointer-events: none;
+  }
+  .toast::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px rgb(var(--accent-rgb) / .18); }
+  .toast-good::before { background: rgb(var(--good-rgb)); box-shadow: 0 0 0 4px rgb(var(--good-rgb) / .18); }
+  .toast-bad::before  { background: rgb(var(--bad-rgb)); box-shadow: 0 0 0 4px rgb(var(--bad-rgb) / .18); }
+}
+
+/* ── No zoom on tap ──
+   iOS Safari zooms the page in when a field under 16px is focused, and
+   leaves it zoomed: the screen then looks shifted sideways with both edges
+   cut off, which is what members kept reporting as a "broken layout". Any
+   field, on any touch screen, is at least 16px. */
+@media (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea, .input { font-size: max(16px, 1em) !important; }
+}
+
+/* ── Scrollbars ──
+   Styled for a mouse only. On a phone (and in the app's webview) a styled
+   scrollbar stops being the native thin one that fades away and becomes a
+   permanent translucent bar down the right edge of every page. */
+@media (hover: hover) and (pointer: fine) {
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  .dark ::-webkit-scrollbar-thumb { background: rgba(255,223,221,.12); border-radius: 6px; border: 2px solid transparent; background-clip: content-box; }
+  .dark ::-webkit-scrollbar-thumb:hover { background: rgba(255,223,221,.20); border: 2px solid transparent; background-clip: content-box; }
+  .light ::-webkit-scrollbar-thumb { background: rgba(140,106,77,.15); border-radius: 6px; border: 2px solid transparent; background-clip: content-box; }
+  .light ::-webkit-scrollbar-thumb:hover { background: rgba(140,106,77,.25); border: 2px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-track { background: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    /* DELAY MUST BE ZEROED TOO, and it was not.
+       Every stagger in this app sets an inline `animationDelay` on top of
+       an `anim-*` class, and those keyframes use `both` fill mode — so
+       before the delay elapses the element holds its FROM frame, which for
+       fadeUp/receiptLine/scaleIn is `opacity: 0`. Collapsing only the
+       duration therefore left a reduced-motion user staring at blank space
+       for the full delay and then a snap-in: the login option cards for
+       ~200ms, the workout list for ~400ms, and the printed receipt for
+       roughly 800ms of empty paper. Zeroing the delay is what actually
+       makes "reduce motion" mean "show me the finished state now". */
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
+  }
+  /* Programmatic smooth scrolling is a motion source CSS animation rules
+     cannot reach; `scroll-behavior: auto` makes scrollIntoView({behavior:
+     'smooth'}) jump instead. */
+  html, body, * { scroll-behavior: auto !important; }
+}
+
+/* ─────────────────────────────────────────────
+   METRIC CHART — the line draws itself in on first paint.
+
+   The path is dashed with its own length and the offset animates to zero,
+   which is the only way to "draw" an arbitrary SVG path. pathLength is NOT
+   hardcoded: 1000 is a normalised unit set on the element, so one rule
+   works for every series length.
+
+   Motion here is doing a job rather than decorating: it walks the eye left
+   to right along the time axis, which is the direction the data is meant
+   to be read in. Under prefers-reduced-motion the line is simply present.
+   ───────────────────────────────────────────── */
+.metric-chart-line {
+  stroke-dasharray: 1000;
+  stroke-dashoffset: 1000;
+  animation: metric-draw .9s cubic-bezier(.22,.61,.36,1) forwards;
+}
+@keyframes metric-draw { to { stroke-dashoffset: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .metric-chart-line {
+    animation: none;
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Touch-size override for small buttons.
+
+   .btn-sm sets `min-height: 32px !important` (it has to -- it is defined
+   before the colour variants and would otherwise lose to .btn's own
+   padding). That !important also beats React inline styles, so a row of
+   .btn-sm actions cannot be raised to a comfortable tap target by styling
+   the element. This class is the sanctioned way to ask for one: same
+   compact type and padding, a hand-sized hit area. */
+.btn-touch { min-height: 44px !important; }
+
+/* ─────────────────────────────────────────────
+   VIVID PAGES — Community and Progress
+
+   These two screens are the ones people look at for pleasure rather
+   than to complete a task: a social feed and a record of progress.
+   Everywhere else, one restrained accent (platinum in dark, olive in
+   light) is the right call -- it stays out of the way of the data.
+   On these two it was the opposite problem: with every chip, button,
+   ring and chart line resolving to the same olive, the whole page read
+   as one flat wash of the theme colour.
+
+   So they get their own accent, and it is deliberately the SAME family
+   in both themes rather than a light and a dark variant of the app
+   accent -- a teal that is simply lightened for the near-black ground
+   and deepened for the off-white one. The pages therefore look like
+   themselves regardless of theme, which is the point.
+
+   This overrides tokens only; no component needs to know. Every
+   existing var(--accent) inside these pages becomes vivid on its own,
+   and the metric hues (sage / periwinkle / rose / red / slate / teal)
+   continue to carry the charts, so the page reads as many colours
+   rather than one.
+   ───────────────────────────────────────────── */
+.page-vivid {
+  --accent: #45C7BE;
+  --accent-deep: #2FA79F;
+  --accent-soft: rgba(69,199,190,.14);
+  --accent-rgb: 69 199 190;
+  --accent-deep-rgb: 47 167 159;
+  --accent-contrast: #08211F;
+  /* AND THE BUTTON INK WITH IT. .btn-primary paints --accent-grad but
+     takes its text from --cta-ink, which this scope did not override --
+     so the vivid teal gradient kept the dark theme's near-white ink and
+     the primary button on Progress rendered #E8EEF3 on #45C7BE, about
+     1.9:1. Overriding the gradient without the ink that sits on it is
+     the whole bug; they have to move together. */
+  --cta-ink: #08211F;
+  --cta-solid: #2FA79F;
+  --accent-grad: linear-gradient(135deg, #2FA79F, #45C7BE);
+  --accent-grad-shadow: 0 4px 14px -4px rgba(47,167,159,.30);
+  --accent-grad-shadow-hover: 0 6px 20px -4px rgba(47,167,159,.40);
+  /* A vivid hue for personal records and milestones. --m-strength is
+     deliberately a metallic champagne and reads as drab next to the
+     rest of this palette, so achievements get their own colour here. */
+  --m-pr: #C98BFF;
+  --m-pr-bg: rgba(201,139,255,.12);
+}
+
+/* Light mode: same teal, deepened so it holds its own on an off-white
+   ground (the light-mode metric hues are darkened for the same reason).
+   Contrast is what changes between themes here, never the hue. */
+.light .page-vivid {
+  /* Measured, not eyeballed. A brighter teal (#0E8C84) looked right but
+     came in at 3.81:1 on the light ground -- an AA failure for the 11px
+     chip labels this colour is used as. The olive it replaces measured
+     5.79:1, so the vivid accent has to hold roughly that: this one is
+     5.56:1 on --bg and 6.02:1 on a white panel. Same hue, enough depth
+     to be read. */
+  --accent: #0A6F69;
+  --accent-deep: #075049;
+  --accent-soft: rgba(10,111,105,.10);
+  --accent-rgb: 10 111 105;
+  --accent-deep-rgb: 7 80 73;
+  --accent-contrast: #FFFFFF;
+  /* Light mode's vivid teal is deep, so white ink is the readable one --
+     the same pairing rule as above, resolved the other way. */
+  --cta-ink: #FFFFFF;
+  --cta-solid: #0A6F69;
+  --accent-grad: linear-gradient(135deg, #075049, #0A6F69);
+  --accent-grad-shadow: 0 4px 14px -4px rgba(10,111,105,.26);
+  --accent-grad-shadow-hover: 0 6px 20px -4px rgba(10,111,105,.34);
+  --m-pr: #7B3FB8;
+  --m-pr-bg: rgba(123,63,184,.10);
+}
+
+/* ─────────────────────────────────────────────
+   TAP TARGET — a hit area bigger than the glyph.
+
+   Some controls are legitimately tiny to LOOK at: the x on a measurement
+   chip is 10x15px, and making it physically bigger would turn a quiet row
+   of readings into a row of buttons. The problem is that 10x15 is also
+   what your finger has to hit -- below WCAG 2.2's 24x24 minimum, never
+   mind the 44x44 guideline -- and on this screen the small ones DELETE
+   things permanently.
+
+   So the hit area grows and the glyph does not. An absolutely positioned
+   ::after expands the clickable region outward without occupying layout
+   space, so nothing reflows and the visual density is unchanged. The
+   parent needs no positioning context of its own: `position: relative`
+   here is on the button itself.
+   ───────────────────────────────────────────── */
+.tap-target { position: relative; }
+.tap-target::after {
+  content: '';
+  position: absolute;
+  /* Grows a 10x15 glyph to ~34x39 of reachable area. */
+  inset: -12px;
+  /* Never paints, never intercepts hover styling -- only pointer hits. */
+  border-radius: inherit;
+}
+/* Where several sit in a row, their expanded areas would otherwise
+   overlap and the wrong one would win. Keeping them on their own
+   stacking order means the topmost is always the one under the finger. */
+.tap-target + .tap-target::after { inset: -12px -6px; }
+
+
+/* A kicker sharing a row with a button ("Packages  + Add package"): its own
+   bottom margin made the row taller than the label, so the label sat 6px
+   above the button's centre and the button met whatever came next edge to
+   edge. In a row, the row carries the spacing instead. :where() keeps the
+   row rule weightless, so a row's own mb-* utility still wins.
+   (Matched as [class~="flex"]: naming .flex here reads to Tailwind as a
+   loop, because .kicker is itself built with @apply flex.)
+   A column (flex-col) is left alone: there the label's own gap is the
+   space between it and what follows. */
+[class~="flex"]:not([class~="flex-col"]) > .kicker { margin-bottom: 0; }
+:where([class~="flex"]:not([class~="flex-col"]):has(> .kicker)) { margin-bottom: .75rem; }

@@ -1,0 +1,82 @@
+{
+  "anterior_deltoid": {
+    "displayName": "Front Delts",
+    "exerciseMuscleGroup": "FRONT DELTS"
+  },
+  "biceps": {
+    "displayName": "Biceps",
+    "exerciseMuscleGroup": "BICEPS"
+  },
+  "erector_spinae": {
+    "displayName": "Lower Back",
+    "exerciseMuscleGroup": "LOWER BACK"
+  },
+  "forearms": {
+    "displayName": "Forearms",
+    "exerciseMuscleGroup": "FOREARMS"
+  },
+  "gastrocnemius": {
+    "displayName": "Calves",
+    "exerciseMuscleGroup": "CALVES"
+  },
+  "gluteus_maximus": {
+    "displayName": "Glutes",
+    "exerciseMuscleGroup": "GLUTES"
+  },
+  "gluteus_medius": {
+    "displayName": "Glutes (Medius)",
+    "exerciseMuscleGroup": "GLUTES"
+  },
+  "hamstrings": {
+    "displayName": "Hamstrings",
+    "exerciseMuscleGroup": "HAMSTRINGS"
+  },
+  "lateral_deltoid": {
+    "displayName": "Side Delts",
+    "exerciseMuscleGroup": "SIDE DELTS"
+  },
+  "latissimus_dorsi": {
+    "displayName": "Lats",
+    "exerciseMuscleGroup": "LATS"
+  },
+  "obliques": {
+    "displayName": "Obliques",
+    "exerciseMuscleGroup": "CORE"
+  },
+  "pectoralis_major": {
+    "displayName": "Chest",
+    "exerciseMuscleGroup": "CHEST"
+  },
+  "posterior_deltoid": {
+    "displayName": "Rear Delts",
+    "exerciseMuscleGroup": "REAR DELTS"
+  },
+  "quadriceps": {
+    "displayName": "Quads",
+    "exerciseMuscleGroup": "QUADS"
+  },
+  "rectus_abdominis": {
+    "displayName": "Abs",
+    "exerciseMuscleGroup": "ABS"
+  },
+  "rhomboids": {
+    "displayName": "Upper Back",
+    "exerciseMuscleGroup": "UPPER BACK"
+  },
+  "serratus_anterior": {
+    "displayName": "Serratus Anterior",
+    "exerciseMuscleGroup": "CORE"
+  },
+  "soleus": {
+    "displayName": "Calves (Soleus)",
+    "exerciseMuscleGroup": "CALVES"
+  },
+  "trapezius": {
+    "displayName": "Traps",
+    "exerciseMuscleGroup": "TRAPS"
+  },
+  "triceps": {
+    "displayName": "Triceps",
+    "exerciseMuscleGroup": "TRICEPS"
+  }
+}
