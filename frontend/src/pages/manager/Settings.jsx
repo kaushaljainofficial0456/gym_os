@@ -31,6 +31,7 @@ export default function Settings() {
       </Card>
       <ChangePassword />
       {portal.isOwner && <ActivationPolicy />}
+      {portal.isOwner && <HealthFormSetting />}
     </div>
   );
 }
@@ -91,6 +92,44 @@ function ActivationPolicy() {
       </div>
       {msg && <div className="mt-3"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
       <div className="mt-4"><Button loading={busy} disabled={value === portal.settings?.activationPolicy} onClick={save}>Save</Button></div>
+    </Card>
+  );
+}
+
+/** Whether members are asked for the health declaration and waiver in
+ *  their own Barbell app. The desk can always take it on the gym's device
+ *  from a member's profile, whatever this says. */
+function HealthFormSetting() {
+  const portal = usePortal();
+  const [on, setOn] = useState(!!portal.settings?.healthFormInApp);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const save = async (next) => {
+    setBusy(true); setMsg(null);
+    try {
+      await api('/manager/settings', { method: 'PUT', body: JSON.stringify({ healthFormInApp: next }) });
+      setOn(next);
+      setMsg({ tone: 'good', text: next ? 'On. Members who have not signed are asked the next time they open the app.' : 'Off. Members are no longer asked in the app.' });
+      portal.reload({ silent: true });
+    } catch (e) { setMsg({ tone: 'bad', text: errText(e) }); } finally { setBusy(false); }
+  };
+  return (
+    <Card>
+      <div className="mp-section-title">Health declaration and waiver</div>
+      <p className="t-sub mb-4" style={{ fontSize: '.86rem' }}>
+        Eight yes/no health questions and a liability waiver, signed by typing their name. A "yes" puts a health flag on the member's profile.
+        It lasts a year. You can always take it at the desk from a member's profile.
+      </p>
+      <label className="flex items-start gap-3" style={{ cursor: busy ? 'wait' : 'pointer' }}>
+        <input type="checkbox" checked={on} disabled={busy} onChange={(e) => save(e.target.checked)}
+          style={{ marginTop: 3, width: 18, height: 18, accentColor: 'var(--accent)' }} />
+        <span>
+          <span className="font-semibold">Ask members in the Barbell app</span>
+          <span className="t-sub block" style={{ fontSize: '.8rem' }}>Members who have not signed, or whose form is over a year old, are asked when they open the app. They can choose "Later".</span>
+        </span>
+      </label>
+      {msg && <div className="mt-3"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
+      <p className="t-sub mt-4" style={{ fontSize: '.76rem' }}>The waiver is standard wording with your gym's name in it. Have your own lawyer check it suits your gym.</p>
     </Card>
   );
 }

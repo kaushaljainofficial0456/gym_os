@@ -39,6 +39,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANAGER_PORTAL_COLUMNS, MANAGER_PORTAL_INDEXES } from './lib/managerPortalSchema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..', '..');
@@ -109,10 +110,138 @@ export function mergeMigrations(tables, initSrc) {
   return tables;
 }
 
+// ---- Merge the Manager Portal's own column migrations ----
+// init-db.js adds these through applyManagerPortalPg (lib/managerPortalSchema.js),
+// not its MIGRATIONS list, so mergeMigrations never saw them: a database
+// missing e.g. gym_settings.health_form_in_app or subscriptions.lifecycle_status
+// passed db:check, and the deploy went live against a column that isn't there.
+export function mergeColumnList(tables, columns) {
+  for (const [table, col] of columns) {
+    if (tables[table] && !tables[table].includes(col)) tables[table].push(col);
+  }
+  return tables;
+}
+
 export function buildRequired() {
   const schema = fs.readFileSync(path.join(root, 'database', 'schema.sql'), 'utf8');
   const init = fs.readFileSync(path.join(root, 'backend', 'scripts', 'init-db.js'), 'utf8');
-  return mergeMigrations(parseSchema(schema), init);
+  return mergeColumnList(mergeMigrations(parseSchema(schema), init), MANAGER_PORTAL_COLUMNS);
+}
+
+/** Tables or `table.column`s the live database lacks. */
+export function compareColumns(required, actual /* Map<table, Set<column>> */) {
+  const missingTables = [];
+  const missingColumns = [];
+  for (const t of Object.keys(required)) {
+    if (!actual.has(t)) { missingTables.push(t); continue; }
+    const have = actual.get(t);
+    for (const c of required[t]) if (!have.has(c)) missingColumns.push(`${t}.${c}`);
+  }
+  return { missingTables, missingColumns };
+}
+
+// ---- Row-level security, derived from database/rls.sql ----
+// Columns are not enough: a database with every table but without the
+// policies passes the column check while RLS -- the backstop for a
+// miswritten query -- is simply absent (rls.sql once failed to apply at all
+// because of a `DO $` typo, and nothing noticed). The requirements are read
+// from the same rls.sql init-db.js applies, never a second hand-kept list:
+//   ALTER TABLE t ENABLE / FORCE ROW LEVEL SECURITY   -> must be on
+//   CREATE POLICY name ON t [FOR cmd]                  -> must exist, same cmd
+//   FOREACH t IN ARRAY ARRAY[...] LOOP ... CREATE POLICY name ON %I
+const POLICY_CMD = '(?:\\s+FOR\\s+(SELECT|INSERT|UPDATE|DELETE|ALL))?';
+export function parseRlsRequirements(sql) {
+  const clean = sql.split('\n').map((l) => l.replace(/--.*$/, '')).join('\n');
+  const enabled = new Set();
+  const forced = new Set();
+  for (const m of clean.matchAll(/ALTER\s+TABLE\s+(\w+)\s+ENABLE\s+ROW\s+LEVEL\s+SECURITY/gi)) enabled.add(m[1]);
+  for (const m of clean.matchAll(/ALTER\s+TABLE\s+(\w+)\s+FORCE\s+ROW\s+LEVEL\s+SECURITY/gi)) forced.add(m[1]);
+  const policies = new Map(); // table -> Map<name, cmd>
+  const add = (t, name, cmd) => {
+    if (!policies.has(t)) policies.set(t, new Map());
+    policies.get(t).set(name, (cmd || 'ALL').toUpperCase());
+  };
+  for (const loop of clean.matchAll(/FOREACH\s+\w+\s+IN\s+ARRAY\s+ARRAY\s*\[([\s\S]*?)\]\s*LOOP([\s\S]*?)END\s+LOOP/gi)) {
+    const tables = [...loop[1].matchAll(/'(\w+)'/g)].map((x) => x[1]);
+    for (const p of loop[2].matchAll(new RegExp(`CREATE\\s+POLICY\\s+(\\w+)\\s+ON\\s+%I${POLICY_CMD}`, 'gi'))) {
+      for (const t of tables) add(t, p[1], p[2]);
+    }
+  }
+  for (const p of clean.matchAll(new RegExp(`CREATE\\s+POLICY\\s+(\\w+)\\s+ON\\s+(\\w+)${POLICY_CMD}`, 'gi'))) add(p[2], p[1], p[3]);
+  return { enabled, forced, policies };
+}
+
+/** Index names init-db creates for the Manager Portal (idempotency keys included). */
+export const requiredIndexNames = (ddl = MANAGER_PORTAL_INDEXES) =>
+  ddl.map((s) => s.match(/INDEX\s+IF\s+NOT\s+EXISTS\s+(\w+)/i)?.[1]).filter(Boolean);
+
+/**
+ * Security-critical problems, as human-readable lines. `catalog` is what
+ * the live database reports:
+ *   rls          Map<table, { enabled, forced }>   (pg_class)
+ *   policies     [{ table, name, cmd, roles: [..], permissive }]   (pg_policies)
+ *   indexes      Set<index name>   (pg_indexes)
+ *   userRoleChecks  [constraint definition]   (pg_constraint on users)
+ * Every source is readable by an ordinary role: no superuser needed.
+ */
+export function compareSecurity(req, catalog, { indexNames = requiredIndexNames() } = {}) {
+  const problems = [];
+  for (const t of req.enabled) {
+    const s = catalog.rls.get(t);
+    if (!s) continue; // a missing table is already reported by the column check
+    if (!s.enabled) problems.push(`row-level security is OFF on ${t}`);
+    if (req.forced.has(t) && !s.forced) problems.push(`row-level security is not FORCED on ${t} (the table owner bypasses it)`);
+  }
+  const live = new Map(); // table -> Map<name, policy>
+  for (const p of catalog.policies) {
+    if (!live.has(p.table)) live.set(p.table, new Map());
+    live.get(p.table).set(p.name, p);
+  }
+  for (const [t, wanted] of req.policies) {
+    if (!catalog.rls.has(t)) continue;
+    const have = live.get(t) || new Map();
+    for (const [name, cmd] of wanted) {
+      const p = have.get(name);
+      if (!p) { problems.push(`policy ${name} is missing on ${t}`); continue; }
+      if (String(p.cmd).toUpperCase() !== cmd) problems.push(`policy ${name} on ${t} applies to ${p.cmd}, expected ${cmd}`);
+      const roles = (p.roles || []).map(String);
+      if (!(roles.length === 1 && roles[0] === 'public')) problems.push(`policy ${name} on ${t} is limited to roles ${roles.join(',')}, expected every role (public)`);
+    }
+    // An extra PERMISSIVE policy is OR-ed in and widens what rows are visible.
+    for (const [name, p] of have) {
+      if (!wanted.has(name) && String(p.permissive).toUpperCase() === 'PERMISSIVE') {
+        problems.push(`unexpected permissive policy ${name} on ${t} widens access (not in database/rls.sql)`);
+      }
+    }
+  }
+  for (const ix of indexNames) if (!catalog.indexes.has(ix)) problems.push(`index ${ix} is missing`);
+  if (catalog.rls.has('users') && !catalog.userRoleChecks.some((d) => /MANAGER/.test(d))) {
+    problems.push('users.role CHECK does not allow MANAGER (manager accounts cannot be created)');
+  }
+  return problems;
+}
+
+export function buildRlsRequirements() {
+  return parseRlsRequirements(fs.readFileSync(path.join(root, 'database', 'rls.sql'), 'utf8'));
+}
+
+async function readSecurityCatalog(pool) {
+  const [rls, pol, idx, chk] = await Promise.all([
+    pool.query(`SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+                  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                 WHERE n.nspname = 'public' AND c.relkind IN ('r','p')`),
+    pool.query(`SELECT tablename, policyname, cmd, roles::text[] AS roles, permissive
+                  FROM pg_policies WHERE schemaname = 'public'`),
+    pool.query(`SELECT indexname FROM pg_indexes WHERE schemaname = 'public'`),
+    pool.query(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+                 WHERE conrelid = to_regclass('public.users') AND contype = 'c'`),
+  ]);
+  return {
+    rls: new Map(rls.rows.map((r) => [r.relname, { enabled: r.relrowsecurity, forced: r.relforcerowsecurity }])),
+    policies: pol.rows.map((r) => ({ table: r.tablename, name: r.policyname, cmd: r.cmd, roles: r.roles, permissive: r.permissive })),
+    indexes: new Set(idx.rows.map((r) => r.indexname)),
+    userRoleChecks: chk.rows.map((r) => r.def),
+  };
 }
 
 async function main() {
@@ -169,25 +298,35 @@ async function main() {
     actual.get(r.table_name).add(r.column_name);
   }
 
-  const missingTables = [];
-  const missingColumns = [];
-  for (const t of tableNames) {
-    if (!actual.has(t)) { missingTables.push(t); continue; }
-    const have = actual.get(t);
-    for (const c of required[t]) if (!have.has(c)) missingColumns.push(`${t}.${c}`);
+  const { missingTables, missingColumns } = compareColumns(required, actual);
+
+  // Row-level security. Connected already, so a failure here is not a
+  // network blip: fail CLOSED -- an unverifiable policy set is not a pass.
+  const rlsReq = buildRlsRequirements();
+  let security;
+  try {
+    security = compareSecurity(rlsReq, await readSecurityCatalog(pool));
+  } catch (err) {
+    security = [`could not read the row-level-security catalog (${err.code || err.message})`];
   }
 
   await pool.end().catch(() => {});
 
-  if (!missingTables.length && !missingColumns.length) {
-    console.log(`[db:check] OK — ${tableNames.length} tables verified against the live database.`);
+  if (!missingTables.length && !missingColumns.length && !security.length) {
+    console.log(`[db:check] OK — ${tableNames.length} tables, ${rlsReq.enabled.size} row-level-security tables and their policies verified against the live database.`);
     console.log(`[db:check] target: ${identLine}`);
     return 0;
   }
 
   console.error('[db:check] FAILED — the database is missing objects this code requires.');
+  console.error(`[db:check] target: ${identLine}`);
   if (missingTables.length) console.error(`  missing tables (${missingTables.length}): ${missingTables.join(', ')}`);
   if (missingColumns.length) console.error(`  missing columns (${missingColumns.length}): ${missingColumns.join(', ')}`);
+  if (security.length) {
+    console.error(`  security (${security.length}):`);
+    for (const s of security.slice(0, 40)) console.error(`    - ${s}`);
+    if (security.length > 40) console.error(`    ... and ${security.length - 40} more`);
+  }
   console.error('');
   console.error('  Deploying now would repeat the community_members outage: application');
   console.error('  code live against a database that cannot satisfy its queries.');

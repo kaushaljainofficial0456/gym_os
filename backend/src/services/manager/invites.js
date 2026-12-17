@@ -48,6 +48,12 @@ export async function issueInvite(db, { userId, orgId, kind, createdBy, ttlMs = 
   return { payload: `${rowId}.${secret}`, id: rowId, expiresAt };
 }
 
+/** Make every unused link for this person stop working -- when the gym
+ *  switches their account off. `q` may be a transaction. */
+export async function revokeInvites(q, userId) {
+  await q.run(`UPDATE account_invites SET status = 'REVOKED' WHERE user_id = ? AND status = 'AVAILABLE'`, [userId]);
+}
+
 function parse(payload) {
   if (typeof payload !== 'string') return null;
   const dot = payload.indexOf('.');
@@ -64,6 +70,11 @@ export async function previewInvite(db, payload) {
   if (!row || !safeEqualHex(sha256Hex(p.secret), row.token_hash)) return { ok: false, reason: 'invalid' };
   if (row.status !== 'AVAILABLE') return { ok: false, reason: row.status === 'CONSUMED' ? 'used' : 'revoked' };
   if (row.expires_at < now()) return { ok: false, reason: 'expired' };
+  // An account the gym has switched off since the link was sent must not
+  // be claimable through it (deactivation also revokes open links; this
+  // covers links issued before that rule, and any other path to inactive).
+  const user = await db.q1('SELECT active FROM users WHERE id = ?', [row.user_id]);
+  if (!user || Number(user.active) !== 1) return { ok: false, reason: 'inactive' };
   return { ok: true, invite: row };
 }
 
@@ -96,8 +107,25 @@ export const inviteLink = (payload) => `${config.frontendUrl}/account/setup?toke
  * this says so -- the UI tells the manager the invite was NOT sent rather
  * than implying it was.
  */
+/** Why a setup link must not be emailed, or null. In production a link to
+ *  localhost (FRONTEND_URL unset) or over plain http would reach the member
+ *  broken or unsafe, so it is refused rather than sent. */
+export function inviteLinkProblem(link, nodeEnv = config.nodeEnv) {
+  if (nodeEnv !== 'production') return null;
+  let u;
+  try { u = new URL(link); } catch { return 'FRONTEND_URL is not a valid URL'; }
+  if (/^(localhost|127\.0\.0\.1|\[::1\])$/i.test(u.hostname)) return 'FRONTEND_URL is not set for production (links would point to localhost)';
+  if (u.protocol !== 'https:') return 'FRONTEND_URL must use https in production';
+  return null;
+}
+
 export async function sendInviteEmail({ to, name, gymName, kind, payload }) {
   const link = inviteLink(payload);
+  const linkProblem = inviteLinkProblem(link);
+  if (linkProblem) {
+    console.error(`[invites] setup link not sent: ${linkProblem}`);
+    return { attempted: true, delivered: false, provider: null, error: 'The server is not configured to send setup links. Ask the Barbell team.' };
+  }
   const what = kind === 'MANAGER'
     ? `${gymName} has added you as a manager on Barbell.`
     : `Welcome to ${gymName}! Your membership is set up, and your Barbell account is ready for you.`;
