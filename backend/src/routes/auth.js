@@ -13,6 +13,7 @@ import { issueAccountToken, consumeAccountToken } from '../services/accountToken
 import { sendEmail } from '../services/notifications/emailProvider.js';
 import { config } from '../config.js';
 import { proveEmail, codeRequired } from '../services/signupVerification.js';
+import { unclaimedMemberWithEmail, ALREADY_ADDED_MESSAGE } from '../services/onboarding/memberInvites.js';
 
 // Login failed-attempt counter -- 5 failed attempts per email+IP in 60s
 // -> 429, reset immediately on a successful login. Deliberately its own
@@ -231,6 +232,7 @@ export default function authRoutes(db) {
     const slug = req.body.gymCode.toLowerCase().trim();
     const org = await db.q1('SELECT id, name, slug FROM organizations WHERE slug = ?', [slug]);
     if (!org) return res.status(404).json({ error: 'Gym code not found. Check with your trainer or gym owner.' });
+    if (await unclaimedMemberWithEmail(db, org.id, email)) return res.status(409).json({ code: 'member_already_added', error: ALREADY_ADDED_MESSAGE });
     const userId = id('usr');
     const clientId = id('cli');
     try {

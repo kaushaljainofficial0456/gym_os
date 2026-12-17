@@ -153,7 +153,7 @@ export async function validateBatch(db, { orgId, batchId, mapping, options = {},
   for (const o of out) {
     if (o.data.email && accounts.has(o.data.email) && (o.status === 'READY' || o.status === 'WARNING')) {
       o.data.hasBarbellAccount = true;
-      o.issues.push({ level: 'warning', field: 'email', message: 'This email already has a Barbell account. The member is imported; to link that account they sign in with it from the invite.' });
+      o.issues.push({ level: 'warning', field: 'email', message: 'This email already has a Barbell account. The member is imported as a gym member, but the invite cannot be claimed with that email yet.' });
       o.status = 'WARNING';
     }
   }
@@ -198,7 +198,19 @@ export async function batchCounts(db, orgId, batchId) {
 }
 
 /** Create one member from one checked row, inside `tx`. */
+export const memberWriteLockKey = (orgId) => `member-write:${orgId}`;
+/** One gym's "is this person already a member? -> add them" steps, one at a
+ *  time. Without it two uploads of the same list imported at the same
+ *  moment both see "not a member yet" and both insert: measured on
+ *  PostgreSQL, 60 of 60 people were duplicated. The lock lasts until the
+ *  row's transaction ends (a few milliseconds). SQLite already allows only
+ *  one writer at a time. */
+export async function lockMemberWrites(tx, orgId) {
+  if (tx.driver === 'postgres') await tx.q1('SELECT pg_advisory_xact_lock(hashtext(?))', [memberWriteLockKey(orgId)]);
+}
+
 async function importRow(tx, { orgId, row, data, batch, actor, ip }) {
+  await lockMemberWrites(tx, orgId);
   // Checked again here, inside the transaction: someone may have registered
   // this person at the desk since the preview.
   const already = await tx.q1('SELECT id FROM clients WHERE import_row_id = ?', [row.id]);
@@ -309,6 +321,72 @@ export async function importChunk(db, { orgId, batchId, actor, ip, limit = 100 }
     await audit(db, { orgId, actor, action: 'members.import_completed', entityType: 'import', entityId: batchId, ip, after: counts }).catch(() => {});
   }
   return { imported, skipped, failed, remaining, done: remaining === 0, counts };
+}
+
+/**
+ * FIX ONE ROW from the screen, instead of editing the file and uploading it
+ * again. The corrected cells go through exactly the same checks as the
+ * whole file: the same normalising, the gym's existing members, and the
+ * other rows of this list (ready or already imported). A row that is now
+ * ready goes back in the queue; the screen then presses Import as usual.
+ * Rows that already became members cannot be edited here (edit the member).
+ */
+export const FIXABLE = ['ERROR', 'DUPLICATE', 'EXISTING', 'FAILED'];
+export async function fixRow(db, { orgId, batchId, rowNumber, raw, today, actor, ip }) {
+  return db.tx(async (tx) => {
+    const b = await tx.q1('SELECT * FROM member_import_batches WHERE id = ? AND org_id = ?', [batchId, orgId]);
+    if (!b) return { error: 'not_found' };
+    if (b.status === 'UPLOADED') return { error: 'not_validated' };
+    const row = await tx.q1('SELECT * FROM member_import_rows WHERE batch_id = ? AND org_id = ? AND row_number = ?', [batchId, orgId, rowNumber]);
+    if (!row) return { error: 'row_not_found' };
+    if (row.client_id || !FIXABLE.includes(row.status)) return { error: 'not_fixable' };
+    const headers = parse(b.headers_json, []);
+    const mapping = parse(b.mapping_json, {});
+    const options = parse(b.options_json, {});
+    const cellsIn = headers.map((_, i) => String(raw[i] ?? '').trim().slice(0, 500));
+    const idx = Object.fromEntries(Object.entries(mapping).filter(([f, h]) => FIELD_KEYS.has(f) && headers.includes(h)).map(([f, h]) => [f, headers.indexOf(h)]));
+    const cells = Object.fromEntries(Object.entries(idx).map(([f, i]) => [f, cellsIn[i]]));
+    const ctx = await gymContext(tx, orgId);
+    const { data, issues } = normalizeRow(cells, { ...ctx, today, dateOrder: options.dateOrder || 'DMY', defaultPlanId: options.defaultPlanId || null, hasPaidColumn: idx.amountPaid != null });
+    let status = issues.some((x) => x.level === 'error') ? 'ERROR' : issues.length ? 'WARNING' : 'READY';
+    if (status !== 'ERROR') {
+      const existing = await existingMembers(tx, orgId);
+      // Same rule as the whole-file check above.
+      const hit = (data.phoneKey && existing.byPhone.get(data.phoneKey)) || (data.email && existing.byEmail.get(data.email));
+      if (hit) {
+        status = 'EXISTING';
+        issues.push({ level: 'error', field: data.email && hit.email && data.email === String(hit.email).toLowerCase() ? 'email' : 'phone', message: `Already a member here: ${hit.name}. Left unchanged.` });
+      } else {
+        const others = await tx.q(`SELECT row_number, data_json FROM member_import_rows WHERE batch_id = ? AND org_id = ? AND id <> ? AND status IN ('READY','WARNING','IMPORTED')`, [batchId, orgId, row.id]);
+        for (const o of others) {
+          const d = parse(o.data_json, {});
+          if (data.email && d.email === data.email) { status = 'DUPLICATE'; issues.push({ level: 'error', field: 'email', message: `Same email as row ${o.row_number}. Only one is imported.` }); break; }
+          if (data.phoneKey && d.phoneKey === data.phoneKey) {
+            const same = String(d.name || '').toLowerCase() === data.name.toLowerCase();
+            if (same || !options.allowSharedPhones) { status = 'DUPLICATE'; issues.push({ level: 'error', field: 'phone', message: same ? `Same person as row ${o.row_number}. Only one is imported.` : `Same phone as row ${o.row_number} (${d.name}).` }); break; }
+            issues.push({ level: 'warning', field: 'phone', message: `Shares a phone number with row ${o.row_number} (${d.name}).` });
+            status = 'WARNING';
+          }
+        }
+      }
+    }
+    const ts = now();
+    await tx.run('UPDATE member_import_rows SET raw_json = ?, data_json = ?, issues_json = ?, status = ?, updated_at = ? WHERE id = ? AND client_id IS NULL',
+      [JSON.stringify(cellsIn), JSON.stringify(data), JSON.stringify(issues), status, ts, row.id]);
+    // Back in the queue: an import that had finished has one more row to do.
+    if ((status === 'READY' || status === 'WARNING') && b.status === 'IMPORTED') {
+      await tx.run(`UPDATE member_import_batches SET status = 'IMPORTING', updated_at = ? WHERE id = ? AND org_id = ?`, [ts, batchId, orgId]);
+    }
+    // The file's summary ("N with membership dates", "N without email") was
+    // counted when it was checked; count it again with this row fixed.
+    // Rows already imported count as they were checked.
+    const all = await tx.q('SELECT status, data_json FROM member_import_rows WHERE batch_id = ? AND org_id = ?', [batchId, orgId]);
+    const asChecked = all.map((x) => ({ status: x.status === 'IMPORTED' ? 'READY' : x.status, data: parse(x.data_json, null) }));
+    await tx.run('UPDATE member_import_batches SET counts_json = ?, updated_at = ? WHERE id = ? AND org_id = ?',
+      [JSON.stringify(countOf(asChecked.map((x) => x.status), asChecked)), ts, batchId, orgId]);
+    await audit(tx, { orgId, actor, action: 'members.import_row_fixed', entityType: 'import', entityId: batchId, ip, after: { row: rowNumber, status } });
+    return { row: rowNumber, status, issues };
+  }, { orgId });
 }
 
 /** Make FAILED rows importable again (the "retry" button). */

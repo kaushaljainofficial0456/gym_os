@@ -132,7 +132,7 @@ export default function Clients() {
       });
     }
 
-    const URGENCY = { AT_RISK: 0, NEEDS_ATTENTION: 1, ON_TRACK: 2, INACTIVE: 3 };
+    const URGENCY = { AT_RISK: 0, NEEDS_ATTENTION: 1, ON_TRACK: 2, INACTIVE: 3, NO_ACCOUNT: 4 };
     const nullsLast = (a, b, pick, dir = 1) => {
       const x = pick(a); const y = pick(b);
       if (x == null && y == null) return 0;

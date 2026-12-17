@@ -17,7 +17,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, downloadFile } from '../../api.js';
 import { useFetch } from '../../utils.js';
-import { PageHeader, Button, Spinner, ErrorState } from '../../components/UI.jsx';
+import { PageHeader, Button, Spinner, ErrorState, Modal } from '../../components/UI.jsx';
 import { usePortal, Table, Pager, Notice, Forbidden, Chip, errText, fmtDate, inr } from './portal.jsx';
 
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -266,6 +266,8 @@ function CheckAndImport({ batchId, stage, setStage, setErr, onRestart, onRemap }
   const [filter, setFilter] = useState('');
   const [page, setPage] = useState(1);
   const [progress, setProgress] = useState(null);
+  const [fixing, setFixing] = useState(null);
+  const [fixedNote, setFixedNote] = useState('');
   const { data, error, reload } = useFetch(() => api(`/manager/onboarding/imports/${batchId}?pageSize=25&page=${page}${filter ? `&status=${filter}` : ''}`), [batchId, filter, page, stage]);
 
   useEffect(() => {
@@ -316,12 +318,14 @@ function CheckAndImport({ batchId, stage, setStage, setErr, onRestart, onRemap }
             {c.withPayment > 0 && <li>{c.withPayment} payments recorded, exactly as in your file</li>}
             {(by.EXISTING || 0) > 0 && <li>{by.EXISTING} were already members here: left unchanged</li>}
             {(by.DUPLICATE || 0) > 0 && <li>{by.DUPLICATE} were repeated in the file: added once</li>}
-            {(by.ERROR || 0) > 0 && <li style={{ color: 'rgb(var(--bad-rgb))' }}>{by.ERROR} need fixing and were not added</li>}
+            {(by.ERROR || 0) > 0 && <li style={{ color: 'rgb(var(--bad-rgb))' }}>{by.ERROR} need fixing and were not added: press Fix on each one below</li>}
+            {toImport > 0 && <li style={{ color: 'rgb(var(--good-rgb))' }}>{toImport} corrected row{toImport === 1 ? '' : 's'} ready to add</li>}
             {(by.FAILED || 0) > 0 && <li style={{ color: 'rgb(var(--bad-rgb))' }}>{by.FAILED} could not be saved — retry below</li>}
             <li>No one has a login yet. Invite them and each member sets up their own account.</li>
           </ul>
           <div className="flex flex-wrap gap-2">
-            <Link className="btn-primary" to="/manager/members/onboarding?status=IMPORTED">Invite them to Barbell</Link>
+            {toImport > 0 && <Button onClick={runImport}>Add {toImport} corrected member{toImport === 1 ? '' : 's'}</Button>}
+            <Link className={toImport > 0 ? 'btn-secondary' : 'btn-primary'} to="/manager/members/onboarding?status=IMPORTED">Invite them to Barbell</Link>
             {problems > 0 && <Button variant="secondary" onClick={errorsCsv}>Download problem rows (CSV)</Button>}
             {(by.FAILED || 0) > 0 && <Button variant="secondary" onClick={retry}>Retry failed rows</Button>}
             <Button variant="ghost" onClick={onRestart}>Import another list</Button>
@@ -379,13 +383,65 @@ function CheckAndImport({ batchId, stage, setStage, setErr, onRestart, onRemap }
                 <Chip tone={tone}>{label}</Chip>
                 {r.issues?.length > 0 && <ul className="text-xs mt-1 grid gap-0.5">{r.issues.map((i, k) => <li key={k} style={{ color: i.level === 'error' ? 'rgb(var(--bad-rgb))' : undefined }}>{i.message}</li>)}</ul>}
                 {r.memberId && <Link className="link text-xs" to={`/manager/members/${r.memberId}`}>View member</Link>}
+                {!r.memberId && FIXABLE.includes(r.status) && stage !== 'importing' && (
+                  <button type="button" className="btn-secondary btn-sm mt-1" onClick={() => setFixing(r)}>Fix</button>
+                )}
               </td>
             </tr>
           );
         })}
       </Table>
       <Pager page={data.page} pages={Math.max(1, Math.ceil(data.total / data.pageSize))} total={data.total} noun="rows" onPage={setPage} />
+      {fixedNote && <Notice tone="good" onClose={() => setFixedNote('')}>{fixedNote}</Notice>}
+      <FixRow batch={b} row={fixing} onClose={() => setFixing(null)}
+        onFixed={(out) => { setFixing(null); setFixedNote(`Row ${out.row} is ready. ${stage === 'done' ? 'Press the Add button above to add it.' : 'It will be added when you import.'}`); reload(); }} />
     </div>
+  );
+}
+
+const FIXABLE = ['ERROR', 'DUPLICATE', 'EXISTING', 'FAILED'];
+
+/** Correct one row on screen: the same checks as the file, nothing re-uploaded. */
+function FixRow({ batch, row, onClose, onFixed }) {
+  const [cells, setCells] = useState([]);
+  const [issues, setIssues] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    if (!row) return;
+    setCells(batch.headers.map((_, i) => String(row.raw?.[i] ?? '')));
+    setIssues(row.issues || []); setErr('');
+  }, [row]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!row) return null;
+  // The columns that were matched to a Barbell field come first.
+  const mapped = new Map(Object.entries(batch.mapping || {}).map(([field, header]) => [header, field]));
+  const order = batch.headers.map((h, i) => i).sort((a, b) => Number(mapped.has(batch.headers[b])) - Number(mapped.has(batch.headers[a])));
+  const save = async () => {
+    setBusy(true); setErr('');
+    try {
+      const out = await api(`/manager/onboarding/imports/${batch.id}/rows/${row.row}`, { method: 'PUT', body: JSON.stringify({ cells }) });
+      if (out.status === 'READY' || out.status === 'WARNING') onFixed(out);
+      else setIssues(out.issues || []);
+    } catch (ex) { setErr(errText(ex)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open onClose={onClose} title={`Fix row ${row.row}`} sub="Change what is wrong and check again. Your file is not changed."
+      footer={<div className="flex gap-2 justify-end"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={save}>Check this row</Button></div>}>
+      <div className="grid gap-3">
+        {issues.length > 0 && (
+          <ul className="text-sm grid gap-1" role="alert">
+            {issues.map((i, k) => <li key={k} style={{ color: i.level === 'error' ? 'rgb(var(--bad-rgb))' : undefined }}>{i.message}</li>)}
+          </ul>
+        )}
+        {err && <Notice tone="bad">{err}</Notice>}
+        {order.map((i) => (
+          <label key={i} className="grid gap-1 text-sm">
+            <span className="font-semibold">{batch.headers[i]}{!mapped.has(batch.headers[i]) && <span className="t-sub font-normal"> · not imported</span>}</span>
+            <input className="input" value={cells[i] ?? ''} maxLength={500} onChange={(e) => setCells((cs) => cs.map((c, j) => (j === i ? e.target.value : c)))} />
+          </label>
+        ))}
+      </div>
+    </Modal>
   );
 }
 

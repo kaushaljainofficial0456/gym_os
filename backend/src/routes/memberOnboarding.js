@@ -21,7 +21,7 @@ import { validate } from '../validate.js';
 import { rateLimit } from '../rateLimit.js';
 import { readSheet, SheetError, csvLine } from '../services/onboarding/sheet.js';
 import { FIELDS, FIELD_KEYS, suggestMapping } from '../services/onboarding/normalize.js';
-import { createBatch, validateBatch, importChunk, retryFailed, batchCounts } from '../services/onboarding/importEngine.js';
+import { createBatch, validateBatch, importChunk, retryFailed, batchCounts, fixRow } from '../services/onboarding/importEngine.js';
 import {
   issueMemberInvite, sendMemberInviteEmail, inviteMessage, onboardingStatus, ONBOARDING_STATUSES, CHANNELS,
 } from '../services/onboarding/memberInvites.js';
@@ -159,6 +159,19 @@ export default function memberOnboardingRoutes(db, { can, scoped, write, actorOf
     const out = await importChunk(db, { orgId: req.orgId, batchId: req.params.id, actor: actorOf(req), ip: req.ip, limit: req.body?.limit || 100 });
     if (out.error === 'not_found') return res.status(404).json({ error: 'Import not found' });
     if (out.error === 'not_validated') return res.status(409).json({ error: 'Check the list first (map the columns and preview).' });
+    res.json(out);
+  });
+
+  // Correct one problem row on screen (same checks as the whole file).
+  r.put('/imports/:id/rows/:row', importLimit, can('members.import'), validate(z.object({
+    cells: z.array(z.string().max(500)).max(60),
+  })), async (req, res) => {
+    const rowNumber = parseInt(req.params.row, 10);
+    if (!Number.isInteger(rowNumber) || rowNumber < 1) return res.status(404).json({ error: 'Row not found' });
+    const out = await fixRow(db, { orgId: req.orgId, batchId: req.params.id, rowNumber, raw: req.body.cells, today: today(req), actor: actorOf(req), ip: req.ip });
+    if (out.error === 'not_found' || out.error === 'row_not_found') return res.status(404).json({ error: out.error === 'not_found' ? 'Import not found' : 'Row not found' });
+    if (out.error === 'not_validated') return res.status(409).json({ error: 'Check the list first (map the columns and preview).' });
+    if (out.error === 'not_fixable') return res.status(409).json({ error: 'This row is already a member (edit them from Members), or has nothing to fix.' });
     res.json(out);
   });
 

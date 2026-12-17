@@ -75,7 +75,7 @@ export default function memberClaimRoutes(db) {
     const taken = await db.q1('SELECT id FROM users WHERE email = ?', [req.body.email]);
     if (taken) {
       return res.status(409).json({ code: 'existing_account',
-        error: 'This email already has a Barbell account. Show this message at your gym: they can link your membership to it. Your membership stays safe either way.' });
+        error: 'This email already has a Barbell account, so this link cannot be used with it. Your membership is safe with your gym. Ask them to change the email on your gym record to one you have not used on Barbell, then send you a new link.' });
     }
     const out = await claimMembership(db, { invite, client, email: req.body.email, password: req.body.password, ip: req.ip });
     if (!out.ok) {

@@ -19,6 +19,8 @@ export default function reportRoutes(db) {
   r.post('/clients/:id/weekly-report/send', async (req, res) => {
     const client = await resolveClient(db, req, res, req.params.id);
     if (!client) return;
+    // Sent into the member's app: someone the gym imported has none yet.
+    if (!client.user_id) return res.status(409).json({ error: 'This member has not set up their Barbell account yet. Invite them from Members > On Barbell.', code: 'no_account' });
     const report = await generateWeeklyReport(db, client.id);
     const title = `${report.clientName} — weekly progress report`;
     await db.run(

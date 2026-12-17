@@ -52,7 +52,7 @@ async function resolveCustomer(db, order) {
     }
   }
   if (!clientId) return null;
-  return db.q1(`SELECT u.name, u.email FROM clients c JOIN users u ON u.id = c.user_id WHERE c.id = ?`, [clientId]);
+  return db.q1(`SELECT COALESCE(u.name, c.display_name) AS name, COALESCE(u.email, c.email) AS email FROM clients c LEFT JOIN users u ON u.id = c.user_id WHERE c.id = ?`, [clientId]);
 }
 
 /**

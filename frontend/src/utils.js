@@ -86,7 +86,9 @@ export const STATUS_META = {
   ON_TRACK: { label: 'On track', cls: 'text-good border-good/40 bg-good/10' },
   NEEDS_ATTENTION: { label: 'Needs attention', cls: 'text-warn border-warn/40 bg-warn/10' },
   AT_RISK: { label: 'At risk', cls: 'text-bad border-bad/40 bg-bad/10' },
-  INACTIVE: { label: 'Inactive', cls: 'text-mute border-line bg-white/5' }
+  INACTIVE: { label: 'Inactive', cls: 'text-mute border-line bg-white/5' },
+  // Imported by the gym, no Barbell account yet: the app has no data on them.
+  NO_ACCOUNT: { label: 'Not on Barbell yet', cls: 'text-mute border-line bg-white/5' }
 };
 export const GOAL_LABEL = {
   FAT_LOSS: 'Fat Loss', MUSCLE_GAIN: 'Muscle Gain', RECOMP: 'Recomposition',

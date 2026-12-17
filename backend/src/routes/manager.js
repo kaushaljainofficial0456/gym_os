@@ -51,6 +51,7 @@ import { issueInvite, sendInviteEmail, unusablePasswordHash, previewInvite, acce
 import { renderMembershipReceiptPdf } from '../services/manager/receiptPdf.js';
 import memberOnboardingRoutes from './memberOnboarding.js';
 import { issueMemberInvite, sendMemberInviteEmail } from '../services/onboarding/memberInvites.js';
+import { lockMemberWrites } from '../services/onboarding/importEngine.js';
 
 const isUniqueViolation = (e) => e?.code === '23505' || /UNIQUE constraint|duplicate key/i.test(String(e?.message || ''));
 const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -491,6 +492,11 @@ export default function managerRoutes(db) {
     const passwordHash = await unusablePasswordHash();
     try {
       await write(req, async (tx) => {
+        // An import may be adding this same person right now: wait for it,
+        // then look again (the checks above ran before the transaction).
+        await lockMemberWrites(tx, orgId);
+        const raced = await tx.q1('SELECT id FROM clients WHERE org_id = ? AND user_id IS NULL AND LOWER(email) = ?', [orgId, b.email]);
+        if (raced) throw Object.assign(new Error('member_exists'), { memberExists: raced.id });
         await tx.run(
           `INSERT INTO users (id, org_id, email, password_hash, role, name, phone, active, email_verified, created_at)
            VALUES (?, ?, ?, ?, 'CLIENT', ?, ?, 1, 0, ?)`,
@@ -538,6 +544,10 @@ export default function managerRoutes(db) {
         }
       });
     } catch (e) {
+      if (e?.memberExists) {
+        return res.status(409).json({ code: 'member_exists', memberId: e.memberExists,
+          error: 'This person is already a member here. Open their profile to renew or add a membership.' });
+      }
       if (isUniqueViolation(e)) {
         const again = await db.q1('SELECT id, client_id FROM subscriptions WHERE org_id = ? AND idempotency_key = ?', [orgId, b.idempotencyKey]);
         if (again) return res.status(200).json({ replayed: true, memberId: again.client_id, membershipId: again.id });

@@ -59,7 +59,17 @@ CREATE TABLE IF NOT EXISTS clients (
   sex             TEXT,
   last_checkin_at TEXT,
   onboarding_completed INTEGER NOT NULL DEFAULT 0,
-  created_at      TEXT NOT NULL
+  created_at      TEXT NOT NULL,
+  -- Existing-member onboarding (a member the gym added who has no Barbell
+  -- account yet). Declared here so every new database has them; existing
+  -- databases get them from scripts/lib/memberOnboardingSchema.js, which
+  -- also creates their indexes (not here: on an existing database this file
+  -- runs before those columns exist).
+  display_name    TEXT,
+  phone           TEXT,
+  email           TEXT,
+  import_row_id   TEXT,
+  onboarding_declined_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_clients_org ON clients(org_id);
 CREATE INDEX IF NOT EXISTS idx_clients_trainer ON clients(trainer_id);

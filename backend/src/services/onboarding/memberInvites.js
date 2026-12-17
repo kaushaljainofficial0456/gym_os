@@ -76,6 +76,19 @@ export async function findMemberInvite(db, payload) {
   return { ok: true, invite: row, client };
 }
 
+/**
+ * A member the gym added from its list, not on Barbell yet, with this email.
+ * A brand-new account for the same person in the same gym would be a second
+ * record (the membership stays on the first, out of their sight), so the
+ * sign-up paths send them to the gym's invite instead.
+ */
+export async function unclaimedMemberWithEmail(db, orgId, email) {
+  if (!orgId || !email) return null;
+  return db.q1(`SELECT id FROM clients WHERE org_id = ? AND user_id IS NULL AND LOWER(email) = ? AND status != 'INACTIVE'`,
+    [orgId, String(email).toLowerCase().trim()]);
+}
+export const ALREADY_ADDED_MESSAGE = 'Your gym has already added you to Barbell. Open the invite link your gym sent you (or ask the front desk for it) to set up your account. Your membership is waiting there.';
+
 /** "riya.sharma@gmail.com" -> "r***a@g***.com": enough to recognise, not to learn. */
 export function maskEmail(email) {
   const [local, domain] = String(email || '').split('@');

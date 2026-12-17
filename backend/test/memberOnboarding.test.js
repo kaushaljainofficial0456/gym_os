@@ -28,6 +28,13 @@ import memberClaimRoutes from '../src/routes/memberClaim.js';
 import authRoutes from '../src/routes/auth.js';
 import enrollmentRoutes from '../src/routes/enrollment.js';
 import dashboardRoutes from '../src/routes/dashboard.js';
+import clientRoutes from '../src/routes/clients.js';
+import workoutRoutes from '../src/routes/workouts.js';
+import alertRoutes from '../src/routes/alerts.js';
+import reportRoutes from '../src/routes/reports.js';
+import messageRoutes from '../src/routes/messages.js';
+import adminRoutes from '../src/routes/admin.js';
+import trainerRoutes from '../src/routes/trainer.js';
 import { JWT_ALGORITHM } from '../src/auth.js';
 import { resetRateLimits } from '../src/rateLimit.js';
 import { dayKey, shiftDayKey } from '../src/utils/time.js';
@@ -156,17 +163,17 @@ test('onboarding status rules', () => {
 
 /* ─────────────── harness ─────────────── */
 
-async function prepareDb(db) {
+async function prepareDb(db, exec = (sql) => db.exec(sql)) {
   if (db.driver === 'sqlite') {
     applyManagerPortalSqlite(db.raw);
     applyMemberOnboardingSqlite(db.raw);
     for (const ddl of ['address TEXT', 'city TEXT', 'contact_phone TEXT']) { try { db.raw.exec(`ALTER TABLE gym_settings ADD COLUMN ${ddl}`); } catch { /* */ } }
     try { db.raw.exec('ALTER TABLE organizations ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0'); } catch { /* */ }
   } else {
-    await applyManagerPortalPg((s) => db.exec(s));
-    await applyMemberOnboardingPg((s) => db.exec(s));
-    for (const ddl of ['address TEXT', 'city TEXT', 'contact_phone TEXT']) await db.exec(`ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS ${ddl}`);
-    await db.exec('ALTER TABLE organizations ADD COLUMN IF NOT EXISTS is_demo INTEGER NOT NULL DEFAULT 0');
+    await applyManagerPortalPg(exec);
+    await applyMemberOnboardingPg(exec);
+    for (const ddl of ['address TEXT', 'city TEXT', 'contact_phone TEXT']) await exec(`ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS ${ddl}`);
+    await exec('ALTER TABLE organizations ADD COLUMN IF NOT EXISTS is_demo INTEGER NOT NULL DEFAULT 0');
   }
 }
 
@@ -196,6 +203,13 @@ async function world(t, db) {
   app.use('/api/manager', managerRoutes(db));
   app.use('/api/enrollment', enrollmentRoutes(db));
   app.use('/api/dashboard', dashboardRoutes(db));
+  app.use('/api/clients', clientRoutes(db));
+  app.use('/api/workouts', workoutRoutes(db));
+  app.use('/api/alerts', alertRoutes(db));
+  app.use('/api/reports', reportRoutes(db));
+  app.use('/api/messages', messageRoutes(db));
+  app.use('/api/business', adminRoutes(db));
+  app.use('/api/trainer', trainerRoutes(db));
   app.use((err, _req, res, _next) => { res.status(500).json({ error: String(err?.stack || err) }); });
   const server = app.listen(0);
   await new Promise((r) => server.on('listening', r));
@@ -532,6 +546,24 @@ test('Barbell Fitness Test Gym: 300 members imported, invited, claimed -- no dup
     payment: { status: 'UNPAID' }, sendInvite: false, idempotencyKey: `reg-${Date.now()}` } });
   assert.equal(dupReg.status, 409);
   assert.equal(dupReg.body.code, 'member_exists');
+  // The same person signing up with the gym code, or a trainer adding them
+  // as a client, would make a second record (their membership out of sight
+  // on the first): both are pointed to the invite instead.
+  const ananya = await pick('Ananya Sharma 3');
+  const signupBody = { name: 'Ananya', email: ananya.email, password: 'longpassword1', gymCode: 'bft' };
+  let self = await w.call('POST', '/auth/register', { body: signupBody });
+  if (self.status === 428) self = await w.call('POST', '/auth/register', { body: { ...signupBody, emailCode: codeFor(ananya.email) } });
+  assert.equal(self.status, 409, JSON.stringify(self.body));
+  assert.equal(self.body.code, 'member_already_added');
+  const coachAdd = await w.call('POST', '/clients', { token: tokenFor({ sub: 'tr0_BFT', role: 'TRAINER', org: 'BFT' }), body: {
+    name: 'Ananya', email: ananya.email, password: 'longpassword1', goal: 'GENERAL' } });
+  assert.equal(coachAdd.status, 409, JSON.stringify(coachAdd.body));
+  assert.equal(coachAdd.body.code, 'member_already_added');
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM users WHERE LOWER(email) = ?', [ananya.email.toLowerCase()])).n), 0, 'no second account');
+  // A different gym's code is not affected by this gym's list.
+  let elsewhere = await w.call('POST', '/auth/register', { body: { ...signupBody, gymCode: 'other' } });
+  if (elsewhere.status === 428) elsewhere = await w.call('POST', '/auth/register', { body: { ...signupBody, gymCode: 'other', emailCode: codeFor(ananya.email) } });
+  assert.equal(elsewhere.status, 201, JSON.stringify(elsewhere.body));
 
   // ── expiry: an invitation that ran out ──
   const late = await pick('Isha Sharma 5');
@@ -551,7 +583,7 @@ test('Barbell Fitness Test Gym: 300 members imported, invited, claimed -- no dup
   const steal = await w.call('POST', '/manager/onboarding/invites', { token: other, body: { memberIds: [late.id], channel: 'link' } });
   assert.equal(steal.body.results[0].result, 'skipped');
   assert.equal((await w.call('GET', `/manager/members/${late.id}`, { token: other })).status, 404);
-  assert.equal((await w.call('GET', '/manager/onboarding/summary', { token: other })).body.total, 0);
+  assert.equal((await w.call('GET', '/manager/onboarding/summary', { token: other })).body.total, 1, 'only the member who signed up there');
   assert.equal((await w.call('GET', `/manager/onboarding/members/${late.id}/invites`, { token: other })).status, 404);
 
   // ── audit trail ──
@@ -575,6 +607,7 @@ test('manual entry: a few members typed in, same checks', async (t) => {
   const db = await memDb();
   await prepareDb(db);
   await seedGym(db, 'MAN', 'Manual Gym');
+  await seedGym(db, 'OTHERMAN', 'Other Gym');
   const w = await world(t, db);
   const owner = ownerTok('MAN');
   await w.call('POST', '/manager/plans', { token: owner, body: { name: 'Monthly', price: 1000, durationCount: 1, durationUnit: 'month' } });
@@ -591,6 +624,31 @@ test('manual entry: a few members typed in, same checks', async (t) => {
   assert.equal(done.counts.IMPORTED, 1);
   assert.equal(Number((await db.q1(`SELECT COUNT(*) AS n FROM users WHERE org_id = 'MAN' AND role = 'CLIENT'`)).n), 0);
 
+  // ── fixing a row on screen, after the import finished ──
+  const view = await w.call('GET', `/manager/onboarding/imports/${r.body.batchId}?status=DUPLICATE`, { token: owner });
+  const dup = view.body.rows[0];
+  const headers = view.body.batch.headers;
+  const at = (k) => headers.indexOf(k);
+  const imported = (await w.call('GET', `/manager/onboarding/imports/${r.body.batchId}?status=IMPORTED`, { token: owner })).body.rows[0];
+  assert.equal((await w.call('PUT', `/manager/onboarding/imports/${r.body.batchId}/rows/${imported.row}`, { token: owner, body: { cells: imported.raw } })).status, 409, 'a row that became a member is edited as a member, not here');
+  // Still the same phone: still refused. A formula: refused.
+  let fx = await w.call('PUT', `/manager/onboarding/imports/${r.body.batchId}/rows/${dup.row}`, { token: owner, body: { cells: dup.raw } });
+  assert.equal(fx.status, 200, JSON.stringify(fx.body));
+  assert.equal(fx.body.status, 'EXISTING', 'row 1 is a member now, so the same phone is already here');
+  const formula = [...dup.raw]; formula[at('name')] = '=cmd|calc';
+  fx = await w.call('PUT', `/manager/onboarding/imports/${r.body.batchId}/rows/${dup.row}`, { token: owner, body: { cells: formula } });
+  assert.equal(fx.body.status, 'ERROR');
+  // Another gym cannot touch it.
+  assert.equal((await w.call('PUT', `/manager/onboarding/imports/${r.body.batchId}/rows/${dup.row}`, { token: ownerTok('OTHERMAN'), body: { cells: dup.raw } })).status, 404);
+  // Corrected phone: ready, and the finished import picks it up.
+  const fixed = [...dup.raw]; fixed[at('phone')] = '9876500002';
+  fx = await w.call('PUT', `/manager/onboarding/imports/${r.body.batchId}/rows/${dup.row}`, { token: owner, body: { cells: fixed } });
+  assert.equal(fx.body.status, 'READY', JSON.stringify(fx.body));
+  const again = await importAll(w, owner, r.body.batchId);
+  assert.equal(again.counts.IMPORTED, 2);
+  assert.equal(Number((await db.q1(`SELECT COUNT(*) AS n FROM clients WHERE org_id = 'MAN'`)).n), 2);
+  assert.ok((await db.q('SELECT action FROM gym_audit_logs WHERE org_id = ?', ['MAN'])).some((a) => a.action === 'members.import_row_fixed'));
+
   // A member who signed up before sign-up codes existed (email_verified 0,
   // no registered_by) has their own account: "on Barbell", not "imported".
   // Found by opening the dashboard on the demo seed, where all 25 showed as
@@ -600,13 +658,97 @@ test('manual entry: a few members typed in, same checks', async (t) => {
   await db.run(`INSERT INTO clients (id, user_id, org_id, created_at) VALUES ('c_old', 'u_old', 'MAN', ?)`, [ts]);
   const s = await w.call('GET', '/manager/onboarding/summary', { token: owner });
   assert.equal(s.body.onBarbell, 1, JSON.stringify(s.body));
-  assert.equal(s.body.neverInvited, 1);
+  assert.equal(s.body.neverInvited, 2, 'the two imported members');
+});
+
+test('imported members across Barbell: trainers, owner screens, alerts -- no fake accounts, no leaks', async (t) => {
+  resetRateLimits();
+  const db = await memDb();
+  await prepareDb(db);
+  await seedGym(db, 'VIS', 'Visibility Gym');
+  await seedGym(db, 'VIS2', 'Other Gym');
+  const w = await world(t, db);
+  const owner = ownerTok('VIS');
+  const coach = tokenFor({ sub: 'tr0_VIS', role: 'TRAINER', org: 'VIS' });
+  const otherCoach = tokenFor({ sub: 'tr1_VIS', role: 'TRAINER', org: 'VIS' });
+  const foreignOwner = ownerTok('VIS2');
+  await w.call('POST', '/manager/plans', { token: owner, body: { name: 'Monthly', price: 1000, durationCount: 1, durationUnit: 'month' } });
+  const r = await w.call('POST', '/manager/onboarding/imports/manual', { token: owner, body: { rows: [
+    { name: 'Coached One', phone: '9876511101', email: 'one@example.com', trainer: 'Vikram Singh', endDate: K(20), startDate: K(-10), plan: 'Monthly' },
+    { name: 'Coached Two', phone: '9876511102', trainer: 'Vikram Singh' },
+    { name: 'Uncoached', phone: '9876511103' },
+  ] } });
+  await w.call('POST', `/manager/onboarding/imports/${r.body.batchId}/validate`, { token: owner, body: { mapping: r.body.suggestedMapping } });
+  await importAll(w, owner, r.body.batchId);
+  const one = await db.q1(`SELECT id FROM clients WHERE org_id = 'VIS' AND display_name = 'Coached One'`);
+  const unc = await db.q1(`SELECT id FROM clients WHERE org_id = 'VIS' AND display_name = 'Uncoached'`);
+  assert.equal(Number((await db.q1(`SELECT COUNT(*) AS n FROM users WHERE org_id = 'VIS' AND role = 'CLIENT'`)).n), 0, 'no accounts invented');
+
+  // ── the trainer's roster: their imported members, by name, marked as not on Barbell ──
+  const roster = await w.call('GET', '/clients', { token: coach });
+  assert.equal(roster.status, 200, JSON.stringify(roster.body));
+  assert.deepEqual(roster.body.clients.map((c) => c.name).sort(), ['Coached One', 'Coached Two']);
+  for (const c of roster.body.clients) { assert.equal(c.hasAccount, false); assert.equal(c.status, 'NO_ACCOUNT'); assert.deepEqual(c.rules, []); }
+  assert.equal(roster.body.clients.find((c) => c.name === 'Coached One').membership?.planName, 'Monthly');
+  // Another trainer sees none of them, and cannot open one.
+  assert.equal((await w.call('GET', '/clients', { token: otherCoach })).body.clients.length, 0);
+  assert.equal((await w.call('GET', `/clients/${one.id}/overview`, { token: otherCoach })).status, 403);
+  assert.equal((await w.call('GET', `/clients/${one.id}/overview`, { token: foreignOwner })).status, 403, 'another gym: no');
+  // Their own trainer can open the profile and plan workouts ahead of the member joining.
+  const ov = await w.call('GET', `/clients/${one.id}/overview`, { token: coach });
+  assert.equal(ov.status, 200, JSON.stringify(ov.body));
+  assert.equal(ov.body.client.name, 'Coached One');
+  assert.equal((await w.call('GET', `/trainer/clients/${one.id}/dashboard`, { token: coach })).status, 200);
+  const wo = await w.call('POST', `/workouts/clients/${one.id}/assign`, { token: coach, body: { name: 'Day 1', exercises: [] } });
+  assert.equal(wo.status, 201, JSON.stringify(wo.body));
+  // Things that need the member's app are refused plainly, not a crash.
+  const rep = await w.call('POST', `/reports/clients/${one.id}/weekly-report/send`, { token: coach });
+  assert.equal(rep.status, 409, JSON.stringify(rep.body));
+  assert.equal(rep.body.code, 'no_account');
+  const msg = await w.call('POST', '/messages', { token: coach, body: { client_id: one.id, body: 'See you Monday' } });
+  assert.equal(msg.status, 201, 'a coach note waits for them on the client record');
+
+  // ── no alert flood: app rules do not judge members who have no app ──
+  const alerts = await w.call('GET', '/alerts', { token: owner });
+  assert.equal(alerts.status, 200);
+  assert.equal(Number((await db.q1(`SELECT COUNT(*) AS n FROM alerts WHERE org_id = 'VIS'`)).n), 0);
+  const tdash = await w.call('GET', '/dashboard/trainer', { token: coach });
+  assert.equal(tdash.status, 200);
+  assert.equal(tdash.body.kpis.atRisk + tdash.body.kpis.needsAttention + tdash.body.kpis.inactive, 0);
+  assert.equal(tdash.body.clients.find((c) => c.clientId === one.id).name, 'Coached One');
+  const odash = await w.call('GET', '/dashboard/overview', { token: owner });
+  assert.equal(odash.body.kpis.notOnBarbell, 3);
+  assert.equal((await w.call('GET', '/dashboard/attention', { token: owner })).body.clients.length, 0);
+
+  // ── owner's business screens list them by name ──
+  const biz = await w.call('GET', '/business/members', { token: owner });
+  assert.equal(biz.status, 200, JSON.stringify(biz.body));
+  assert.ok(biz.body.members.some((m) => m.name === 'Uncoached'), JSON.stringify(biz.body).slice(0, 300));
+  const att = await w.call('GET', '/business/attendance', { token: owner });
+  assert.ok(att.body.attendance.some((a) => a.client_id === unc.id && a.client_name === 'Uncoached'));
+  const csv = await w.call('GET', '/business/export/members.csv', { token: owner });
+  assert.equal(csv.status, 200);
+  assert.ok(String(csv.body).includes('Coached Two'));
+  assert.ok(!String((await w.call('GET', '/business/export/members.csv', { token: foreignOwner })).body).includes('Coached'), 'other gym export has none of them');
+  assert.equal((await w.call('GET', '/business/members', { token: coach })).status, 403, 'trainers do not get the business list');
+
+  // ── once they claim, the plan their trainer made is theirs ──
+  const inv = await w.call('POST', '/manager/onboarding/invites', { token: owner, body: { memberIds: [one.id], channel: 'link' } });
+  const tok = linkToken(inv.body.results[0].link);
+  await w.call('POST', '/member-invite/claim', { body: { token: tok, email: 'one@example.com', password: 'longpassword1' } });
+  const ok = await w.call('POST', '/member-invite/claim', { body: { token: tok, email: 'one@example.com', password: 'longpassword1', emailCode: codeFor('one@example.com') } });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  const after = await w.call('GET', '/clients', { token: coach });
+  const now1 = after.body.clients.find((c) => c.id === one.id);
+  assert.equal(now1.hasAccount, true);
+  assert.notEqual(now1.status, 'NO_ACCOUNT');
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM workouts WHERE client_id = ?', [one.id])).n), 1);
 });
 
 test('postgres: two people pressing Import at once create each member once (pooled, RLS)', { skip: PG_URL ? false : 'set TEST_DATABASE_URL to run against PostgreSQL' }, async (t) => {
   resetRateLimits();
-  const { db } = await pgPoolDb({ t });
-  await prepareDb(db);
+  const { db, pool } = await pgPoolDb({ t });
+  await prepareDb(db, (sql) => pool.query(sql));
   await seedGym(db, 'RACE', 'Race Gym');
   const w = await world(t, db);
   const owner = ownerTok('RACE');
@@ -619,7 +761,27 @@ test('postgres: two people pressing Import at once create each member once (pool
   await Promise.all([0, 1, 2, 3].map(() => importAll(w, owner, up.body.batchId, 25)));
   assert.equal(Number((await db.q1(`SELECT COUNT(*) AS n FROM clients WHERE org_id = 'RACE'`)).n), 80);
   assert.equal(Number((await db.q1(`SELECT COUNT(*) AS n FROM subscriptions WHERE org_id = 'RACE'`)).n), 80);
-  // Row-level security: inside another gym's transaction the batch is invisible.
-  const seen = await db.tx((tx) => tx.q('SELECT id FROM member_import_batches'), { orgId: 'SOMEONE_ELSE' });
-  assert.equal(seen.length, 0);
+  // Two receptionists upload the SAME list and both press Import at once.
+  // Before the per-gym lock every one of these people was added twice.
+  const twin = ['Name,Phone,Start,Expiry,Plan'];
+  for (let i = 0; i < 40; i += 1) twin.push(`Twin ${i},97${String(10000000 + i)},${dmy(K(-3))},${dmy(K(27))},Monthly`);
+  const ids = [];
+  for (const f of ['twin-a.csv', 'twin-b.csv']) {
+    const u = await w.call('POST', '/manager/onboarding/imports/upload', { token: owner, body: { fileName: f, contentBase64: Buffer.from(twin.join(f === 'twin-a.csv' ? '\n' : '\r\n')).toString('base64') } });
+    assert.equal(u.status, 201, JSON.stringify(u.body));
+    await w.call('POST', `/manager/onboarding/imports/${u.body.batchId}/validate`, { token: owner, body: { mapping: u.body.suggestedMapping } });
+    ids.push(u.body.batchId);
+  }
+  await Promise.all([...ids, ...ids].map((bid) => importAll(w, owner, bid, 10)));
+  assert.equal(Number((await db.q1(`SELECT COUNT(*) AS n FROM clients WHERE org_id = 'RACE' AND display_name LIKE 'Twin %'`)).n), 40, 'each person once');
+  // Row-level security: inside another gym's transaction the batch is
+  // invisible. PostgreSQL never applies RLS to a superuser or a BYPASSRLS
+  // role, so this is only meaningful as an ordinary owner (as on Neon).
+  const me = await db.q1('SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user');
+  if (me.rolsuper || me.rolbypassrls) {
+    t.diagnostic('RLS check skipped: TEST_DATABASE_URL connects as a superuser/BYPASSRLS role, which PostgreSQL exempts from row-level security');
+  } else {
+    const seen = await db.tx((tx) => tx.q('SELECT id FROM member_import_batches'), { orgId: 'SOMEONE_ELSE' });
+    assert.equal(seen.length, 0);
+  }
 });
