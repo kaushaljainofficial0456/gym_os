@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import {
   parseAttlog, localToUtcIso, punchDirection, handshakeResponse, clientIp, allowedIps,
 } from '../src/services/access/adms.js';
+import { PG_URL, accessPgDb } from './helpers/accessDb.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
@@ -77,6 +78,8 @@ test('the client IP is the hop our edge added, not the one the sender wrote', ()
 /* ── the endpoint ─────────────────────────────────────────────────── */
 
 async function memDb() {
+  // TEST_DATABASE_URL set: the same tests on PostgreSQL (helpers/accessDb.js).
+  if (PG_URL) return accessPgDb();
   const { DatabaseSync } = await import('node:sqlite');
   const raw = new DatabaseSync(':memory:');
   raw.exec('PRAGMA foreign_keys = ON;');
@@ -143,7 +146,7 @@ test('an unregistered or malformed serial learns nothing and changes nothing', a
   const post = await call('POST', '/cdata?SN=NOPE123&table=ATTLOG', `101\t${istWall(5)}\t0\t1`);
   assert.equal(post.status, 404);
   assert.equal((await call('GET', '/cdata?SN=../../etc&options=all')).status, 400);
-  assert.equal((await db.q1('SELECT COUNT(*) AS n FROM access_events')).n, 0);
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM access_events')).n), 0);
 });
 
 test('the handshake answers a registered terminal and marks it seen', async (t) => {
@@ -170,12 +173,12 @@ test('one terminal, in and out: the second punch is the way out, and a resend ch
   assert.deepEqual(events.map((e) => e.event_type), ['ENTRY', 'EXIT']);
   assert.ok(events.every((e) => e.verification_status === 'unverified'), 'ADMS is never "verified"');
   assert.ok(events.every((e) => e.processing_status === 'PROCESSED'));
-  assert.equal((await db.q1("SELECT COUNT(*) AS n FROM gym_presence_sessions WHERE status = 'OPEN'")).n, 0);
+  assert.equal(Number((await db.q1("SELECT COUNT(*) AS n FROM gym_presence_sessions WHERE status = 'OPEN'")).n), 0);
 
   // The firmware resends until it is acknowledged -- and sometimes after.
   const again = await call('POST', `/cdata?SN=${SN}&table=ATTLOG`, batch);
   assert.equal(again.text, 'OK: 2');
-  assert.equal((await db.q1('SELECT COUNT(*) AS n FROM access_events')).n, 2);
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM access_events')).n), 2);
 });
 
 test('a double scan at the door is one arrival, not an arrival and a departure', async (t) => {
@@ -185,7 +188,7 @@ test('a double scan at the door is one arrival, not an arrival and a departure',
   const now = Date.now();
   const wall = (ms) => new Date(ms + 330 * 60_000).toISOString().slice(0, 19).replace('T', ' ');
   await call('POST', `/cdata?SN=${SN}&table=ATTLOG`, `101\t${wall(now - 120_000)}\t0\t1\n101\t${wall(now - 80_000)}\t0\t1\n`);
-  assert.equal((await db.q1("SELECT COUNT(*) AS n FROM gym_presence_sessions WHERE status = 'OPEN'")).n, 1, 'still inside');
+  assert.equal(Number((await db.q1("SELECT COUNT(*) AS n FROM gym_presence_sessions WHERE status = 'OPEN'")).n), 1, 'still inside');
 });
 
 test('In / Out keys are honoured when the gym uses them', async (t) => {
@@ -201,7 +204,7 @@ test('a terminal whose clock runs fast is refused, acknowledged, and reported', 
   t.after(close);
   const r = await call('POST', `/cdata?SN=${SN}&table=ATTLOG`, `101\t${istWall(-120)}\t0\t1\n`);
   assert.equal(r.text, 'OK: 1', 'acknowledged, or the device resends it forever');
-  assert.equal((await db.q1('SELECT COUNT(*) AS n FROM access_events')).n, 0);
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM access_events')).n), 0);
   const audit = await db.q1("SELECT reason FROM access_audit_logs WHERE action = 'access.adms.clock_ahead'");
   assert.match(audit.reason, /date and time/);
 });
@@ -214,7 +217,7 @@ test('biometric tables are acknowledged and never stored', async (t) => {
     assert.equal(r.status, 200);
     assert.equal(r.text, 'OK');
   }
-  assert.equal((await db.q1('SELECT COUNT(*) AS n FROM access_events')).n, 0);
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM access_events')).n), 0);
 });
 
 test('a pinned IP is not satisfied by a forged first X-Forwarded-For entry', async (t) => {
@@ -226,7 +229,7 @@ test('a pinned IP is not satisfied by a forged first X-Forwarded-For entry', asy
   assert.ok(await db.q1("SELECT id FROM access_audit_logs WHERE action = 'access.adms.rejected'"));
   const real = await call('POST', `/cdata?SN=${SN}&table=ATTLOG`, body, { 'X-Forwarded-For': '198.51.100.66, 203.0.113.7' });
   assert.equal(real.status, 200);
-  assert.equal((await db.q1('SELECT COUNT(*) AS n FROM access_events')).n, 1);
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM access_events')).n), 1);
 });
 
 test('a disabled connection or a serial claimed by two gyms delivers nothing', async (t) => {
@@ -242,8 +245,8 @@ test('a disabled connection or a serial claimed by two gyms delivers nothing', a
                 VALUES ('d2','o2','p2','Squatter',?,'ACTIVE',?,?)`, [SN, ts, ts]);
   const r = await call('POST', `/cdata?SN=${SN}&table=ATTLOG`, `101\t${istWall(5)}\t0\t1\n`);
   assert.equal(r.status, 409);
-  assert.equal((await db.q1('SELECT COUNT(*) AS n FROM access_events')).n, 0);
-  assert.equal((await db.q1("SELECT COUNT(*) AS n FROM access_audit_logs WHERE action = 'access.adms.rejected'")).n, 2, 'both gyms are told');
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM access_events')).n), 0);
+  assert.equal(Number((await db.q1("SELECT COUNT(*) AS n FROM access_audit_logs WHERE action = 'access.adms.rejected'")).n), 2, 'both gyms are told');
 });
 
 test('the catalogue offers eSSL as connectable, with no secret to show', async () => {

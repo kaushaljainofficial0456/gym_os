@@ -30,12 +30,15 @@ import { liveCrowd } from '../src/services/access/liveCrowd.js';
 import { hourlyAnalytics, weekComparison } from '../src/services/access/analytics.js';
 import '../src/services/access/providers/builtin.js';
 import { registerProvider, effectiveCapabilities, getProvider } from '../src/services/access/providers/index.js';
+import { PG_URL, accessPgDb } from './helpers/accessDb.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
 const ts = '2026-01-01T00:00:00Z';
 
 async function memDb() {
+  // TEST_DATABASE_URL set: the same tests on PostgreSQL (helpers/accessDb.js).
+  if (PG_URL) return accessPgDb();
   const { DatabaseSync } = await import('node:sqlite');
   const raw = new DatabaseSync(':memory:');
   raw.exec('PRAGMA foreign_keys = ON;');

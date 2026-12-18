@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { liveCrowd, hasLiveAccessFeed } from '../src/services/access/liveCrowd.js';
 import { ingestAccessEvent } from '../src/services/access/ingest.js';
 import { liveOccupancy, demoOccupancy } from '../src/services/access/presence.js';
+import { PG_URL, accessPgDb } from './helpers/accessDb.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
@@ -27,6 +28,8 @@ const ts = '2026-01-01T00:00:00Z';
 const TZ = 'UTC';
 
 async function memDb() {
+  // TEST_DATABASE_URL set: the same tests on PostgreSQL (helpers/accessDb.js).
+  if (PG_URL) return accessPgDb();
   const { DatabaseSync } = await import('node:sqlite');
   const raw = new DatabaseSync(':memory:');
   raw.exec('PRAGMA foreign_keys = ON;');
