@@ -203,14 +203,14 @@ h1.display{font-size:clamp(2.9rem,6.6vw,5.2rem);line-height:1;letter-spacing:-.0
 .roles{background:linear-gradient(180deg,rgba(255,223,221,.025),rgba(255,223,221,0)),var(--bg2)}
 
 /* cards: subtle gradient, top highlight, gentle lift on hover */
-.trio>div,.minis>li,.card{position:relative;background:linear-gradient(180deg,#1D191A 0%,#151213 100%);border-color:rgba(255,223,221,.09);transition:transform .25s var(--ease),border-color .25s,box-shadow .25s}
+.trio>div,.minis>li,.card{position:relative;background:linear-gradient(180deg,#1D191A 0%,#151213 100%);border-color:rgba(255,223,221,.09);transition:translate .25s var(--ease),border-color .25s,box-shadow .25s}
 .trio>div::after,.minis>li::after,.card::after{content:"";position:absolute;top:0;left:18px;right:18px;height:1px;background:linear-gradient(90deg,transparent,rgba(255,223,221,.22),transparent);pointer-events:none}
-.trio>div:hover,.minis>li:hover,.card:hover{transform:translateY(-3px);border-color:rgba(255,223,221,.18);box-shadow:0 24px 50px -30px rgba(0,0,0,.9)}
+.trio>div:hover,.minis>li:hover,.card:hover{translate:0 -3px;border-color:rgba(255,223,221,.18);box-shadow:0 24px 50px -30px rgba(0,0,0,.9)}
 .num{align-self:flex-start;display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:22px;padding:0 8px;border-radius:999px;background:var(--accent-soft);border:1px solid rgba(180,194,206,.22);font-size:11px}
 
 /* member phones: a little rhythm on wide screens */
 @media (min-width:981px){
-  .phones figure:nth-child(even){transform:translateY(32px)}
+  .phones figure:nth-child(even){translate:0 32px}
   .phones{padding-bottom:32px}
 }
 
@@ -229,6 +229,33 @@ h1.display{font-size:clamp(2.9rem,6.6vw,5.2rem);line-height:1;letter-spacing:-.0
 .hero__txt>:nth-child(4){animation-delay:.18s}
 .hero__txt>:nth-child(5){animation-delay:.24s}
 .stage{animation:settle 1.1s .2s var(--ease) both;transform-origin:50% 0}
+
+/* ambient motion: slow, quiet, never in the way */
+@keyframes drift{0%{background-position:0 0,0 0}100%{background-position:0 56px,56px 0}}
+@keyframes breathe{0%,100%{opacity:.75;transform:scale(1)}50%{opacity:1;transform:scale(1.06)}}
+@keyframes ping{0%{box-shadow:0 0 0 0 rgba(122,168,128,.55)}80%,100%{box-shadow:0 0 0 8px rgba(122,168,128,0)}}
+@keyframes float{0%,100%{translate:0 0}50%{translate:0 -10px}}
+@keyframes sheen{from{transform:translateX(-120%) skewX(-20deg)}to{transform:translateX(220%) skewX(-20deg)}}
+@keyframes shimmer{0%,100%{background-position:50% 0%}50%{background-position:50% 100%}}
+.hero::before,.close::before{animation:drift 14s linear infinite}
+.stage::before,.feat figure::before{animation:breathe 7s ease-in-out infinite}
+.pill::before{animation:ping 2.4s cubic-bezier(0,0,.2,1) infinite}
+.stage .ph{animation:float 6s ease-in-out 1.4s infinite}
+h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,shimmer 9s ease-in-out 1s infinite}
+.btn--solid{position:relative;overflow:hidden;isolation:isolate}
+.btn--solid::after{content:"";position:absolute;inset:0 auto 0 0;width:40%;z-index:-1;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);transform:translateX(-120%) skewX(-20deg);pointer-events:none}
+.btn--solid:hover::after{animation:sheen .8s var(--ease)}
+.faq details[open] p{animation:rise .35s var(--ease) both}
+
+/* scroll reveals: things rise in as they come into view (browsers that
+   support scroll-driven animations; everyone else sees them in place) */
+@keyframes reveal{from{opacity:0;transform:translateY(28px) scale(.985)}to{opacity:1;transform:none}}
+@supports (animation-timeline:view()){
+  .sec .head2,.feat__txt,.feat figure,.minis>li,.trio>div,.card,.phones figure,.faq details,.close__in,.roles li{animation:reveal linear both;animation-timeline:view();animation-range:entry 0% entry 80%}
+  .roles li:nth-child(2),.minis>li:nth-child(3n+2),.trio>div:nth-child(2),.phones figure:nth-child(2){animation-range:entry 8% entry 88%}
+  .roles li:nth-child(3),.minis>li:nth-child(3n),.trio>div:nth-child(3),.phones figure:nth-child(3){animation-range:entry 16% entry 96%}
+  .roles li:nth-child(4),.minis--4>li:nth-child(4),.phones figure:nth-child(4){animation-range:entry 24% entry 100%}
+}
 
 @media (max-width:980px){
   .nav__links{display:none}
