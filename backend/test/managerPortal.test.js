@@ -1125,7 +1125,7 @@ test('health declaration: taken at the desk, signed in the app, private to the g
   assert.equal((await w.call('POST', `/manager/members/${id}/health`, { token: owner('A'), body: declaration({ answers: { ...allNo(), heart: true } }) })).status, 400);
   const viewer = await managerOf(w, 'A', { permissions: ['members.view'] });
   assert.equal((await w.call('POST', `/manager/members/${id}/health`, { token: viewer.token, body: declaration() })).status, 403);
-  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: viewer.token })).status, 200, 'the desk can read it to keep people safe');
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: viewer.token })).status, 403, 'members.view alone never opens the medical answers');
 
   // Signed at the desk, with a flag.
   const signed = await w.call('POST', `/manager/members/${id}/health`, { token: owner('A'),
@@ -1186,4 +1186,133 @@ test('health declaration: taken at the desk, signed in the app, private to the g
   assert.equal(afterDelete.status, 409, JSON.stringify(afterDelete.body));
   assert.equal((await w.db.q('SELECT id FROM health_declarations WHERE client_id = ?', [id])).length, 0, 'nothing saved for a deleted account');
   assert.ok(rows.every((r) => r.org_id === 'A'));
+});
+
+test('health.view is separate from members.view: medical answers only for those the owner allowed', async (t) => {
+  const w = await world(t);
+  const id = (await w.call('POST', '/manager/members', { token: owner('A'), body: registration() })).body.memberId;
+  const signed = await w.call('POST', `/manager/members/${id}/health`, { token: owner('A'),
+    body: declaration({ answers: { ...allNo(), heart: true }, details: 'Arrhythmia, on medication' }) });
+  assert.equal(signed.status, 201, JSON.stringify(signed.body));
+  const leaks = (body) => /Arrhythmia|"flagged"|"answers"|"details"/.test(JSON.stringify(body));
+
+  // Defaults: a new manager gets neither health permission.
+  const deflt = await managerOf(w, 'A');
+  const session = (await w.call('GET', '/manager/session', { token: deflt.token })).body;
+  assert.ok(!session.permissions.includes('health.view') && !session.permissions.includes('health.record'), 'not a default');
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: deflt.token })).status, 403);
+
+  // 1. members.view only: the profile yes, the answers and the flag no -- on every path.
+  const viewer = await managerOf(w, 'A', { permissions: ['members.view'] });
+  const profile = await w.call('GET', `/manager/members/${id}`, { token: viewer.token });
+  assert.equal(profile.status, 200);
+  assert.equal(profile.body.health.status, 'CURRENT', 'they may know the waiver is signed');
+  assert.ok(!leaks(profile.body.health), 'no flag, answers or words in the profile');
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: viewer.token })).status, 403);
+  const list = await w.call('GET', '/manager/members', { token: viewer.token });
+  assert.ok(!/Arrhythmia/.test(JSON.stringify(list.body)) && !list.body.members.some((m) => 'flagged' in m), 'the list never carries medical data');
+  const search = await w.call('GET', '/manager/search?q=' + encodeURIComponent('Arrhythmia'), { token: viewer.token });
+  assert.ok(!/Arrhythmia/.test(JSON.stringify(search.body)), 'search does not reach the answers');
+
+  // 2. health.view: the full answers, and the opening is audit-logged without content.
+  const nurse = await managerOf(w, 'A', { permissions: ['members.view', 'health.view'] });
+  const full = await w.call('GET', `/manager/members/${id}/health`, { token: nurse.token });
+  assert.equal(full.status, 200, JSON.stringify(full.body));
+  assert.equal(full.body.canRead, true);
+  assert.equal(full.body.current.details, 'Arrhythmia, on medication');
+  assert.equal(full.body.current.answers.find((a) => a.id === 'heart').yes, true);
+  assert.equal((await w.call('GET', `/manager/members/${id}`, { token: nurse.token })).body.health.flagged, true);
+  const viewed = await w.db.q('SELECT actor_id, after_json, before_json FROM gym_audit_logs WHERE action = ? AND entity_id = ?', ['member.health_viewed', id]);
+  assert.equal(viewed.length, 1, 'who read it is recorded');
+  assert.ok(viewed.every((v) => !/Arrhythmia|heart/.test(`${v.after_json}${v.before_json}`)), 'never what it said');
+
+  // health.record without health.view: may take a new one at the desk, still cannot read answers.
+  const desk = await managerOf(w, 'A', { permissions: ['health.record'] });
+  const form = await w.call('GET', `/manager/members/${id}/health`, { token: desk.token });
+  assert.equal(form.status, 200);
+  assert.equal(form.body.canRead, false);
+  assert.ok(!leaks(form.body.current) && form.body.history.length === 0, 'status only');
+  const taken = await w.call('POST', `/manager/members/${id}/health`, { token: desk.token, body: declaration({ answers: { ...allNo(), heart: true }, details: 'Arrhythmia, on medication' }) });
+  assert.equal(taken.status, 201, JSON.stringify(taken.body));
+  assert.ok(!leaks(taken.body.health), 'the save does not echo the answers back to someone who cannot read them');
+  assert.equal((await w.call('POST', `/manager/members/${id}/health`, { token: nurse.token, body: declaration() })).status, 403, 'health.view alone cannot record');
+
+  // 3. neither: no profile, no answers.
+  const none = await managerOf(w, 'A', { permissions: ['dashboard.view'] });
+  assert.equal((await w.call('GET', `/manager/members/${id}`, { token: none.token })).status, 403);
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: none.token })).status, 403);
+
+  // 4. another gym, even with health.view there: not found.
+  const otherNurse = await managerOf(w, 'B', { permissions: ['members.view', 'health.view'] });
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: otherNurse.token })).status, 404);
+  assert.equal((await w.call('GET', `/manager/members/${id}`, { token: otherNurse.token })).status, 404);
+
+  // 5. revoked: the very next request is refused (permissions are read from the DB per request).
+  const revoke = await w.call('PATCH', `/manager/staff/${nurse.membershipId}`, { token: owner('A'), body: { permissions: ['members.view'] } });
+  assert.equal(revoke.status, 200, JSON.stringify(revoke.body));
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: nurse.token })).status, 403);
+  assert.ok(!leaks((await w.call('GET', `/manager/members/${id}`, { token: nurse.token })).body.health));
+
+  // A manager cannot grant themselves health.view.
+  assert.equal((await w.call('PATCH', `/manager/staff/${viewer.membershipId}`, { token: viewer.token, body: { permissions: ['members.view', 'health.view'] } })).status, 403);
+
+  // 8. the owner keeps full access.
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: owner('A') })).body.current.details, 'Arrhythmia, on medication');
+});
+
+test('manager invites: owner-only, one live link at a time, single use, expiry, and a status the owner can see', async (t) => {
+  const w = await world(t);
+  const email = `inv${++keySeq}@a.in`;
+  // Only the owner creates or resends; bad input is refused.
+  const mgr = await managerOf(w, 'A', { permissions: [...DEFAULT_MANAGER_PERMISSIONS] });
+  assert.equal((await w.call('POST', '/manager/staff', { token: mgr.token, body: { name: 'Sneaky', email } })).status, 403, 'a manager cannot create managers');
+  assert.equal((await w.call('POST', '/manager/staff', { token: owner('A'), body: { name: 'Bad', email: 'not-an-email' } })).status, 422, 'invalid email refused');
+  const created = await w.call('POST', '/manager/staff', { token: owner('A'), body: { name: 'Asha', email } });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.invite.delivered, false, 'the mock outbox is honestly not a delivery');
+  assert.equal((await w.call('POST', '/manager/staff', { token: owner('A'), body: { name: 'Asha again', email } })).status, 409, 'no duplicate manager for one email');
+  const staffId = created.body.id;
+  assert.equal((await w.call('POST', `/manager/staff/${staffId}/invite`, { token: mgr.token })).status, 403, 'a manager cannot resend');
+  assert.equal((await w.call('POST', `/manager/staff/${staffId}/invite`, { token: owner('B') })).status, 404, 'another gym cannot resend');
+
+  const stateOf = async () => (await w.call('GET', '/manager/staff', { token: owner('A') })).body.staff.find((s) => s.id === staffId).invite;
+  assert.equal((await stateOf()).state, 'NOT_DELIVERED', 'the owner sees the email did not go out');
+  const linkOf = () => decodeURIComponent(/token=([^\s"<]+)/.exec(outbox().filter((m) => m.to === email).pop().text)[1]);
+  const first = linkOf();
+
+  // Resending replaces the link: the old one stops working.
+  assert.equal((await w.call('POST', `/manager/staff/${staffId}/invite`, { token: owner('A') })).status, 200);
+  const second = linkOf();
+  assert.notEqual(first, second);
+  assert.equal((await w.call('GET', `/manager/invites/preview?token=${encodeURIComponent(first)}`)).body.reason, 'revoked');
+  assert.equal((await w.call('POST', '/manager/invites/accept', { body: { token: first, password: 'correct horse 42' } })).status, 422);
+  const live = await w.db.q(`SELECT status FROM account_invites WHERE user_id = (SELECT user_id FROM gym_memberships WHERE id = ?) AND status = 'AVAILABLE'`, [staffId]);
+  assert.equal(live.length, 1, 'exactly one live link');
+  // Only a hash is stored.
+  const stored = await w.db.q('SELECT token_hash FROM account_invites');
+  assert.ok(stored.every((r) => !second.includes(r.token_hash) && /^[0-9a-f]{64}$/.test(r.token_hash)));
+  // A forged secret for a real invite id is refused the same way as garbage.
+  const forged = `${second.split('.')[0]}.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`;
+  assert.equal((await w.call('GET', `/manager/invites/preview?token=${encodeURIComponent(forged)}`)).body.reason, 'invalid');
+
+  // Expired links are refused and shown as expired.
+  await w.db.run(`UPDATE account_invites SET expires_at = '2000-01-01T00:00:00.000Z' WHERE status = 'AVAILABLE' AND user_id = (SELECT user_id FROM gym_memberships WHERE id = ?)`, [staffId]);
+  assert.equal((await stateOf()).state, 'EXPIRED');
+  assert.equal((await w.call('GET', `/manager/invites/preview?token=${encodeURIComponent(second)}`)).body.reason, 'expired');
+  assert.equal((await w.call('POST', '/manager/invites/accept', { body: { token: second, password: 'correct horse 42' } })).status, 422);
+
+  // A fresh link works once; the second use is refused; the owner sees it accepted.
+  await w.call('POST', `/manager/staff/${staffId}/invite`, { token: owner('A') });
+  const third = linkOf();
+  assert.equal((await w.call('POST', '/manager/invites/accept', { body: { token: third, password: 'correct horse 42' } })).status, 200);
+  assert.equal((await w.call('POST', '/manager/invites/accept', { body: { token: third, password: 'another pass 99' } })).status, 422, 'single use');
+  assert.equal((await stateOf()).state, 'ACCEPTED');
+  assert.equal((await w.call('POST', `/manager/staff/${staffId}/invite`, { token: owner('A') })).status, 409, 'nothing to resend once set up');
+  const login = await w.call('POST', '/auth/login', { body: { email, password: 'correct horse 42' } });
+  assert.equal(login.status, 200, 'the password from the first use is the one that works');
+
+  // Every send is in the owner's activity log, with the outcome and never the link.
+  const sends = await w.db.q(`SELECT after_json FROM gym_audit_logs WHERE action = 'manager.invite_sent' AND entity_id = ?`, [staffId]);
+  assert.equal(sends.length, 3);
+  assert.ok(sends.every((s) => /"delivered":false/.test(s.after_json) && !/token|secret|account\/setup/.test(s.after_json)));
 });

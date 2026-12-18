@@ -49,7 +49,7 @@ export default function Staff() {
             <Card key={s.id}>
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div className="min-w-0">
-                  <div className="font-semibold">{s.name} <Chip tone={s.status === 'ACTIVE' ? 'good' : 'mute'}>{s.status === 'ACTIVE' ? 'Active' : 'Deactivated'}</Chip> {!s.accountSetUp && <Chip tone="warn">Invite pending</Chip>}</div>
+                  <div className="font-semibold">{s.name} <Chip tone={s.status === 'ACTIVE' ? 'good' : 'mute'}>{s.status === 'ACTIVE' ? 'Active' : 'Deactivated'}</Chip> {!s.accountSetUp && <InviteChip invite={s.invite} />}</div>
                   <div className="t-sub text-sm">{s.email}{s.phone ? ` · ${s.phone}` : ''} · added {fmtDate(s.joinedAt)}</div>
                   <div className="t-sub mt-1" style={{ fontSize: '.78rem' }}>
                     {s.permissions.length ? `${s.permissions.length} of ${catalogue.length} permissions` : 'No permissions yet'}
@@ -163,4 +163,17 @@ function PermsModal({ staff, catalogue, onClose, onDone }) {
       {error && <div className="mt-3"><Notice tone="bad">{error}</Notice></div>}
     </Modal>
   );
+}
+
+/** Where a manager's setup link stands (GET /manager/staff -> invite.state). */
+const INVITE_CHIP = {
+  SENT: ['warn', 'Invite sent'],
+  NOT_DELIVERED: ['bad', 'Invite not delivered'],
+  EXPIRED: ['bad', 'Invite expired'],
+  REVOKED: ['mute', 'Invite cancelled'],
+  NONE: ['mute', 'No invite yet'],
+};
+function InviteChip({ invite }) {
+  const [tone, label] = INVITE_CHIP[invite?.state] || ['warn', 'Invite pending'];
+  return <Chip tone={tone}>{label}</Chip>;
 }

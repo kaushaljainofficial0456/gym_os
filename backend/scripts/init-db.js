@@ -10,6 +10,9 @@ import {
   upgradeCouponRedemptionsSqlite, upgradeCouponRedemptionsPg, COUPON_REDEMPTION_INDEXES,
 } from './lib/couponRedemptionsUpgrade.js';
 import { applyManagerPortalSqlite, applyManagerPortalPg } from './lib/managerPortalSchema.js';
+import {
+  isLocalDatabase, requestedTarget, readIdentity, migrationDecision, describe, writeLabel,
+} from './lib/dbTarget.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..', '..');
@@ -927,6 +930,19 @@ if (config.databaseUrl) {
   // PostgreSQL: run the same DDL through pg.
   const { default: pg } = await import('pg');
   const pool = new pg.Pool({ connectionString: config.databaseUrl });
+  // Which database is this, and may a migration run on it? (lib/dbTarget.js)
+  const identity = await readIdentity((q, v) => pool.query(q, v));
+  const target = requestedTarget();
+  const decision = migrationDecision({
+    identity, target, local: isLocalDatabase(config.databaseUrl), onVercel: !!process.env.VERCEL,
+  });
+  console.log(`[db:init] target: ${describe(identity)}${target ? ` requested=${target}` : ''}`);
+  if (!decision.ok) {
+    console.error(`[db:init] REFUSED -- ${decision.reason}`);
+    console.error('[db:init] Nothing was changed.');
+    await pool.end();
+    process.exit(1);
+  }
   const sql = fs.readFileSync(schemaPath, 'utf8');
   await pool.query(sql);
   await applyPgMigrations(pool);
@@ -939,6 +955,10 @@ if (config.databaseUrl) {
     console.log('RLS policies applied to PostgreSQL');
   }
   console.log('Schema applied to PostgreSQL');
+  if (decision.writeLabel) {
+    await writeLabel((q, v) => pool.query(q, v), { identity, target: decision.writeLabel, by: identity.user });
+    console.log(`[db:init] this database is now labelled "${decision.writeLabel}"`);
+  }
   await pool.end();
 } else {
   const { DatabaseSync } = await import('node:sqlite');

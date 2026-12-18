@@ -3,7 +3,8 @@
  * GET/POST /api/manager/members/:id/health.
  *
  * "view" shows the newest declaration: which answers were yes, the member's
- * own words about them, and the exact waiver text they signed. "sign" is for
+ * own words about them, and the exact waiver text they signed -- only with
+ * the health.view permission (the server sends the answers to no one else). "sign" is for
  * the member to fill in and sign on the gym's device, in person -- the
  * staff hand it over rather than answering for them.
  */
@@ -54,7 +55,7 @@ export default function HealthModal({ memberId, mode: startMode = 'view', onClos
       ) : cur.status === 'NONE' ? (
         <div className="grid gap-4">
           <p className="t-sub">{data.member.name} hasn't filled in the health declaration or signed the waiver yet.</p>
-          {portal.can('members.edit') && <div><button className="btn-primary" onClick={() => setMode('sign')}>Fill in at the desk</button></div>}
+          {portal.can('health.record') && <div><button className="btn-primary" onClick={() => setMode('sign')}>Fill in at the desk</button></div>}
         </div>
       ) : (
         <div className="grid gap-5">
@@ -67,6 +68,9 @@ export default function HealthModal({ memberId, mode: startMode = 'view', onClos
             </div>
           </div>
 
+          {!data.canRead ? (
+            <p className="t-sub text-sm">The answers are private. Ask the gym owner for permission to read health declarations if your job needs it.</p>
+          ) : (<>
           <div>
             <div className="mp-section-title">Answers</div>
             <ul className="grid gap-2" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
@@ -92,7 +96,8 @@ export default function HealthModal({ memberId, mode: startMode = 'view', onClos
           {data.history.length > 1 && (
             <div className="t-sub text-xs">Signed {data.history.length} times; this is the newest.</div>
           )}
-          {portal.can('members.edit') && (
+          </>)}
+          {portal.can('health.record') && (
             <div><button className="btn-secondary" onClick={() => setMode('sign')}>Fill in again at the desk</button></div>
           )}
         </div>

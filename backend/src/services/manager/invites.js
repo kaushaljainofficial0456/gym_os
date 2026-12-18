@@ -19,7 +19,7 @@ import crypto from 'node:crypto';
 import { id, now } from '../../ids.js';
 import { hashPassword } from '../../auth.js';
 import { config } from '../../config.js';
-import { sendEmail } from '../notifications/emailProvider.js';
+import { sendEmail, emailConfigSummary } from '../notifications/emailProvider.js';
 
 const SECRET_BYTES = 32;
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60_000; // a week: long enough to reach someone at the desk, short enough to matter
@@ -119,12 +119,29 @@ export function inviteLinkProblem(link, nodeEnv = config.nodeEnv) {
   return null;
 }
 
+/** Why invite email cannot go out from production, or null. Resend's shared
+ *  test sender (onboarding@resend.dev) only delivers to the Resend account's
+ *  own address, so production needs EMAIL_FROM on a domain verified in
+ *  Resend. Says which setting is wrong, never its value or the key. */
+export function emailSetupProblem(summary = emailConfigSummary(), nodeEnv = config.nodeEnv, env = process.env) {
+  if (nodeEnv !== 'production') return null;
+  if (summary.provider !== 'resend') return 'EMAIL_PROVIDER=resend and RESEND_API_KEY are not both set';
+  if (!env.EMAIL_FROM) return 'EMAIL_FROM is not set';
+  const m = /<([^<>\s]+@[^<>\s]+)>\s*$/.exec(summary.from) || /^\s*([^<>\s]+@[^<>\s]+)\s*$/.exec(summary.from);
+  if (!m) return 'EMAIL_FROM is not a valid sender address';
+  const domain = m[1].split('@')[1].toLowerCase();
+  if (domain === 'resend.dev' || domain.endsWith('.resend.dev')) return 'EMAIL_FROM uses Resend\'s test domain; use a domain verified in Resend';
+  return null;
+}
+
+const NOT_CONFIGURED = 'The server is not configured to send setup links. Ask the Barbell team.';
+
 export async function sendInviteEmail({ to, name, gymName, kind, payload }) {
   const link = inviteLink(payload);
-  const linkProblem = inviteLinkProblem(link);
+  const linkProblem = inviteLinkProblem(link) || emailSetupProblem();
   if (linkProblem) {
     console.error(`[invites] setup link not sent: ${linkProblem}`);
-    return { attempted: true, delivered: false, provider: null, error: 'The server is not configured to send setup links. Ask the Barbell team.' };
+    return { attempted: true, delivered: false, provider: null, error: NOT_CONFIGURED };
   }
   const what = kind === 'MANAGER'
     ? `${gymName} has added you as a manager on Barbell.`
@@ -135,10 +152,13 @@ export async function sendInviteEmail({ to, name, gymName, kind, payload }) {
     html: `<p>Hi ${escapeHtml(name)},</p><p>${escapeHtml(what)}</p><p>Choose your password to get started:</p><p><a href="${link}">${link}</a></p><p>This link works once and expires in 7 days. If you weren't expecting this, you can ignore it.</p>`,
     text: `Hi ${name},\n\n${what}\n\nChoose your password to get started:\n${link}\n\nThis link works once and expires in 7 days. If you weren't expecting this, you can ignore it.`,
   }).catch((e) => ({ ok: false, error: String(e?.message || e) }));
+  // The provider's own error stays in the server log (it can name the
+  // account or the sending domain); the owner gets a plain sentence.
+  if (!result?.ok) console.error(`[invites] setup link email failed (${result?.provider || 'no provider'}): ${String(result?.error || 'unknown').slice(0, 200)}`);
   return {
     attempted: true,
     delivered: !!result?.ok && result?.provider && result.provider !== 'mock',
     provider: result?.provider || null,
-    error: result?.ok ? null : (result?.error || 'Email could not be sent'),
+    error: result?.ok ? null : 'The email could not be sent. Try again in a few minutes, or ask the Barbell team.',
   };
 }

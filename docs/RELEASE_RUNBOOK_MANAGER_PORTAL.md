@@ -85,8 +85,15 @@ SELECT 'attendance', count(*) FROM attendance;
 ## 5. Migrate
 
 ```powershell
-npm run db:init
+npm run db:init -- --target=production
 ```
+
+Since the hardening release, `db:init` on any non-local database **refuses to run
+without `--target`**, and checks it against the label stored in the database
+(`deployment_target`, written on the first labelled run together with the Neon
+timeline id). It also refuses inside Vercel and with a role that does not own the
+schema. The first labelled run on production prints `this database is now labelled
+"production"`.
 
 Expected output, ending with:
 
@@ -138,7 +145,7 @@ Set in Vercel → Settings → Environment Variables, **Production** scope:
 |---|---|---|
 | `EMAIL_PROVIDER` | `resend` | Anything else → mock provider: nothing is sent. The portal tells the owner "Email is not configured on this server, so the account setup link was NOT sent." |
 | `RESEND_API_KEY` | from Resend → API Keys (sending access) | Missing → mock provider, same message as above. |
-| `EMAIL_FROM` | e.g. `Barbell <no-reply@barbell.co.in>` | Defaults to `onboarding@resend.dev`, which Resend only delivers to the Resend account's own address. The domain must be **verified in Resend** (Domains → add `barbell.co.in` → add the SPF/DKIM DNS records it shows → Verify). |
+| `EMAIL_FROM` | e.g. `Barbell <no-reply@barbell.co.in>` | Unset, or on `resend.dev` → production **refuses to send** set-up links and logs `[invites] setup link not sent: EMAIL_FROM …` (Resend's test domain only delivers to the Resend account's own address). The domain must be **verified in Resend** (Domains → add `barbell.co.in` → add the SPF/DKIM DNS records it shows → Verify). |
 | `FRONTEND_URL` | `https://www.barbell.co.in` (no trailing slash) | Unset → links would point to `http://localhost:5173`. Since `c35b34d`, production **refuses to send** such a link (or any `http://` link) and the owner sees "The server is not configured to send setup links"; the server logs `[invites] setup link not sent: …` (no secret). |
 
 Properties verified in code and tests:
@@ -159,23 +166,27 @@ works once, and a second click is refused.
 
 ---
 
-# Decisions needed (not implemented)
+# Medical answers: `health.view` / `health.record` (implemented)
 
-**Medical answers.** `GET /api/manager/members/:id/health` returns the member's
-full answers and free-text medical details. It requires `members.view`, which is
-in the **default** manager permissions, so every manager can read them today.
-Member list returns only the waiver status; member detail returns only status,
-a yes/no `flagged`, signed date and name — no answers. Managers cannot reach
-`client_profiles.medical_notes`/`injuries` (trainer/client routes refuse MANAGER).
+`members.view` no longer opens medical answers. Two new owner-granted
+permissions, neither a default:
 
-Recommended: add `health.view` (full answers, waiver text) and `health.record`
-(record a declaration at the desk); `members.view` keeps the status and the
-`flagged` safety marker so the desk still knows to ask. Not default for new
-managers. Business choice for existing managers: grant `health.view` to those who
-have `members.view` (no change in behaviour) or not (least privilege; desks lose
-access until the owner grants it). Tests to add first: a manager without
-`health.view` gets 403 on `/members/:id/health` and no `answers`/`details`
-anywhere; with it, 200; owner always; `staff.manage` rules unchanged.
+- **`health.view`**: `GET /api/manager/members/:id/health` with the full answers, the
+  member's own words, the health flag and the signing history. Each opening is
+  audit-logged as `member.health_viewed` (who and when, never the content).
+- **`health.record`**: take a declaration at the desk. This was `members.edit`.
+
+Without `health.view`, the member profile shows only the waiver status, who signed and
+when. It no longer shows the yes/no flag. Lists and search never carried the answers.
+
+**On release, existing managers lose access to the answers** (and to the desk form, if
+they had `members.edit`) until the owner ticks the permission in **Managers →
+Permissions**. This is deliberate least privilege; tell the owners.
+
+Tests: `managerPortal.test.js`, "health.view is separate from members.view", and
+`e2e/managerPortal.spec.js`.
+
+# Other decisions
 
 **Deactivated accounts.** Switching a manager off suspends the membership and
 the account. Portal routes re-read the membership on every request (uncached), so
@@ -185,10 +196,22 @@ account cache only delays the 401 on non-portal routes a manager can reach: thei
 own notifications and profile, tournaments, attendance policy. No member data,
 writes or money. No change recommended.
 
-**Preview deployments and the production database.** Builds (preview included)
-only run `db:check`, which reads catalogs and never writes; nothing applies
-schema at runtime. Whether Preview's `DATABASE_URL` is the production database
-could not be verified (Vercel needs a sign-in). Check Vercel → Settings →
-Environment Variables → `DATABASE_URL` → which environments it applies to. If
-Preview shares it, preview deployments of any branch serve live reads and writes
-against production data: give Preview its own Neon branch.
+**Preview deployments and the production database.** The Neon project has only
+`production` and backup branches, so Preview almost certainly uses the production
+database. The code now guards against this, but the fix is in Vercel and Neon:
+
+1. In Neon, create the branch **`preview`** from `production` (Branches → New branch).
+   It is a copy-on-write copy; production is not changed.
+2. Get its connection string with the **runtime** role (`skos_app`, not the owner).
+3. In Vercel → gym-os → Settings → Environment Variables → `DATABASE_URL`: make the
+   existing value **Production only**, and add a second `DATABASE_URL` for **Preview**
+   with the preview branch's string. Do the same for any other database variable.
+4. Migrate and label the preview branch, with its owner role:
+   `npm run db:init -- --target=preview`.
+5. Label production at its next migration (`npm run db:init -- --target=production`).
+   From then on, a **Preview build connected to the production database fails at
+   `db:check`**, and so does a Production build pointed at a database labelled anything
+   else. Do steps 1–4 first, or previews will stop building.
+
+A label copied into a branch from production carries production's timeline id, so it is
+ignored on the branch and replaced when that branch is labelled.
