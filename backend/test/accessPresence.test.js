@@ -18,7 +18,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ingestAccessEvent, redactPayload, resolveEventType } from '../src/services/access/ingest.js';
+import { ingestAccessEvent, redactPayload, resolveEventType, retainPayload } from '../src/services/access/ingest.js';
+import '../src/services/access/providers/builtin.js';
+import { getProvider, listProviders, payloadFieldsFor } from '../src/services/access/providers/index.js';
 import { liveOccupancy, reconcileStaleSessions, staleSessions, RE_ENTRY_RECONCILE_MS } from '../src/services/access/presence.js';
 import { PG_URL, accessPgDb } from './helpers/accessDb.js';
 
@@ -390,6 +392,113 @@ test('nothing that looks like biometric or credential data is ever stored', asyn
 
   // And nothing anywhere in the whole row spells the secret out.
   assert.ok(!/supersecret|AAAABBBB|iVBORw/.test(row.payload_json), row.payload_json);
+});
+
+/* ── regressions: event dedup, on SQLite and PostgreSQL ──────────────
+   The lookup matched a NULL provider with an untyped `? IS NULL`, which
+   PostgreSQL refuses on every call (42P18): there, every event carrying
+   an id was rejected before it was stored. Run these with
+   TEST_DATABASE_URL set to exercise exactly that. */
+
+test('regression: dedup is per provider, and works with no provider at all', async () => {
+  const db = await memDb();
+  await gym(db, { members: 1 });
+  await db.run(`INSERT INTO access_providers (id, org_id, provider_key, display_name, status, created_at, updated_at)
+                VALUES ('p2','o1','generic_webhook','Side door','ACTIVE',?,?)`, [ts, ts]);
+  const at = '2026-09-16T09:00:00Z';
+  const send = (providerId) => ingestAccessEvent(db, {
+    orgId: 'o1', providerId, externalUserId: 'ext0', externalEventId: 'shared-1', eventType: 'ENTRY', occurredAt: at,
+  });
+
+  const first = await send('p1');
+  const again = await send('p1');
+  assert.equal(first.status, 'accepted');
+  assert.equal(again.status, 'duplicate');
+  assert.equal(again.eventId, first.eventId, 'the duplicate points at the stored event');
+  assert.notEqual((await send('p2')).status, 'duplicate', 'another provider may use the same id');
+  assert.notEqual((await send(null)).status, 'duplicate', 'so may an event with no provider');
+  assert.equal((await send(null)).status, 'duplicate', 'and that one is deduplicated too');
+  assert.equal(Number((await db.q1("SELECT COUNT(*) AS n FROM access_events WHERE external_event_id = 'shared-1'")).n), 3);
+});
+
+test('regression: a numeric event id is stored as text and deduplicated', async () => {
+  // Hikvision's serialNo is a JSON number. SQLite used to store 8812 as
+  // '8812.0', which the lookup for '8812' never found; 0 skipped dedup.
+  const db = await memDb();
+  await gym(db, { members: 1 });
+  for (const id of [8812, 0]) {
+    const at = new Date(Date.parse('2026-09-16T09:00:00Z') + id).toISOString();
+    const first = await scan(db, { eventId: id, at });
+    const again = await scan(db, { eventId: id, at });
+    assert.equal(again.status, 'duplicate', `id ${id}`);
+    assert.equal(again.eventId, first.eventId, `id ${id}`);
+  }
+  const ids = (await db.q('SELECT external_event_id FROM access_events ORDER BY occurred_at')).map((r) => r.external_event_id);
+  assert.deepEqual(ids, ['0', '8812']);
+});
+
+/* ── regressions: storage allowlist ─────────────────────────────────── */
+
+test('regression: with an allowlist, only listed primitive fields are kept, then redacted', async () => {
+  const db = await memDb();
+  await gym(db, { members: 1 });
+  // Parsed from JSON, as a webhook body is: __proto__ is an own key here.
+  const payload = JSON.parse(`{
+    "user_id": "ext0", "note": "not listed",
+    "__proto__": { "polluted": true }, "constructor": { "prototype": { "polluted": true } },
+    "device": { "serial": "N-1", "biometric_data": "xx", "model": "K1T" },
+    "face_url": "http://10.0.0.5/face.jpg", "list": [1, 2], "nested": { "deep": { "x": 1 } }
+  }`);
+  await ingestAccessEvent(db, {
+    orgId: 'o1', providerId: 'p1', externalUserId: 'ext0', externalEventId: 'allow-1',
+    eventType: 'ENTRY', occurredAt: '2026-09-16T09:00:00Z', payload,
+    payloadFields: ['user_id', 'device.serial', 'device.biometric_data', 'face_url', 'list', 'nested',
+      '__proto__.polluted', 'constructor.prototype.polluted', 'missing.path'],
+  });
+  const row = await db.q1("SELECT payload_json FROM access_events WHERE external_event_id = 'allow-1'");
+  assert.deepEqual(JSON.parse(row.payload_json), {
+    user_id: 'ext0',
+    device: { serial: 'N-1', biometric_data: '[redacted]' },   // listed, but its NAME is still caught
+    face_url: '[redacted]',
+  });
+  assert.equal({}.polluted, undefined, 'no prototype was touched');
+  assert.equal(Object.prototype.polluted, undefined);
+});
+
+test('regression: an empty allowlist stores no payload at all', async () => {
+  const db = await memDb();
+  await gym(db, { members: 1 });
+  await ingestAccessEvent(db, {
+    orgId: 'o1', providerId: 'p1', externalUserId: 'ext0', externalEventId: 'none-1',
+    eventType: 'ENTRY', occurredAt: '2026-09-16T09:00:00Z', payload: { name: 'Asha', user_id: 'ext0' }, payloadFields: [],
+  });
+  const row = await db.q1("SELECT payload_json FROM access_events WHERE external_event_id = 'none-1'");
+  assert.equal(JSON.parse(row.payload_json), null);
+  assert.equal(retainPayload({ a: 1 }, []), null);
+  assert.equal(retainPayload([1, 2], ['0']), null, 'an array body keeps nothing');
+});
+
+test('regression: an adapter without an allowlist fails closed', () => {
+  assert.deepEqual(payloadFieldsFor(null), []);
+  assert.deepEqual(payloadFieldsFor({ key: 'x' }), [], 'no payloadFields: store nothing, not everything');
+  assert.deepEqual(payloadFieldsFor({ payloadFields: () => 'user_id' }), [], 'not a list');
+  assert.deepEqual(payloadFieldsFor({ payloadFields: () => ['ok', '', 7, null, { a: 1 }] }), ['ok']);
+});
+
+test('regression: no built-in adapter asks to keep biometric or personal fields', () => {
+  const suspicious = /finger|fpid|biometr|template|face|iris|palm|vein|photo|picture|snapshot|image|base64|name|phone|email|password|secret|token/i;
+  const configs = [{}, { fieldMap: { externalUserId: 'AccessControllerEvent.employeeNoString', occurredAt: 'dateTime' } }];
+  const keys = listProviders().map((p) => p.key);
+  assert.ok(keys.includes('essl') && keys.includes('generic_webhook'), keys.join(','));
+  for (const key of keys) {
+    for (const config of configs) {
+      for (const field of payloadFieldsFor(getProvider(key), config)) {
+        assert.doesNotMatch(field, suspicious, `${key}: ${field}`);
+      }
+    }
+  }
+  assert.deepEqual(payloadFieldsFor(getProvider('demo')), []);
+  assert.deepEqual(payloadFieldsFor(getProvider('essl')), ['sn', 'pin', 'local', 'status', 'verify']);
 });
 
 test('redaction survives long strings and deep nesting without blowing up', async () => {
