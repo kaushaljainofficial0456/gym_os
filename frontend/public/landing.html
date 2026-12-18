@@ -145,6 +145,14 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .minis .tag{margin-bottom:2px}
 .num{font-size:12px;font-weight:700;letter-spacing:.1em;color:var(--accent)}
 
+/* feature lists */
+.feats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;max-width:1000px;margin:clamp(28px,4vw,44px) auto 0}
+.feats>div{position:relative;background:linear-gradient(180deg,#1D191A 0%,#151213 100%);border:1px solid rgba(255,223,221,.09);border-radius:var(--r-lg);padding:28px}
+.feats h3{font-size:.8rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);margin-bottom:14px}
+.ticks li{display:flex;gap:12px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line);color:var(--ink);font-size:.98rem;line-height:1.45}
+.ticks li:first-child{border-top:0}
+.ticks li::before{content:"";flex:none;width:11px;height:6px;border-left:2px solid var(--good);border-bottom:2px solid var(--good);transform:rotate(-45deg) translateY(-3px)}
+
 /* in testing */
 .panelwrap{max-width:1000px;margin-left:auto;margin-right:auto;margin-top:clamp(28px,4vw,44px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:28px;display:flex;flex-direction:column;gap:12px;box-shadow:0 24px 48px -28px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,223,221,.04)}
@@ -259,7 +267,7 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
    support scroll-driven animations; everyone else sees them in place) */
 @keyframes reveal{from{opacity:0;transform:translateY(28px) scale(.985)}to{opacity:1;transform:none}}
 @supports (animation-timeline:view()){
-  .sec .head2,.feat__txt,.feat figure,.minis>li,.trio>div,.card,.phones figure,.faq details,.close__in,.roles li{animation:reveal linear both;animation-timeline:view();animation-range:entry 0% entry 80%}
+  .sec .head2,.feat__txt,.feat figure,.minis>li,.trio>div,.feats>div,.card,.phones figure,.faq details,.close__in,.roles li{animation:reveal linear both;animation-timeline:view();animation-range:entry 0% entry 80%}
   .roles li:nth-child(2),.minis>li:nth-child(3n+2),.trio>div:nth-child(2),.phones figure:nth-child(2){animation-range:entry 8% entry 88%}
   .roles li:nth-child(3),.minis>li:nth-child(3n),.trio>div:nth-child(3),.phones figure:nth-child(3){animation-range:entry 16% entry 96%}
   .roles li:nth-child(4),.minis--4>li:nth-child(4),.phones figure:nth-child(4){animation-range:entry 24% entry 100%}
@@ -274,7 +282,7 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
   .roles li:nth-child(n+3){border-top:1px solid var(--line)}
   .trio{grid-template-columns:minmax(0,1fr)}
   .minis,.minis--4{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .panelwrap{grid-template-columns:minmax(0,1fr)}
+  .panelwrap,.feats{grid-template-columns:minmax(0,1fr)}
   .foot{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .foot>div:first-child{grid-column:1/-1}
   .phones{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:min(64%,260px);overflow-x:auto;scroll-snap-type:x mandatory;gap:16px;padding-bottom:14px;margin-left:calc(-1*max(20px,env(safe-area-inset-left,0px)));margin-right:calc(-1*max(20px,env(safe-area-inset-right,0px)));padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px));scroll-padding-left:max(20px,env(safe-area-inset-left,0px));-webkit-overflow-scrolling:touch}
@@ -387,10 +395,10 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
       </figure>
     </div>
     <ul class="minis minis--4">
-      <li><span class="num">01</span><h3>Churn and growth</h3><p>Joins, leavers, net change and churn rate, month by month.</p></li>
-      <li><span class="num">02</span><h3>Business insights</h3><p>Money collected, dues, renewals due and revenue by month, with spreadsheet exports.</p></li>
-      <li><span class="num">03</span><h3>Members at risk</h3><p>Missed workouts, stalled progress or skipped check-ins put a member in one queue, with the reason.</p></li>
-      <li><span class="tag">In testing</span><h3>AI calls and WhatsApp</h3><p>Automated follow-ups to quiet members and upcoming renewals, in their own language.</p></li>
+      <li><span class="num">01</span><h3>Churn and growth</h3><p>Joins, leavers and churn by month.</p></li>
+      <li><span class="num">02</span><h3>Business insights</h3><p>Collections, dues and renewals.</p></li>
+      <li><span class="num">03</span><h3>Members at risk</h3><p>One queue, with the reason.</p></li>
+      <li><span class="tag">In testing</span><h3>AI calls and WhatsApp</h3><p>Automated follow-ups, in their language.</p></li>
     </ul>
   </div>
 </section>
@@ -412,12 +420,12 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
       </figure>
     </div>
     <ul class="minis">
-      <li><span class="num">01</span><h3>Register in three steps</h3><p>Details, plan and first payment, then review.</p></li>
-      <li><span class="num">02</span><h3>Payment and receipt</h3><p>Cash, UPI, bank transfer or card, with a PDF receipt.</p></li>
-      <li><span class="num">03</span><h3>Quick check-in</h3><p>By name or the last digits of a phone number.</p></li>
-      <li><span class="num">04</span><h3>Enquiries</h3><p>From New to Joined, with a follow-up date on each.</p></li>
-      <li><span class="num">05</span><h3>Call or WhatsApp</h3><p>The message is typed for you and sent only when you press send.</p></li>
-      <li><span class="num">06</span><h3>Staff permissions</h3><p>Managers get only what you allow. Every change is logged.</p></li>
+      <li><span class="num">01</span><h3>Register in three steps</h3><p>Details, plan, payment.</p></li>
+      <li><span class="num">02</span><h3>Payment and receipt</h3><p>Cash, UPI, bank or card. PDF receipt.</p></li>
+      <li><span class="num">03</span><h3>Quick check-in</h3><p>By name or phone digits.</p></li>
+      <li><span class="num">04</span><h3>Enquiries</h3><p>New to Joined, with follow-ups.</p></li>
+      <li><span class="num">05</span><h3>Call or WhatsApp</h3><p>Message typed. You press send.</p></li>
+      <li><span class="num">06</span><h3>Staff permissions</h3><p>Only what you allow. All logged.</p></li>
     </ul>
   </div>
 </section>
@@ -450,9 +458,46 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
     <p class="cap" style="text-align:center">Calories and macros are estimates, and the app shows them as estimates.</p>
 
     <div class="trio">
-      <div><h3>Your name and colours</h3><p>Two colours and a logo. The whole app follows, in dark and light, and text stays readable.</p></div>
-      <div><h3>Join by link or QR code</h3><p>Members sign up from your gym's link or a QR code at the desk, with your gym already filled in.</p></div>
-      <div><h3>Community and tournaments</h3><p>Private communities for friends. Tournaments with QR entry and a board for the gym TV.</p></div>
+      <div><h3>Your name and colours</h3><p>Two colours and a logo, dark and light.</p></div>
+      <div><h3>Join by link or QR code</h3><p>Your gym already filled in.</p></div>
+      <div><h3>Community and tournaments</h3><p>Private groups, QR entry, a TV board.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="more">
+  <div class="wrap">
+    <div class="head2">
+      <p class="eyebrow">And more</p>
+      <h2 class="display">Everything else in Barbell.</h2>
+    </div>
+    <div class="feats">
+      <div>
+        <h3>For members</h3>
+        <ul class="ticks">
+          <li>Live gym crowd: see how busy it is right now</li>
+          <li>Tournaments with QR entry, live scoring and results</li>
+          <li>A tournament board for the gym TV</li>
+          <li>Private communities with friends</li>
+          <li>Share a workout or meal as a card</li>
+          <li>Reminders for workouts, meals and water</li>
+          <li>Food log with Indian portions: bowl, plate, piece</li>
+          <li>Session history, day by day</li>
+        </ul>
+      </div>
+      <div>
+        <h3>For the gym</h3>
+        <ul class="ticks">
+          <li>Live crowd count for the owner</li>
+          <li>Workout and meal plan builders for trainers</li>
+          <li>Trainer check-ins and attendance</li>
+          <li>Membership plans and renewals</li>
+          <li>PDF receipts and spreadsheet exports</li>
+          <li>Join by gym link or QR code</li>
+          <li>Your logo and colours across the app</li>
+          <li>Health declaration and waiver, when you turn it on</li>
+        </ul>
+      </div>
     </div>
   </div>
 </section>
@@ -485,9 +530,9 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
       <h2 class="display">Members trust you with their data. We handle it that way.</h2>
     </div>
     <div class="trio">
-      <div><h3>Each gym is kept apart</h3><p>One gym's data is walled off from every other gym's, in the database, not only in the app.</p></div>
-      <div><h3>Staff get what you grant</h3><p>Managers have only the permissions you give. Changes to members and payments go to an audit log.</p></div>
-      <div><h3>Health declaration, signed in the app</h3><p>Turn it on and members sign a health declaration and waiver in their app. You see who has not signed.</p></div>
+      <div><h3>Each gym is kept apart</h3><p>Walled off from every other gym.</p></div>
+      <div><h3>Staff get what you grant</h3><p>Permissions you set. Changes logged.</p></div>
+      <div><h3>Health declaration, signed in the app</h3><p>Signed in the member's app.</p></div>
     </div>
   </div>
 </section>
