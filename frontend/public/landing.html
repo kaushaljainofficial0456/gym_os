@@ -145,13 +145,30 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .minis .tag{margin-bottom:2px}
 .num{font-size:12px;font-weight:700;letter-spacing:.1em;color:var(--accent)}
 
-/* feature lists */
-.feats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;max-width:1000px;margin:clamp(28px,4vw,44px) auto 0}
-.feats>div{position:relative;background:linear-gradient(180deg,#1D191A 0%,#151213 100%);border:1px solid rgba(255,223,221,.09);border-radius:var(--r-lg);padding:28px}
-.feats h3{font-size:.8rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);margin-bottom:14px}
-.ticks li{display:flex;gap:12px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line);color:var(--ink);font-size:.98rem;line-height:1.45}
-.ticks li:first-child{border-top:0}
-.ticks li::before{content:"";flex:none;width:11px;height:6px;border-left:2px solid var(--good);border-bottom:2px solid var(--good);transform:rotate(-45deg) translateY(-3px)}
+/* feature tiles */
+.bento{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;max-width:1120px;margin:clamp(28px,4vw,44px) auto 0}
+.bento>li{position:relative;overflow:hidden;background:linear-gradient(180deg,#1D191A 0%,#141112 100%);border:1px solid rgba(255,223,221,.09);border-radius:var(--r-lg);padding:22px 20px 20px;transition:border-color .3s var(--ease),translate .3s var(--ease)}
+.bento>li::before{content:"";position:absolute;inset:0 0 auto;height:1px;background:linear-gradient(90deg,transparent,rgba(255,223,221,.28),transparent)}
+.bento>li:hover{border-color:rgba(255,223,221,.22);translate:0 -3px}
+.bento .ico{width:40px;height:40px;padding:9px;border-radius:12px;fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;background:rgba(255,223,221,.06);border:1px solid rgba(255,223,221,.12);box-shadow:0 0 18px rgba(255,223,221,.10);margin-bottom:16px}
+.bento h3{font-size:1.02rem;font-weight:600;color:var(--ink);margin-bottom:4px}
+.bento p{font-size:.9rem;line-height:1.45;color:var(--mute)}
+.bento .tag{position:absolute;top:18px;right:18px;font-size:.66rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.bento .big{grid-column:span 2;padding:28px;background:radial-gradient(120% 90% at 100% 0%,rgba(150,52,52,.20),transparent 60%),linear-gradient(180deg,#1F1A1B 0%,#141112 100%)}
+.bento .big h3{font-family:var(--serif);font-weight:400;font-size:1.6rem;margin-bottom:6px}
+.bento .big p{max-width:34ch;font-size:.98rem}
+.meter{display:flex;align-items:center;gap:6px;margin-top:22px;flex-wrap:wrap}
+.meter b{flex:1;min-width:64px;padding:8px 0;text-align:center;font-size:.74rem;font-weight:600;border-radius:999px;color:var(--faint);background:rgba(255,223,221,.04);border:1px solid var(--line)}
+.meter b.on{color:#0A0909;background:var(--good);border-color:transparent}
+.meter b.on+b.on{background:var(--warn)}
+.live{display:inline-flex;align-items:center;gap:7px;margin-right:6px;font-size:.72rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--good)}
+.live i{position:relative;width:8px;height:8px;border-radius:50%;background:var(--good)}
+.live i::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--good);animation:ping 2s cubic-bezier(0,0,.2,1) infinite}
+.board{display:grid;gap:8px;margin-top:22px}
+.board span{display:flex;align-items:center;gap:10px}
+.board em{font-style:normal;width:22px;height:22px;display:grid;place-items:center;border-radius:7px;font-size:.72rem;font-weight:700;color:var(--ink);background:rgba(255,223,221,.08)}
+.board span:first-child em{color:#0A0909;background:var(--ink)}
+.board i{height:8px;border-radius:999px;background:linear-gradient(90deg,rgba(255,223,221,.75),rgba(255,223,221,.18))}
 
 /* in testing */
 .panelwrap{max-width:1000px;margin-left:auto;margin-right:auto;margin-top:clamp(28px,4vw,44px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
@@ -267,7 +284,7 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
    support scroll-driven animations; everyone else sees them in place) */
 @keyframes reveal{from{opacity:0;transform:translateY(28px) scale(.985)}to{opacity:1;transform:none}}
 @supports (animation-timeline:view()){
-  .sec .head2,.feat__txt,.feat figure,.minis>li,.trio>div,.feats>div,.card,.phones figure,.faq details,.close__in,.roles li{animation:reveal linear both;animation-timeline:view();animation-range:entry 0% entry 80%}
+  .sec .head2,.feat__txt,.feat figure,.minis>li,.trio>div,.bento>li,.card,.phones figure,.faq details,.close__in,.roles li{animation:reveal linear both;animation-timeline:view();animation-range:entry 0% entry 80%}
   .roles li:nth-child(2),.minis>li:nth-child(3n+2),.trio>div:nth-child(2),.phones figure:nth-child(2){animation-range:entry 8% entry 88%}
   .roles li:nth-child(3),.minis>li:nth-child(3n),.trio>div:nth-child(3),.phones figure:nth-child(3){animation-range:entry 16% entry 96%}
   .roles li:nth-child(4),.minis--4>li:nth-child(4),.phones figure:nth-child(4){animation-range:entry 24% entry 100%}
@@ -282,7 +299,11 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
   .roles li:nth-child(n+3){border-top:1px solid var(--line)}
   .trio{grid-template-columns:minmax(0,1fr)}
   .minis,.minis--4{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .panelwrap,.feats{grid-template-columns:minmax(0,1fr)}
+  .panelwrap{grid-template-columns:minmax(0,1fr)}
+  .bento{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bento>li:not(.big) .tag{display:none}
+  .bento>li{padding:18px 16px}
+  .bento .big{padding:22px}
   .foot{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .foot>div:first-child{grid-column:1/-1}
   .phones{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:min(64%,260px);overflow-x:auto;scroll-snap-type:x mandatory;gap:16px;padding-bottom:14px;margin-left:calc(-1*max(20px,env(safe-area-inset-left,0px)));margin-right:calc(-1*max(20px,env(safe-area-inset-right,0px)));padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px));scroll-padding-left:max(20px,env(safe-area-inset-left,0px));-webkit-overflow-scrolling:touch}
@@ -466,34 +487,26 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
       <p class="eyebrow">And more</p>
       <h2 class="display">Everything else in Barbell.</h2>
     </div>
-    <div class="feats">
-      <div>
-        <h3>For members</h3>
-        <ul class="ticks">
-          <li>Live gym crowd: see how busy it is right now</li>
-          <li>Tournaments with QR entry, live scoring and results</li>
-          <li>A tournament board for the gym TV</li>
-          <li>Private communities with friends</li>
-          <li>Share a workout or meal as a card</li>
-          <li>Reminders for workouts, meals and water</li>
-          <li>Food log with Indian portions: bowl, plate, piece</li>
-          <li>Session history, day by day</li>
-        </ul>
-      </div>
-      <div>
-        <h3>For the gym</h3>
-        <ul class="ticks">
-          <li>Live crowd count for the owner</li>
-          <li>Workout and meal plan builders for trainers</li>
-          <li>Trainer check-ins and attendance</li>
-          <li>Membership plans and renewals</li>
-          <li>PDF receipts and spreadsheet exports</li>
-          <li>Join by gym link or QR code</li>
-          <li>Your logo and colours across the app</li>
-          <li>Health declaration and waiver, when you turn it on</li>
-        </ul>
-      </div>
-    </div>
+    <ul class="bento">
+        <li class="big"><span class="tag">Members and gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 20h18M6 20v-6M10 20V9M14 20v-8M18 20V5"/></svg><h3>Live gym crowd</h3><p>Members see how busy it is before they leave home. You see the live count.</p>
+          <div class="meter" aria-hidden="true"><span class="live"><i></i>Live</span><b class="on">Quiet</b><b class="on">Moderate</b><b>Busy</b></div>
+        </li>
+        <li class="big"><span class="tag">Members</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 4h8v5a4 4 0 0 1-8 0V4ZM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M9 20h6"/></svg><h3>Tournaments</h3><p>QR entry, live scoring, results, and a board for the gym TV.</p>
+          <div class="board" aria-hidden="true"><span><em>1</em><i style="width:92%"></i></span><span><em>2</em><i style="width:74%"></i></span><span><em>3</em><i style="width:58%"></i></span></div>
+        </li>
+        <li><span class="tag">Members</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0M16 5.5a3 3 0 0 1 0 5.5M18 19a6 6 0 0 0-2.5-4.9"/></svg><h3>Communities</h3><p>Private groups with friends.</p></li>
+        <li><span class="tag">Members</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M8 14l3-3 2 2 3-3"/></svg><h3>Share cards</h3><p>A workout or meal, as a card.</p></li>
+        <li><span class="tag">Members</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2ZM10 21h4"/></svg><h3>Reminders</h3><p>Workouts, meals and water.</p></li>
+        <li><span class="tag">Members</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 11h18a9 9 0 0 1-18 0ZM8 7c0-1.5 1-2 1-3.5M12 7c0-1.5 1-2 1-3.5M16 7c0-1.5 1-2 1-3.5"/></svg><h3>Indian food log</h3><p>Bowl, plate, piece.</p></li>
+        <li><span class="tag">Members</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4M8 14h3"/></svg><h3>Session history</h3><p>Every day, logged.</p></li>
+        <li><span class="tag">Gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 4h10v16H7zM10 8h4M10 12h4M10 16h2"/><path d="M4 7v10M20 7v10"/></svg><h3>Plan builders</h3><p>Workouts and meals, by trainers.</p></li>
+        <li><span class="tag">Gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg><h3>Staff attendance</h3><p>Trainer check-ins.</p></li>
+        <li><span class="tag">Gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></svg><h3>Plans and renewals</h3><p>Every membership, on time.</p></li>
+        <li><span class="tag">Gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/></svg><h3>Receipts and exports</h3><p>PDF and spreadsheet.</p></li>
+        <li><span class="tag">Gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2M14 18h2v2M18 18h2v2h-2z"/></svg><h3>Join by link or QR</h3><p>Your gym already filled in.</p></li>
+        <li><span class="tag">Gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4l6 6-8 8H6v-6l8-8ZM11 7l6 6"/></svg><h3>Your brand</h3><p>Logo and colours, everywhere.</p></li>
+        <li><span class="tag">Gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/><path d="M9 12l2 2 4-4"/></svg><h3>Health waiver</h3><p>Signed in the app.</p></li>
+    </ul>
   </div>
 </section>
 
