@@ -125,10 +125,6 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .feat--flip{grid-template-columns:minmax(0,1.18fr) minmax(0,.82fr)}
 .feat--flip .feat__txt{order:2}
 .feat__txt{display:flex;flex-direction:column;gap:20px;min-width:0}
-.flags{display:flex;flex-direction:column;gap:0;margin-top:2px;border-top:1px solid var(--line)}
-.flag{display:flex;gap:12px;align-items:baseline;padding:13px 0;border-bottom:1px solid var(--line);font-size:.98rem;color:var(--mute);line-height:1.45}
-.flag em{flex:none;font-style:normal;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--bad);border:1px solid rgba(226,108,89,.38);background:rgba(226,108,89,.1);border-radius:999px;padding:3px 9px}
-.flag em.m{color:var(--warn);border-color:rgba(199,149,92,.4);background:rgba(199,149,92,.1)}
 
 /* members phones */
 .phones{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(14px,2.4vw,30px);margin-top:clamp(36px,5vw,56px)}
@@ -145,6 +141,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .trio h3,.minis h3{font-size:1.02rem}
 .trio p,.minis p{color:var(--mute);font-size:.9375rem;line-height:1.55}
 .minis{margin-top:clamp(36px,5vw,56px)}
+.minis--4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.minis .tag{margin-bottom:2px}
 .num{font-size:12px;font-weight:700;letter-spacing:.1em;color:var(--accent)}
 
 /* in testing */
@@ -187,7 +185,7 @@ footer{border-top:1px solid var(--line);padding:44px 0 calc(44px + env(safe-area
   .roles li:nth-child(3){padding-left:0;border-left:0}
   .roles li:nth-child(n+3){border-top:1px solid var(--line)}
   .trio{grid-template-columns:minmax(0,1fr)}
-  .minis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .minis,.minis--4{grid-template-columns:repeat(2,minmax(0,1fr))}
   .panelwrap{grid-template-columns:minmax(0,1fr)}
   .foot{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .foot>div:first-child{grid-column:1/-1}
@@ -283,15 +281,8 @@ footer{border-top:1px solid var(--line);padding:44px 0 calc(44px + env(safe-area
     <div class="feat">
       <div class="feat__txt">
         <p class="eyebrow">For owners</p>
-        <h2 class="display">See who is slipping while there is still time.</h2>
-        <p class="lede">Training, meals and check-ins feed one queue. Every member in it comes with the reason and a button to follow up.</p>
-        <div class="flags" role="list">
-          <div class="flag" role="listitem"><em>High</em><span>Weight has not moved in 35 days.</span></div>
-          <div class="flag" role="listitem"><em>High</em><span>Protein adherence is below 70% over the last 7 days.</span></div>
-          <div class="flag" role="listitem"><em>High</em><span>No workout for 7 days.</span></div>
-          <div class="flag" role="listitem"><em class="m">Medium</em><span>No weekly check-in logged.</span></div>
-        </div>
-        <p class="small">Home also shows dues to collect, memberships ending in 30 days and trainers not checked in.</p>
+        <h2 class="display">Know your numbers. Keep your members.</h2>
+        <p class="lede">Money, renewals and churn in one place, and a queue of members who are slipping, each with the reason and a button to follow up.</p>
       </div>
       <figure>
         <div class="win">
@@ -301,6 +292,12 @@ footer{border-top:1px solid var(--line);padding:44px 0 calc(44px + env(safe-area
         <figcaption class="cap">Needs attention. Demo gym, sample data.</figcaption>
       </figure>
     </div>
+    <ul class="minis minis--4">
+      <li><span class="num">01</span><h3>Churn and growth</h3><p>Joins, leavers, net change and churn rate, month by month.</p></li>
+      <li><span class="num">02</span><h3>Business insights</h3><p>Money collected, dues, renewals due and revenue by month, with spreadsheet exports.</p></li>
+      <li><span class="num">03</span><h3>Members at risk</h3><p>Missed workouts, stalled progress or skipped check-ins put a member in one queue, with the reason.</p></li>
+      <li><span class="tag">In testing</span><h3>AI calls and WhatsApp</h3><p>Automated follow-ups to quiet members and upcoming renewals, in their own language.</p></li>
+    </ul>
   </div>
 </section>
 
@@ -375,8 +372,8 @@ footer{border-top:1px solid var(--line);padding:44px 0 calc(44px + env(safe-area
     <div class="panelwrap">
       <div class="card">
         <span class="tag">In testing</span>
-        <h3>Follow-up calls and WhatsApp</h3>
-        <p>Automated follow-ups to quiet members and upcoming renewals, in their own language. Members agree first, every call says it is automated, and they can opt out any time.</p>
+        <h3>AI voice agent</h3>
+        <p>Talks with members on follow-up calls and answers questions about your plans, prices, hours and renewals, using only the facts you give it. Members agree first, every call says it is automated, and they can opt out any time.</p>
       </div>
       <div class="card">
         <span class="tag">Beta</span>
