@@ -8,6 +8,7 @@ import { announceArrival } from '../components/ArrivalHost.jsx';
 import { PasswordInput } from '../components/UI.jsx';
 import { useAuthStage } from '../components/auth/AuthLayout.jsx';
 import { AuthTitle, Cta, ErrorNote, Field } from '../components/auth/authKit.jsx';
+import EmailCode, { useEmailCode } from '../components/auth/EmailCode.jsx';
 
 // Lazy: most sign-ups have no gym code, and this form is in the first download.
 const GymFound = lazy(() => import('../brand/GymFound.jsx'));
@@ -42,6 +43,7 @@ export default function SignUp() {
   const [gym, setGym] = useState(brand?.code && brand.code === (linked || brand.code) ? brand : null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const otp = useEmailCode(email);
 
   // Look the code up as it is typed (debounced), and theme the screen
   // with it. An unknown code just shows nothing; the server explains on
@@ -64,10 +66,10 @@ export default function SignUp() {
     setBusy(true); setErr('');
     try {
       const code = gymCode.trim();
-      const { user } = await register({ name, email, password, ...(code ? { gymCode: code } : {}) });
+      const { user } = await register({ name, email, password, ...(code ? { gymCode: code } : {}), ...otp.body });
       announceArrival(user.name);
       nav(user.pendingGymEnrollment ? '/join' : (consumeReturnTo() || '/app/client'));
-    } catch (ex) { setErr(ex.message); }
+    } catch (ex) { if (!otp.handle(ex)) setErr(ex.message); }
     finally { setBusy(false); }
   };
 
@@ -98,8 +100,9 @@ export default function SignUp() {
             Have a gym code?
           </button>
         )}
+        <EmailCode otp={otp} id="signup-code" busy={busy} />
         <ErrorNote>{err}</ErrorNote>
-        <Cta busy={busy}>Create account</Cta>
+        <Cta busy={busy} {...otp.cta}>{otp.label('Create account')}</Cta>
       </form>
       <p className="auth-foot">Already a member? <Link to="/login" state={{ view: 'signin' }}>Sign in</Link></p>
       {/* Without a gym code this form makes an account that waits on the

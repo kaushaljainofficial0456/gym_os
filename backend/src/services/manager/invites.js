@@ -19,7 +19,7 @@ import crypto from 'node:crypto';
 import { id, now } from '../../ids.js';
 import { hashPassword } from '../../auth.js';
 import { config } from '../../config.js';
-import { sendEmail } from '../notifications/emailProvider.js';
+import { sendEmail, emailConfigSummary } from '../notifications/emailProvider.js';
 
 const SECRET_BYTES = 32;
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60_000; // a week: long enough to reach someone at the desk, short enough to matter
@@ -48,6 +48,12 @@ export async function issueInvite(db, { userId, orgId, kind, createdBy, ttlMs = 
   return { payload: `${rowId}.${secret}`, id: rowId, expiresAt };
 }
 
+/** Make every unused link for this person stop working -- when the gym
+ *  switches their account off. `q` may be a transaction. */
+export async function revokeInvites(q, userId) {
+  await q.run(`UPDATE account_invites SET status = 'REVOKED' WHERE user_id = ? AND status = 'AVAILABLE'`, [userId]);
+}
+
 function parse(payload) {
   if (typeof payload !== 'string') return null;
   const dot = payload.indexOf('.');
@@ -64,6 +70,11 @@ export async function previewInvite(db, payload) {
   if (!row || !safeEqualHex(sha256Hex(p.secret), row.token_hash)) return { ok: false, reason: 'invalid' };
   if (row.status !== 'AVAILABLE') return { ok: false, reason: row.status === 'CONSUMED' ? 'used' : 'revoked' };
   if (row.expires_at < now()) return { ok: false, reason: 'expired' };
+  // An account the gym has switched off since the link was sent must not
+  // be claimable through it (deactivation also revokes open links; this
+  // covers links issued before that rule, and any other path to inactive).
+  const user = await db.q1('SELECT active FROM users WHERE id = ?', [row.user_id]);
+  if (!user || Number(user.active) !== 1) return { ok: false, reason: 'inactive' };
   return { ok: true, invite: row };
 }
 
@@ -96,8 +107,42 @@ export const inviteLink = (payload) => `${config.frontendUrl}/account/setup?toke
  * this says so -- the UI tells the manager the invite was NOT sent rather
  * than implying it was.
  */
+/** Why a setup link must not be emailed, or null. In production a link to
+ *  localhost (FRONTEND_URL unset) or over plain http would reach the member
+ *  broken or unsafe, so it is refused rather than sent. */
+export function inviteLinkProblem(link, nodeEnv = config.nodeEnv) {
+  if (nodeEnv !== 'production') return null;
+  let u;
+  try { u = new URL(link); } catch { return 'FRONTEND_URL is not a valid URL'; }
+  if (/^(localhost|127\.0\.0\.1|\[::1\])$/i.test(u.hostname)) return 'FRONTEND_URL is not set for production (links would point to localhost)';
+  if (u.protocol !== 'https:') return 'FRONTEND_URL must use https in production';
+  return null;
+}
+
+/** Why invite email cannot go out from production, or null. Resend's shared
+ *  test sender (onboarding@resend.dev) only delivers to the Resend account's
+ *  own address, so production needs EMAIL_FROM on a domain verified in
+ *  Resend. Says which setting is wrong, never its value or the key. */
+export function emailSetupProblem(summary = emailConfigSummary(), nodeEnv = config.nodeEnv, env = process.env) {
+  if (nodeEnv !== 'production') return null;
+  if (summary.provider !== 'resend') return 'EMAIL_PROVIDER=resend and RESEND_API_KEY are not both set';
+  if (!env.EMAIL_FROM) return 'EMAIL_FROM is not set';
+  const m = /<([^<>\s]+@[^<>\s]+)>\s*$/.exec(summary.from) || /^\s*([^<>\s]+@[^<>\s]+)\s*$/.exec(summary.from);
+  if (!m) return 'EMAIL_FROM is not a valid sender address';
+  const domain = m[1].split('@')[1].toLowerCase();
+  if (domain === 'resend.dev' || domain.endsWith('.resend.dev')) return 'EMAIL_FROM uses Resend\'s test domain; use a domain verified in Resend';
+  return null;
+}
+
+const NOT_CONFIGURED = 'The server is not configured to send setup links. Ask the Barbell team.';
+
 export async function sendInviteEmail({ to, name, gymName, kind, payload }) {
   const link = inviteLink(payload);
+  const linkProblem = inviteLinkProblem(link) || emailSetupProblem();
+  if (linkProblem) {
+    console.error(`[invites] setup link not sent: ${linkProblem}`);
+    return { attempted: true, delivered: false, provider: null, error: NOT_CONFIGURED };
+  }
   const what = kind === 'MANAGER'
     ? `${gymName} has added you as a manager on Barbell.`
     : `Welcome to ${gymName}! Your membership is set up, and your Barbell account is ready for you.`;
@@ -107,10 +152,13 @@ export async function sendInviteEmail({ to, name, gymName, kind, payload }) {
     html: `<p>Hi ${escapeHtml(name)},</p><p>${escapeHtml(what)}</p><p>Choose your password to get started:</p><p><a href="${link}">${link}</a></p><p>This link works once and expires in 7 days. If you weren't expecting this, you can ignore it.</p>`,
     text: `Hi ${name},\n\n${what}\n\nChoose your password to get started:\n${link}\n\nThis link works once and expires in 7 days. If you weren't expecting this, you can ignore it.`,
   }).catch((e) => ({ ok: false, error: String(e?.message || e) }));
+  // The provider's own error stays in the server log (it can name the
+  // account or the sending domain); the owner gets a plain sentence.
+  if (!result?.ok) console.error(`[invites] setup link email failed (${result?.provider || 'no provider'}): ${String(result?.error || 'unknown').slice(0, 200)}`);
   return {
     attempted: true,
     delivered: !!result?.ok && result?.provider && result.provider !== 'mock',
     provider: result?.provider || null,
-    error: result?.ok ? null : (result?.error || 'Email could not be sent'),
+    error: result?.ok ? null : 'The email could not be sent. Try again in a few minutes, or ask the Barbell team.',
   };
 }

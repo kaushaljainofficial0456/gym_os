@@ -34,6 +34,11 @@ export const PERMISSION_CATALOGUE = [
   { key: 'attendance.view', label: 'See check-ins', group: 'General' },
   { key: 'checkin.record', label: 'Check members in at the desk', group: 'General' },
   { key: 'leads.manage', label: 'Manage enquiries and follow-ups', group: 'Members' },
+  // Medical answers are NOT part of members.view: seeing a member's profile
+  // is front-desk work, reading what they declared about their health is
+  // not. Neither is a default -- the owner grants them person by person.
+  { key: 'health.view', label: "Read members' health declarations (medical answers)", group: 'Health' },
+  { key: 'health.record', label: 'Take a health declaration at the desk (the member fills it in)', group: 'Health' },
   // Owner-only. Listed so the UI can explain it; never grantable.
   { key: 'staff.manage', label: 'Invite and manage managers', group: 'Staff', ownerOnly: true },
 ];
