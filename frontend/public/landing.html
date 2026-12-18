@@ -187,6 +187,14 @@ h1.display{font-size:clamp(2.9rem,6.6vw,5.2rem);line-height:1;letter-spacing:-.0
 .btn--solid{box-shadow:0 10px 30px -10px rgba(255,223,221,.45),inset 0 -1px 0 rgba(0,0,0,.08)}
 .btn--ghost{background:rgba(255,223,221,.03);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 
+/* neon: the same blush as the buttons, glowing softly */
+:root{--neon:255,223,221}
+.btn--solid{box-shadow:0 0 0 1px rgba(var(--neon),.65),0 0 14px rgba(var(--neon),.55),0 0 36px rgba(var(--neon),.32),0 0 72px rgba(var(--neon),.14);animation:neon-pulse 3.2s ease-in-out infinite}
+.btn--solid:hover{box-shadow:0 0 0 1px rgba(var(--neon),.85),0 0 18px rgba(var(--neon),.75),0 0 46px rgba(var(--neon),.45),0 0 90px rgba(var(--neon),.22)}
+.btn--ghost{border-color:rgba(var(--neon),.70);text-shadow:0 0 10px rgba(var(--neon),.55);box-shadow:0 0 10px rgba(var(--neon),.32),0 0 26px rgba(var(--neon),.14),inset 0 0 12px rgba(var(--neon),.12)}
+.btn--ghost:hover{border-color:rgba(var(--neon),.95);background:rgba(var(--neon),.07);box-shadow:0 0 14px rgba(var(--neon),.5),0 0 36px rgba(var(--neon),.24),inset 0 0 16px rgba(var(--neon),.18)}
+@keyframes neon-pulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.07) drop-shadow(0 0 10px rgba(var(--neon),.35))}}
+
 /* screenshots float on a soft platinum glow */
 .stage,.feat figure{position:relative;isolation:isolate}
 .stage::before,.feat figure::before{content:"";position:absolute;z-index:-1;left:10%;right:10%;top:12%;bottom:4%;border-radius:50%;background:radial-gradient(closest-side,rgba(180,194,206,.20),rgba(150,52,52,.10) 60%,transparent);filter:blur(48px);pointer-events:none}
