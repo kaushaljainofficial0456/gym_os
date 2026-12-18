@@ -21,7 +21,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   parseAttlog, localToUtcIso, punchDirection, handshakeResponse, clientIp, allowedIps,
+  admsStatusDirection, MAX_CLOCK_AHEAD_MS as ADMS_MAX_CLOCK_AHEAD_MS,
 } from '../src/services/access/adms.js';
+import {
+  DOUBLE_PUNCH_MS, MAX_CLOCK_AHEAD_MS, normalizePunchMode, isClockAhead, resolvePunchDirection,
+  openVisitFor, resolvePunchType,
+} from '../src/services/access/punchMode.js';
+import { ingestAccessEvent } from '../src/services/access/ingest.js';
 import { PG_URL, accessPgDb } from './helpers/accessDb.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -258,4 +264,88 @@ test('the catalogue offers eSSL as connectable, with no secret to show', async (
   assert.ok(essl.requiredFields.every((f) => f.optional), 'connecting needs nothing typed');
   assert.equal(listProviders().find((p) => p.key === 'zkteco').implemented, false, 'BioTime is still not built');
   assert.equal(typeof getProvider('essl').testConnection, 'function');
+});
+
+/* ── regressions: what a punch stores ──────────────────────────────── */
+
+test('regression: a punch stores the terminal\'s five codes and nothing else', async (t) => {
+  const { db, call, close } = await startTerminalApi();
+  t.after(close);
+  // Firmware appends work code and reserved columns; none of it is kept.
+  const wall = istWall(5);
+  const r = await call('POST', `/cdata?SN=${SN}&table=ATTLOG`, `101\t${wall}\t0\t15\t7\t0\t0\t0\t0\n`);
+  assert.equal(r.text, 'OK: 1');
+  const row = await db.q1('SELECT payload_json FROM access_events');
+  assert.deepEqual(JSON.parse(row.payload_json), { sn: SN, pin: '101', local: wall, status: 0, verify: 15 });
+});
+
+/* ── preserved eSSL / ZKTeco behaviour: the shared punch-mode rules ────
+   Toggle mode, the double-punch window and the clock guard moved from the
+   ADMS route into services/access/punchMode.js, to be shared with the
+   next vendor's adapter. These pin what the route did, so a change to
+   the shared module cannot quietly change what an eSSL terminal does. */
+
+test('preserved: the full direction table, door first, then mode, then the state code', () => {
+  const byStatus = { 0: 'ENTRY', 1: 'EXIT', 2: 'UNKNOWN', 3: 'UNKNOWN', 4: 'ENTRY', 5: 'EXIT', 6: 'UNKNOWN', 255: 'ENTRY', null: 'ENTRY' };
+  const statuses = [0, 1, 2, 3, 4, 5, 6, 255, null];
+  for (const status of statuses) assert.equal(admsStatusDirection(status), byStatus[status], `status ${status}`);
+  for (const direction of ['entry', 'exit', 'both', undefined]) {
+    for (const punchMode of ['status', 'toggle', undefined]) {
+      for (const isInside of [false, true]) {
+        for (const status of statuses) {
+          const expected = direction === 'entry' ? 'ENTRY'
+            : direction === 'exit' ? 'EXIT'
+              : punchMode === 'toggle' ? (isInside ? 'EXIT' : 'ENTRY')
+                : byStatus[status];
+          const args = { status, device: { direction }, punchMode, isInside };
+          assert.equal(punchDirection(args), expected, JSON.stringify(args));
+          assert.equal(resolvePunchDirection({ device: { direction }, punchMode, isInside, statusDirection: admsStatusDirection(status) }),
+            expected, `shared rule: ${JSON.stringify(args)}`);
+        }
+      }
+    }
+  }
+});
+
+test('preserved: the constants, the mode default and the clock guard', async () => {
+  const { DOUBLE_PUNCH_MS: routeDoublePunch } = await import('../src/routes/adms.js');
+  assert.equal(DOUBLE_PUNCH_MS, 2 * 60 * 1000);
+  assert.equal(routeDoublePunch, DOUBLE_PUNCH_MS, 'still exported where it was');
+  assert.equal(MAX_CLOCK_AHEAD_MS, 15 * 60 * 1000);
+  assert.equal(ADMS_MAX_CLOCK_AHEAD_MS, MAX_CLOCK_AHEAD_MS, 'still exported where it was');
+
+  for (const v of [undefined, null, '', 'toggle', 'TOGGLE', 'Status', 'anything']) assert.equal(normalizePunchMode(v), 'toggle', String(v));
+  assert.equal(normalizePunchMode('status'), 'status');
+
+  const now = Date.parse('2026-09-16T10:00:00Z');
+  assert.equal(isClockAhead('2026-09-16T10:15:00Z', now), false, 'exactly 15 minutes ahead is allowed');
+  assert.equal(isClockAhead('2026-09-16T10:15:01Z', now), true);
+});
+
+test('preserved: toggle mode reads presence per branch, with the double-scan window', async (t) => {
+  const { db, close } = await startTerminalApi();
+  t.after(close);
+  await db.run(`INSERT INTO branches (id, org_id, name, created_at, updated_at) VALUES ('b1','o1','North',?,?)`, [ts, ts]);
+  const entered = Date.now() - 60 * 60 * 1000;
+  await ingestAccessEvent(db, {
+    orgId: 'o1', providerId: 'p1', branchId: 'b1', externalUserId: '101', externalEventId: 'in-1',
+    eventType: 'ENTRY', occurredAt: new Date(entered).toISOString(),
+  });
+  const who = { orgId: 'o1', providerId: 'p1', externalUserId: '101' };
+  assert.ok(await openVisitFor(db, { ...who, branchId: 'b1' }), 'inside at North');
+  assert.equal(await openVisitFor(db, { ...who, branchId: null }), null, 'not inside at the no-branch gym');
+  assert.equal(await openVisitFor(db, { ...who, branchId: 'b1', externalUserId: '999' }), null, 'an unmapped PIN is nobody');
+
+  const punch = (ms, extra = {}) => resolvePunchType(db, {
+    ...who, branchId: 'b1', occurredAt: new Date(entered + ms).toISOString(), device: { direction: 'both' }, punchMode: 'toggle', ...extra,
+  });
+  assert.equal(await punch(40 * 1000), 'ENTRY', 'a second scan 40 s later is the same arrival');
+  assert.equal(await punch(DOUBLE_PUNCH_MS), 'EXIT', 'two minutes later it is the way out');
+  assert.equal(await punch(DOUBLE_PUNCH_MS, { branchId: null }), 'ENTRY', 'outside at another branch');
+  assert.equal(await punch(DOUBLE_PUNCH_MS, { device: { direction: 'entry' } }), 'ENTRY', 'the door beats the toggle');
+  // Kept exactly as the route had it: the double-scan rule runs before
+  // the door's own direction, so even an exit-only reader reads a scan
+  // inside the window as the same arrival.
+  assert.equal(await punch(40 * 1000, { device: { direction: 'exit' } }), 'ENTRY');
+  assert.equal(await punch(40 * 1000, { punchMode: 'status', statusDirection: 'EXIT' }), 'EXIT', 'status mode ignores presence');
 });
