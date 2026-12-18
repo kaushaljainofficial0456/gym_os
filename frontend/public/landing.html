@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Barbell | Gym management software for India</title>
+<meta name="description" content="Barbell runs your gym's front desk, fees and member app, and shows you which members are slipping. Request a demo for your gym.">
+<link rel="canonical" href="https://www.barbell.co.in/">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="theme-color" content="#0A0A0A">
+<meta name="color-scheme" content="dark">
+<link rel="icon" type="image/png" href="/favicon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Barbell">
+<meta property="og:locale" content="en_IN">
+<meta property="og:title" content="Barbell | Gym management software for India">
+<meta property="og:description" content="Barbell runs your gym's front desk, fees and member app, and shows you which members are slipping. Request a demo for your gym.">
+<meta property="og:url" content="https://www.barbell.co.in/">
+<meta property="og:image" content="https://www.barbell.co.in/landing/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Barbell | Gym management software for India">
+<meta name="twitter:description" content="Barbell runs your gym's front desk, fees and member app, and shows you which members are slipping. Request a demo for your gym.">
+<meta name="twitter:image" content="https://www.barbell.co.in/landing/og.png">
+<link rel="preload" href="/fonts/dmsans-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/sentient-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" as="image" href="/landing/owner_home.webp" type="image/webp">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "Organization", "@id": "https://www.barbell.co.in/#org", "name": "Barbell", "url": "https://www.barbell.co.in/", "logo": "https://www.barbell.co.in/logo-dark.png", "email": "skventures1111@gmail.com", "address": {"@type": "PostalAddress", "addressLocality": "Bengaluru", "addressRegion": "Karnataka", "addressCountry": "IN"}, "contactPoint": {"@type": "ContactPoint", "contactType": "customer support", "email": "skventures1111@gmail.com", "areaServed": "IN", "availableLanguage": ["en"]}}, {"@type": "WebSite", "@id": "https://www.barbell.co.in/#site", "url": "https://www.barbell.co.in/", "name": "Barbell", "publisher": {"@id": "https://www.barbell.co.in/#org"}, "inLanguage": "en-IN"}, {"@type": "SoftwareApplication", "name": "Barbell", "url": "https://www.barbell.co.in/", "applicationCategory": "BusinessApplication", "operatingSystem": "Web", "description": "Barbell runs your gym's front desk, fees and member app, and shows you which members are slipping. Request a demo for your gym.", "publisher": {"@id": "https://www.barbell.co.in/#org"}, "countriesSupported": "IN"}]}</script>
+<style>
+/* Layout: one calm column on near-black, product windows doing the talking.
+   Tokens are the app's own (frontend/src/theme.css, dark): black canvas, blush ink,
+   platinum accent, DM Sans for everything, Sentient for the one human sentence. */
+@font-face{font-family:'Sentient';src:url('/fonts/sentient-400.woff2') format('woff2');font-weight:400;font-style:normal;font-display:block}
+@font-face{font-family:'Sentient';src:url('/fonts/sentient-500.woff2') format('woff2');font-weight:500;font-style:normal;font-display:block}
+@font-face{font-family:'DM Sans';src:url('/fonts/dmsans-var-latin.woff2') format('woff2');font-weight:400 1000;font-style:normal;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'DM Sans';src:url('/fonts/dmsans-var-latin-ext.woff2') format('woff2');font-weight:400 1000;font-style:normal;font-display:swap;unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+
+:root{
+  --bg:#0A0909; --bg2:#121011; --panel:#1A1717; --panel2:#241F20;
+  --ink:#FFDFDD; --mute:rgba(255,223,221,.70); --faint:rgba(255,223,221,.60);
+  --line:rgba(255,223,221,.08); --line2:rgba(255,223,221,.16);
+  --accent:#B4C2CE; --accent-deep:#8FA1B2; --accent-soft:rgba(180,194,206,.12);
+  --warm:rgba(150,52,52,.26);
+  --cta-bg:#FFDFDD; --cta-ink:#0A0909;
+  --good:#7AA880; --warn:#C7955C; --bad:#E26C59;
+  --ui:'DM Sans',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif;
+  --serif:'Sentient',Georgia,'Times New Roman',serif;
+  --r:16px; --r-lg:22px; --ease:cubic-bezier(.22,.8,.3,1);
+  color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--ui);font-size:17px;line-height:1.6;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow-x:hidden}
+img{max-width:100%;height:auto}
+a{color:inherit}
+h1,h2,h3,p,ul,ol,figure{margin:0}
+ul,ol{padding:0;list-style:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+.skip{position:absolute;left:-9999px;top:8px;background:var(--cta-bg);color:var(--cta-ink);padding:10px 14px;border-radius:10px;z-index:100;font-weight:600}
+.skip:focus{left:12px}
+
+.wrap{width:100%;max-width:1180px;margin:0 auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+.eyebrow{font-size:11.5px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--faint)}
+.display{font-family:var(--serif);font-weight:400;letter-spacing:-.018em;text-wrap:balance;color:var(--ink)}
+h1.display{font-size:clamp(2.7rem,6vw,4.6rem);line-height:1.03}
+h2.display{font-size:clamp(2rem,4.2vw,3.15rem);line-height:1.08}
+h3{font-size:1.125rem;font-weight:600;line-height:1.35}
+.lede{font-size:clamp(1.05rem,1.6vw,1.22rem);line-height:1.6;color:var(--mute);max-width:34em;text-wrap:pretty}
+.muted{color:var(--mute)}
+.small{font-size:.875rem;color:var(--faint)}
+
+/* top band for phone safe area + sticky nav */
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:60}
+.nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:50;background:rgba(10,9,9,.82);-webkit-backdrop-filter:saturate(1.4) blur(14px);backdrop-filter:saturate(1.4) blur(14px);border-bottom:1px solid var(--line)}
+.nav__in{display:flex;align-items:center;gap:20px;height:64px}
+.brand{display:inline-flex;align-items:center;gap:11px;text-decoration:none;color:var(--ink)}
+.brand svg{width:28px;height:28px;flex:none}
+.brand span{font-size:13px;font-weight:700;letter-spacing:.3em;text-transform:uppercase;padding-left:.3em}
+.nav__links{display:flex;gap:26px;margin-left:34px}
+.nav__links a{font-size:14.5px;font-weight:500;color:var(--mute);text-decoration:none;transition:color .14s}
+.nav__links a:hover{color:var(--ink)}
+.nav__cta{margin-left:auto;display:flex;align-items:center;gap:10px}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 22px;border-radius:999px;font:inherit;font-size:15px;font-weight:600;text-decoration:none;border:1px solid transparent;cursor:pointer;transition:transform .14s var(--ease),background .14s,border-color .14s,filter .14s;white-space:nowrap}
+.btn--solid{background:var(--cta-bg);color:var(--cta-ink)}
+.btn--solid:hover{filter:brightness(1.06);transform:translateY(-1px)}
+.btn--ghost{background:transparent;color:var(--ink);border-color:var(--line2)}
+.btn--ghost:hover{background:rgba(255,223,221,.05);border-color:rgba(255,223,221,.28)}
+.btn--sm{min-height:38px;padding:0 16px;font-size:14px}
+.btn svg{width:16px;height:16px;flex:none}
+
+/* HERO */
+.hero{position:relative;padding-top:clamp(32px,5vw,64px);padding-bottom:clamp(56px,8vw,112px);background:radial-gradient(60% 55% at 78% 8%,var(--warm),transparent 70%),radial-gradient(40% 40% at 8% 60%,rgba(255,223,221,.035),transparent 70%)}
+.hero__txt{max-width:820px;display:flex;flex-direction:column;gap:22px}
+.hero__cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:6px}
+.hero__note{font-size:.875rem;color:var(--faint)}
+.stage{position:relative;margin-top:clamp(32px,4.5vw,56px)}
+.win{border:1px solid var(--line2);border-radius:var(--r-lg);background:#000;overflow:hidden;box-shadow:0 50px 110px -50px rgba(0,0,0,.95),0 0 0 1px rgba(255,223,221,.03)}
+.win__bar{display:flex;gap:7px;align-items:center;height:30px;padding:0 14px;background:var(--bg2);border-bottom:1px solid var(--line)}
+.win__bar i{width:9px;height:9px;border-radius:50%;background:var(--line2)}
+.win img{display:block;width:100%;height:auto}
+.ph{border:1px solid var(--line2);border-radius:34px;padding:7px;background:#050404;box-shadow:0 40px 80px -30px rgba(0,0,0,.95)}
+.ph img{display:block;width:100%;height:auto;border-radius:27px}
+.stage .ph{position:absolute;right:3.5%;bottom:-9%;width:min(24%,260px)}
+.cap{margin-top:14px;font-size:.8125rem;color:var(--faint)}
+.stage+.cap{margin-top:clamp(30px,5vw,52px)}
+
+/* roles */
+.roles{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--bg2)}
+.roles ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.roles li{padding:26px 24px 28px 0;display:flex;flex-direction:column;gap:6px}
+.roles li+li{padding-left:24px;border-left:1px solid var(--line)}
+.roles h2{font-size:1rem;font-weight:600;line-height:1.35}
+.roles p{font-size:.9375rem;color:var(--mute);line-height:1.5}
+
+/* feature rows */
+.sec{padding-top:clamp(72px,10vw,136px)}
+.feat{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:clamp(32px,6vw,84px);align-items:center}
+.feat--flip{grid-template-columns:minmax(0,1.18fr) minmax(0,.82fr)}
+.feat--flip .feat__txt{order:2}
+.feat__txt{display:flex;flex-direction:column;gap:20px;min-width:0}
+.rows{margin-top:6px;border-top:1px solid var(--line)}
+.rows li{padding:14px 0;border-bottom:1px solid var(--line);display:flex;gap:14px;align-items:flex-start;color:var(--mute);font-size:.98rem;line-height:1.5}
+.rows li::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--accent);margin-top:.62em}
+.rows b{color:var(--ink);font-weight:600}
+.flags{display:flex;flex-direction:column;gap:0;margin-top:2px;border-top:1px solid var(--line)}
+.flag{display:flex;gap:12px;align-items:baseline;padding:13px 0;border-bottom:1px solid var(--line);font-size:.98rem;color:var(--mute);line-height:1.45}
+.flag em{flex:none;font-style:normal;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--bad);border:1px solid rgba(226,108,89,.38);background:rgba(226,108,89,.1);border-radius:999px;padding:3px 9px}
+.flag em.m{color:var(--warn);border-color:rgba(199,149,92,.4);background:rgba(199,149,92,.1)}
+
+/* members phones */
+.phones{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(14px,2.4vw,30px);margin-top:clamp(36px,5vw,56px)}
+.phones figure{display:flex;flex-direction:column;gap:14px;min-width:0}
+.phones figcaption{display:flex;flex-direction:column;gap:2px;padding:0 4px}
+.phones figcaption b{font-size:.98rem;font-weight:600}
+.phones figcaption span{font-size:.875rem;color:var(--mute);line-height:1.45}
+.head2{display:flex;flex-direction:column;gap:18px;max-width:760px}
+
+/* three facts */
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:clamp(28px,4vw,44px);border-top:1px solid var(--line2)}
+.trio>div{padding:26px 28px 4px 0;display:flex;flex-direction:column;gap:10px;min-width:0}
+.trio>div+div{padding-left:28px;border-left:1px solid var(--line)}
+.trio p{color:var(--mute);font-size:.98rem;line-height:1.55}
+
+/* in testing */
+.panelwrap{margin-top:clamp(28px,4vw,44px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:28px;display:flex;flex-direction:column;gap:12px;box-shadow:0 24px 48px -28px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,223,221,.04)}
+.card p{color:var(--mute);font-size:.98rem;line-height:1.55}
+.tag{align-self:flex-start;font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);border:1px solid rgba(180,194,206,.32);background:var(--accent-soft);border-radius:999px;padding:4px 10px}
+
+/* faq */
+.faq{margin-top:clamp(28px,4vw,44px);border-top:1px solid var(--line2);max-width:860px}
+.faq details{border-bottom:1px solid var(--line)}
+.faq summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:20px;padding:22px 0;font-size:1.06rem;font-weight:600;line-height:1.4}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"";flex:none;width:9px;height:9px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg) translateY(-3px);transition:transform .2s var(--ease)}
+.faq details[open] summary::after{transform:rotate(225deg) translateY(-1px)}
+.faq details p{padding:0 40px 24px 0;color:var(--mute);max-width:44em;line-height:1.65}
+
+/* closing */
+.close{margin-top:clamp(72px,10vw,136px);padding:clamp(56px,8vw,104px) 0;background:radial-gradient(55% 90% at 50% 100%,var(--warm),transparent 70%),var(--bg2);border-top:1px solid var(--line);text-align:left}
+.close__in{display:flex;flex-direction:column;gap:22px;max-width:720px}
+.close__row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:6px}
+.mail{font-size:.9375rem;color:var(--mute)}
+.mail a{color:var(--ink);text-underline-offset:3px;overflow-wrap:anywhere}
+
+footer{border-top:1px solid var(--line);padding:44px 0 calc(44px + env(safe-area-inset-bottom,0px));background:var(--bg)}
+.foot{display:grid;grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,.7fr));gap:36px}
+.foot h3{margin:0 0 12px;line-height:1.6;font-size:11.5px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--faint)}
+.foot ul{display:flex;flex-direction:column;gap:9px}
+.foot a{text-decoration:none;color:var(--mute);font-size:.9375rem}
+.foot a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.foot__tag{margin-top:14px;font-family:var(--serif);font-size:1.2rem;line-height:1.3;color:var(--mute);max-width:15em}
+.legal{margin-top:36px;padding-top:20px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px 24px;justify-content:space-between;font-size:.8125rem;color:var(--faint)}
+
+@media (max-width:980px){
+  .nav__links{display:none}
+  .feat,.feat--flip{grid-template-columns:minmax(0,1fr)}
+  .feat--flip .feat__txt{order:0}
+  .roles ul{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .roles li:nth-child(3){padding-left:0;border-left:0}
+  .roles li:nth-child(n+3){border-top:1px solid var(--line)}
+  .trio{grid-template-columns:minmax(0,1fr)}
+  .trio>div,.trio>div+div{padding:22px 0;border-left:0}
+  .trio>div+div{border-top:1px solid var(--line)}
+  .panelwrap{grid-template-columns:minmax(0,1fr)}
+  .foot{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .foot>div:first-child{grid-column:1/-1}
+  .phones{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:min(64%,260px);overflow-x:auto;scroll-snap-type:x mandatory;gap:16px;padding-bottom:14px;margin-left:calc(-1*max(20px,env(safe-area-inset-left,0px)));margin-right:calc(-1*max(20px,env(safe-area-inset-right,0px)));padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px));scroll-padding-left:max(20px,env(safe-area-inset-left,0px));-webkit-overflow-scrolling:touch}
+  .phones figure{scroll-snap-align:start}
+}
+@media (max-width:560px){
+  .nav__in{height:58px;gap:10px}
+  .nav__cta .btn--ghost{display:none}
+  .brand span{letter-spacing:.24em}
+  .stage .ph{width:30%;right:3%;bottom:-8%}
+  .roles ul{grid-template-columns:minmax(0,1fr)}
+  .roles li,.roles li+li{padding:20px 0;border-left:0}
+  .roles li+li{border-top:1px solid var(--line)}
+  .hero__cta .btn{flex:1 1 100%}
+  .card{padding:22px}
+  .foot{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *{transition:none!important}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap nav__in">
+    <a class="brand" href="#top" aria-label="Barbell home">
+      <svg viewBox="0 0 240 240" fill="none" aria-hidden="true"><circle cx="120" cy="120" r="114" stroke="currentColor" stroke-width="11"/><rect x="46" y="114.6" width="148" height="10.8" fill="currentColor"/><rect x="77.5" y="64" width="19" height="112" rx="9.5" fill="currentColor"/><rect x="58.3" y="83" width="15" height="74" rx="7.5" fill="currentColor"/><rect x="143.5" y="64" width="19" height="112" rx="9.5" fill="currentColor"/><rect x="166.5" y="83" width="15" height="74" rx="7.5" fill="currentColor"/></svg>
+      <span>Barbell</span>
+    </a>
+    <nav class="nav__links" aria-label="Sections">
+      <a href="#owners">For owners</a>
+      <a href="#desk">Front desk</a>
+      <a href="#members">For members</a>
+      <a href="#faq">Questions</a>
+    </nav>
+    <div class="nav__cta">
+      <a class="btn btn--ghost btn--sm" href="/login">Log in</a>
+      <a class="btn btn--solid btn--sm" href="/demo">Request a demo</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <div class="wrap">
+    <div class="hero__txt">
+      <p class="eyebrow">Gym software for India</p>
+      <h1 class="display">Keep the members you already won.</h1>
+      <p class="lede">Barbell runs the front desk, the fees and the floor for your gym, and gives every member an app they open on their own. When someone starts to slip, they show up in your attention queue with the reason next to their name.</p>
+      <div class="hero__cta">
+        <a class="btn btn--solid" href="/demo">Request a demo</a>
+        <a class="btn btn--ghost" href="#owners">See how it works</a>
+      </div>
+      <p class="hero__note">Every demo is set up by hand for your gym. You get 30 minutes with real data.</p>
+    </div>
+
+    <div class="stage">
+      <div class="win">
+        <div class="win__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img src="/landing/owner_home.webp" width="1600" height="1067" alt="The owner's home screen in Barbell: money collected this month, members checked in today, and a list of what needs the owner today." fetchpriority="high">
+      </div>
+      <div class="ph">
+        <img src="/landing/c_home.webp" width="600" height="1298" alt="The member's home screen: today's workout, calories left and macros." loading="eager">
+      </div>
+    </div>
+    <p class="cap">Owner home and member home. Screens on this page come from a demo gym with sample data.</p>
+  </div>
+</section>
+
+<section class="roles" aria-label="Who uses Barbell">
+  <div class="wrap">
+    <ul>
+      <li><h2>Owner</h2><p>Money in, renewals due and who needs a call.</p></li>
+      <li><h2>Manager</h2><p>A front desk portal that shows only what you allow.</p></li>
+      <li><h2>Trainer</h2><p>Workout and meal plans, with adherence tracked.</p></li>
+      <li><h2>Member</h2><p>Workouts, meals and progress on their phone.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec" id="owners">
+  <div class="wrap">
+    <div class="feat">
+      <div class="feat__txt">
+        <p class="eyebrow">For owners</p>
+        <h2 class="display">See who is slipping while there is still time.</h2>
+        <p class="lede">Barbell reads training, meals and check-ins, and puts members whose pattern has changed into one queue. Each one comes with the reason, and a button to follow up.</p>
+        <div class="flags" role="list">
+          <div class="flag" role="listitem"><em>High</em><span>Weight has not moved in 35 days.</span></div>
+          <div class="flag" role="listitem"><em>High</em><span>Protein adherence is below 70% over the last 7 days.</span></div>
+          <div class="flag" role="listitem"><em>High</em><span>No workout for 7 days.</span></div>
+          <div class="flag" role="listitem"><em class="m">Medium</em><span>No weekly check-in logged.</span></div>
+        </div>
+        <p class="muted">Home keeps the money side in view too: dues to collect, memberships ending in the next 30 days, and trainers who have not checked in.</p>
+      </div>
+      <figure>
+        <div class="win">
+          <div class="win__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+          <img src="/landing/needs_attention.webp" width="1600" height="1067" alt="The Needs attention queue: members with a weight plateau, low protein and no workout, each with Mark read, Follow up and Dismiss." loading="lazy">
+        </div>
+        <figcaption class="cap">Needs attention. Demo gym, sample data.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="desk">
+  <div class="wrap">
+    <div class="feat feat--flip">
+      <div class="feat__txt">
+        <p class="eyebrow">Front desk</p>
+        <h2 class="display">A front desk that runs from one screen.</h2>
+        <p class="lede">The manager portal is made for the person at the counter. It opens on today's work: renewals, dues, enquiries and birthdays.</p>
+        <ul class="rows">
+          <li><span><b>Register a member in three steps.</b> Details, plan and first payment, then review.</span></li>
+          <li><span><b>Take the payment and hand over a receipt.</b> Cash, UPI, bank transfer or card, with a PDF receipt.</span></li>
+          <li><span><b>Check members in by name</b> or the last digits of their phone number.</span></li>
+          <li><span><b>Track enquiries</b> from New to Joined, with a follow-up date on each.</span></li>
+          <li><span><b>Call or WhatsApp from any row.</b> The message is typed for you and sent only when you press send.</span></li>
+          <li><span><b>Give managers only what they need.</b> Every change is written to a log.</span></li>
+        </ul>
+      </div>
+      <figure>
+        <div class="win">
+          <div class="win__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+          <img src="/landing/mgr_today.webp" width="1600" height="1067" alt="The manager portal's Today screen: renewals to chase, dues to collect, enquiries to follow up and birthdays this week." loading="lazy">
+        </div>
+        <figcaption class="cap">Manager portal, Today. Demo gym, sample data.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="members">
+  <div class="wrap">
+    <div class="head2">
+      <p class="eyebrow">For members</p>
+      <h2 class="display">An app members open without being asked.</h2>
+      <p class="lede">Every member gets today's session, a meal log with macros and a progress view that measures them against their own starting point.</p>
+    </div>
+    <div class="phones" role="region" aria-label="Member app screens" tabindex="0">
+      <figure>
+        <div class="ph"><img src="/landing/c_home.webp" width="600" height="1298" alt="Member home with today's workout and fuel." decoding="async"></div>
+        <figcaption><b>Home</b><span>Today's session, fuel and burn.</span></figcaption>
+      </figure>
+      <figure>
+        <div class="ph"><img src="/landing/c_workout.webp" width="600" height="1298" alt="Today's training with a muscle map, sets and the week's training days." decoding="async"></div>
+        <figcaption><b>Workout</b><span>A muscle map, the sets and the week at a glance.</span></figcaption>
+      </figure>
+      <figure>
+        <div class="ph"><img src="/landing/c_nutrition.webp" width="600" height="1298" alt="Nutrition tracker with calories, protein, carbs and fat against targets, and logged meals." decoding="async"></div>
+        <figcaption><b>Nutrition</b><span>Meals logged with calories and macros.</span></figcaption>
+      </figure>
+      <figure>
+        <div class="ph"><img src="/landing/c_progress.webp" width="600" height="1298" alt="Progress screen with weight trend, sessions, adherence and energy balance." decoding="async"></div>
+        <figcaption><b>Progress</b><span>Trend, adherence and personal records.</span></figcaption>
+      </figure>
+    </div>
+    <p class="cap">Calories and macros are estimates, and the app shows them as estimates.</p>
+
+    <div class="trio">
+      <div><h3>Your name and colours</h3><p>Pick two colours and upload a logo. The whole app follows, in dark and light, and text stays readable whatever you choose.</p></div>
+      <div><h3>Join by link or QR code</h3><p>Members sign up from your gym's own link or a QR code at the desk, in your colours, with your gym already filled in.</p></div>
+      <div><h3>Community and tournaments</h3><p>Members can train with friends in private communities. You can host a tournament, with a QR code to enter and a board for the gym TV.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="testing">
+  <div class="wrap">
+    <div class="head2">
+      <p class="eyebrow">Being tested now</p>
+      <h2 class="display">Two more things we are working on.</h2>
+    </div>
+    <div class="panelwrap">
+      <div class="card">
+        <span class="tag">In testing</span>
+        <h3>Follow-up calls and WhatsApp</h3>
+        <p>Polite, automated follow-ups to members who have gone quiet or are close to renewal, in the language they speak. Members agree first, every call says it is automated, and a member can opt out at any time.</p>
+      </div>
+      <div class="card">
+        <span class="tag">Beta</span>
+        <h3>Fingerprint terminals</h3>
+        <p>Attendance from eSSL and ZKTeco terminals that push check-ins to Barbell, so members punch in at the door and the record fills itself.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="care">
+  <div class="wrap">
+    <div class="head2">
+      <p class="eyebrow">Built carefully</p>
+      <h2 class="display">Members trust you with their data. We handle it that way.</h2>
+    </div>
+    <div class="trio">
+      <div><h3>Each gym is kept apart</h3><p>One gym's data is walled off from every other gym's. The separation is enforced in the database, not only in the app.</p></div>
+      <div><h3>Staff get what you grant</h3><p>Managers have only the permissions you give them. Changes to members and payments are written to an audit log.</p></div>
+      <div><h3>Health declaration, signed in the app</h3><p>If you turn it on, members sign a health declaration and waiver in their own app, and you see who has not signed yet.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="faq">
+  <div class="wrap">
+    <div class="head2">
+      <p class="eyebrow">Questions</p>
+      <h2 class="display">What gym owners ask first.</h2>
+    </div>
+    <div class="faq">
+      <details><summary>Do I need special hardware?</summary><p>No. Barbell runs in the browser at the desk and on your members' phones. If you already use eSSL or ZKTeco fingerprint terminals, check-ins from them are in beta.</p></details>
+      <details><summary>What does it cost?</summary><p>Pricing is set for each gym. Request a demo and we will go through it with you.</p></details>
+      <details><summary>Does it send reminders automatically?</summary><p>Today the front desk gets a worklist of renewals and dues, with a call and a WhatsApp message ready to send. Automated calls and WhatsApp follow-ups are being tested and are not switched on for gyms yet.</p></details>
+      <details><summary>Are the calorie numbers exact?</summary><p>No. Calories and macros are estimates, and Barbell shows them as estimates. They are a guide for members and coaches, and not medical advice.</p></details>
+      <details><summary>Can we use our own logo and colours?</summary><p>Yes. Choose two colours and upload your logo, and the member app takes on your gym's look.</p></details>
+      <details><summary>What happens in the demo?</summary><p>Our team sets up a demo link for you. You get 30 minutes in a live gym with real data. The clock starts when you press Start, so there is no rush.</p></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<section class="close" aria-labelledby="closeh">
+  <div class="wrap">
+    <div class="close__in">
+      <p class="eyebrow">Try it</p>
+      <h2 class="display" id="closeh">See it in a live gym.</h2>
+      <p class="lede">Request a demo and our team sets up a link for you. Walk through the owner view, the front desk and the member app with real data.</p>
+      <div class="close__row">
+        <a class="btn btn--solid" href="/demo">Request a demo</a>
+        <a class="btn btn--ghost" href="/login">Log in</a>
+      </div>
+      <p class="mail">Prefer email? Write to <a href="mailto:skventures1111@gmail.com">skventures1111@gmail.com</a>.</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <a class="brand" href="#top" aria-label="Barbell home">
+          <svg viewBox="0 0 240 240" fill="none" aria-hidden="true"><circle cx="120" cy="120" r="114" stroke="currentColor" stroke-width="11"/><rect x="46" y="114.6" width="148" height="10.8" fill="currentColor"/><rect x="77.5" y="64" width="19" height="112" rx="9.5" fill="currentColor"/><rect x="58.3" y="83" width="15" height="74" rx="7.5" fill="currentColor"/><rect x="143.5" y="64" width="19" height="112" rx="9.5" fill="currentColor"/><rect x="166.5" y="83" width="15" height="74" rx="7.5" fill="currentColor"/></svg>
+          <span>Barbell</span>
+        </a>
+        <p class="foot__tag">Train smarter. Coach better. Prove progress.</p>
+      </div>
+      <div>
+        <h3>Company</h3>
+        <ul>
+          <li><a href="/about">About</a></li>
+          <li><a href="/contact">Contact</a></li>
+          <li><a href="/demo">Request a demo</a></li>
+          <li><a href="/login">Log in</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Legal</h3>
+        <ul>
+          <li><a href="/terms">Terms and conditions</a></li>
+          <li><a href="/privacy">Privacy policy</a></li>
+          <li><a href="/refund-policy">Refund and cancellation</a></li>
+          <li><a href="/shipping-policy">Shipping policy</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="legal"><span>&copy; 2026 Barbell. Made in Bengaluru, India.</span><span>Support hours: Monday to Friday, 10:00 to 18:00 IST.</span></div>
+  </div>
+</footer>
+</body>
+</html>

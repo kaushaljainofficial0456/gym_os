@@ -4,6 +4,7 @@
   "outputDirectory": "frontend/dist",
   "regions": ["sin1"],
   "rewrites": [
+    { "source": "/", "destination": "/landing.html" },
     { "source": "/api/:path*", "destination": "/api" },
     { "source": "/uploads/:path*", "destination": "/api" },
     { "source": "/iclock/:path*", "destination": "/api" },
