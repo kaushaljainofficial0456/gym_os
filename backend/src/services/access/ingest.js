@@ -189,6 +189,13 @@ export async function ingestAccessEvent(db, {
 }) {
   const receivedAt = nowIso();
   const at = parseInstant(occurredAt);
+  /* ONE FORM OF THE EVENT ID, for the dedup lookup and the stored row
+     alike -- so the unique index and the lookup compare the same thing.
+     A vendor id can arrive as a JSON number (Hikvision's serialNo is one).
+     Bound as a number, SQLite stores 8812 in a TEXT column as '8812.0',
+     which the lookup for '8812' never finds; and a numeric 0 would have
+     skipped the dedup check altogether. */
+  const eventKey = externalEventId == null || externalEventId === '' ? null : String(externalEventId);
 
   /* An event with no usable timestamp cannot be ordered, and ordering is
      the whole basis of the state machine. Recorded as REJECTED so it
@@ -200,7 +207,7 @@ export async function ingestAccessEvent(db, {
          event_type, occurred_at, received_at, verification_status, source, processing_status, error_reason,
          affected_occupancy, payload_json, created_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'REJECTED',?,0,?,?)`,
-      [id, orgId, branchId, providerId, deviceId, externalUserId, externalEventId,
+      [id, orgId, branchId, providerId, deviceId, externalUserId, eventKey,
         'UNKNOWN', receivedAt, receivedAt, verificationStatus, source,
         'unparseable timestamp', storedPayload(payload, payloadFields), receivedAt]);
     return { status: 'rejected', eventId: id, outcome: 'invalid', duplicate: false, occupancyDelta: 0 };
@@ -228,8 +235,8 @@ export async function ingestAccessEvent(db, {
      Checked before insert so the common case is a cheap read, and backed
      by a unique index so a genuinely concurrent redelivery still cannot
      get through. */
-  if (externalEventId) {
-    const existing = await findStoredEvent(db, { orgId, providerId, externalEventId });
+  if (eventKey) {
+    const existing = await findStoredEvent(db, { orgId, providerId, externalEventId: eventKey });
     if (existing) {
       return { status: 'duplicate', eventId: existing.id, outcome: 'duplicate_event', duplicate: true, occupancyDelta: 0 };
     }
@@ -251,14 +258,14 @@ export async function ingestAccessEvent(db, {
          user_id, client_id, event_type, occurred_at, received_at, verification_status, source,
          processing_status, affected_occupancy, payload_json, created_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING',0,?,?)`,
-      [eventId, orgId, resolvedBranchId, providerId, resolvedDeviceId, externalUserId, externalEventId,
+      [eventId, orgId, resolvedBranchId, providerId, resolvedDeviceId, externalUserId, eventKey,
         userId, clientId, type, at, receivedAt, verificationStatus, source,
         storedPayload(payload, payloadFields), receivedAt]);
   } catch (e) {
     if (/UNIQUE|duplicate key/i.test(String(e?.message || ''))) {
       // Scoped exactly like the dedup index and the check above: the copy
       // that won the race is the one from THIS provider.
-      const existing = await findStoredEvent(db, { orgId, providerId, externalEventId });
+      const existing = await findStoredEvent(db, { orgId, providerId, externalEventId: eventKey });
       return { status: 'duplicate', eventId: existing?.id || null, outcome: 'duplicate_event', duplicate: true, occupancyDelta: 0 };
     }
     throw e;
