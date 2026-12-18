@@ -84,10 +84,10 @@ async function map(db, { user, ext, providerId = 'p1', client = true }) {
   return db.q1('SELECT * FROM access_member_mappings WHERE id = ?', [`m-${ext}`]);
 }
 
-async function subscription(db, { client, endDate, status = 'active', lifecycle = null }) {
+async function subscription(db, { client, endDate, status = 'active', lifecycle = null, startDate = '2026-01-01' }) {
   await db.run(`INSERT INTO subscriptions (id, org_id, client_id, plan_name, amount, currency, start_date, end_date, status, lifecycle_status)
                 VALUES (?,?,?,?,?,?,?,?,?,?)`,
-  [`s-${client}-${endDate}`, 'o1', client, 'Monthly', 1999, 'INR', '2026-01-01', endDate, status, lifecycle]);
+  [`s-${client}-${endDate}`, 'o1', client, 'Monthly', 1999, 'INR', startDate, endDate, status, lifecycle]);
 }
 
 const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
@@ -294,6 +294,74 @@ test('a paused, suspended or transferred membership blocks access whatever its d
   await gym(db);
   await subscription(db, { client: 'c0', endDate: day(30), lifecycle: 'ACTIVE' });
   assert.equal(await membershipAllowsAccess(db, { orgId: 'o1', clientId: 'c0' }), true, 'ACTIVE still opens the door');
+});
+
+/* ── regressions: the door uses the shared membership status ──────────
+   The door used its own list of blocking lifecycle states, which had
+   drifted from the one rule the rest of GymOS uses
+   (effectiveMembershipStatus). Two kinds of member who are not members
+   yet were let in: a membership still awaiting payment, and one bought
+   in advance whose start date has not come. */
+
+test('regression: a membership awaiting payment does not open the door', async () => {
+  // Written exactly as the Manager Portal writes it: lifecycle
+  // PENDING_PAYMENT, coarse status 'overdue' (manager.js COARSE map).
+  const db = await memDb();
+  await gym(db);
+  await provider(db, { id: 'pd', key: 'demo' });
+  await subscription(db, { client: 'c0', endDate: day(30), status: 'overdue', lifecycle: 'PENDING_PAYMENT', startDate: day(0) });
+  assert.equal(await membershipAllowsAccess(db, { orgId: 'o1', clientId: 'c0' }), false);
+
+  // And end to end: the access the door is told to apply.
+  const m = await map(db, { user: 'u0', ext: 'A1', providerId: 'pd' });
+  const r = await syncMapping(db, m, { settings: {} });
+  assert.equal(r.accessStatus, 'DENIED');
+});
+
+test('regression: a membership that has not started yet does not open the door', async () => {
+  const db = await memDb();
+  await gym(db);
+  await subscription(db, { client: 'c0', startDate: day(5), endDate: day(35), lifecycle: 'ACTIVE' });
+  await subscription(db, { client: 'c1', startDate: day(0), endDate: day(30), lifecycle: 'ACTIVE' });
+  assert.equal(await membershipAllowsAccess(db, { orgId: 'o1', clientId: 'c0' }), false, 'starts in 5 days');
+  assert.equal(await membershipAllowsAccess(db, { orgId: 'o1', clientId: 'c1' }), true, 'starts today');
+});
+
+test('regression: "has it started" is the gym calendar, not the UTC one', async () => {
+  // 20:00 UTC on 15 June is 01:30 on 16 June in India. A membership
+  // starting on the 16th has started for a gym in Kolkata, not in UTC.
+  const db = await memDb();
+  await gym(db);
+  await subscription(db, { client: 'c0', startDate: '2026-06-16', endDate: '2026-07-15', lifecycle: 'ACTIVE' });
+  const now = new Date('2026-06-15T20:00:00Z');
+  assert.equal(await membershipAllowsAccess(db, { orgId: 'o1', clientId: 'c0', now, tz: 'Asia/Kolkata' }), true);
+  assert.equal(await membershipAllowsAccess(db, { orgId: 'o1', clientId: 'c0', now, tz: 'UTC' }), false);
+});
+
+test('regression: members who could get in before still can', async () => {
+  const db = await memDb();
+  await gym(db);
+  // A current membership, with no lifecycle recorded yet and with one.
+  await subscription(db, { client: 'c0', endDate: day(30) });
+  await subscription(db, { client: 'c1', endDate: day(30), lifecycle: 'ACTIVE' });
+  // An 'overdue' row from before lifecycle_status existed: init-db.js
+  // backfills it to ACTIVE on purpose (payment_status tracks the money),
+  // so it keeps its access -- in both the NULL and the backfilled form.
+  await subscription(db, { client: 'c2', endDate: day(30), status: 'overdue' });
+  await subscription(db, { client: 'c3', endDate: day(30), status: 'overdue', lifecycle: 'ACTIVE' });
+  for (const c of ['c0', 'c1', 'c2', 'c3']) {
+    assert.equal(await membershipAllowsAccess(db, { orgId: 'o1', clientId: c }), true, c);
+  }
+});
+
+test('regression: one membership awaiting payment does not cancel a current one', async () => {
+  // A renewal bought before the current period ends sits in
+  // PENDING_PAYMENT next to the membership that is still running.
+  const db = await memDb();
+  await gym(db);
+  await subscription(db, { client: 'c0', endDate: day(10), lifecycle: 'ACTIVE' });
+  await subscription(db, { client: 'c0', startDate: day(11), endDate: day(40), status: 'overdue', lifecycle: 'PENDING_PAYMENT' });
+  assert.equal(await membershipAllowsAccess(db, { orgId: 'o1', clientId: 'c0' }), true);
 });
 
 test('a provider that cannot be updated says so instead of pretending', async () => {
