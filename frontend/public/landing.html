@@ -274,8 +274,10 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
 }
 @media (max-width:560px){
   .nav__in{height:58px;gap:10px}
-  .nav__cta .btn--ghost{display:none}
-  .brand span{letter-spacing:.24em}
+  .nav__cta{gap:8px}
+  .nav__cta .btn--sm{min-height:36px;padding:0 12px;font-size:13.5px}
+  .brand{gap:9px}
+  .brand span{font-size:12px;letter-spacing:.2em}
   .stage .ph{display:none}
   .hero__cta{width:100%;flex-wrap:nowrap}
   .hero__cta .btn{flex:1 1 0;padding:0 14px}
@@ -289,6 +291,10 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
   .minis h3{font-size:.95rem}
   .minis p{font-size:.85rem;line-height:1.5}
   .trio>div{padding:20px}
+}
+/* very narrow phones: keep both buttons, show the logo mark without the word */
+@media (max-width:369px){
+  .brand span{display:none}
 }
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
