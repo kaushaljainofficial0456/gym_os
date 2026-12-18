@@ -23,8 +23,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const PG_URL = process.env.TEST_DATABASE_URL || '';
 const skip = !PG_URL && 'set TEST_DATABASE_URL to run against PostgreSQL';
 
-const run = (script, url) => execFileAsync(process.execPath, [path.join(root, 'backend', 'scripts', script)],
-  { env: { ...process.env, DATABASE_URL: url, NODE_ENV: 'development' }, cwd: root })
+const run = (script, url, { args = [], env = {} } = {}) => execFileAsync(process.execPath, [path.join(root, 'backend', 'scripts', script), ...args],
+  { env: { ...process.env, VERCEL: '', VERCEL_ENV: '', DB_TARGET: '', DATABASE_URL: url, NODE_ENV: 'development', ...env }, cwd: root })
   .then((r) => ({ code: 0, ...r }), (e) => ({ code: e.code, stdout: e.stdout, stderr: e.stderr }));
 
 test('db:init is rerunnable and db:check verifies schema and row-level security', { skip, concurrency: false }, async (t) => {
@@ -81,4 +81,54 @@ test('db:init is rerunnable and db:check verifies schema and row-level security'
   }
   const restored = await run('db-check.js', roUrl);
   assert.equal(restored.code, 0, `restored: ${restored.stderr}`);
+});
+
+test('migration target guard: labelled databases refuse the wrong migration and the wrong deployment', { skip, concurrency: false }, async (t) => {
+  const { default: pg } = await import('pg');
+  const admin = new pg.Pool({ connectionString: PG_URL, max: 2 });
+  t.after(async () => { await admin.query('DROP TABLE IF EXISTS deployment_target').catch(() => {}); await admin.end(); });
+  await admin.query('DROP TABLE IF EXISTS deployment_target');
+
+  const labelled = await run('init-db.js', PG_URL, { args: ['--target=production'] });
+  assert.equal(labelled.code, 0, labelled.stderr);
+  assert.match(labelled.stdout, /labelled "production"/);
+  const row = (await admin.query('SELECT environment, neon_timeline FROM deployment_target')).rows;
+  assert.deepEqual(row.map((r) => r.environment), ['production']);
+
+  const wrong = await run('init-db.js', PG_URL, { args: ['--target=preview'] });
+  assert.equal(wrong.code, 1, 'a migration aimed at preview refuses the production database');
+  assert.match(wrong.stderr, /labelled "production", not "preview"/);
+  assert.match(wrong.stderr, /Nothing was changed/);
+
+  const again = await run('init-db.js', PG_URL, { args: ['--target=production'] });
+  assert.equal(again.code, 0, 'the right target reruns');
+
+  const inVercel = await run('init-db.js', PG_URL, { args: ['--target=production'], env: { VERCEL: '1' } });
+  assert.equal(inVercel.code, 1, 'never from a deployment');
+  assert.match(inVercel.stderr, /does not run inside Vercel/);
+
+  const preview = await run('db-check.js', PG_URL, { env: { VERCEL_ENV: 'preview' } });
+  assert.equal(preview.code, 1, 'a Preview build on the production database fails');
+  assert.match(preview.stderr, /Preview build connected to the PRODUCTION database/);
+  const prod = await run('db-check.js', PG_URL, { env: { VERCEL_ENV: 'production' } });
+  assert.equal(prod.code, 0, prod.stderr);
+
+  // A copy of the label from another branch (different timeline) is ignored.
+  await admin.query(`UPDATE deployment_target SET neon_timeline = 'some-other-branch'`);
+  assert.equal((await run('db-check.js', PG_URL, { env: { VERCEL_ENV: 'preview' } })).code, 0, 'a copied label does not count');
+
+  // The restricted runtime role cannot migrate at all.
+  const role = 'skos_target_guard_ro';
+  const pw = 'guard_' + Math.random().toString(36).slice(2);
+  await admin.query(`DROP ROLE IF EXISTS ${role}`).catch(() => {});
+  await admin.query(`CREATE ROLE ${role} LOGIN PASSWORD '${pw}' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`);
+  t.after(async () => {
+    await admin.query(`REVOKE USAGE ON SCHEMA public FROM ${role}`).catch(() => {});
+    await admin.query(`DROP ROLE IF EXISTS ${role}`).catch(() => {});
+  });
+  await admin.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
+  const u = new URL(PG_URL); u.username = role; u.password = pw;
+  const ro = await run('init-db.js', u.toString());
+  assert.equal(ro.code, 1, 'the restricted role is refused');
+  assert.match(ro.stderr, /does not own the schema/);
 });

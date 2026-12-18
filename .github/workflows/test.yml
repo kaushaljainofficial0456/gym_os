@@ -126,3 +126,30 @@ jobs:
       # Fails if first-paint JS/CSS or any lazy chunk grows past its budget,
       # or if three.js/recharts get preloaded -- see the script's header.
       - run: npm run check:bundle --prefix frontend
+
+  e2e-manager-portal:
+    name: Manager Portal end-to-end (browser)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm run setup
+      # The real production build and backend, on the throwaway e2e SQLite
+      # database (playwright.config.js). Owner adds a manager, setup link,
+      # manager sign-in, check-in, health.view grant/revoke, other-gym and
+      # unauthenticated refusals, expired session, deactivation.
+      - name: Manager Portal journeys
+        working-directory: frontend
+        env:
+          CI: 'true'
+        run: npx playwright test --project=desktop e2e/managerPortal.spec.js
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: manager-portal-e2e-report
+          path: |
+            frontend/e2e/.report
+            frontend/e2e/.results
+          retention-days: 7

@@ -177,7 +177,7 @@ const ACTION_LABEL = {
   'payment.recorded': 'recorded a payment from', 'payment.refunded': 'refunded', 'payment.corrected': 'corrected a payment of',
   'receipt.downloaded': 'downloaded a receipt for',
   'plan.created': 'created a plan', 'plan.updated': 'edited a plan', 'plan.archived': 'archived a plan', 'plan.unarchived': 'restored a plan',
-  'manager.created': 'added a manager', 'manager.permissions_changed': "changed a manager's permissions",
+  'manager.created': 'added a manager', 'member.health_viewed': 'read the health declaration', 'manager.invite_sent': 'sent a setup link to', 'manager.permissions_changed': "changed a manager's permissions",
   'manager.deactivated': 'deactivated a manager', 'manager.reactivated': 'reactivated a manager', 'manager.invite_sent': 'sent a manager invite',
   'settings.updated': 'changed portal settings',
 };

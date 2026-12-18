@@ -200,8 +200,8 @@ export default function MemberDetail() {
           <div className="mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
             <div className="text-sm mb-2 flex items-center gap-2 flex-wrap">Health & waiver: <HealthChips health={data.health} /></div>
             <div className="flex gap-2 flex-wrap">
-              {data.health?.status !== 'NONE' && <button className="btn-secondary btn-sm" onClick={() => setDialog({ t: 'health', mode: 'view' })}>View answers</button>}
-              {data.health?.status !== 'CURRENT' && portal.can('members.edit') && m.active && (
+              {data.health?.status !== 'NONE' && portal.can('health.view') && <button className="btn-secondary btn-sm" onClick={() => setDialog({ t: 'health', mode: 'view' })}>View answers</button>}
+              {data.health?.status !== 'CURRENT' && portal.can('health.record') && m.active && (
                 <button className="btn-secondary btn-sm" onClick={() => setDialog({ t: 'health', mode: 'sign' })}>Fill in at the desk</button>
               )}
             </div>

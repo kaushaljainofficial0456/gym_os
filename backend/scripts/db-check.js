@@ -310,7 +310,22 @@ async function main() {
     security = [`could not read the row-level-security catalog (${err.code || err.message})`];
   }
 
+  // Is this build pointed at the right environment's database? Only a
+  // labelled database can be judged (lib/dbTarget.js); a read failure here
+  // is treated as unlabelled, exactly as before labels existed.
+  let deploy = { ok: true };
+  try {
+    const { readIdentity, deployDecision } = await import('./lib/dbTarget.js');
+    deploy = deployDecision({ identity: await readIdentity((q, v) => pool.query(q, v)), vercelEnv: process.env.VERCEL_ENV });
+  } catch { /* identity unreadable: no label to compare */ }
+
   await pool.end().catch(() => {});
+
+  if (!deploy.ok) {
+    console.error(`[db:check] FAILED -- wrong database for this deployment: ${deploy.reason}`);
+    console.error(`[db:check] target: ${identLine}`);
+    return 1;
+  }
 
   if (!missingTables.length && !missingColumns.length && !security.length) {
     console.log(`[db:check] OK — ${tableNames.length} tables, ${rlsReq.enabled.size} row-level-security tables and their policies verified against the live database.`);
