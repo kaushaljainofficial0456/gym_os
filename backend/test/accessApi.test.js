@@ -278,6 +278,109 @@ test('the same signed event delivered twice counts once', async (t) => {
   assert.equal(Number((await db.q1("SELECT COUNT(*) AS n FROM gym_presence_sessions")).n), 1);
 });
 
+/* ── regressions: replay protection when the event has no id ────────
+   The timestamp window stops a captured request being replayed after
+   five minutes. Inside those five minutes only the dedup key can, and an
+   event that arrived without an id of its own had none: the same signed
+   delivery sent twice was stored twice. */
+
+test('regression: a signed event with no id, delivered twice, is stored once', async (t) => {
+  const { db, call, port, close } = await startApi();
+  t.after(() => close());
+  const created = await connectWebhookGym(call, db);
+  const url = `http://127.0.0.1:${port}/api/access/hook/${created.provider.id}`;
+  const payload = { user_id: 'badge-7', direction: 'entry', timestamp: new Date().toISOString() };
+
+  // The same bytes and signature twice (a captured request, replayed
+  // inside the window), then a fresh signature (a provider's own retry).
+  const a = signed(created.signingSecretShownOnce, payload);
+  const first = await (await fetch(url, { method: 'POST', headers: a.headers, body: a.raw })).json();
+  const replay = await (await fetch(url, { method: 'POST', headers: a.headers, body: a.raw })).json();
+  const b = signed(created.signingSecretShownOnce, payload, Math.floor(Date.now() / 1000) + 1);
+  const retry = await (await fetch(url, { method: 'POST', headers: b.headers, body: b.raw })).json();
+
+  assert.equal(first.accepted, 1);
+  assert.deepEqual([replay.accepted, replay.duplicates], [0, 1]);
+  assert.deepEqual([retry.accepted, retry.duplicates], [0, 1]);
+  const rows = await db.q('SELECT external_event_id FROM access_events');
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].external_event_id, /^derived:[0-9a-f]+$/, 'a deterministic id was derived from the event');
+  assert.equal(Number((await db.q1("SELECT COUNT(*) AS n FROM gym_presence_sessions WHERE status = 'OPEN'")).n), 1);
+});
+
+test('regression: different events without ids are all still stored', async (t) => {
+  // The derived id must not merge events that really are different.
+  const { db, call, port, close } = await startApi();
+  t.after(() => close());
+  const created = await connectWebhookGym(call, db);
+  const url = `http://127.0.0.1:${port}/api/access/hook/${created.provider.id}`;
+  const at = Date.now() - 60 * 60 * 1000;
+  const events = [
+    { user_id: 'badge-7', direction: 'entry', timestamp: new Date(at).toISOString() },
+    { user_id: 'badge-7', direction: 'exit', timestamp: new Date(at + 30 * 60 * 1000).toISOString() },
+    { user_id: 'badge-8', direction: 'entry', timestamp: new Date(at).toISOString() },
+  ];
+  const { raw, headers } = signed(created.signingSecretShownOnce, { events });
+  const res = await (await fetch(url, { method: 'POST', headers, body: raw })).json();
+  assert.equal(res.accepted, 3);
+  assert.equal(res.duplicates, 0);
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM access_events')).n), 3);
+});
+
+/* ── regressions: only the fields an adapter reads are stored ─────────
+   Redaction by blocklist let through what it did not name -- a picture
+   URL, a face URL, a fingerprint id, the member's name. Each adapter now
+   declares what it reads, and only that is kept. */
+
+const RICH_EVENT = {
+  user_id: 'badge-7', event_id: 'rich-1', direction: 'entry', timestamp: '2026-09-16T09:00:00Z',
+  pictureURL: 'http://10.0.0.5/pic/1.jpg', faceURL: 'http://10.0.0.5/face/1.jpg', FPID: 'fp-3391',
+  name: 'Asha Rao', phone: '9876543210', email: 'asha@example.com', note: 'front desk',
+  template: 'TUlJQkl...', snapshot: { url: 'http://10.0.0.5/snap.jpg' }, extra: ['x'],
+};
+
+test('regression: a webhook event stores only the fields the adapter reads', async (t) => {
+  const { db, call, port, close } = await startApi();
+  t.after(() => close());
+  const created = await connectWebhookGym(call, db);
+  const { raw, headers } = signed(created.signingSecretShownOnce, RICH_EVENT);
+  const res = await (await fetch(`http://127.0.0.1:${port}/api/access/hook/${created.provider.id}`,
+    { method: 'POST', headers, body: raw })).json();
+  assert.equal(res.accepted, 1);
+
+  const row = await db.q1('SELECT payload_json FROM access_events');
+  assert.deepEqual(JSON.parse(row.payload_json),
+    { user_id: 'badge-7', event_id: 'rich-1', direction: 'entry', timestamp: '2026-09-16T09:00:00Z' });
+  assert.doesNotMatch(row.payload_json, /pic|face|fp-3391|Asha|9876543210|example\.com|front desk|TUlJ|snap/i);
+});
+
+test('regression: with a field map, the mapped vendor fields are what is kept', async (t) => {
+  // A Hikvision-shaped event (nested, vendor names), mapped by the owner.
+  const { db, call, port, close } = await startApi();
+  t.after(() => close());
+  const created = await connectWebhookGym(call, db);
+  await db.run('UPDATE access_providers SET config_json = ? WHERE id = ?', [JSON.stringify({
+    fieldMap: { externalUserId: 'AccessControllerEvent.employeeNoString', occurredAt: 'dateTime', externalEventId: 'AccessControllerEvent.serialNo' },
+  }), created.provider.id]);
+  await db.run('UPDATE access_member_mappings SET external_user_id = ? WHERE id = ?', ['1042', 'map-o1']);
+  const event = {
+    dateTime: '2026-09-16T09:00:00+05:30',
+    AccessControllerEvent: {
+      employeeNoString: '1042', serialNo: 8812, name: 'Asha Rao',
+      pictureURL: 'http://10.0.0.5/pic/1.jpg', FPID: 'fp-3391', currentVerifyMode: 'cardOrFaceOrFp',
+    },
+  };
+  const { raw, headers } = signed(created.signingSecretShownOnce, event);
+  const res = await (await fetch(`http://127.0.0.1:${port}/api/access/hook/${created.provider.id}`,
+    { method: 'POST', headers, body: raw })).json();
+  assert.equal(res.accepted, 1);
+
+  const row = await db.q1('SELECT payload_json, external_event_id FROM access_events');
+  assert.deepEqual(JSON.parse(row.payload_json),
+    { dateTime: '2026-09-16T09:00:00+05:30', AccessControllerEvent: { employeeNoString: '1042', serialNo: 8812 } });
+  assert.equal(row.external_event_id, '8812');
+});
+
 test('an unknown or disabled endpoint answers the same way', async (t) => {
   // Distinguishing them would tell an attacker which connection ids exist.
   const { db, call, port, close } = await startApi();
