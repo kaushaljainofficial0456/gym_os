@@ -23,9 +23,6 @@ import { memDb as sharedMemDb, pgPoolDb, PG_URL } from './followupsDb.js';
 
 export { PG_URL, pgPoolDb };
 
-/** The database engine these tests are running on: 'postgres' or 'sqlite'. */
-export const accessDriver = PG_URL ? 'postgres' : 'sqlite';
-
 /** A fresh PostgreSQL schema for one access test (TEST_DATABASE_URL must be set). */
 export async function accessPgDb() {
   if (!PG_URL) throw new Error('accessPgDb needs TEST_DATABASE_URL');
