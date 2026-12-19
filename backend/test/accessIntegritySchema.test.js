@@ -160,8 +160,14 @@ test('db:init on PostgreSQL survives duplicate open visits, warns, and changes n
   const name = `access_init_${process.pid}`;
   const admin = new pg.Client({ connectionString: PG_URL });
   await admin.connect();
-  await admin.query(`DROP DATABASE IF EXISTS ${name}`);
-  await admin.query(`CREATE DATABASE ${name}`);
+  try {
+    await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+    await admin.query(`CREATE DATABASE ${name}`);
+  } catch (e) {
+    await admin.end();
+    if (e.code === '42501') { t.skip('the TEST_DATABASE_URL role may not CREATE DATABASE'); return; }
+    throw e;
+  }
   const u = new URL(PG_URL);
   u.pathname = `/${name}`;
   const url = u.toString();
