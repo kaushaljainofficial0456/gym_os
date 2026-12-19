@@ -13,12 +13,13 @@
 //     deliveries store one event, open one visit, and every duplicate
 //     points at the stored event. The unique index on
 //     (org_id, provider_id, external_event_id) is what guarantees it.
+//   - with NO provider (null, omitted or ''), the same holds. That index
+//     cannot cover it (NULLs are distinct in both engines), so the row id
+//     is derived from (org, event id) and the primary key guarantees it.
 //
 // What does not hold yet, recorded as `todo` tests: they run, and show
 // in the output as TODO, but cannot fail the build. Each needs a schema
 // or ingest change, which is a decision of its own:
-//   - with NO provider, the unique index does not apply (NULLs are
-//     distinct in both engines), so simultaneous copies are all stored;
 //   - at a gym with no branches (branch_id NULL), the "one open visit"
 //     index does not apply either, so simultaneous ENTRY events with
 //     different ids can open more than one visit for one member;
@@ -90,19 +91,74 @@ test(`${N} different events delivered at once are all stored`, async (t) => {
   assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM access_events'), N);
 });
 
-/* ── known gaps, recorded as todo ──────────────────────────────────── */
+/* ── events with no provider ───────────────────────────────────────── */
 
-test(`known gap: ${N} copies of one event with NO provider are stored once`, {
-  todo: 'the dedup unique index does not cover provider_id NULL; no production caller passes NULL today',
-}, async (t) => {
+// Omitted, null and '' are all "no provider", and all must deduplicate.
+for (const [label, providerArg] of [['null', { providerId: null }], ['omitted', {}], ["''", { providerId: '' }]]) {
+  test(`${N} copies of one event with NO provider (${label}) are stored once`, async (t) => {
+    const db = await concurrentDb(t);
+    const occurredAt = tenMinutesAgo();
+    const results = await atOnce(() => ingestAccessEvent(db, {
+      orgId: 'o1', ...providerArg, externalUserId: 'any0', externalEventId: 'same-2', eventType: 'ENTRY', occurredAt,
+    }));
+    const accepted = results.filter((r) => r.status === 'accepted');
+    assert.equal(accepted.length, 1, JSON.stringify(results.map((r) => r.status)));
+    assert.ok(results.every((r) => r.eventId === accepted[0].eventId), 'every duplicate points at the stored event');
+    assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM access_events'), 1);
+    assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM access_events WHERE provider_id IS NULL'), 1);
+    assert.equal(await openVisits(db), 1);
+  });
+}
+
+test('with no provider, a later redelivery is a duplicate, and the scope is the gym', async (t) => {
   const db = await concurrentDb(t);
-  const occurredAt = tenMinutesAgo();
-  await atOnce(() => ingestAccessEvent(db, {
-    orgId: 'o1', providerId: null, externalUserId: 'any0', externalEventId: 'same-2', eventType: 'ENTRY', occurredAt,
-  }));
-  assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM access_events'), 1);
-  assert.equal(await openVisits(db), 1);
+  await db.run('INSERT INTO organizations (id, name, slug, created_at) VALUES (?,?,?,?)', ['o2', 'Other gym', 'other', ts]);
+  const event = { orgId: 'o1', externalUserId: 'any0', externalEventId: 'np-1', eventType: 'ENTRY', occurredAt: tenMinutesAgo() };
+  const first = await ingestAccessEvent(db, event);
+  const again = await ingestAccessEvent(db, { ...event, providerId: '' });
+  assert.equal(first.status, 'accepted');
+  assert.equal(again.status, 'duplicate');
+  assert.equal(again.eventId, first.eventId);
+  // The same id at another gym is another event.
+  const elsewhere = await ingestAccessEvent(db, { ...event, orgId: 'o2' });
+  assert.equal(elsewhere.status, 'accepted');
+  assert.notEqual(elsewhere.eventId, first.eventId);
+  // And under a provider it is that provider's event, not this one.
+  const underProvider = await ingestAccessEvent(db, { ...event, providerId: 'p1', externalUserId: 'ext0' });
+  assert.equal(underProvider.status, 'accepted');
+  assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM access_events'), 3);
 });
+
+test('a provider-less event row still has a UUID-shaped id; provider events keep random ids', async (t) => {
+  const db = await concurrentDb(t);
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const at = tenMinutesAgo();
+  const np = await ingestAccessEvent(db, { orgId: 'o1', externalUserId: 'any0', externalEventId: 'shape-1', eventType: 'DENIED', occurredAt: at });
+  assert.match(np.eventId, uuid);
+  const p = await ingestAccessEvent(db, { orgId: 'o1', providerId: 'p1', externalUserId: 'ext0', externalEventId: 'shape-1', eventType: 'DENIED', occurredAt: at });
+  assert.match(p.eventId, uuid);
+  assert.notEqual(p.eventId, np.eventId);
+  // Events with no id at all are not deduplicated, with or without a provider.
+  const a = await ingestAccessEvent(db, { orgId: 'o1', externalUserId: 'any0', eventType: 'DENIED', occurredAt: at });
+  const b = await ingestAccessEvent(db, { orgId: 'o1', externalUserId: 'any0', eventType: 'DENIED', occurredAt: at });
+  assert.equal(a.status, 'accepted');
+  assert.equal(b.status, 'accepted');
+  assert.notEqual(a.eventId, b.eventId);
+});
+
+test(`${N} copies of an event with an unusable timestamp are recorded once, and never throw`, async (t) => {
+  const db = await concurrentDb(t);
+  for (const providerId of ['p1', null]) {
+    const results = await atOnce(() => ingestAccessEvent(db, {
+      orgId: 'o1', providerId, externalUserId: 'ext0', externalEventId: `bad-time-${providerId}`, eventType: 'ENTRY', occurredAt: 'not a time',
+    }));
+    assert.equal(results.filter((r) => r.status === 'rejected').length, 1, JSON.stringify(results.map((r) => r.status)));
+    assert.equal(results.filter((r) => r.status === 'duplicate').length, N - 1);
+  }
+  assert.equal(await count(db, "SELECT COUNT(*) AS n FROM access_events WHERE processing_status = 'REJECTED'"), 2);
+});
+
+/* ── known gaps, recorded as todo ──────────────────────────────────── */
 
 test(`known gap: at a gym with no branches, ${N} simultaneous entries open one visit`, {
   todo: 'idx_presence_one_open is (org_id, branch_id, user_id) and NULL branch_id values are distinct',

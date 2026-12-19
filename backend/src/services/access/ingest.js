@@ -27,7 +27,7 @@
 //      everything stored, and is the whole of the protection for a direct
 //      caller that passes no allowlist.
 // ============================================================
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { applyAccessEvent, parseInstant } from './presence.js';
 import { writeAudit } from './audit.js';
 
@@ -164,6 +164,35 @@ function findStoredEvent(db, { orgId, providerId, externalEventId }) {
               WHERE org_id = ? AND provider_id = ? AND external_event_id = ?`, [orgId, providerId, String(externalEventId)]);
 }
 
+const isUniqueViolation = (e) => e?.code === '23505' || /UNIQUE|duplicate key/i.test(String(e?.message || ''));
+
+/**
+ * The access_events.id for a new row.
+ *
+ * Random, except for an event that carries an id but no provider. The
+ * dedup index is (org_id, provider_id, external_event_id), and NULLs are
+ * distinct in a unique index on both SQLite and PostgreSQL -- so for those
+ * events the index never fired, and simultaneous copies were ALL stored
+ * (and each moved occupancy). Deriving the row id from (org, event id)
+ * makes the primary key do what the index cannot: a second copy collides
+ * on the key, on both engines, with no schema change.
+ *
+ * Why not a unique index on the provider-less rows instead:
+ * access_events.provider_id is ON DELETE SET NULL. Deleting a provider
+ * would turn its events into provider-less ones, and two providers that
+ * reused an event id would then collide -- the delete would fail. A row's
+ * id never changes, so the primary key carries no such trap.
+ *
+ * Shaped as a UUID (version 8, RFC 9562's application-defined layout) so
+ * anything that expects a UUID-looking id still gets one.
+ */
+function newEventRowId({ orgId, providerId, eventKey }) {
+  if (providerId != null || eventKey == null) return randomUUID();
+  const h = createHash('sha256').update(`access_event\u0000no_provider\u0000${orgId}\u0000${eventKey}`).digest('hex');
+  const variant = (8 | (parseInt(h[16], 16) & 3)).toString(16);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
 /**
  * Ingest one normalized event.
  *
@@ -189,6 +218,11 @@ export async function ingestAccessEvent(db, {
 }) {
   const receivedAt = nowIso();
   const at = parseInstant(occurredAt);
+  /* A MISSING PROVIDER IS ONE THING. Omitted, null and '' all mean "no
+     provider", and all get the provider-less dedup scope below -- an empty
+     string must not become a scope of its own (it would also fail the
+     foreign key on insert, refusing a real event). */
+  providerId = providerId == null || String(providerId).trim() === '' ? null : String(providerId);
   /* ONE FORM OF THE EVENT ID, for the dedup lookup and the stored row
      alike -- so the unique index and the lookup compare the same thing.
      A vendor id can arrive as a JSON number (Hikvision's serialNo is one).
@@ -201,15 +235,24 @@ export async function ingestAccessEvent(db, {
      the whole basis of the state machine. Recorded as REJECTED so it
      shows up in the owner's queue rather than vanishing. */
   if (!at) {
-    const id = randomUUID();
-    await db.run(
-      `INSERT INTO access_events (id, org_id, branch_id, provider_id, device_id, external_user_id, external_event_id,
-         event_type, occurred_at, received_at, verification_status, source, processing_status, error_reason,
-         affected_occupancy, payload_json, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'REJECTED',?,0,?,?)`,
-      [id, orgId, branchId, providerId, deviceId, externalUserId, eventKey,
-        'UNKNOWN', receivedAt, receivedAt, verificationStatus, source,
-        'unparseable timestamp', storedPayload(payload, payloadFields), receivedAt]);
+    const id = newEventRowId({ orgId, providerId, eventKey });
+    try {
+      await db.run(
+        `INSERT INTO access_events (id, org_id, branch_id, provider_id, device_id, external_user_id, external_event_id,
+           event_type, occurred_at, received_at, verification_status, source, processing_status, error_reason,
+           affected_occupancy, payload_json, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'REJECTED',?,0,?,?)`,
+        [id, orgId, branchId, providerId, deviceId, externalUserId, eventKey,
+          'UNKNOWN', receivedAt, receivedAt, verificationStatus, source,
+          'unparseable timestamp', storedPayload(payload, payloadFields), receivedAt]);
+    } catch (e) {
+      // A redelivery of an event already stored under this id: answered as
+      // the duplicate it is. This path used to throw, and the provider
+      // would keep retrying an event that can never be stored twice.
+      if (!eventKey || !isUniqueViolation(e)) throw e;
+      const existing = await findStoredEvent(db, { orgId, providerId, externalEventId: eventKey });
+      return { status: 'duplicate', eventId: existing?.id || null, outcome: 'duplicate_event', duplicate: true, occupancyDelta: 0 };
+    }
     return { status: 'rejected', eventId: id, outcome: 'invalid', duplicate: false, occupancyDelta: 0 };
   }
 
@@ -243,7 +286,7 @@ export async function ingestAccessEvent(db, {
   }
 
   const { userId, clientId } = await resolveMember(db, { orgId, providerId, externalUserId });
-  const eventId = randomUUID();
+  const eventId = newEventRowId({ orgId, providerId, eventKey });
 
   /* THE EVENT ROW IS WRITTEN FIRST, then processed.
      Not a style choice: gym_presence_sessions.entry_event_id references
@@ -262,7 +305,9 @@ export async function ingestAccessEvent(db, {
         userId, clientId, type, at, receivedAt, verificationStatus, source,
         storedPayload(payload, payloadFields), receivedAt]);
   } catch (e) {
-    if (/UNIQUE|duplicate key/i.test(String(e?.message || ''))) {
+    // The dedup index fired -- or, for a provider-less event, the primary
+    // key did (see newEventRowId). Either way a concurrent copy won.
+    if (eventKey && isUniqueViolation(e)) {
       // Scoped exactly like the dedup index and the check above: the copy
       // that won the race is the one from THIS provider.
       const existing = await findStoredEvent(db, { orgId, providerId, externalEventId: eventKey });
