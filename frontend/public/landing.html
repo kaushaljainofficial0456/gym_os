@@ -333,9 +333,76 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
 @media (max-width:369px){
   .brand span{display:none}
 }
+/* ===== Interaction layer: squeeze, shimmer, basket fly, book bar, form tick,
+   sliding tabs, count-up, scroll reveal fallback, send to sent ===== */
+.btn:active{transform:scale(.95)!important;transition-duration:.08s}
+.win img,.ph img{transition:opacity .5s var(--ease)}
+.shim{background-image:linear-gradient(100deg,#141112 30%,#262021 50%,#141112 70%)!important;background-size:300% 100%!important;animation:shim 1.4s linear infinite}
+.shim img{opacity:0}
+@keyframes shim{from{background-position:100% 0}to{background-position:-100% 0}}
+.pick{margin-top:10px;align-self:flex-start;display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 13px;border-radius:999px;border:1px solid var(--line2);background:transparent;color:var(--mute);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .18s,color .18s,border-color .18s,transform .14s var(--ease)}
+.pick:hover{color:var(--ink);border-color:rgba(255,223,221,.3)}
+.pick:active{transform:scale(.93)}
+.pick[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);border-color:rgba(180,194,206,.42)}
+.pick .ic{font-size:14px;line-height:1}
+.fly{position:fixed;z-index:95;width:14px;height:14px;border-radius:50%;background:var(--accent);box-shadow:0 0 22px 2px var(--accent);pointer-events:none}
+.count{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--cta-ink);color:var(--cta-bg);font-size:11.5px;font-weight:700;line-height:1}
+.count[hidden]{display:none!important}
+.bump{animation:bump .5s var(--ease)}
+@keyframes bump{35%{transform:scale(1.14)}70%{transform:scale(.97)}}
+.bookbar{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:70;display:flex;align-items:center;gap:16px;width:max-content;max-width:calc(100% - 24px);padding:8px 8px 8px 20px;border-radius:999px;background:rgba(26,23,23,.86);-webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);border:1px solid var(--line2);box-shadow:0 24px 60px -20px rgba(0,0,0,.95);transform:translate(-50%,150%);opacity:0;transition:transform .5s var(--ease),opacity .3s}
+.bookbar.on{transform:translate(-50%,0);opacity:1}
+.bookbar p{margin:0;font-size:14px;color:var(--mute);white-space:nowrap}
+.bookbar p b{color:var(--ink);font-weight:600}
+.close__in .bookform{width:100%;text-align:left}
+.bookform{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:8px}
+.bookform .full{grid-column:1/-1}
+.bookform .close__row,.bookform .picked,.bookform #formnote{text-align:center}
+.field{position:relative;display:flex;flex-direction:column;gap:7px;min-width:0}
+.field label{font-size:13px;font-weight:600;color:var(--mute)}
+.field input{width:100%;height:52px;padding:0 46px 0 16px;border-radius:14px;border:1px solid var(--line2);background:rgba(255,223,221,.03);color:var(--ink);font:inherit;font-size:16px;transition:border-color .2s,box-shadow .2s,background .2s}
+.field input::placeholder{color:rgba(255,223,221,.32)}
+.field input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft);background:rgba(255,223,221,.05)}
+.field .tick{position:absolute;right:15px;bottom:16px;width:20px;height:20px;border-radius:50%;background:var(--good);display:grid;place-items:center;transform:scale(0);transition:transform .35s cubic-bezier(.3,1.7,.5,1)}
+.field .tick svg{width:12px;height:12px;fill:none;stroke:#0A0909;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:14;stroke-dashoffset:14;transition:stroke-dashoffset .3s .12s}
+.field.ok .tick{transform:scale(1)}
+.field.ok .tick svg{stroke-dashoffset:0}
+.field.ok input{border-color:rgba(122,168,128,.6)}
+.field.bad input{border-color:rgba(226,108,89,.7)}
+.picked{margin:0;font-size:.9375rem;color:var(--mute)}
+.send{min-width:190px;transition:transform .14s var(--ease),background .35s,color .35s,filter .14s}
+.send .lbl{display:inline-flex;align-items:center;gap:8px;transition:opacity .2s,transform .3s var(--ease)}
+.send .lbl svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:20;stroke-dashoffset:20;animation:draw .4s .1s var(--ease) forwards}
+.send .spin{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:2px solid rgba(10,9,9,.22);border-top-color:var(--cta-ink);opacity:0;transition:opacity .2s;animation:spin .7s linear infinite}
+.send.is-sending .lbl{opacity:0;transform:translateY(-10px)}
+.send.is-sending .spin{opacity:1}
+.send.is-sent{background:var(--good);color:#0A0909;cursor:default}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes draw{to{stroke-dashoffset:0}}
+.tabs{position:relative;display:flex;width:max-content;max-width:100%;overflow-x:auto;scrollbar-width:none;padding:4px;margin:clamp(32px,4.5vw,56px) auto 0;border-radius:999px;border:1px solid var(--line2);background:var(--bg2)}
+.tabs::-webkit-scrollbar{display:none}
+.tabs+.stage{margin-top:16px}
+.tabs button{position:relative;z-index:1;flex:none;min-height:38px;padding:0 17px;border:0;border-radius:999px;background:none;color:var(--mute);font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;transition:color .3s}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--cta-ink);background:var(--cta-bg)}
+.js .tabs button[aria-selected=true]{background:none}
+.tabs__ind{position:absolute;top:4px;bottom:4px;left:0;width:0;border-radius:999px;background:var(--cta-bg);transition:transform .5s var(--ease),width .5s var(--ease)}
+#stageImg{transition:opacity .3s var(--ease)}
+.stats{padding-top:clamp(56px,8vw,96px)}
+.stats ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}
+.stats li{display:flex;flex-direction:column;gap:8px;padding-top:18px;border-top:1px solid var(--line2)}
+.stats b{font-family:var(--serif);font-weight:400;font-size:clamp(2.6rem,5vw,3.8rem);line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--ink)}
+.stats span{font-size:.9375rem;color:var(--mute);line-height:1.45}
+.js .rv{opacity:0;transform:translateY(28px);transition:opacity .9s var(--ease),transform .9s var(--ease)}
+.js .rv.in{opacity:1;transform:none}
+@supports (animation-timeline:view()){.stats li{animation:reveal linear both;animation-timeline:view();animation-range:entry 0% entry 80%}}
+@media (max-width:980px){.stats ul{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.bookform{grid-template-columns:minmax(0,1fr)}.bookbar p span{display:none}.bookbar{gap:12px;padding-left:16px}}
+
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
   *{transition:none!important;animation:none!important}
+  .js .rv{opacity:1!important;transform:none!important}
 }
 </style>
 </head>
@@ -356,7 +423,7 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
     </nav>
     <div class="nav__cta">
       <a class="btn btn--ghost btn--sm" href="/login">Log in</a>
-      <a class="btn btn--solid btn--sm" href="/demo">Request a demo</a>
+      <a class="btn btn--solid btn--sm" href="#book">Request a demo <span class="count" hidden>0</span></a>
     </div>
   </div>
 </header>
@@ -375,26 +442,43 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
       <ul class="hero__note" aria-label="About the demo"><li>Set up by hand for your gym</li><li>30-minute live demo</li><li>Real data</li></ul>
     </div>
 
+    <div class="tabs" role="tablist" aria-label="Product screens">
+      <span class="tabs__ind" aria-hidden="true"></span>
+      <button type="button" role="tab" aria-selected="true" aria-controls="stageImg" data-src="/landing/owner_home.webp" data-alt="The owner's home screen in Barbell: money collected this month, members checked in today, and a list of what needs the owner today." data-cap="Owner and member home. Screens from a demo gym with sample data.">Owner home</button>
+      <button type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="stageImg" data-src="/landing/needs_attention.webp" data-alt="The Needs attention queue: members with a weight plateau, low protein and no workout, each with Mark read, Follow up and Dismiss." data-cap="Needs attention and member home. Demo gym, sample data.">Needs attention</button>
+      <button type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="stageImg" data-src="/landing/mgr_today.webp" data-alt="The manager portal's Today screen: renewals to chase, dues to collect, enquiries to follow up and birthdays this week." data-cap="Front desk Today and member home. Demo gym, sample data.">Front desk</button>
+    </div>
     <div class="stage">
       <div class="win">
         <div class="win__bar" aria-hidden="true"><i></i><i></i><i></i></div>
-        <img src="/landing/owner_home.webp" width="1600" height="1067" alt="The owner's home screen in Barbell: money collected this month, members checked in today, and a list of what needs the owner today." fetchpriority="high">
+        <img id="stageImg" src="/landing/owner_home.webp" width="1600" height="1067" alt="The owner's home screen in Barbell: money collected this month, members checked in today, and a list of what needs the owner today." fetchpriority="high">
       </div>
       <div class="ph">
         <img src="/landing/c_home.webp" width="600" height="1298" alt="The member's home screen: today's workout, calories left and macros." loading="eager">
       </div>
     </div>
-    <p class="cap">Owner and member home. Screens from a demo gym with sample data.</p>
+    <p class="cap" id="stageCap">Owner and member home. Screens from a demo gym with sample data.</p>
   </div>
 </section>
 
 <section class="roles" aria-label="Who uses Barbell">
   <div class="wrap">
     <ul>
-      <li><h2>Owner</h2><p>Money in, renewals due and who needs a call.</p></li>
-      <li><h2>Manager</h2><p>A front desk portal that shows only what you allow.</p></li>
-      <li><h2>Trainer</h2><p>Workout and meal plans, with adherence tracked.</p></li>
-      <li><h2>Member</h2><p>Workouts, meals and progress on their phone.</p></li>
+      <li><h2>Owner</h2><p>Money in, renewals due and who needs a call.</p><button class="pick" type="button" data-pick="Owner view" aria-pressed="false"><span class="ic" aria-hidden="true">+</span><span class="pl">Add to demo</span></button></li>
+      <li><h2>Manager</h2><p>A front desk portal that shows only what you allow.</p><button class="pick" type="button" data-pick="Front desk" aria-pressed="false"><span class="ic" aria-hidden="true">+</span><span class="pl">Add to demo</span></button></li>
+      <li><h2>Trainer</h2><p>Workout and meal plans, with adherence tracked.</p><button class="pick" type="button" data-pick="Trainer plans" aria-pressed="false"><span class="ic" aria-hidden="true">+</span><span class="pl">Add to demo</span></button></li>
+      <li><h2>Member</h2><p>Workouts, meals and progress on their phone.</p><button class="pick" type="button" data-pick="Member app" aria-pressed="false"><span class="ic" aria-hidden="true">+</span><span class="pl">Add to demo</span></button></li>
+    </ul>
+  </div>
+</section>
+
+<section class="stats" aria-label="Barbell in numbers">
+  <div class="wrap">
+    <ul>
+      <li><b class="cnt" data-to="4">4</b><span>roles in one system: owner, desk, trainer and member</span></li>
+      <li><b class="cnt" data-to="3">3</b><span>steps to register a new member</span></li>
+      <li><b class="cnt" data-to="4">4</b><span>ways to take a payment, with a PDF receipt</span></li>
+      <li><b class="cnt" data-to="30" data-suffix=" min">30 min</b><span>demo in a live gym with real data</span></li>
     </ul>
   </div>
 </section>
@@ -563,16 +647,24 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
 </section>
 </main>
 
-<section class="close" aria-labelledby="closeh">
+<section class="close" id="book" aria-labelledby="closeh">
   <div class="wrap">
     <div class="close__in">
       <p class="eyebrow">Try it</p>
       <h2 class="display" id="closeh">See it in a live gym.</h2>
       <p class="lede">Our team sets up a link for you. Walk through the owner view, front desk and member app with real data.</p>
-      <div class="close__row">
-        <a class="btn btn--solid" href="/demo">Request a demo</a>
-        <a class="btn btn--ghost" href="/login">Log in</a>
-      </div>
+      <form class="bookform" id="bookform" novalidate>
+        <div class="field"><label for="fName">Your name</label><input id="fName" name="name" autocomplete="name" placeholder="Rahul Sharma" required><span class="tick" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg></span></div>
+        <div class="field"><label for="fGym">Gym name</label><input id="fGym" name="gym" autocomplete="organization" placeholder="Iron House Fitness" required><span class="tick" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg></span></div>
+        <div class="field"><label for="fCity">City</label><input id="fCity" name="city" autocomplete="address-level2" placeholder="Bengaluru" required><span class="tick" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg></span></div>
+        <div class="field"><label for="fPhone">Mobile number</label><input id="fPhone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="98765 43210" required><span class="tick" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg></span></div>
+        <p class="picked full" id="picked">Tip: tap Add to demo on any role above, and we will cover it first.</p>
+        <div class="close__row full">
+          <button class="btn btn--solid send" type="submit"><span class="lbl">Send request</span><span class="spin" aria-hidden="true"></span></button>
+          <a class="btn btn--ghost" href="/login">Log in</a>
+        </div>
+        <p class="small full" id="formnote" aria-live="polite"></p>
+      </form>
       <p class="mail">Prefer email? Write to <a href="mailto:skventures1111@gmail.com">skventures1111@gmail.com</a>.</p>
     </div>
   </div>
@@ -610,5 +702,12 @@ h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,sh
     <div class="legal"><span>&copy; 2026 Barbell. Made in Bengaluru, India.</span><span>Support hours: Monday to Friday, 10:00 to 18:00 IST.</span></div>
   </div>
 </footer>
+
+<div class="bookbar" id="bookbar" aria-hidden="true">
+  <p><b>See Barbell in your gym.</b><span> 30 minutes, real data.</span></p>
+  <a class="btn btn--solid btn--sm" href="#book" tabindex="-1">Book a demo <span class="count" hidden>0</span></a>
+</div>
+
+<script src="/landing/motion.js" defer></script>
 </body>
 </html>

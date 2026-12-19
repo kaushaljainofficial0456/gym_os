@@ -1,6 +1,7 @@
 // The marketing landing page (public/landing.html) is served at "/" by
-// vercel.json. It is plain HTML with no JavaScript, under the same strict CSP
-// as the app, so these checks read the file as text: no DOM needed.
+// vercel.json. It is plain HTML whose only code is one same-origin file for its
+// interactions (public/landing/motion.js), under the same strict CSP as the
+// app, so these checks read the file as text: no DOM needed.
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -26,10 +27,17 @@ describe('landing.html', () => {
     expect(html).toContain(`<link rel="canonical" href="${SITE}/">`);
   });
 
-  it('has no script other than valid JSON-LD', () => {
+  it('has no script other than valid JSON-LD and the interactions file', () => {
     const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
     expect(scripts.length).toBeGreaterThan(0);
+    // The one external script: same origin, deferred, empty body, file exists.
+    const MOTION = 'src="/landing/motion.js" defer';
+    const external = scripts.filter(([, attrsText]) => attrsText.trim() === MOTION);
+    expect(external).toHaveLength(1);
+    expect(external[0][2]).toBe('');
+    expect(existsSync(join(publicDir, 'landing', 'motion.js'))).toBe(true);
     for (const [, attrsText, body] of scripts) {
+      if (attrsText.trim() === MOTION) continue;
       expect(attrsText.trim()).toBe('type="application/ld+json"');
       expect(() => JSON.parse(body)).not.toThrow();
     }
