@@ -18,6 +18,7 @@ import { api } from '../../api.js';
 import { Modal, Empty, useConfirm } from '../UI.jsx';
 import { localDateKey } from '../../utils.js';
 import InfoDot from '../InfoDot.jsx';
+import { ConnectorSecretOnce, HikvisionSheet } from './HikvisionSetup.jsx';
 import { Pill, Label, Field, ErrorLine, Loading, When, PROVIDER_STATE } from './shared.jsx';
 
 const STATUS = {
@@ -652,11 +653,13 @@ function ProviderCard({ p, health, busy, onAction }) {
           {caps.supportsWebhooks && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('test-event', p)}>Send test event</button>}
           {caps.supportsWebhooks && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('webhook', p)}>Webhook</button>}
           {p.providerKey === 'essl' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('terminal', p)}>Terminal setup</button>}
-          {p.providerKey !== 'demo' && p.providerKey !== 'essl' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('configure', p)}>Configure</button>}
+          {p.providerKey === 'hikvision' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('connector', p)}>Connector</button>}
+          {!['demo', 'essl', 'hikvision'].includes(p.providerKey) && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('configure', p)}>Configure</button>}
           {caps.supportsPolling && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('sync', p)}>Sync now</button>}
           {caps.supportsHistoricalImport && p.providerKey === 'generic_rest' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('import', p)}>Import history</button>}
           {p.providerKey === 'csv_import' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('csv', p)}>Upload CSV</button>}
           {caps.supportsWebhooks && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('rotate', p)}>Rotate secret</button>}
+          {p.providerKey === 'hikvision' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('rotate-connector', p)}>Rotate secret</button>}
           <button className="btn btn-sm" disabled={busy} onClick={() => onAction('disconnect', p)}>Disconnect</button>
         </div>
       )}
@@ -695,7 +698,7 @@ export default function ConnectionsPanel({ onToast, onJob }) {
 
   const act = async (kind, p) => {
     if (kind === 'refresh') return load();
-    if (['configure', 'import', 'csv', 'webhook', 'terminal'].includes(kind)) return setSheet({ kind, provider: p });
+    if (['configure', 'import', 'csv', 'webhook', 'terminal', 'connector'].includes(kind)) return setSheet({ kind, provider: p });
     setBusy(true);
     try {
       if (kind === 'test') {
@@ -716,6 +719,14 @@ export default function ConnectionsPanel({ onToast, onJob }) {
         }))) { setBusy(false); return; }
         const r = await api(`/admin/access/providers/${p.id}/rotate-secret`, { method: 'POST', body: JSON.stringify({ kind: 'webhook_secret' }) });
         setSheet({ kind: 'secret', provider: p, data: { value: r.shownOnce, webhookUrl: `/api/access/hook/${p.id}` } });
+      } else if (kind === 'rotate-connector') {
+        if (!(await confirm({
+          title: 'Rotate the connector secret?',
+          body: 'Barbell refuses the connector on the gym PC until it has the new secret. Scans wait in its queue meanwhile and are delivered once it does.',
+          confirmLabel: 'Rotate secret',
+        }))) { setBusy(false); return; }
+        const r = await api(`/admin/access/providers/${p.id}/rotate-secret`, { method: 'POST', body: JSON.stringify({ kind: 'hmac_secret' }) });
+        setSheet({ kind: 'connector-secret', provider: p, data: { connectionId: p.id, secret: r.shownOnce, fresh: false } });
       } else if (kind === 'disconnect') {
         if (!(await confirm({
           title: `Disconnect ${p.name}?`,
@@ -753,7 +764,9 @@ export default function ConnectionsPanel({ onToast, onJob }) {
       {sheet?.kind === 'connect' && (
         <ConnectSheet catalogue={catalogue} branches={branches} onClose={() => setSheet(null)}
           onConnected={(res) => {
-            if (res.signingSecretShownOnce) {
+            if (res.connector?.secretShownOnce) {
+              setSheet({ kind: 'connector-secret', data: { connectionId: res.connector.providerId, secret: res.connector.secretShownOnce, fresh: true } });
+            } else if (res.signingSecretShownOnce) {
               setSheet({ kind: 'secret', data: { value: res.signingSecretShownOnce, webhookUrl: res.webhookUrl } });
             } else if (res.provider?.providerKey === 'essl') {
               // The connection is only half of it: the terminal needs setting up.
@@ -784,6 +797,15 @@ export default function ConnectionsPanel({ onToast, onJob }) {
       {sheet?.kind === 'terminal' && (
         <TerminalSetup provider={sheet.provider} fresh={!!sheet.fresh} onClose={() => setSheet(null)}
           onSaved={() => { setSheet(null); onToast('Terminal settings saved.'); load(); }} />
+      )}
+      {sheet?.kind === 'connector-secret' && (
+        <ConnectorSecretOnce connectionId={sheet.data.connectionId} secret={sheet.data.secret} fresh={sheet.data.fresh}
+          onDone={() => setSheet(null)} />
+      )}
+      {sheet?.kind === 'connector' && (
+        <HikvisionSheet provider={sheet.provider} onClose={() => setSheet(null)}
+          onSaved={() => { setSheet(null); onToast('Connector settings saved.'); load(); }}
+          onRotate={() => { const p = sheet.provider; setSheet(null); act('rotate-connector', p); }} />
       )}
       {confirmDialog}
     </div>

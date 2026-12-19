@@ -1,0 +1,292 @@
+# Hikvision → Barbell biometric integration
+
+Status: **beta**. Implemented and covered by automated tests that use a mock terminal. **Not yet run against the physical DS-K1T320EFWX.** See §14, which lists what has to be confirmed on site before you rely on it.
+
+---
+
+## 1. Architecture
+
+```
+ Gym LAN                                              Internet
+┌───────────────────────────┐   outbound HTTPS only   ┌─────────────────────────────────────┐
+│ Hikvision DS-K1T320EFWX   │                         │ Barbell Cloud (Express API)         │
+│  192.168.x.x :80 ISAPI    │                         │                                     │
+│        ▲  HTTP Digest     │                         │ POST /api/access/connector/:id/...  │
+│        │  GET only        │                         │   HMAC + timestamp + nonce verify   │
+│ ┌──────┴────────────────┐ │  signed JSON batches    │   rate limit, tenant resolution     │
+│ │ Barbell Connector     │─┼────────────────────────▶│ services/access/hikvision.js        │
+│ │ (Windows service)     │ │                         │   validate → classify → device     │
+│ │  ISAPI client         │ │                         │   check → freshness → dedup →       │
+│ │  multipart parser     │ │                         │   mapping (org-verified) →          │
+│ │  SQLite WAL queue     │ │                         │   eligibility                       │
+│ │  delivery + heartbeat │ │                         │         │                           │
+│ └───────────────────────┘ │                         │         ▼                           │
+└───────────────────────────┘                         │ ingestAccessEvent  (existing)       │
+                                                      │   → access_events (dedup index)     │
+                                                      │   → presence state machine          │
+                                                      │      gym_presence_sessions          │
+                                                      │   → membership sync, alerts         │
+                                                      └─────────────────────────────────────┘
+```
+
+Design decisions:
+
+* **The terminal is never exposed to the internet.** The connector sits on the gym LAN and only makes outbound connections: to the terminal (ISAPI) and to Barbell (HTTPS). No port forwarding is needed.
+* **No parallel attendance system.** Every scan goes through the existing single ingestion door, `ingestAccessEvent`, and the existing presence state machine. Member attendance is `gym_presence_sessions`, as it is for every other access provider.
+* **The provider plugs into the existing registry** (`providers/builtin.js`, key `hikvision`). It uses the existing tables (`access_providers`, `access_devices`, `access_member_mappings`, `access_events`, `access_provider_secrets`, `access_audit_logs`, `access_alerts`) and adds two: `access_connectors` (connector health) and `access_connector_nonces` (replay protection). Both are under RLS like the rest.
+* **Read-only towards the terminal.** The connector issues only `GET` requests: `deviceInfo`, `System/time` and `alertStream`. It never writes configuration, never opens a door remotely, and never downloads or uploads people, faces or fingerprints.
+
+## 2. Event flow
+
+1. The connector calls `GET /ISAPI/System/deviceInfo`. This confirms the credentials and reads the serial number, model and firmware. If `expectedSerial` is set and differs, the connector refuses to continue.
+2. `GET /ISAPI/System/time` gives the device clock offset. A drift above 2 min is logged as a warning. The offset is sent with every event so the server can judge freshness on the device's own clock. If the endpoint is unsupported, the offset is null and freshness uses the raw times.
+3. The connector calls `GET /ISAPI/Event/notification/alertStream`, a long-lived `multipart/mixed` response. Each part is parsed as a stream. Image and binary parts are skipped **without being buffered**. Oversized or malformed parts are dropped with a log line.
+4. Each JSON part with `eventType = AccessControllerEvent` is reduced to a **whitelist** of fields: serial, major and minor event type, serialNo, employeeNo, verify mode, attendance status, door number, time, clock offset. Names, pictures, card numbers and every other field are dropped on the PC.
+5. Classification runs on the PC and again on the server, with the same rules:
+   * major 5 (event), minor in `pass_minor_codes` (default `1, 38, 75`: card, fingerprint and face passed) plus an employeeNo gives **verified**;
+   * minor in `deny_minor_codes` (default `39, 76`: fingerprint and face comparison failed) gives **denied**, recorded but never counted;
+   * `currentVerifyMode = invalid`, no employeeNo, a non-access major code or any other minor code gives **ignored**, counted per reason in the heartbeat and never uploaded;
+   * events older than 10 min at receipt (the historical replay the terminal sends on connect) are ignored on the PC and rejected on the server.
+6. The event is written to the local SQLite queue (WAL, `synchronous=FULL`) **before** any upload. The key is `hik:<serial>:<serialNo>:<time>`, which is unique, so a stream reconnect that replays an event cannot queue it twice.
+7. The delivery loop posts up to `batchSize` events to `POST /api/access/connector/<connectionId>/events`, signed (§5). Each event gets its own result:
+   * `accepted`, `duplicate` or `ignored`: removed from the queue;
+   * non-retryable `rejected` (malformed, foreign or stale): moved to *failed* and kept on the PC for inspection;
+   * retryable (`device_not_registered`, `server_error`, network or 5xx): retried with jittered exponential backoff. After 7 days the event moves to *failed*.
+8. On the server, `processConnectorEvent` validates the event again, checks the device is registered under **this** connection in **this** gym, checks freshness, de-duplicates, and resolves and **verifies** the member mapping (§6). It then checks eligibility and calls `ingestAccessEvent`. Ingest records the event, and the presence state machine opens or closes the session.
+9. Every 60 s the connector sends a heartbeat: version, hostname, queue depth, ignored counts by reason, reconnects, and per-device online/stream state. The owner panel, `Test connection` and the alerts all read it.
+
+## 3. Terminal configuration (on the DS-K1T320EFWX)
+
+No change is required beyond what is normally set up:
+
+* Give the terminal a **static IP** (or a DHCP reservation) on the gym LAN.
+* Enable ISAPI/HTTP (normally on). Port 80, or 443 with `"https": true` in the connector config.
+* Use a **dedicated user** for the connector if your firmware allows it. It only needs to read events and device info. Do not use a shared password.
+* Enrol each person on the terminal with an **Employee No.** (the person ID). That number is what links the scan to a Barbell member.
+* Keep the terminal clock correct (NTP if available). The connector tolerates drift, but large drift is reported.
+
+The connector never changes any of these settings.
+
+## 4. Connector configuration
+
+`C:\Program Files\BarbellConnector\config.json` (written by `install.ps1`; readable only by SYSTEM and Administrators):
+
+| Key | Meaning |
+|---|---|
+| `barbell.url` | Your Barbell address, `https://…`. Plain http is refused unless `allowInsecureHttp` (tests only). |
+| `barbell.connectionId` | The connection ID shown in Barbell when you connect "Hikvision terminal". |
+| `barbell.connectorSecret` | The 64-hex connector secret, shown **once**. Can be left empty and set in the `BARBELL_CONNECTOR_SECRET` environment variable instead. |
+| `devices[]` | `name`, `host`, `port` (80), `https` (false), `username`, `password`, `expectedSerial` (optional safety pin). |
+| `heartbeatSeconds` | Default 60. |
+| `batchSize` | Default 50 (server maximum 200). |
+| `stream.idleTimeoutSeconds` | Reconnect if the stream is silent this long (default 120; the terminal sends heartbeats). |
+| `stream.maxBackoffSeconds` | Reconnect backoff ceiling (default 300). |
+| `stream.authFailureBackoffMinutes` | Wait after a wrong password, so the terminal does not lock the account (default 15). |
+| `events.historicalWindowMinutes` | Events older than this at receipt are treated as replay (default 10). |
+| `events.passMinorCodes`, `events.denyMinorCodes` | Optional overrides of the default minor codes. Keep them identical to the connection's `pass_minor_codes` / `deny_minor_codes`. |
+| `dataDir`, `logDir`, `logLevel` | Queue/status files, rotating JSON logs, `info` or `debug`. |
+
+Environment variable overrides: `BARBELL_CONNECTOR_SECRET`, `HIK_DEVICE_PASSWORD` (all devices), `HIK_DEVICE_PASSWORD_<n>` (`devices[n]`, 0-based).
+
+Server-side connection settings, in Barbell → Access → Connections → **Connector**:
+
+| Setting | Values |
+|---|---|
+| `direction_mode` | `toggle` (default): one terminal, scans alternate in and out, and a repeat scan within 2 min is ignored. `attendance_status`: use the terminal's Check-in / Check-out status. Entry-only and exit-only terminals are set per device (device direction) and always win. |
+| `ineligible_policy` | `record` (default, existing Barbell rule): a lapsed or blocked member's entry is counted and raises the `lapsed_member_entered` alert. `deny`: the event is stored as DENIED and not counted. |
+| `pass_minor_codes`, `deny_minor_codes` | Optional overrides of the default minor codes (API/config only). |
+
+## 5. Cloud authentication
+
+* **One secret per connection**, generated by the server (32 random bytes), stored AES-256-GCM encrypted (`access_provider_secrets`, kind `hmac_secret`), shown once, and rotatable from the panel. An owner cannot supply their own value.
+* Every request carries:
+  * `x-skos-timestamp` (unix seconds);
+  * `x-skos-nonce` (16–64 chars of `[A-Za-z0-9_-]`);
+  * `x-skos-signature = hex(HMAC-SHA256(secret, "v1\n<ts>\n<nonce>\n<METHOD>\n<path>\n<sha256(body)>"))`.
+* The server rejects:
+  * a timestamp more than 300 s from server time;
+  * a bad signature (constant-time compare);
+  * a **re-used nonce** (unique `(provider_id, nonce)` row written after the signature passes).
+* Unknown, disabled and non-Hikvision connection IDs all get the same `404`, so IDs cannot be probed. Auth failures return `401` and are audited (`access.webhook.rejected`, reason `connector: …`). Rate limit: 240 requests/min per connection. Body limit: 1 MB, 200 events.
+* **The tenant comes from the connection row, never from the payload.** The event body carries no org, branch or member IDs. The device serial must match a device registered under that connection, and the branch must belong to the same gym.
+* The connector refuses redirects, requires https, and never logs the secret or passwords (the logger redacts them).
+
+## 6. Member mapping and enrolment
+
+`verifyNo` is **not** a member ID and is not used. The person reference is the terminal's **Employee No.**
+
+Workflow:
+
+1. Enrol the person on the terminal (face and/or fingerprint) with an Employee No., e.g. `1001`. Biometric data stays on the terminal.
+2. In Barbell → Access → **Members**, map Employee No. `1001` to the member (or staff user) for the Hikvision connection. This uses the existing `access_member_mappings`.
+3. Until a mapping exists, scans by that Employee No. are stored as **UNMATCHED** and appear in the review queue. They are never counted and never guessed. Creating the mapping later lets the existing reconcile step attach them.
+
+The server checks a mapping before it is used: the mapped client must belong to this gym (and match its user), or the mapped staff user must belong to the gym. A mapping that fails the check is treated as unmatched and audited (`access.hikvision.mapping_rejected`). No mapping is ever created automatically from a device event.
+
+## 7. Attendance processing
+
+* A verified scan goes to `ingestAccessEvent`, then to the presence state machine (at most one OPEN session per person per branch). In `toggle` mode the first scan opens a session and the next closes it. A second scan within 2 min of the first is treated as a double scan and ignored.
+* Eligibility is checked with the existing `desiredAccessFor`, which covers overrides, staff and lapsed memberships. The result follows `ineligible_policy`. Barbell does **not** open or lock the door: the terminal makes the door decision on its own, and Barbell records it.
+* Denied scans (face or fingerprint mismatch) are stored for the audit trail but never open a session.
+* Duplicates are absorbed at three levels: the queue key on the PC, an early server lookup, and the unique `(org, provider, external_event_id)` index in `access_events`.
+
+## 8. Security model
+
+| Concern | Handling |
+|---|---|
+| Biometric data | Never read, stored or sent. Image parts in the stream are discarded unbuffered. Only the whitelisted fields leave the PC. |
+| Names / PII | The terminal's `name` field is dropped on the PC. Barbell already holds the member's profile. |
+| Location coordinates | Not collected. |
+| Tenant isolation | Tenant from the authenticated connection; device registered under it; branch-org check; mapping-org check; RLS on the new tables. |
+| Replay | Timestamp window, nonce table, freshness rules (historical replay, clock-ahead, held offline more than 7 days), dedup keys. |
+| Secrets | Encrypted at rest on the server. config.json is ACL-locked to SYSTEM/Administrators. Environment-variable alternative. Masked in all output. |
+| Terminal safety | GET only; a single digest retry per request; long backoff after an authentication failure, to avoid account lockout. |
+| Supply chain | Zero npm dependencies. The bundled Node.js zip is checked against the nodejs.org SHASUMS256. The WinSW binary is checked against a pinned SHA-256 (see §14). |
+
+## 9. Offline handling
+
+* **Cloud unreachable:** events stay in the SQLite queue (they survive reboots and power loss, thanks to WAL and `synchronous=FULL`). Delivery retries with jittered backoff. When the cloud comes back, the backlog is delivered in time order. The server accepts events held for up to 7 days, then rejects them as `held_offline_too_long`.
+* **Terminal unreachable / stream drop:** the connector reconnects with jittered backoff, capped at 5 min. If the stream is silent for longer than the idle timeout, it reconnects. Events the terminal replays on reconnect are de-duplicated.
+* **PC restart:** the service starts automatically (delayed start) and continues from the queue.
+
+## 10. Monitoring
+
+* Barbell → Access → Connections → **Connector** shows:
+  * online/offline, last report, last delivery, last scan;
+  * queue depth and failed count, reconnects;
+  * terminals (streaming / reachable / unreachable, last error);
+  * 24 h counts, recent refused signatures.
+* **Test connection** reports the connector heartbeat state.
+* Alerts (existing alert system):
+  * `connector_offline`, after 5 min without a heartbeat; critical after 60 min;
+  * `device_offline` (`connector_device_unreachable:*`), when the terminal is unreachable from the PC;
+  * `connector_backlog`, when 500 or more events are queued;
+  * `lapsed_member_entered` (existing).
+* On the PC:
+  * `logs\connector.log`: JSON lines, rotated by size, secrets redacted;
+  * `logs\BarbellConnector.*.log`: the service wrapper's log;
+  * `data\status.json`;
+  * the `status` command.
+
+## 11. Installation (Windows)
+
+Build the package (developer machine, once per release):
+
+```bash
+cd connector
+npm test
+node scripts/build-windows.mjs
+```
+
+Output: `connector/dist/BarbellConnector-1.0.0-win-x64.zip` plus a `.sha256` file. The zip is self-contained (portable Node.js 22, the WinSW service wrapper and the connector). Nothing needs to be installed on the gym PC first.
+
+At the gym:
+
+1. Barbell → Access → Connections → **Connect an access system** → *Hikvision terminal (beta)*. Choose the branch and keep the defaults. Copy the **Barbell address, Connection ID and connector secret** (shown once).
+2. Copy the zip to a Windows 10/11 or Server 2016+ 64-bit PC **on the same network as the terminal**, and unzip it.
+3. Open PowerShell as administrator in the unzipped folder:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install.ps1
+   ```
+
+   Answer the prompts: Barbell address, Connection ID, secret, terminal IP, port, username and password. Secrets are entered hidden. The script then:
+   1. copies the files to `C:\Program Files\BarbellConnector`;
+   2. writes and ACL-locks `config.json`;
+   3. runs `check-config`, `test-device` and `test-cloud`;
+   4. installs and starts the `BarbellConnector` service.
+4. Note the **serial number** that `test-device` prints. In Barbell → Access → **Devices** → Add device, set the identifier to that serial, choose the Hikvision connection, and set the branch and direction.
+5. Map members (§6). Do a test scan and check that it appears in Barbell → Access → Events / Who's in.
+
+## 12. Commands
+
+Run in PowerShell as administrator, in `C:\Program Files\BarbellConnector`:
+
+```powershell
+.\node\node.exe app\src\cli.js status      --config config.json
+.\node\node.exe app\src\cli.js check-config --config config.json
+.\node\node.exe app\src\cli.js test-device --config config.json --seconds 30
+.\node\node.exe app\src\cli.js test-cloud  --config config.json
+.\node\node.exe app\src\cli.js version
+Start-Service BarbellConnector
+Stop-Service BarbellConnector
+Get-Service BarbellConnector
+```
+
+`test-device` connects to the terminal, prints the model, serial and firmware, then listens for the given number of seconds. It shows how each event would be classified: verified, denied, or ignored with the reason. Scan a face or finger while it runs. It does not upload anything.
+
+Running in the foreground (debugging, or Linux/macOS dev):
+
+```bash
+cd connector
+node src/cli.js run --config ./config.json
+```
+
+## 13. Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| `test-device`: authentication failed | Username and password. After a failure the service waits `authFailureBackoffMinutes` before retrying, so the terminal does not lock the account. |
+| `test-device`: timeout / unreachable | IP, port, same subnet/VLAN, Windows firewall outbound rules, `"https"` setting. |
+| `test-cloud`: 401 | Wrong or rotated secret, or the PC clock is more than 5 min off (enable Windows time sync). |
+| `test-cloud`: 404 | Wrong Connection ID, or the connection was disconnected. |
+| Panel: events stuck, `device_not_registered` | Add the terminal under Access → Devices with **exactly** the serial from `test-device`. Events are retried, not lost. |
+| Scans appear as Unmatched | Map the Employee No. under Access → Members. |
+| No scans arrive, connector online | Check the `test-device` output. If events show `ignored: unsupported_event`, your firmware uses different minor codes. Set `pass_minor_codes` / `deny_minor_codes` on the connection **and** `events.passMinorCodes` / `events.denyMinorCodes` in the connector's config.json, then restart the service. |
+| Every scan rejected `historical_replay` | The terminal clock is far behind. Set the time/NTP on the terminal. |
+| `connector_backlog` alert | Barbell unreachable from the PC (proxy/firewall), or events are being retried. See `status` and `logs\connector.log`. |
+
+## 14. Known limitations and items to confirm on the physical terminal
+
+Verified with automated tests only (mock terminal + real connector + real backend routes + SQLite):
+
+* The digest authentication and the multipart parsing match the documented ISAPI behaviour and RFC 2617 test vectors.
+* The event shape matches the field list observed on the DS-K1T320EFWX (V3.5.2).
+
+**Not yet verified on the physical DS-K1T320EFWX:**
+
+1. That success events carry `employeeNoString` (or `employeeNo`). The observed field list did not show it, possibly because the sample events were invalid-mode ones. Run `test-device` and scan an enrolled face. If verified scans show `no_person_reference`, the terminal is not sending the person ID in the stream, and this must be resolved before go-live.
+2. The **minor codes** this firmware uses for a successful face, fingerprint or card scan, and for a failure. Defaults: `1, 38, 75` and `39, 76`. Both are configurable.
+3. Whether `GET /ISAPI/System/time` is supported. If not, the clock offset is null and freshness uses raw times, which still works with a correct clock.
+4. Whether the stream on this firmware emits heartbeat parts within `idleTimeoutSeconds`. If it doesn't, raise the timeout to avoid needless reconnects.
+5. HTTP Digest algorithm (MD5 vs SHA-256), which is negotiated automatically.
+
+Other limitations:
+
+* The Windows package was built and checked on Linux (PE binaries, zip contents, SHA-256s). `install.ps1`, the WinSW service and the Windows ACLs have **not been executed on Windows** yet.
+* The WinSW v2.12.0 SHA-256 in `connector/scripts/winsw.sha256` was recorded on first download (trust on first use). Cross-check it against the GitHub release page before distributing.
+* In Postgres production, the app role must have DML grants on `access_connectors` and `access_connector_nonces`. The repo does not manage per-table grants, so confirm this in Neon after `init-db` creates the tables.
+* Barbell does not remotely open doors or push people to the terminal (no compatible workflow exists, and it was not requested). Enrolment stays on the terminal.
+* One connector per connection. Several terminals can be listed in one connector's `devices[]`.
+
+## 15. Uninstall
+
+```powershell
+cd "C:\Program Files\BarbellConnector"
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1            # removes the service, keeps queue/logs
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveFiles
+```
+
+Then in Barbell, **Disconnect** the connection. This deletes the stored secret; the event history is kept.
+
+## 16. Files
+
+Backend:
+* `database/schema.sql`: `access_connectors`, `access_connector_nonces`;
+* `database/rls.sql`: RLS on both;
+* `backend/src/services/access/hikvision.js`;
+* `backend/src/routes/accessConnector.js`;
+* `backend/src/index.js` (raw body + mount);
+* `backend/src/services/access/ingest.js` (optional pre-verified `resolvedMember`);
+* `providers/builtin.js`, `providers/index.js`, `routes/access.js` (secret issue/rotate, connector status endpoint, health), `alerts.js`.
+
+Tests:
+* `backend/test/hikvisionConnector.test.js`;
+* `backend/test/accessApi.test.js` (appended test).
+
+Frontend:
+* `frontend/src/components/access/HikvisionSetup.jsx`;
+* `ConnectionsPanel.jsx`.
+
+Connector:
+* `connector/` (src, tests, `windows/`, `scripts/build-windows.mjs`).
