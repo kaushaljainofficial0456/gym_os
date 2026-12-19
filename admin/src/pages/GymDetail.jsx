@@ -83,7 +83,10 @@ export default function GymDetail() {
       const result = await api(`/console/gyms/${id}/payments/${subscription.payment_order_id}/refund`, { method: 'POST', body: JSON.stringify({ reason: refundReason || undefined }) });
       setRefundOpen(false); setRefundReason('');
       reload({ silent: true });
-      toast.success(`Refunded ${money(result.refund.amount)}`);
+      // Razorpay may still be processing it: say so, never "Refunded" early.
+      toast.success(result.pending
+        ? `Refund of ${money(result.refund.amount)} started — Razorpay is processing it`
+        : `Refunded ${money(result.refund.amount)}`);
     } catch (e) { setRefundError(e.message || 'Refund failed'); }
     finally { setBusy(false); }
   };

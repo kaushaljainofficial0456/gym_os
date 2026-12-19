@@ -36,7 +36,6 @@ import { isIndependentOrg } from '../services/orgKind.js';
 import { notify, notifyOwners } from '../services/enterprise/notifications.js';
 import { createPaymentOrder } from '../services/payments/paymentOrders.js';
 import { recordCheckoutVerification, registerActivationHandler, registerReleaseHandler } from '../services/payments/paymentActivation.js';
-import { issueInvoice } from '../services/payments/invoices.js';
 import { memberCheckout, onlinePaymentsOpen } from '../services/payments/payouts.js';
 
 // Releases the capacity slot claimed at /client/join time (see
@@ -485,7 +484,7 @@ export default function enrollmentRoutes(db) {
     }
     const result = await recordCheckoutVerification(db, { orderId: order.id, providerPaymentId: req.body.providerPaymentId, signature: req.body.signature });
     if (!result.ok) return res.status(422).json({ error: result.reason });
-    if (!result.alreadyFinalized) await issueInvoice(db, order).catch(() => {});
+    // Invoice: issued inside the payment's own transaction (paymentActivation.js).
     const client = await db.q1('SELECT id FROM clients WHERE user_id = ?', [req.user.sub]);
     // The activation handler just set users.org_id in the DB, but this
     // request's OWN JWT (still carrying org: null from before enrollment)

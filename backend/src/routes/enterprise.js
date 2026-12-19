@@ -27,7 +27,6 @@ import {
 } from '../services/coupons/couponEngine.js';
 import { createPaymentOrder } from '../services/payments/paymentOrders.js';
 import { recordCheckoutVerification, recordWebhookEvent } from '../services/payments/paymentActivation.js';
-import { issueInvoice } from '../services/payments/invoices.js';
 import { renderInvoicePdf, resolveInvoiceRecipient } from '../services/payments/invoicePdf.js';
 import { getPayoutAccount, payoutView, refreshPayoutStatus, submitPayoutDetails } from '../services/payments/payouts.js';
 import { sendEmail } from '../services/notifications/emailProvider.js';
@@ -353,9 +352,9 @@ export default function enterpriseRoutes(db) {
     // held for a founder to refund or honour (see couponEngine.js).
     if (!result.ok && result.heldForReview) return res.status(409).json({ error: result.reason, message: result.message });
     if (!result.ok) return res.status(422).json({ error: result.reason });
-    if (!result.alreadyFinalized) {
-      await issueInvoice(db, order).catch(() => {}); // best-effort -- a receipt failing to generate must never undo a real payment
-    }
+    // The invoice was issued in the same transaction that marked the order
+    // paid (paymentActivation.js), whether this callback or the webhook
+    // got there first -- nothing to do for it here.
     res.json({ ok: true, order: await db.q1('SELECT * FROM payment_orders WHERE id = ?', [order.id]) });
   });
 
