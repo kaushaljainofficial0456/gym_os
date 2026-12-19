@@ -106,6 +106,10 @@ export function validateConnectorEvent(raw) {
     return { ok: false, reason: 'malformed employeeNo' };
   }
   const clientEventId = strOrNull(raw.clientEventId, 80);
+  // Device clock minus PC clock, measured by the connector from
+  // GET /ISAPI/System/time. Only used to judge "historical"; bounded.
+  const off = Number(raw.deviceClockOffsetMs);
+  const deviceClockOffsetMs = Number.isFinite(off) && Math.abs(off) <= 86400_000 ? Math.round(off) : null;
   return {
     ok: true,
     event: {
@@ -119,7 +123,8 @@ export function validateConnectorEvent(raw) {
       employeeNo: employeeNo || null,
       currentVerifyMode: strOrNull(raw.currentVerifyMode) ?? null,
       attendanceStatus: strOrNull(raw.attendanceStatus) ?? null,
-      doorNo: Number.isInteger(Number(raw.doorNo)) ? Number(raw.doorNo) : null,
+      doorNo: raw.doorNo != null && Number.isInteger(Number(raw.doorNo)) ? Number(raw.doorNo) : null,
+      deviceClockOffsetMs,
     },
   };
 }
@@ -164,13 +169,15 @@ export function hikTimeToIso(value, tz) {
 }
 
 /** Freshness against the connector's receive time and the server clock. */
-export function freshness(occurredAtIso, receivedAtIso, now = Date.now()) {
+export function freshness(occurredAtIso, receivedAtIso, now = Date.now(), deviceClockOffsetMs = null) {
   const occ = Date.parse(occurredAtIso);
+  const off = Number.isFinite(deviceClockOffsetMs) ? deviceClockOffsetMs : 0;
   const rec = Date.parse(receivedAtIso);
   if (rec > now + MAX_CLOCK_AHEAD_MS) return { ok: false, reason: 'connector_clock_ahead' };
   if (occ > now + MAX_CLOCK_AHEAD_MS) return { ok: false, reason: 'device_clock_ahead' };
   if (now - rec > MAX_OFFLINE_AGE_MS) return { ok: false, reason: 'held_offline_too_long' };
-  if (rec - occ > HISTORICAL_WINDOW_MS) return { ok: false, reason: 'historical_replay' };
+  // Compared on the connector PC's timeline: device time minus its offset.
+  if (rec - (occ - off) > HISTORICAL_WINDOW_MS) return { ok: false, reason: 'historical_replay' };
   return { ok: true };
 }
 
@@ -188,7 +195,8 @@ function storedPayload(ev, extra = {}) {
   return redactPayload({
     deviceSerial: ev.deviceSerial, serialNo: ev.serialNo, major: ev.majorEventType, minor: ev.subEventType,
     employeeNo: ev.employeeNo, verifyMode: ev.currentVerifyMode, attendanceStatus: ev.attendanceStatus,
-    doorNo: ev.doorNo, deviceTime: ev.occurredAt, connectorReceivedAt: ev.receivedAt, ...extra,
+    doorNo: ev.doorNo, deviceTime: ev.occurredAt, connectorReceivedAt: ev.receivedAt,
+    deviceClockOffsetMs: ev.deviceClockOffsetMs, ...extra,
   });
 }
 
@@ -299,7 +307,7 @@ export async function processConnectorEvent(db, { provider, config = {}, raw, de
   if (!occurredAt) return { status: 'rejected', retryable: false, reason: 'unparseable occurredAt' };
   const externalEventId = hikEventKey(ev, occurredAt);
 
-  const fresh = freshness(occurredAt, ev.receivedAt, now);
+  const fresh = freshness(occurredAt, ev.receivedAt, now, ev.deviceClockOffsetMs);
   if (!fresh.ok) {
     return { ...(await recordRejected(db, { orgId, provider, device, branchId, ev, occurredAt, externalEventId, reason: fresh.reason })), retryable: false };
   }

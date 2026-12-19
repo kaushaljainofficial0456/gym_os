@@ -62,7 +62,7 @@ test('validation drops unknown keys, so biometrics cannot be stored', () => {
   const v = validateConnectorEvent(base({ FaceRect: { x: 1 }, pictureURL: 'http://x', name: 'Rahul', faceTemplate: 'AAAA' }));
   assert.ok(v.ok);
   assert.deepEqual(Object.keys(v.event).sort(), [
-    'attendanceStatus', 'clientEventId', 'currentVerifyMode', 'deviceSerial', 'doorNo', 'employeeNo',
+    'attendanceStatus', 'clientEventId', 'currentVerifyMode', 'deviceClockOffsetMs', 'deviceSerial', 'doorNo', 'employeeNo',
     'majorEventType', 'occurredAt', 'receivedAt', 'serialNo', 'subEventType']);
   for (const bad of [null, [], 'x', base({ deviceSerial: '../etc' }), base({ majorEventType: 'five' }),
     base({ employeeNo: 'a b;drop' }), base({ receivedAt: 'nope' }), base({ occurredAt: '' })]) {
@@ -85,6 +85,11 @@ test('freshness: historical replays, clock skew and over-long offline holds are 
   assert.equal(freshness(iso(now + 3600_000), iso(now), now).reason, 'device_clock_ahead');
   assert.equal(freshness(iso(now), iso(now + 3600_000), now).reason, 'connector_clock_ahead');
   assert.equal(freshness(iso(now - 9 * 86400_000), iso(now - 9 * 86400_000), now).reason, 'held_offline_too_long');
+  // A device clock 20 minutes slow: a live scan is NOT history once the
+  // measured offset is applied -- and is without it.
+  const slow = -20 * 60_000;
+  assert.equal(freshness(iso(now - 60_000 + slow), iso(now - 59_000), now).reason, 'historical_replay');
+  assert.ok(freshness(iso(now - 60_000 + slow), iso(now - 59_000), now, slow).ok);
 });
 
 test('the dedup key is the device serial + event serial + time, never the connector id', () => {
