@@ -119,13 +119,27 @@ Workflow:
 
 1. Enrol the person on the terminal (face and/or fingerprint) with an Employee No., e.g. `1001`. Biometric data stays on the terminal.
 2. In Barbell → Access → **Members**, map Employee No. `1001` to the member (or staff user) for the Hikvision connection. This uses the existing `access_member_mappings`.
-3. Until a mapping exists, scans by that Employee No. are stored as **UNMATCHED** and appear in the review queue. They are never counted and never guessed. Creating the mapping later lets the existing reconcile step attach them.
+3. Until a mapping exists, scans by that Employee No. are stored as **UNMATCHED** and appear in the review queue. They are never counted and never guessed. After you create the mapping, **Reprocess unmatched** (Access → Members) attaches them, in time order, under the same rules as a live scan (`reconcileHikEvent`):
+   * a toggle-mode direction is worked out at that point, so an unmatched in + out becomes one visit rather than two arrivals;
+   * the same mapping-belongs-to-this-gym check runs as for a live scan;
+   * the same eligibility check and `ineligible_policy` apply, judged at the time of the scan;
+   * if the person already has **later** activity (they were mapped and scanned live before anyone reconciled), the old scan is attributed to them but not applied (`REJECTED`, reason `superseded_by_later_activity`). Replaying it would open a visit in the past that reads as "inside now".
 
 The server checks a mapping before it is used: the mapped client must belong to this gym (and match its user), or the mapped staff user must belong to the gym. A mapping that fails the check is treated as unmatched and audited (`access.hikvision.mapping_rejected`). No mapping is ever created automatically from a device event.
 
 ## 7. Attendance processing
 
-* A verified scan goes to `ingestAccessEvent`, then to the presence state machine (at most one OPEN session per person per branch). In `toggle` mode the first scan opens a session and the next closes it. A second scan within 2 min of the first is treated as a double scan and ignored.
+* A verified scan goes to `ingestAccessEvent`, then to the presence state machine (at most one OPEN session per person per branch). In `toggle` mode the direction depends on the member's state at the moment of the scan (`hikDirection`):
+
+  | Member's state | Scan is |
+  |---|---|
+  | Inside, arrived under 2 min ago | ENTRY, a repeat of the arrival; ignored as a duplicate |
+  | Inside, visit stale (see below) | ENTRY: the old visit is closed as `next_entry_reconciliation` with its exit time left unknown, and a new visit opens |
+  | Inside | EXIT |
+  | Outside, scanned out (`normal_exit`) under 2 min ago | EXIT, a repeat of the exit; ignored as a duplicate |
+  | Outside | ENTRY |
+
+  An open visit is **stale** when it is at least 4 h old (presence's own missed-exit threshold, so the two always agree) and either older than the gym's `access_auto_close_hours` (default 12) or begun on an earlier local day. A 23:30 → 00:30 visit at a 24-hour gym is still a normal exit. Auto-closed visits have no exit time and do not count as a scan-out.
 * Eligibility is checked with the existing `desiredAccessFor`, which covers overrides, staff and lapsed memberships. The result follows `ineligible_policy`. Barbell does **not** open or lock the door: the terminal makes the door decision on its own, and Barbell records it.
 * Denied scans (face or fingerprint mismatch) are stored for the audit trail but never open a session.
 * Duplicates are absorbed at three levels: the queue key on the PC, an early server lookup, and the unique `(org, provider, external_event_id)` index in `access_events`.
