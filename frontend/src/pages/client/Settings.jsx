@@ -9,6 +9,7 @@ import { useUnits } from '../../unitsContext.jsx';
 import { Sheet, Toast } from '../../components/UI.jsx';
 import TournamentIdentity from '../../components/TournamentIdentity.jsx';
 import GymContactPrefs from '../../components/client/GymContactPrefs.jsx';
+import { PASSWORD_MIN_LENGTH } from '../../passwordPolicy.js';
 
 const SETTINGS_SECTIONS = [
   {
@@ -109,8 +110,8 @@ export default function Settings() {
       setToast('New passwords do not match');
       return;
     }
-    if (formState.new_password.length < 6) {
-      setToast('New password must be at least 6 characters');
+    if (formState.new_password.length < PASSWORD_MIN_LENGTH) {
+      setToast(`New password must be at least ${PASSWORD_MIN_LENGTH} characters`);
       return;
     }
     setBusy(true);

@@ -42,6 +42,11 @@
 // silent, complete rate-limit bypass). Fixed here so every store type
 // goes through a real get/set (or increment) path and actually works.
 
+import crypto from 'node:crypto';
+import { UpstashRedisStore } from './upstashRateLimitStore.js';
+
+const keyDigest = (v) => crypto.createHash('sha256').update(String(v ?? '')).digest('hex').slice(0, 32);
+
 // ---- Pluggable store interface ----
 
 class MemoryStore {
@@ -50,12 +55,71 @@ class MemoryStore {
   async set(key, value, _ttlMs) { this.data.set(key, value); }
   async delete(key) { this.data.delete(key); }
   get size() { return this.data.size; }
+  // Same contract as UpstashRedisStore.increment (a counter whose window
+  // starts at its first increment and lasts ttlMs). No await before the
+  // read-modify-write, so it is atomic on Node's single thread. Used by
+  // loginThrottle.js; rateLimit() below keeps its own synchronous path for
+  // this store and never calls it.
+  async increment(key, ttlMs) {
+    const now = Date.now();
+    let rec = this.data.get(key);
+    if (!rec || !rec.expiresAt || now >= rec.expiresAt) rec = { count: 0, expiresAt: now + ttlMs };
+    rec.count += 1;
+    this.data.set(key, rec);
+    return { count: rec.count, resetAt: rec.expiresAt - ttlMs };
+  }
   cleanup(windowMs) {
     const now = Date.now();
     for (const [k, v] of this.data) {
+      // Entries that carry their own expiry (increment() above, and
+      // loginThrottle.js's markers) are judged by it, never by the calling
+      // limiter's window -- a 60 s limiter must not erase a 15-minute count.
+      if (v && v.expiresAt) { if (now >= v.expiresAt) this.data.delete(k); continue; }
       if (now - v.resetAt > windowMs) this.data.delete(k);
     }
   }
+}
+
+/** 'memory' or 'upstash': which store limits are counted in right now.
+ *  Shown in the founder console's system health (A-04). */
+export function rateLimitStoreKind() {
+  if (store instanceof MemoryStore) return 'memory';
+  if (store instanceof UpstashRedisStore) return 'upstash';
+  return 'custom';
+}
+
+// ---- Store errors (2026-12 production review) ----
+// Every limiter fails OPEN on a store error, by design. That also made a
+// broken shared store invisible: a wrong or read-only token, or an
+// unreachable URL, switched every limit off with nothing but a log line.
+// Errors are counted here (per instance, since it started) so the founder
+// console's system health can say limits are failing open. The reason is a
+// short class, never the error's message.
+const storeErrorState = { count: 0, lastAt: null, lastReason: null };
+
+export function classifyStoreError(e) {
+  const name = e?.name || '';
+  const msg = String(e?.message || '');
+  if (name === 'TimeoutError' || name === 'AbortError') return 'timeout';
+  const http = msg.match(/^Upstash pipeline (\d{3})/);
+  if (http) return `http_${http[1]}`;
+  const cmd = msg.match(/^Upstash command error ([A-Z_]+)/);
+  if (cmd) return `command_${cmd[1]}`;
+  if (/non-numeric result/.test(msg)) return 'unexpected_response';
+  if (name === 'TypeError') return 'network';
+  return 'error';
+}
+
+/** Called from every fail-open catch around the store. */
+export function noteRateLimitStoreError(e) {
+  storeErrorState.count += 1;
+  storeErrorState.lastAt = Date.now();
+  storeErrorState.lastReason = classifyStoreError(e);
+}
+export function rateLimitStoreErrors() { return { ...storeErrorState }; }
+/** Test hook. */
+export function resetRateLimitStoreErrors() {
+  storeErrorState.count = 0; storeErrorState.lastAt = null; storeErrorState.lastReason = null;
 }
 
 let store = new MemoryStore();
@@ -99,7 +163,12 @@ export function rateLimit({ windowMs = 60_000, max = 100, keyFn = (req) => req.i
   const ns = ++instanceSeq;
   const respond = (res, next, bucket, now) => {
     if (bucket.count > max) {
-      const retryAfter = Math.max(1, Math.ceil((bucket.resetAt + windowMs - now) / 1000));
+      // The key names a fixed window (floor(now / windowMs)), so the count
+      // starts again at the window's end -- not windowMs after the first
+      // hit, which the in-memory bucket's resetAt recorded and which
+      // overstated the wait by up to a whole window (SEC-13).
+      const windowEnd = (Math.floor(now / windowMs) + 1) * windowMs;
+      const retryAfter = Math.max(1, Math.ceil((windowEnd - now) / 1000));
       res.set('Retry-After', String(retryAfter));
       return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
     }
@@ -107,7 +176,10 @@ export function rateLimit({ windowMs = 60_000, max = 100, keyFn = (req) => req.i
   };
   return (req, res, next) => {
     const now = Date.now();
-    const key = `${ns}:${keyFn(req)}:${Math.floor(now / windowMs)}`;
+    // Hashed: keys are IP addresses, user ids or emails, and with Upstash
+    // connected they are stored at a third party (2026-12 production
+    // review). Same counting, nothing personal in the store.
+    const key = `${ns}:${keyDigest(keyFn(req))}:${Math.floor(now / windowMs)}`;
 
     if (store instanceof MemoryStore) {
       // Stays fully synchronous, no `await` anywhere in this branch:
@@ -151,6 +223,7 @@ export function rateLimit({ windowMs = 60_000, max = 100, keyFn = (req) => req.i
         // the real feature matters more than the abuse guard for the
         // narrow window an external store is unreachable.
         console.error('[rateLimit] store error, failing open:', e?.message || e);
+        noteRateLimitStoreError(e);
         next();
       });
   };

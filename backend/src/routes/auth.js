@@ -2,9 +2,12 @@ import { Router } from 'express';
 import { brandingForOrg } from '../services/branding.js';
 import crypto from 'node:crypto';
 import { z } from 'zod';
+import { newPasswordSchema } from '../passwordPolicy.js';
 import { OAuth2Client } from 'google-auth-library';
-import { hashPassword, verifyPassword, needsRehash, signToken, setAuthCookie, clearAuthCookie, requireAuth } from '../auth.js';
-import { rateLimit, getRateLimitStore } from '../rateLimit.js';
+import { hashPassword, verifyPassword, verifyLoginPassword, needsRehash, signToken, setAuthCookie, clearAuthCookie, requireAuth, reissueToken, invalidateUserActive, isMissingColumnError } from '../auth.js';
+import { rateLimit, getRateLimitStore, noteRateLimitStoreError } from '../rateLimit.js';
+import { accountLoginGate, recordAccountFailure, clearAccountThrottle, describeWait, ACCOUNT_THROTTLE } from '../loginThrottle.js';
+import { securityEvent, SECURITY_EVENT } from '../services/securityEvents.js';
 import { validate } from '../validate.js';
 import { id, now } from '../ids.js';
 import { track } from '../services/events.js';
@@ -34,7 +37,11 @@ import { proveEmail, codeRequired } from '../services/signupVerification.js';
 // window during that outage.
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX = 5;
-const loginAttemptKey = (email, ip) => `login-attempts:${email || ''}|${ip || ''}`;
+// The key holds a hash, not the address and IP: with Upstash connected it
+// is stored at a third party, and a hash counts just as well (2026-12
+// production review; loginThrottle.js does the same).
+const loginAttemptKey = (email, ip) => `login-attempts:${crypto.createHash('sha256')
+  .update(`${email || ''}|${ip || ''}`).digest('hex').slice(0, 32)}`;
 // Pure read-only check -- NEVER writes anything. It must not, because
 // recordFailure() below is the one and only place that increments; if
 // this function also wrote a fresh {count:1} (an earlier version of
@@ -54,6 +61,7 @@ async function rateLimited(email, ip) {
     return rec.count >= RATE_MAX;
   } catch (e) {
     console.error('[auth] login rate-limit store error, failing open:', e?.message || e);
+    noteRateLimitStoreError(e);
     return false;
   }
 }
@@ -70,11 +78,12 @@ async function recordFailure(email, ip) {
     }
   } catch (e) {
     console.error('[auth] login rate-limit store error (recording failure), failing open:', e?.message || e);
+    noteRateLimitStoreError(e);
   }
 }
 async function clearLoginAttempts(email, ip) {
   try { await getRateLimitStore().delete(loginAttemptKey(email, ip)); }
-  catch (e) { console.error('[auth] login rate-limit store error (clearing), non-fatal:', e?.message || e); }
+  catch (e) { console.error('[auth] login rate-limit store error (clearing), non-fatal:', e?.message || e); noteRateLimitStoreError(e); }
 }
 
 // ---- F-10: email verification + password reset ----
@@ -112,8 +121,34 @@ function escapeHtml(s) {
 // value violates unique constraint" with SQLSTATE 23505. Checking only
 // for "UNIQUE" missed Postgres entirely, so signing up again with a
 // registered email was a 500 in production instead of a clear 409.
+// The gym_memberships roles /switch-gym may put in a token. SUPER_ADMIN is
+// deliberately absent: a platform role is never minted from a gym's row.
+export const TOKEN_ROLES_FROM_MEMBERSHIP = new Set(['GYM_OWNER', 'MANAGER', 'STAFF', 'TRAINER', 'CLIENT']);
+
 function isUniqueViolation(e) {
   return e?.code === '23505' || /UNIQUE constraint|duplicate key/i.test(String(e?.message || ''));
+}
+
+/**
+ * Store a password the user chose (change or reset) and stamp
+ * users.password_changed_at, which requireAuth uses to refuse every token
+ * issued before it (SEC-02). Not for the login-time rehash, which keeps
+ * the same password and must not sign anyone out.
+ * Returns true when the stamp was stored; false on a database that does
+ * not have the column yet, where the password still changes and sessions
+ * are simply not revoked (the behaviour before this column existed).
+ */
+export async function storeNewPassword(db, userId, passwordHash) {
+  let stamped = true;
+  try {
+    await db.run('UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?', [passwordHash, now(), userId]);
+  } catch (e) {
+    if (!isMissingColumnError(e)) throw e;
+    stamped = false;
+    await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, userId]);
+  }
+  invalidateUserActive(userId);
+  return stamped;
 }
 
 export default function authRoutes(db) {
@@ -143,13 +178,44 @@ export default function authRoutes(db) {
     if (await rateLimited(email, ip)) {
       return res.status(429).json({ error: 'Too many login attempts. Try again in a minute.' });
     }
+    // SEC-06 / A-06: failures per ACCOUNT across every IP. Past ~20 in 15
+    // minutes the account is slowed down (growing gaps between attempts),
+    // never locked. Runs before the account lookup, so it behaves the same
+    // for an email with no account. See loginThrottle.js.
+    const gate = await accountLoginGate(email);
+    if (!gate.ok) {
+      res.set('Retry-After', String(gate.retryAfterSec));
+      return res.status(429).json({
+        error: `Too many failed sign-ins for this account. Try again in ${describeWait(gate.retryAfterSec)}, or reset your password.`,
+        code: 'ACCOUNT_SLOWDOWN',
+        retryAfter: gate.retryAfterSec,
+      });
+    }
     const user = await db.q1('SELECT * FROM users WHERE email = ?', [email]);
-    if (!user || !(await verifyPassword(req.body.password, user.password_hash))) {
+    // verifyLoginPassword spends a full bcrypt comparison even when there is
+    // no such account, so response time does not reveal which emails exist.
+    if (!(await verifyLoginPassword(user, req.body.password))) {
       await recordFailure(email, ip);
+      await recordAccountFailure(email, gate.ticket);
+      // Recorded for an unknown email too (without a user id), the same
+      // way and not awaited, so neither the write nor its timing tells a
+      // caller which emails have accounts. See services/securityEvents.js.
+      void securityEvent(db, SECURITY_EVENT.LOGIN_FAILED, {
+        req, userId: user?.id || null, orgId: user?.org_id || null,
+        data: { method: 'password', reason: user ? 'wrong_password' : 'unknown_account' },
+      });
+      // This failure is the one that starts the account's slow-down (A-06).
+      if (Number.isFinite(gate.ticket?.count) && gate.ticket.count >= ACCOUNT_THROTTLE.threshold) {
+        void securityEvent(db, SECURITY_EVENT.ACCOUNT_SLOWED, { req, userId: user?.id || null, orgId: user?.org_id || null });
+      }
       return res.status(401).json({ error: 'Invalid email or password' });
     }
     await clearLoginAttempts(email, ip);
-    if (!user.active) return res.status(403).json({ error: 'Account disabled' });
+    await clearAccountThrottle(email);
+    if (!user.active) {
+      void securityEvent(db, SECURITY_EVENT.LOGIN_FAILED, { req, userId: user.id, orgId: user.org_id || null, data: { method: 'password', reason: 'account_disabled' } });
+      return res.status(403).json({ error: 'Account disabled' });
+    }
     // F-12h: transparent bcrypt-cost upgrade. The password just verified
     // successfully against the OLD hash -- this is the one moment the
     // plaintext is available to re-hash at the current (higher) cost.
@@ -163,6 +229,7 @@ export default function authRoutes(db) {
     const org = user.org_id ? await db.q1('SELECT id, name, slug FROM organizations WHERE id = ?', [user.org_id]) : null;
     const token = signToken(user);
     setAuthCookie(res, token);
+    void securityEvent(db, SECURITY_EVENT.LOGIN_SUCCEEDED, { req, userId: user.id, orgId: user.org_id || null, data: { method: 'password' } });
     res.json({
       token,
       user: {
@@ -199,7 +266,7 @@ export default function authRoutes(db) {
     validate(z.object({
       name: z.string().min(1).max(80),
       email: z.string().trim().email(),
-      password: z.string().min(6),
+      password: newPasswordSchema(),
       gymCode: z.string().min(1).max(80).optional(),
       emailCode: z.string().max(12).optional()
     })), knownGymCode, provenEmail, async (req, res) => {
@@ -276,7 +343,7 @@ export default function authRoutes(db) {
     validate(z.object({
       name: z.string().min(1).max(80),
       email: z.string().trim().email(),
-      password: z.string().min(6),
+      password: newPasswordSchema(),
       emailCode: z.string().max(12).optional()
     })), provenEmail, async (req, res) => {
     const email = req.body.email.toLowerCase().trim();
@@ -405,6 +472,7 @@ export default function authRoutes(db) {
       const org = existing.org_id ? await db.q1('SELECT id, name, slug FROM organizations WHERE id = ?', [existing.org_id]) : null;
       const token = signToken(existing);
       setAuthCookie(res, token);
+      void securityEvent(db, SECURITY_EVENT.LOGIN_SUCCEEDED, { req, userId: existing.id, orgId: existing.org_id || null, data: { method: 'google' } });
       return res.json({
         token,
         user: { id: existing.id, name: existing.name, email: existing.email, role: 'CLIENT', orgId: existing.org_id, orgName: org?.name || null, orgSlug: org?.slug || null }
@@ -478,7 +546,7 @@ export default function authRoutes(db) {
     validate(z.object({
       name: z.string().trim().min(1).max(80),
       email: z.string().trim().email(),
-      password: z.string().min(6).max(200),
+      password: newPasswordSchema(),
       emailCode: z.string().max(12).optional()
     })), provenEmail, async (req, res) => {
     const email = req.body.email.toLowerCase().trim();
@@ -593,6 +661,7 @@ export default function authRoutes(db) {
       const org = existing.org_id ? await db.q1('SELECT id, name, slug FROM organizations WHERE id = ?', [existing.org_id]) : null;
       const token = signToken(existing);
       setAuthCookie(res, token);
+      void securityEvent(db, SECURITY_EVENT.LOGIN_SUCCEEDED, { req, userId: existing.id, orgId: existing.org_id || null, data: { method: 'google' } });
       return res.json({
         token,
         user: { id: existing.id, name: existing.name, email: existing.email, role: 'GYM_OWNER', orgId: existing.org_id, orgName: org?.name || null, orgSlug: org?.slug || null }
@@ -719,7 +788,7 @@ export default function authRoutes(db) {
       orgName: z.string().min(2).max(80),
       ownerName: z.string().min(2).max(80),
       email: z.string().trim().email(),
-      password: z.string().min(6),
+      password: newPasswordSchema(),
       type: z.enum(['gym', 'independent']).default('gym'),
       // Enterprise signup's optional gym-profile fields (spec: "Gym
       // Contact Number, Country, City, Address"). All optional so
@@ -795,29 +864,41 @@ export default function authRoutes(db) {
   });
 
   // ---- password change (authenticated) ----
-  r.post('/change-password', requireAuth, validate(z.object({
+  // Per ACCOUNT, after sign-in: whoever holds a session (a stolen cookie, an
+  // unlocked phone) could otherwise test guesses at the current password
+  // here without limit -- each one a full password check (2026-12 security
+  // hardening). Ten an hour is far beyond any real use.
+  const changePasswordLimit = rateLimit({ windowMs: 60 * 60_000, max: 10, keyFn: (req) => `user:${req.user?.sub || req.ip}` });
+  r.post('/change-password', requireAuth, changePasswordLimit, validate(z.object({
     current_password: z.string().min(1),
-    new_password: z.string().min(6)
+    new_password: newPasswordSchema()
   })), async (req, res) => {
     const user = await db.q1('SELECT * FROM users WHERE id = ?', [req.user.sub]);
     if (!user) return res.status(404).json({ error: 'User not found' });
     if (!(await verifyPassword(req.body.current_password, user.password_hash))) {
       // 403, never 401: the app reads any 401 as an expired session and signs
       // out, so one mistyped password threw the member back to the login page.
+      // Recorded: from a stolen session, this is what a takeover tries first.
+      void securityEvent(db, SECURITY_EVENT.PASSWORD_CHANGE_REFUSED, { req, userId: user.id, orgId: user.org_id || null });
       return res.status(403).json({ error: 'Current password is incorrect' });
     }
-    await db.run('UPDATE users SET password_hash = ? WHERE id = ?',
-      [await hashPassword(req.body.new_password), user.id]);
-    // F-10: does NOT clear this session's own cookie (unlike
-    // /reset-password, which does) -- the caller just proved BOTH the
-    // old and new password from an already-authenticated session, so
-    // forcing an immediate re-login here would be a pure UX regression
-    // with no real security benefit for THIS device. Cross-device
-    // session revocation has the same residual-risk limitation noted on
-    // /reset-password above (stateless JWTs, no token-epoch mechanism
-    // yet) -- an attacker who already has a valid token for this
-    // account from another device keeps it until natural expiry.
-    res.json({ ok: true });
+    await storeNewPassword(db, user.id, await hashPassword(req.body.new_password));
+    void securityEvent(db, SECURITY_EVENT.PASSWORD_CHANGED, { req, userId: user.id, orgId: user.org_id || null });
+    // F-10 / SEC-02 (2026-12 audit): this device stays signed in -- the
+    // caller just proved both passwords from an authenticated session --
+    // but every OTHER session is signed out: requireAuth refuses tokens
+    // issued before users.password_changed_at. So this device gets a fresh
+    // token (same gym and role as the one it used) as a cookie -- which is
+    // all the web app and the Android app (a WebView on the live site, same
+    // cookie) need -- and in the body for any client that sends a Bearer
+    // token instead, which must swap it in or be signed out on its next
+    // request like every other device.
+    // A demo-session token is never re-minted: reissueToken would drop its
+    // `demo` claim (and requireAuth would refuse the result anyway).
+    if (req.user.demo) return res.json({ ok: true });
+    const token = reissueToken(req.user);
+    setAuthCookie(res, token);
+    res.json({ ok: true, token });
   });
 
   // ---- Phase 2: multi-gym identity ----
@@ -837,12 +918,23 @@ export default function authRoutes(db) {
   r.post('/switch-gym', requireAuth, validate(z.object({ orgId: z.string().min(1) })), async (req, res) => {
     const membership = await getActiveMembership(db, { userId: req.user.sub, orgId: req.body.orgId });
     if (!membership) return res.status(403).json({ error: 'You do not have an active membership at that gym' });
+    // The token carries the membership's role for that gym (multiGymAccess
+    // tests pin this) -- with one exception. gym_memberships.role's CHECK
+    // also allows SUPER_ADMIN, and this copied it into the token verbatim:
+    // a SUPER_ADMIN membership row (nothing writes one today, but the
+    // column allows it) would have minted a platform-admin token scoped to
+    // a gym. The platform role comes only from users.role at login, never
+    // from a gym's membership row. (2026-12 system audit, SEC-04.)
+    if (!TOKEN_ROLES_FROM_MEMBERSHIP.has(membership.role)) {
+      return res.status(403).json({ error: 'That membership cannot be used to sign in to this gym' });
+    }
+    const role = membership.role;
     const user = await db.q1('SELECT id, name, email FROM users WHERE id = ?', [req.user.sub]);
     if (!user) return res.status(404).json({ error: 'User not found' });
-    const token = signToken({ id: user.id, org_id: membership.org_id, role: membership.role, name: user.name, email: user.email });
+    const token = signToken({ id: user.id, org_id: membership.org_id, role, name: user.name, email: user.email });
     setAuthCookie(res, token);
     const org = await db.q1('SELECT id, name, slug FROM organizations WHERE id = ?', [membership.org_id]);
-    res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: membership.role, orgId: membership.org_id, orgName: org?.name || null, orgSlug: org?.slug || null } });
+    res.json({ token, user: { id: user.id, name: user.name, email: user.email, role, orgId: membership.org_id, orgName: org?.name || null, orgSlug: org?.slug || null } });
   });
 
   r.get('/me', requireAuth, async (req, res) => {
@@ -947,8 +1039,9 @@ export default function authRoutes(db) {
     validate(z.object({ email: z.string().email() })), async (req, res) => {
     const email = req.body.email.toLowerCase().trim();
     const GENERIC = { ok: true, message: 'If an account exists for that email, a password reset link has been sent.' };
-    const user = await db.q1('SELECT id, name FROM users WHERE email = ?', [email]);
+    const user = await db.q1('SELECT id, name, org_id FROM users WHERE email = ?', [email]);
     if (!user) return res.json(GENERIC);
+    void securityEvent(db, SECURITY_EVENT.PASSWORD_RESET_REQUESTED, { req, userId: user.id, orgId: user.org_id || null });
     try {
       const { payload } = await issueAccountToken(db, { userId: user.id, purpose: 'PASSWORD_RESET' });
       const link = `${config.frontendUrl}/reset-password?token=${encodeURIComponent(payload)}`;
@@ -969,7 +1062,7 @@ export default function authRoutes(db) {
 
   const resetPasswordLimit = rateLimit({ windowMs: 60_000, max: 10, keyFn: (req) => req.ip || 'anon' });
   r.post('/reset-password', resetPasswordLimit,
-    validate(z.object({ token: z.string().min(1), newPassword: z.string().min(6) })), async (req, res) => {
+    validate(z.object({ token: z.string().min(1), newPassword: newPasswordSchema() })), async (req, res) => {
     const result = await consumeAccountToken(db, req.body.token, { purpose: 'PASSWORD_RESET' });
     if (!result.ok) {
       const messages = {
@@ -982,19 +1075,24 @@ export default function authRoutes(db) {
       };
       return res.status(422).json({ error: messages[result.reason] || 'This reset link is invalid.', reason: result.reason });
     }
-    await db.run('UPDATE users SET password_hash = ?, email_verified = 1 WHERE id = ?', [await hashPassword(req.body.newPassword), result.userId]);
+    await storeNewPassword(db, result.userId, await hashPassword(req.body.newPassword));
+    // The reset link was opened from the inbox, so the address is proven.
+    await db.run('UPDATE users SET email_verified = 1 WHERE id = ?', [result.userId]);
+    // A reset is the owner's way out of a sign-in slow-down (A-06): the new
+    // password works at once even while someone keeps guessing the old one.
+    const resetUser = await db.q1('SELECT email, org_id FROM users WHERE id = ?', [result.userId]);
+    if (resetUser?.email) await clearAccountThrottle(resetUser.email);
+    void securityEvent(db, SECURITY_EVENT.PASSWORD_RESET, { req, userId: result.userId, orgId: resetUser?.org_id || null });
     // Clears THIS browser's own session cookie, if the reset happened to
     // be performed from an already-logged-in tab -- forces a fresh
-    // login with the new password on this device. Does NOT invalidate
-    // any OTHER device's still-live session/cookie: this app's JWTs are
-    // stateless with no server-side session store to revoke against, so
-    // true cross-device revocation on password change would need a
-    // per-user token-epoch check added to requireAuth's own hot path
-    // (which runs on nearly every request across the whole app) -- a
-    // real, load-tested performance-sensitive change in its own right,
-    // deliberately scoped OUT of this pass rather than bolted on
-    // untested. See the security verification report's F-10 section for
-    // this called out explicitly as a residual risk, not an oversight.
+    // login with the new password on this device. Every OTHER device is
+    // signed out too (SEC-02, 2026-12 audit): storeNewPassword stamps
+    // users.password_changed_at and requireAuth refuses any token issued
+    // before it. No extra query on the hot path -- the stamp rides on the
+    // same cached `active` lookup requireAuth already made (30 s TTL, so
+    // another warm instance honours the reset within 30 s). On a database
+    // without the column yet, the reset still works and revocation is
+    // simply not enforced (the previous behaviour).
     clearAuthCookie(res);
     res.json({ ok: true });
   });

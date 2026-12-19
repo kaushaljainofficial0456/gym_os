@@ -18,6 +18,7 @@
     "export:training": "node scripts/export-training-data.js",
     "test": "node --test",
     "pg:validate": "node scripts/pg-validate.js",
+    "access:secrets": "node scripts/access-secrets.js",
     "smoke:food-ai": "node scripts/food-ai-smoke.js",
     "bench": "node scripts/food-benchmark.js --engine v1",
     "loadtest": "node scripts/loadtest.mjs"
