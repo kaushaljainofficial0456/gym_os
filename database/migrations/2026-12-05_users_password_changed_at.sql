@@ -24,8 +24,16 @@
 --
 -- How to apply (admin role, not the runtime role)
 --   psql "$ADMIN_DATABASE_URL" -f database/migrations/2026-12-05_users_password_changed_at.sql
---   or run `npm run db:init` in backend/, which applies the same column from
---   init-db.js's MIGRATIONS array along with every other guarded change.
+--   It is one statement, so the Neon SQL Editor works too.
+--
+--   Do NOT use `npm run db:init` for this on production unless you mean to
+--   apply everything it applies (2026-12 production review): it re-runs all
+--   of schema.sql, so it also builds A-01's seven indexes with plain
+--   CREATE INDEX -- blocking writes on subscriptions, payments, attendance,
+--   messages, users and trainers while each builds -- unless
+--   2026-12-05_hot_path_indexes.sql has already been applied, and it applies
+--   the AI Communication 2.0 schema as well. Order and full checklist:
+--   BARBELL_DEPLOYMENT_CHECKLIST.md.
 --
 -- Verify
 --   SELECT column_name, data_type, is_nullable FROM information_schema.columns
