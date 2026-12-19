@@ -26,6 +26,9 @@ import {
 } from '../src/services/access/hikvision.js';
 import { signConnectorRequest, connectorStringToSign } from '../src/routes/accessConnector.js';
 import { encryptSecret } from '../src/services/access/secrets.js';
+import { reprocessUnmatched } from '../src/services/access/ingest.js';
+import { isStaleVisit } from '../src/services/access/hikvision.js';
+import { dayKey } from '../src/utils/time.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
@@ -465,4 +468,176 @@ test('connector offline and unreachable-device alerts', async (t) => {
   kinds = (await detectConditions(db, 'o1')).map((c) => c.kind);
   assert.ok(kinds.includes('connector_offline'));
   assert.equal((await detectConditions(db, 'o2')).some((c) => c.kind === 'connector_offline'), false);
+});
+
+/* ── toggle direction and reconciliation (audit risks A-D) ────────── */
+
+let sno = 10_000;
+const atMs = (ms) => ({ occurredAt: new Date(ms).toISOString(), receivedAt: new Date(ms + 300).toISOString() });
+const scan = (ms, o = {}) => ev({ serialNo: ++sno, ...atMs(ms), ...o });
+/** A wall-clock time in the gym's zone (Asia/Kolkata), `days` from today. */
+const ist = (days, hhmm) => Date.parse(`${dayKey(new Date(Date.now() + days * 86400_000), 'Asia/Kolkata')}T${hhmm}:00+05:30`);
+const sessionsOf = async (db) => (await db.q(
+  'SELECT status, entered_at, exited_at, closure_reason FROM gym_presence_sessions ORDER BY entered_at')).map((r) => ({ ...r }));
+const outcomes = (r) => r.json.results.map((x) => x.outcome);
+const H = 3600_000;
+const MIN = 60_000;
+
+test('A: a second scan just after leaving is a repeat of the exit, not a new visit', async (t) => {
+  const { db, send, close } = await startApi();
+  t.after(close);
+  const t0 = Date.now() - 2 * H;
+  const r = await send(P1, 'events', { events: [scan(t0), scan(t0 + 60 * MIN), scan(t0 + 60 * MIN + 20_000)] });
+  assert.deepEqual(outcomes(r), ['entered', 'exited', 'duplicate_exit']);
+  assert.equal(await openSessions(db), 0, 'no phantom visit');
+  assert.equal((await sessionsOf(db)).length, 1);
+  const rows = await db.q('SELECT event_type, processing_status FROM access_events ORDER BY occurred_at');
+  assert.equal(rows[2].event_type, 'EXIT');
+  assert.equal(rows[2].processing_status, 'IGNORED_DUPLICATE');
+
+  // Coming back a few minutes later is a real new visit.
+  const back = await send(P1, 'events', { events: [scan(t0 + 66 * MIN)] });
+  assert.deepEqual(outcomes(back), ['entered']);
+  assert.equal(await openSessions(db), 1);
+});
+
+test('A: an auto-closed visit is not an exit, so the next scan is an arrival', async (t) => {
+  const { db, send, close } = await startApi();
+  t.after(close);
+  const t0 = Date.now() - 3 * H;
+  await send(P1, 'events', { events: [scan(t0)] });
+  // The sweep closed it with no exit time (presence.reconcileStaleSessions).
+  await db.run("UPDATE gym_presence_sessions SET status = 'CLOSED', closure_reason = 'auto_closed', confidence = 'estimated'");
+  const r = await send(P1, 'events', { events: [scan(t0 + 30_000 + 2 * MIN)] });
+  assert.deepEqual(outcomes(r), ['entered']);
+});
+
+test('B: a visit left open from yesterday does not swallow today\'s arrival', async (t) => {
+  const { db, send, close } = await startApi();
+  t.after(close);
+  const r = await send(P1, 'events', { events: [scan(ist(-2, '09:00')), scan(ist(-1, '09:00'))] });
+  assert.deepEqual(outcomes(r), ['entered', 'entered']);
+  const [old, today] = await sessionsOf(db);
+  assert.equal(old.status, 'CLOSED');
+  assert.equal(old.closure_reason, 'next_entry_reconciliation');
+  assert.equal(old.exited_at, null, 'the missed exit stays unknown, not invented');
+  assert.equal(today.status, 'OPEN');
+  assert.equal(today.entered_at, new Date(ist(-1, '09:00')).toISOString());
+});
+
+test('B: evening visit with a missed exit, next morning (under 12 h but across midnight) is a new visit', async (t) => {
+  const { db, send, close } = await startApi();
+  t.after(close);
+  const r = await send(P1, 'events', { events: [scan(ist(-2, '20:00')), scan(ist(-1, '06:00'))] });
+  assert.deepEqual(outcomes(r), ['entered', 'entered']);
+  assert.equal(await openSessions(db), 1);
+});
+
+test('B: normal exits are unchanged -- a 5 h visit, and a 24-hour gym\'s visit across midnight', async (t) => {
+  const { db, send, close } = await startApi();
+  t.after(close);
+  const r = await send(P1, 'events', { events: [
+    scan(ist(-3, '09:00')), scan(ist(-3, '14:00')),          // long same-day visit
+    scan(ist(-2, '23:30')), scan(ist(-1, '00:30')),          // short visit across midnight
+  ] });
+  assert.deepEqual(outcomes(r), ['entered', 'exited', 'entered', 'exited']);
+  assert.equal(await openSessions(db), 0);
+  assert.ok((await sessionsOf(db)).every((s) => s.closure_reason === 'normal_exit'));
+});
+
+test('B: the gym\'s own auto-close hours decide staleness, never below the presence engine\'s 4 h floor', () => {
+  const tz = 'Asia/Kolkata';
+  const t0 = '2026-12-10T03:30:00.000Z';   // 09:00 IST
+  const plus = (h) => new Date(Date.parse(t0) + h * H).toISOString();
+  assert.equal(isStaleVisit(t0, plus(5), { tz }), false, 'same day, under 12 h');
+  assert.equal(isStaleVisit(t0, plus(13), { tz }), true, 'over the default 12 h');
+  assert.equal(isStaleVisit(t0, plus(7), { tz, settings: { access_auto_close_hours: 6 } }), true);
+  assert.equal(isStaleVisit(t0, plus(3), { tz, settings: { access_auto_close_hours: 1 } }), false,
+    'never under 4 h, where presence.enter() would not close the old visit');
+});
+
+test('C: unmatched in / out / repeat-out, reconciled after mapping, replays as one visit', async (t) => {
+  const { db, send, close } = await startApi();
+  t.after(close);
+  const t0 = Date.now() - 5 * H;
+  const r = await send(P1, 'events', { events: [
+    scan(t0, { employeeNo: '1004' }), scan(t0 + 60 * MIN, { employeeNo: '1004' }), scan(t0 + 60 * MIN + 20_000, { employeeNo: '1004' }),
+  ] });
+  assert.deepEqual(outcomes(r), ['unmatched', 'unmatched', 'unmatched']);
+  assert.ok((await db.q('SELECT payload_json FROM access_events')).every((x) => JSON.parse(x.payload_json).directionPending === true));
+
+  await db.run(`INSERT INTO access_member_mappings (id, org_id, provider_id, external_user_id, user_id, client_id, created_at, updated_at)
+                VALUES ('m4','o1',?,'1004','u1','c1',?,?)`, [P1, ts0, ts0]);
+  const sum = await reprocessUnmatched(db, 'o1');
+  assert.deepEqual({ ...sum }, { examined: 3, matched: 3, stillUnmatched: 0 });
+
+  const ss = await sessionsOf(db);
+  assert.equal(ss.length, 1);
+  assert.equal(ss[0].status, 'CLOSED');
+  assert.equal(ss[0].closure_reason, 'normal_exit');
+  assert.equal(ss[0].entered_at, new Date(t0).toISOString());
+  assert.equal(ss[0].exited_at, new Date(t0 + 60 * MIN).toISOString());
+  const rows = await db.q('SELECT event_type, processing_status, user_id, payload_json FROM access_events ORDER BY occurred_at');
+  assert.deepEqual(rows.map((x) => [x.event_type, x.processing_status]),
+    [['ENTRY', 'PROCESSED'], ['EXIT', 'PROCESSED'], ['EXIT', 'IGNORED_DUPLICATE']]);
+  assert.ok(rows.every((x) => x.user_id === 'u1' && JSON.parse(x.payload_json).directionPending === undefined));
+  assert.equal(await openSessions(db), 0);
+});
+
+test('C: an old unmatched scan is not replayed onto newer activity -- attributed, not applied', async (t) => {
+  const { db, send, close } = await startApi();
+  t.after(close);
+  await send(P1, 'events', { events: [scan(Date.now() - 3 * H, { employeeNo: '1004' })] });
+  // Mapped, then the member scanned live before anyone reconciled.
+  await db.run(`INSERT INTO access_member_mappings (id, org_id, provider_id, external_user_id, user_id, client_id, created_at, updated_at)
+                VALUES ('m4','o1',?,'1004','u1','c1',?,?)`, [P1, ts0, ts0]);
+  await send(P1, 'events', { events: [scan(Date.now() - 1 * H)] });
+  assert.equal(await openSessions(db), 1);
+
+  await reprocessUnmatched(db, 'o1');
+  const old = await db.q1("SELECT user_id, processing_status, error_reason FROM access_events WHERE external_user_id = '1004'");
+  assert.equal(old.user_id, 'u1');
+  assert.equal(old.processing_status, 'REJECTED');
+  assert.equal(old.error_reason, 'superseded_by_later_activity');
+  const ss = await sessionsOf(db);
+  assert.equal(ss.length, 1, 'no visit opened in the past');
+  assert.equal(ss[0].status, 'OPEN', 'the live visit is untouched');
+  assert.ok(Date.parse(ss[0].entered_at) > Date.now() - 2 * H, 'it is the live scan\'s visit, not the old one');
+});
+
+test('D: reconciliation applies the lapsed-member policy exactly as a live scan does', async (t) => {
+  for (const [config, expect] of [[{ ineligible_policy: 'deny' }, 'DENIED'], [{}, 'ENTRY']]) {
+    const { db, send, close } = await startApi({ config });
+    t.after(close);
+    await send(P1, 'events', { events: [scan(Date.now() - 2 * H, { employeeNo: '1005' })] });
+    await db.run(`INSERT INTO access_member_mappings (id, org_id, provider_id, external_user_id, user_id, client_id, created_at, updated_at)
+                  VALUES ('m5','o1',?,'1005','u2','c2',?,?)`, [P1, ts0, ts0]);   // u2: lapsed
+    await reprocessUnmatched(db, 'o1');
+    const row = await db.q1("SELECT event_type, processing_status, error_reason, payload_json FROM access_events WHERE external_user_id = '1005'");
+    assert.equal(row.event_type, expect);
+    assert.equal(row.processing_status, 'PROCESSED');
+    assert.equal(JSON.parse(row.payload_json).eligibility, 'membership_lapsed');
+    if (expect === 'DENIED') {
+      assert.equal(row.error_reason, 'membership_lapsed');
+      assert.equal(await openSessions(db), 0, 'deny policy: not counted');
+    } else {
+      assert.equal(await openSessions(db), 1, 'record policy (existing rule): counted and flagged');
+    }
+  }
+});
+
+test('reconciliation never attributes a scan to a person outside the gym', async (t) => {
+  const { db, send, close } = await startApi();
+  t.after(close);
+  await send(P1, 'events', { events: [scan(Date.now() - 2 * H, { employeeNo: '1006' })] });
+  // A data fault: a gym-one mapping row pointing at gym two's member.
+  await db.run(`INSERT INTO access_member_mappings (id, org_id, provider_id, external_user_id, user_id, client_id, created_at, updated_at)
+                VALUES ('m6','o1',?,'1006','u9','c9',?,?)`, [P1, ts0, ts0]);
+  const sum = await reprocessUnmatched(db, 'o1');
+  assert.equal(sum.stillUnmatched, 1);
+  const row = await db.q1("SELECT user_id, processing_status FROM access_events WHERE external_user_id = '1006'");
+  assert.equal(row.user_id, null);
+  assert.equal(row.processing_status, 'UNMATCHED');
+  assert.equal((await db.q1('SELECT COUNT(*) AS n FROM gym_presence_sessions')).n, 0);
+  assert.equal((await db.q1("SELECT COUNT(*) AS n FROM access_audit_logs WHERE action = 'access.hikvision.mapping_rejected'")).n, 1);
 });

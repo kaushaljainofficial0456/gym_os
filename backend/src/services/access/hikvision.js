@@ -41,7 +41,8 @@ import { ingestAccessEvent, resolveMember, redactPayload } from './ingest.js';
 import { localToUtcIso } from './adms.js';
 import { writeAudit } from './audit.js';
 import { desiredAccessFor, syncMapping } from './membershipSync.js';
-import { getOrgTzCached } from '../../utils/time.js';
+import { applyAccessEvent, RE_ENTRY_RECONCILE_MS } from './presence.js';
+import { getOrgTzCached, dayKey } from '../../utils/time.js';
 
 export const HIK_MAJOR_EVENT = 5;
 /* Hikvision minor codes under major 5 (EVENT), from the ISAPI / HCNetSDK
@@ -62,6 +63,9 @@ export const MAX_OFFLINE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
  *  value and reasoning as the ADMS toggle (routes/adms.js). */
 export const DOUBLE_SCAN_MS = 2 * 60 * 1000;
 export const MAX_BATCH = 200;
+/** gym_settings.access_auto_close_hours when unset; same default and
+ *  bounds as the stale-session sweep (tick.js). */
+export const DEFAULT_AUTO_CLOSE_HOURS = 12;
 
 const SERIAL = /^[A-Za-z0-9._-]{1,64}$/;
 const PERSON = /^[A-Za-z0-9._-]{1,64}$/;
@@ -213,22 +217,73 @@ export function withProviderLock(providerId, fn) {
   return next;
 }
 
+const branchClause = (branchId) => (branchId ? 'branch_id = ?' : 'branch_id IS NULL');
+const branchArgs = (branchId) => (branchId ? [branchId] : []);
+
 async function openVisit(db, { orgId, branchId, userId }) {
-  return branchId
-    ? db.q1(`SELECT entered_at FROM gym_presence_sessions
-              WHERE org_id = ? AND user_id = ? AND branch_id = ? AND status = 'OPEN'`, [orgId, userId, branchId])
-    : db.q1(`SELECT entered_at FROM gym_presence_sessions
-              WHERE org_id = ? AND user_id = ? AND branch_id IS NULL AND status = 'OPEN'`, [orgId, userId]);
+  return db.q1(
+    `SELECT entered_at FROM gym_presence_sessions
+      WHERE org_id = ? AND user_id = ? AND ${branchClause(branchId)} AND status = 'OPEN'`,
+    [orgId, userId, ...branchArgs(branchId)]);
+}
+
+/** The member's last REAL scan-out at or before `at` (auto-closed and
+ *  reconciled visits have no exit time and are not exits). */
+async function lastExit(db, { orgId, branchId, userId, at }) {
+  return db.q1(
+    `SELECT exited_at FROM gym_presence_sessions
+      WHERE org_id = ? AND user_id = ? AND ${branchClause(branchId)} AND status = 'CLOSED'
+        AND closure_reason = 'normal_exit' AND exited_at IS NOT NULL AND exited_at <= ?
+      ORDER BY exited_at DESC LIMIT 1`,
+    [orgId, userId, ...branchArgs(branchId), at]);
+}
+
+/** Hours after which the gym itself treats an open visit as abandoned. */
+export function autoCloseHours(settings = {}) {
+  const h = Number(settings.access_auto_close_hours);
+  return Math.min(72, Math.max(1, Number.isFinite(h) && h > 0 ? h : DEFAULT_AUTO_CLOSE_HOURS));
+}
+
+/**
+ * Is an open visit too old for the next pass to be its exit?
+ *
+ * Never younger than RE_ENTRY_RECONCILE_MS: that is presence.enter()'s
+ * own "the exit was missed" threshold, so an ENTRY returned here always
+ * closes the stale visit (as next_entry_reconciliation, exit unknown) and
+ * opens the new one -- the two rules cannot disagree. Beyond that floor it
+ * is stale when it is older than the gym's auto-close setting, or when it
+ * began on an earlier local day (the evening visit whose exit was missed,
+ * followed by the next morning's arrival). A 23:30 -> 00:30 visit at a
+ * 24-hour gym stays a normal exit: it is younger than the floor.
+ */
+export function isStaleVisit(enteredAtIso, occurredAtIso, { tz, settings = {} } = {}) {
+  const age = Date.parse(occurredAtIso) - Date.parse(enteredAtIso);
+  if (!(age >= RE_ENTRY_RECONCILE_MS)) return false;
+  if (age >= autoCloseHours(settings) * 3600_000) return true;
+  return dayKey(new Date(enteredAtIso), tz) !== dayKey(new Date(occurredAtIso), tz);
+}
+
+/** Toggle mode applies: no fixed device direction, no attendance status. */
+export function isToggleMode(device, config = {}) {
+  return device?.direction !== 'entry' && device?.direction !== 'exit' && config.direction_mode !== 'attendance_status';
 }
 
 /**
  * Direction of a verified pass.
  *   - an entry-only / exit-only device says so itself;
  *   - direction_mode 'attendance_status' reads the device's checkIn/checkOut;
- *   - otherwise (default 'toggle', one terminal at reception): a pass while
- *     inside is the way out, unless it is a double scan of the arrival.
+ *   - otherwise (default 'toggle', one terminal at reception) it depends on
+ *     the member's state at that moment:
+ *       inside, within DOUBLE_SCAN_MS of arriving   -> ENTRY (repeat of the arrival)
+ *       inside, visit stale (isStaleVisit)          -> ENTRY (exit was missed; new visit)
+ *       inside                                      -> EXIT
+ *       outside, within DOUBLE_SCAN_MS of a scan-out -> EXIT (repeat of the exit)
+ *       outside                                     -> ENTRY
+ *     A repeat resolves to a duplicate in presence.js and moves nothing.
+ *   An unmatched person has no state; ingest stores ENTRY and the caller
+ *   marks the direction pending, to be worked out at reconciliation.
  */
-export async function hikDirection(db, { ev, device, config, orgId, branchId, userId, occurredAt }) {
+export async function hikDirection(db, { ev, device, config, orgId, branchId, userId, occurredAt, tz, settings = {} }) {
   if (device?.direction === 'entry') return 'ENTRY';
   if (device?.direction === 'exit') return 'EXIT';
   if (config.direction_mode === 'attendance_status') {
@@ -237,11 +292,24 @@ export async function hikDirection(db, { ev, device, config, orgId, branchId, us
     if (ATTENDANCE_OUT.has(s)) return 'EXIT';
     return 'UNKNOWN';
   }
-  if (!userId) return 'ENTRY';      // unmatched: kept for reconciliation as an arrival
+  if (!userId) return 'ENTRY';
+  const at = Date.parse(occurredAt);
   const open = await openVisit(db, { orgId, branchId, userId });
-  if (!open) return 'ENTRY';
-  if (Date.parse(occurredAt) - Date.parse(open.entered_at) < DOUBLE_SCAN_MS) return 'ENTRY';
-  return 'EXIT';
+  if (open) {
+    if (at - Date.parse(open.entered_at) < DOUBLE_SCAN_MS) return 'ENTRY';
+    if (isStaleVisit(open.entered_at, occurredAt, { tz, settings })) return 'ENTRY';
+    return 'EXIT';
+  }
+  const out = await lastExit(db, { orgId, branchId, userId, at: occurredAt });
+  if (out && at - Date.parse(out.exited_at) < DOUBLE_SCAN_MS) return 'EXIT';
+  return 'ENTRY';
+}
+
+/** The lapsed-member decision for an ENTRY, judged at `atMs`. */
+async function entryEligibility(db, { mapping, orgId, settings, tz, atMs }) {
+  const graceDays = Number.isFinite(Number(settings.access_grace_days)) ? Number(settings.access_grace_days) : 3;
+  const d = await desiredAccessFor(db, { ...mapping, org_id: orgId }, { graceDays, now: new Date(atMs), tz });
+  return { eligibility: d.desired === 'ALLOWED' ? 'eligible' : d.reason, denied: d.desired === 'DENIED' };
 }
 
 /** A diagnostic row for a person event we will not count (stale, clock). */
@@ -288,7 +356,7 @@ async function mappingBelongsToOrg(db, orgId, { userId, clientId }) {
  *   retryable:true tells the connector to keep the event and try later
  *   (only for conditions an owner can fix: an unregistered device).
  */
-export async function processConnectorEvent(db, { provider, config = {}, raw, devicesBySerial, tz, now = Date.now() }) {
+export async function processConnectorEvent(db, { provider, config = {}, raw, devicesBySerial, tz, settings: settingsIn = null, now = Date.now() }) {
   const v = validateConnectorEvent(raw);
   if (!v.ok) return { status: 'rejected', retryable: false, reason: `invalid: ${v.reason}` };
   const ev = v.event;
@@ -327,18 +395,21 @@ export async function processConnectorEvent(db, { provider, config = {}, raw, de
     userId = null; clientId = null; mapping = null;
   }
 
+  const settings = settingsIn || (await db.q1('SELECT * FROM gym_settings WHERE org_id = ?', [orgId])) || {};
   let eventType;
   let eligibility = null;
+  // Toggle direction needs the person's state; for an unmatched scan it is
+  // worked out when the scan is reconciled (reconcileHikEvent), not now.
+  let directionPending = false;
   if (cls.kind === 'denied') {
     eventType = 'DENIED';
   } else {
-    eventType = await hikDirection(db, { ev, device, config, orgId, branchId, userId, occurredAt });
+    eventType = await hikDirection(db, { ev, device, config, orgId, branchId, userId, occurredAt, tz, settings });
+    directionPending = !userId && isToggleMode(device, config);
     if (mapping && eventType === 'ENTRY') {
-      const settings = (await db.q1('SELECT access_grace_days FROM gym_settings WHERE org_id = ?', [orgId])) || {};
-      const graceDays = Number.isFinite(Number(settings.access_grace_days)) ? Number(settings.access_grace_days) : 3;
-      const d = await desiredAccessFor(db, mapping, { graceDays, now: new Date(now), tz });
-      eligibility = d.desired === 'ALLOWED' ? 'eligible' : d.reason;
-      if (d.desired === 'DENIED' && config.ineligible_policy === 'deny') eventType = 'DENIED';
+      const e = await entryEligibility(db, { mapping, orgId, settings, tz, atMs: now });
+      eligibility = e.eligibility;
+      if (e.denied && config.ineligible_policy === 'deny') eventType = 'DENIED';
     }
   }
 
@@ -355,7 +426,7 @@ export async function processConnectorEvent(db, { provider, config = {}, raw, de
     verificationStatus: 'verified',
     source: 'webhook',
     resolvedMember: userId ? { userId, clientId } : null,
-    payload: storedPayload(ev, { classification: cls.reason, eligibility }),
+    payload: storedPayload(ev, { classification: cls.reason, eligibility, ...(directionPending ? { directionPending: true } : {}) }),
   });
 
   if (result.status === 'accepted' && eligibility && eligibility !== 'eligible') {
@@ -365,11 +436,112 @@ export async function processConnectorEvent(db, { provider, config = {}, raw, de
     // Keep the mapping's desired_access current so the owner's existing
     // "lapsed member came in" alert and access screens reflect it.
     if (mapping.desired_access !== 'DENIED') {
-      const settings = (await db.q1('SELECT * FROM gym_settings WHERE org_id = ?', [orgId])) || {};
       await syncMapping(db, mapping, { settings, tz }).catch(() => {});
     }
   }
   return { status: result.status, retryable: false, outcome: result.outcome, eventId: result.eventId, eligibility };
+}
+
+const PROCESSING = {
+  entered: 'PROCESSED', exited: 'PROCESSED', denied: 'PROCESSED',
+  duplicate_entry: 'IGNORED_DUPLICATE', duplicate_exit: 'IGNORED_DUPLICATE',
+  unmatched: 'UNMATCHED', invalid: 'REJECTED',
+};
+
+/**
+ * Give one UNMATCHED Hikvision scan its second chance, now that its person
+ * may be mapped. Called by ingest.reprocessUnmatched, in occurred_at order.
+ *
+ * The same rules as a live scan, applied as of the moment of the scan:
+ *   - the mapping must belong to this gym (mappingBelongsToOrg);
+ *   - a toggle-mode direction left pending is worked out now, from the
+ *     person's state as replayed so far (hikDirection: double scans, stale
+ *     visits) -- so an unmatched in + out replays as one visit, not two
+ *     arrivals;
+ *   - an ENTRY passes the same eligibility check and ineligible_policy,
+ *     judged at the scan's own time.
+ * One thing a live scan never meets: the person may ALREADY have later
+ * activity (they were mapped, then scanned, before anyone reconciled).
+ * Replaying an older scan onto that state would open a visit in the past
+ * that then reads as "inside now", or close the wrong visit. Such a scan
+ * is attributed but not applied, and says why.
+ *
+ * Returns { matched, applied, processing }.
+ */
+export async function reconcileHikEvent(db, row, { config = {}, tz, settings = {} }) {
+  const orgId = row.org_id;
+  let { userId, clientId, mapping } = await resolveMember(db, { orgId, providerId: row.provider_id, externalUserId: row.external_user_id });
+  if (mapping && !(await mappingBelongsToOrg(db, orgId, { userId, clientId }))) {
+    await writeAudit(db, {
+      orgId, action: 'access.hikvision.mapping_rejected', entityType: 'access_member_mapping', entityId: mapping.id,
+      reason: 'mapping points at a person outside this gym', result: 'FAILED',
+    });
+    userId = null; clientId = null; mapping = null;
+  }
+  if (!userId) return { matched: false, applied: false, processing: 'UNMATCHED' };
+
+  const payload = safeParse(row.payload_json) || {};
+  const branchId = row.branch_id ?? null;
+  const occurredAt = row.occurred_at;
+  const update = (eventType, processing, errorReason, affected, newPayload) => db.run(
+    `UPDATE access_events SET user_id = ?, client_id = ?, event_type = ?, processing_status = ?, error_reason = ?,
+            affected_occupancy = ?, payload_json = ?
+      WHERE id = ? AND org_id = ?`,
+    [userId, clientId, eventType, processing, errorReason, affected, JSON.stringify(newPayload), row.id, orgId]);
+
+  if (row.event_type !== 'DENIED') {
+    const later = await db.q1(
+      `SELECT id FROM gym_presence_sessions
+        WHERE org_id = ? AND user_id = ? AND ${branchClause(branchId)}
+          AND (entered_at > ? OR (exited_at IS NOT NULL AND exited_at > ?))
+        LIMIT 1`,
+      [orgId, userId, ...branchArgs(branchId), occurredAt, occurredAt]);
+    if (later) {
+      await update(row.event_type, 'REJECTED', 'superseded_by_later_activity', 0, { ...payload, reconciled: true });
+      return { matched: true, applied: false, processing: 'REJECTED' };
+    }
+  }
+
+  let eventType = row.event_type;
+  if (payload.directionPending) {
+    // The rule in force when the person scanned: toggle.
+    eventType = await hikDirection(db, {
+      ev: { attendanceStatus: payload.attendanceStatus }, device: { direction: 'both' },
+      config: { ...config, direction_mode: 'toggle' }, orgId, branchId, userId, occurredAt, tz, settings,
+    });
+  }
+  let eligibility = payload.eligibility ?? null;
+  if (mapping && eventType === 'ENTRY') {
+    const e = await entryEligibility(db, { mapping, orgId, settings, tz, atMs: Date.parse(occurredAt) });
+    eligibility = e.eligibility;
+    if (e.denied && config.ineligible_policy === 'deny') eventType = 'DENIED';
+  }
+
+  const result = await applyAccessEvent(db, { id: row.id, orgId, branchId, userId, clientId, eventType, occurredAt });
+  const processing = PROCESSING[result.outcome] || 'ERROR';
+  const errorReason = eventType === 'DENIED' && eligibility && eligibility !== 'eligible' ? eligibility : (result.reason || null);
+  const { directionPending: _done, ...rest } = payload;
+  await update(eventType, processing, errorReason, result.affectedOccupancy || 0, { ...rest, eligibility, reconciled: true });
+  return { matched: true, applied: true, processing };
+}
+
+/** reprocessUnmatched's entry point for a Hikvision row: per-connection
+ *  context loaded once, and serialized with live batches of the same
+ *  connection so toggle state is never read mid-batch. */
+export async function reconcileUnmatchedHik(db, row, cache = new Map()) {
+  let ctx = cache.get(row.provider_id);
+  if (!ctx) {
+    const provider = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [row.provider_id, row.org_id]);
+    ctx = {
+      provider,
+      config: safeParse(provider?.config_json) || {},
+      tz: await getOrgTzCached(db, row.org_id),
+      settings: (await db.q1('SELECT * FROM gym_settings WHERE org_id = ?', [row.org_id])) || {},
+    };
+    cache.set(row.provider_id, ctx);
+  }
+  if (!ctx.provider) return { matched: false, applied: false, processing: 'UNMATCHED' };
+  return withProviderLock(ctx.provider.id, () => reconcileHikEvent(db, row, ctx));
 }
 
 /** Load this connection's registered devices once per batch. */
@@ -388,12 +560,13 @@ export async function processConnectorBatch(db, { provider, config, events, now 
   return withProviderLock(provider.id, async () => {
     const tz = await getOrgTzCached(db, provider.org_id);
     const devicesBySerial = await loadDevices(db, provider);
+    const settings = (await db.q1('SELECT * FROM gym_settings WHERE org_id = ?', [provider.org_id])) || {};
     const results = [];
     for (const raw of events.slice(0, MAX_BATCH)) {
       try {
         results.push({
           clientEventId: typeof raw?.clientEventId === 'string' ? raw.clientEventId.slice(0, 80) : null,
-          ...(await processConnectorEvent(db, { provider, config, raw, devicesBySerial, tz, now })),
+          ...(await processConnectorEvent(db, { provider, config, raw, devicesBySerial, tz, settings, now })),
         });
       } catch (e) {
         // One bad event must not lose the rest; the connector retries this one.
@@ -525,5 +698,5 @@ export async function recordHeartbeat(db, provider, body, now = new Date()) {
 
 export default {
   validateConnectorEvent, classifyHikEvent, hikTimeToIso, freshness, hikEventKey,
-  processConnectorEvent, processConnectorBatch, recordHeartbeat, sanitizeHeartbeat, publicConnector,
+  processConnectorEvent, reconcileHikEvent, processConnectorBatch, recordHeartbeat, sanitizeHeartbeat, publicConnector,
 };

@@ -261,13 +261,25 @@ export async function ingestAccessEvent(db, {
  * in, and we still do not know when they left.
  */
 export async function reprocessUnmatched(db, orgId, { limit = 500, externalUserId = null } = {}) {
+  // provider_key tells a Hikvision row apart: its direction may still be
+  // pending and its eligibility policy must be re-applied (hikvision.js).
+  const select = `SELECT e.*, p.provider_key AS reconcile_provider_key
+                    FROM access_events e
+                    LEFT JOIN access_providers p ON p.id = e.provider_id AND p.org_id = e.org_id
+                   WHERE e.org_id = ? AND e.processing_status = 'UNMATCHED'`;
   const rows = externalUserId
-    ? await db.q(`SELECT * FROM access_events WHERE org_id = ? AND processing_status = 'UNMATCHED'
-                    AND external_user_id = ? ORDER BY occurred_at LIMIT ?`, [orgId, externalUserId, limit])
-    : await db.q(`SELECT * FROM access_events WHERE org_id = ? AND processing_status = 'UNMATCHED'
-                    ORDER BY occurred_at LIMIT ?`, [orgId, limit]);
+    ? await db.q(`${select} AND e.external_user_id = ? ORDER BY e.occurred_at, e.created_at LIMIT ?`, [orgId, externalUserId, limit])
+    : await db.q(`${select} ORDER BY e.occurred_at, e.created_at LIMIT ?`, [orgId, limit]);
   const summary = { examined: rows.length, matched: 0, stillUnmatched: 0 };
+  let hik = null;
+  const hikCache = new Map();
   for (const e of rows) {
+    if (e.reconcile_provider_key === 'hikvision') {
+      hik ||= await import('./hikvision.js');   // lazy: hikvision.js imports this module
+      const r = await hik.reconcileUnmatchedHik(db, e, hikCache);
+      if (r.matched) summary.matched += 1; else summary.stillUnmatched += 1;
+      continue;
+    }
     const { userId, clientId } = await resolveMember(db, { orgId, providerId: e.provider_id, externalUserId: e.external_user_id });
     if (!userId) { summary.stillUnmatched += 1; continue; }
     const result = await applyAccessEvent(db, {

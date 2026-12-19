@@ -184,3 +184,76 @@ test('postgres: the shared ingest door de-duplicates with and without a connecti
   }
   assert.equal(await count(db, "SELECT COUNT(*) AS n FROM access_events WHERE external_event_id LIKE 'ext-%'"), 2);
 });
+
+/* ── toggle direction and reconciliation on Postgres (audit risks A-D) ── */
+
+const HR = 3600_000;
+let pgSn = 50_000;
+const scanAt = (ms, o = {}) => ({
+  clientEventId: randomBytes(6).toString('hex'), deviceSerial: SN, occurredAt: new Date(ms).toISOString(),
+  receivedAt: new Date(ms + 300).toISOString(), majorEventType: 5, subEventType: 38, serialNo: ++pgSn,
+  employeeNo: '1001', currentVerifyMode: 'cardOrFaceOrFp', attendanceStatus: 'undefined', ...o,
+});
+const outs = (r) => r.json.results.map((x) => x.outcome);
+const mapTo = (db, id, ext, u, c) => db.run(
+  `INSERT INTO access_member_mappings (id, org_id, provider_id, external_user_id, user_id, client_id, created_at, updated_at)
+   VALUES (?, 'o1', ?, ?, ?, ?, ?, ?)`, [id, P1, ext, u, c, ts0, ts0]);
+
+test('postgres A+B: repeat exit is not a visit; yesterday\'s open visit does not swallow today\'s arrival', { skip }, async (t) => {
+  const { db, send } = await start(t);
+  const t0 = Date.now() - 50 * HR;
+  const a = await send(P1, 'events', { events: [scanAt(t0), scanAt(t0 + HR), scanAt(t0 + HR + 20_000)] });
+  assert.deepEqual(outs(a), ['entered', 'exited', 'duplicate_exit']);
+  assert.equal(await count(db, "SELECT COUNT(*) AS n FROM gym_presence_sessions WHERE status = 'OPEN'"), 0);
+
+  const b = await send(P1, 'events', { events: [scanAt(t0 + 2 * HR), scanAt(t0 + 26 * HR)] });
+  assert.deepEqual(outs(b), ['entered', 'entered']);
+  const reconciled = await db.q1("SELECT exited_at, closure_reason FROM gym_presence_sessions WHERE closure_reason = 'next_entry_reconciliation'");
+  assert.equal(reconciled.exited_at, null);
+  assert.equal(await count(db, "SELECT COUNT(*) AS n FROM gym_presence_sessions WHERE status = 'OPEN'"), 1);
+});
+
+test('postgres C+D: reconciliation replays direction, guards newer activity and applies the lapsed policy', { skip }, async (t) => {
+  const { db, admin, schema, send } = await start(t);
+  await admin.query(`UPDATE ${schema}.access_providers SET config_json = '{"ineligible_policy":"deny"}' WHERE id = $1`, [P1]);
+  await db.run(`INSERT INTO users (id, org_id, email, password_hash, role, name, active, created_at) VALUES ('u3','o1','u3@x.in','x','CLIENT','A',1,?)`, [ts0]);
+  await db.run("INSERT INTO clients (id, user_id, org_id, created_at) VALUES ('c3','u3','o1',?)", [ts0]);
+  await db.run(`INSERT INTO subscriptions (id, org_id, client_id, plan_name, amount, start_date, end_date, status, lifecycle_status)
+                VALUES ('s_c3','o1','c3','Monthly',1000,?,?,'active','ACTIVE')`, [day(-30), day(30)]);
+  await db.run(`INSERT INTO users (id, org_id, email, password_hash, role, name, active, created_at) VALUES ('u2','o1','u2@x.in','x','CLIENT','L',1,?)`, [ts0]);
+  await db.run("INSERT INTO clients (id, user_id, org_id, created_at) VALUES ('c2','u2','o1',?)", [ts0]);
+  await db.run(`INSERT INTO subscriptions (id, org_id, client_id, plan_name, amount, start_date, end_date, status, lifecycle_status)
+                VALUES ('s_c2','o1','c2','Monthly',1000,?,?,'active','ACTIVE')`, [day(-90), day(-30)]);
+
+  const t0 = Date.now() - 6 * HR;
+  await send(P1, 'events', { events: [
+    scanAt(t0, { employeeNo: '1004' }), scanAt(t0 + HR, { employeeNo: '1004' }), scanAt(t0 + HR + 20_000, { employeeNo: '1004' }),
+    scanAt(t0 + 2 * HR, { employeeNo: '1005' }),
+    scanAt(t0 + 3 * HR, { employeeNo: '1007' }),
+  ] });
+  await mapTo(db, 'm4', '1004', 'u3', 'c3');   // active member
+  await mapTo(db, 'm5', '1005', 'u2', 'c2');   // lapsed member
+  await mapTo(db, 'm7', '1007', 'u1', 'c1');   // u1 again, but u1 will have newer activity first
+  // u1 scans live (as 1001) after the 1007 scan but before reconciliation.
+  await send(P1, 'events', { events: [scanAt(t0 + 4 * HR)] });
+
+  const { reprocessUnmatched } = await import('../src/services/access/ingest.js');
+  const sum = await reprocessUnmatched(db, 'o1');
+  assert.equal(sum.examined, 5);
+  assert.equal(sum.matched, 5);
+
+  const rows = await db.q(`SELECT external_user_id AS ext, event_type, processing_status, error_reason FROM access_events
+                            WHERE external_user_id <> '1001' ORDER BY occurred_at`);
+  assert.deepEqual(rows.map((r) => [r.ext, r.event_type, r.processing_status, r.error_reason]), [
+    ['1004', 'ENTRY', 'PROCESSED', null],
+    ['1004', 'EXIT', 'PROCESSED', null],
+    ['1004', 'EXIT', 'IGNORED_DUPLICATE', null],
+    ['1005', 'DENIED', 'PROCESSED', 'membership_lapsed'],
+    ['1007', 'ENTRY', 'REJECTED', 'superseded_by_later_activity'],
+  ]);
+  const visits = await db.q("SELECT user_id, status, closure_reason FROM gym_presence_sessions ORDER BY entered_at");
+  assert.deepEqual(visits.map((v) => [v.user_id, v.status, v.closure_reason]), [
+    ['u3', 'CLOSED', 'normal_exit'],   // 1004's replayed visit
+    ['u1', 'OPEN', null],              // u1's live 1001 visit, untouched by the older 1007 scan
+  ]);
+});
