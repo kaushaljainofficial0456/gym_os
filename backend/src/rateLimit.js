@@ -49,6 +49,17 @@ class MemoryStore {
   async get(key) { return this.data.get(key) || null; }
   async set(key, value, _ttlMs) { this.data.set(key, value); }
   async delete(key) { this.data.delete(key); }
+  // Atomic: the read-modify-write below has no await, so two concurrent
+  // callers on the same key can never both read the same count. Used by
+  // the failed-login lockout (routes/auth.js), which must count a burst of
+  // PARALLEL guesses correctly. Keys are expected to embed their window.
+  async increment(key, _ttlMs) {
+    const now = Date.now();
+    const bucket = this.data.get(key) || { count: 0, resetAt: now };
+    bucket.count += 1;
+    this.data.set(key, bucket);
+    return { count: bucket.count, resetAt: bucket.resetAt };
+  }
   get size() { return this.data.size; }
   cleanup(windowMs) {
     const now = Date.now();

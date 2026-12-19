@@ -28,6 +28,8 @@ async function memDb() {
     async q1(sql, params = []) { const rows = await mk().q(sql, params); return rows[0] || null; },
     async run(sql, params = []) { const stmt = db.prepare(sql); const res = params.length ? stmt.run(...params) : stmt.run(); return { changes: Number(res.changes) }; },
     exec(sql) { db.exec(sql); },
+    // Same contract as src/db.js: BEGIN -> fn(tx) -> COMMIT, ROLLBACK on throw.
+    async tx(fn) { db.exec('BEGIN'); try { const r = await fn(mk()); db.exec('COMMIT'); return r; } catch (e) { try { db.exec('ROLLBACK'); } catch { /* */ } throw e; } },
     raw: db
   });
   return mk();

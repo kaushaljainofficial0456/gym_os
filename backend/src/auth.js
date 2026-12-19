@@ -143,18 +143,63 @@ const BCRYPT_COST = 12;
 // cached read per request (same shape as the billing gate above) closes
 // that. Only an explicit active = 0 blocks: a missing row or a failed
 // lookup passes, like every other gate in requireAuth.
-const userActiveCache = new Map(); // userId -> { off: boolean, at: ms }
+const userActiveCache = new Map(); // userId -> { off: boolean, revokedAt: epoch seconds | null, at: ms }
 const USER_ACTIVE_TTL_MS = 30_000;
-export async function isUserDeactivatedCached(db, userId) {
+/* One cached read per user answers both "is this account switched off" and
+   "were its sessions revoked" (Phase 0, SEC-03). sessions_revoked_at is
+   epoch SECONDS, the same unit as a JWT's iat, so the comparison in
+   requireAuth is exact. A database that has not run the migration yet has
+   no such column: that falls back to the old active-only read rather than
+   failing every request. */
+let hasRevokedColumn = true;
+export async function getUserAuthStateCached(db, userId) {
   const hit = userActiveCache.get(userId);
-  if (hit && Date.now() - hit.at < USER_ACTIVE_TTL_MS) return hit.off;
-  const row = await db.q1('SELECT active FROM users WHERE id = ?', [userId]);
+  if (hit && Date.now() - hit.at < USER_ACTIVE_TTL_MS) return hit;
+  let row;
+  if (hasRevokedColumn) {
+    try { row = await db.q1('SELECT active, sessions_revoked_at FROM users WHERE id = ?', [userId]); }
+    catch (e) {
+      if (!/sessions_revoked_at/.test(String(e?.message))) throw e;
+      hasRevokedColumn = false;
+    }
+  }
+  if (!hasRevokedColumn) row = await db.q1('SELECT active FROM users WHERE id = ?', [userId]);
   const off = !!row && (row.active === 0 || row.active === '0' || row.active === false);
+  const revokedAt = row?.sessions_revoked_at != null ? Number(row.sessions_revoked_at) : null;
+  const state = { off, revokedAt, at: Date.now() };
   if (userActiveCache.size > 5000) userActiveCache.clear();
-  userActiveCache.set(userId, { off, at: Date.now() });
-  return off;
+  userActiveCache.set(userId, state);
+  return state;
+}
+export async function isUserDeactivatedCached(db, userId) {
+  return (await getUserAuthStateCached(db, userId)).off;
 }
 export function invalidateUserActive(userId) { userActiveCache.delete(userId); }
+
+/* Ends every session this user has open, on every device: any token issued
+   before this second stops working at its next request (immediately on this
+   instance; within USER_ACTIVE_TTL_MS on others, the same window an account
+   deactivation already has). Callers that want the CURRENT device to stay
+   signed in re-issue its cookie afterwards -- a token signed now has
+   iat >= the stored second and passes. */
+export async function revokeUserSessions(db, userId, { passwordHash } = {}) {
+  const at = Math.floor(Date.now() / 1000);
+  // With passwordHash: the new password and the revocation land in ONE
+  // statement, so a password can never change while the old sessions stay.
+  const r = passwordHash
+    ? await db.run('UPDATE users SET password_hash = ?, sessions_revoked_at = ? WHERE id = ?', [passwordHash, at, userId])
+    : await db.run('UPDATE users SET sessions_revoked_at = ? WHERE id = ?', [at, userId]);
+  // Never report "signed out" when nothing was revoked. Zero rows means the
+  // user row was not visible to this statement -- e.g. under fail-closed RLS
+  // without an own-identity scope -- and that must be an error, not a 200.
+  if (Number(r?.changes) !== 1) {
+    const e = new Error('Session revocation did not apply.');
+    e.status = 500;
+    throw e;
+  }
+  invalidateUserActive(userId);
+  return at;
+}
 
 export const hashPassword = (plain) => bcrypt.hash(plain, BCRYPT_COST);
 export const verifyPassword = (plain, hash) => bcrypt.compare(plain, hash);
@@ -178,6 +223,14 @@ export function needsRehash(hash) {
 // accepted algorithm an explicit, auditable line in this file rather
 // than an assumption about jsonwebtoken's internals.
 export const JWT_ALGORITHM = 'HS256';
+
+/** A fresh token for the SAME session: every verified claim kept (gym
+ *  context after /switch-gym, demo-session claims), only iat/exp renewed.
+ *  Used after a password change, so this device outlives the revocation. */
+export function reissueToken(claims) {
+  const { iat, exp, nbf, ...keep } = claims || {};
+  return jwt.sign(keep, config.jwtSecret, { expiresIn: config.jwtExpiresIn, algorithm: JWT_ALGORITHM });
+}
 
 export function signToken(user) {
   return jwt.sign(
@@ -388,9 +441,16 @@ export async function requireAuth(req, res, next) {
   // not when its token happens to expire (see isUserDeactivatedCached).
   if (db && req.user.sub && !req.user.demo) {
     try {
-      if (await isUserDeactivatedCached(db, req.user.sub)) {
+      const state = await getUserAuthStateCached(db, req.user.sub);
+      if (state.off) {
         clearAuthCookie(res);
         return res.status(401).json({ error: 'This account is no longer active.' });
+      }
+      // Signed before the user's sessions were revoked (password changed or
+      // reset, "sign out everywhere"): no longer valid, on any device.
+      if (state.revokedAt != null && Number(req.user.iat) < state.revokedAt) {
+        clearAuthCookie(res);
+        return res.status(401).json({ error: 'session_revoked', message: 'You were signed out. Please sign in again.' });
       }
     } catch { /* fail open, like the gates around it */ }
   }

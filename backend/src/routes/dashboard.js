@@ -4,6 +4,7 @@ import { computeAdherence } from '../services/adherence.js';
 import { evaluateClient, evaluateClients } from '../services/atRisk.js';
 import { daysAgoIso, todayKey, lastNDays, round1, dayKey, shiftDayKey } from '../utils/time.js';
 import { gymPulse } from '../services/gymPulse.js';
+import { collectedBetween } from '../services/payments/revenue.js';
 
 export default function dashboardRoutes(db) {
   const r = Router();
@@ -83,11 +84,12 @@ export default function dashboardRoutes(db) {
     const newClients = clients.filter(c => c.created_at >= daysAgoIso(30)).length;
 
     // business numbers for owners
-    const monthStart = todayKey().slice(0, 7) + '-01';
-    const [subs, payments] = await Promise.all([
+    // PAY-01: the gym's month (not UTC's), paid rows only, net of refunds --
+    // was every payments row whatever its status, never net of a refund.
+    const gymDay = dayKey(new Date(), req.tz);
+    const [subs, collected] = await Promise.all([
       db.q(`SELECT * FROM subscriptions WHERE org_id = ? AND status = 'active'`, [orgId]),
-      db.q(`SELECT COALESCE(SUM(amount),0) AS total FROM payments WHERE org_id = ? AND paid_at >= ?`,
-        [orgId, monthStart])
+      collectedBetween(db, orgId, gymDay.slice(0, 7) + '-01', gymDay),
     ]);
     // Due = still ahead of us, within 30 of the GYM's days. With no lower
     // bound every membership that lapsed months ago counted as "due within
@@ -108,7 +110,7 @@ export default function dashboardRoutes(db) {
         avgWeightChange: weightChanges.length ? round1(avg(weightChanges)) : 0,
         workoutCompletion: avg(workoutCompletion),
         nutritionAdherence: avg(nutritionAdherence),
-        renewalsDue, monthlyRevenue: Number(payments[0]?.total || 0)
+        renewalsDue, monthlyRevenue: collected.net
       },
       clients: [...evs.entries()].map(([clientId, ev]) => ({
         clientId, status: ev.status, adherence: ev.adherence.score, rules: ev.rules
