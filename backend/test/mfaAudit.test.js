@@ -171,6 +171,10 @@ test('every session-issuing call site is known: a new one must be reviewed again
     // /independent re-sign (CLIENT, auth_time carried), /switch-gym (role
     // checked against MFA_REQUIRED_ROLES). reissueToken: /change-password.
     'src/routes/auth.js': { finishSignIn: 6, signToken: 5, setAuthCookie: 6, reissueToken: 1 },
+    // Member invite claim (2026-12-19 review): /claim creates a brand-new
+    // CLIENT account; /link re-signs an already signed-in CLIENT (role
+    // checked, auth_time carried). Neither role can have two-step on.
+    'src/routes/memberClaim.js': { signToken: 2, setAuthCookie: 2 },
     // Synthetic demo personas: no real account, requireAuth exempts them.
     'src/routes/demo.js': { signDemoToken: 2, setAuthCookie: 2 },
     // Re-signs of an existing session on joining a gym (auth_time carried).
