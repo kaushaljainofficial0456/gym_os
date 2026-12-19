@@ -1,0 +1,28 @@
+<!--
+  Windows service definition for the Barbell Connector, read by WinSW
+  (https://github.com/winsw/winsw, v2.12.0), which ships in this folder as
+  BarbellConnector.exe. WinSW registers node.exe as a real Windows service:
+  it starts at boot without anyone logged in, restarts the connector if it
+  exits, and stops it with Ctrl+C so the connector shuts down cleanly
+  (closes the device stream, flushes its queue to disk).
+-->
+<service>
+  <id>BarbellConnector</id>
+  <name>Barbell Connector (Hikvision)</name>
+  <description>Forwards verified Hikvision access events from the gym network to Barbell over HTTPS. Faces, fingerprints and photos never leave the terminal.</description>
+  <executable>%BASE%\node\node.exe</executable>
+  <arguments>--disable-warning=ExperimentalWarning "%BASE%\app\src\cli.js" run --config "%BASE%\config.json"</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>25 sec</stoptimeout>
+  <logpath>%BASE%\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

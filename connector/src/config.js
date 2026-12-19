@@ -14,7 +14,8 @@ import path from 'node:path';
 const HEX64 = /^[0-9a-f]{64}$/i;
 
 export function loadConfig(file, env = process.env) {
-  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  // Windows PowerShell 5.1 writes UTF-8 with a byte-order mark.
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
   return normalizeConfig(raw, { env, baseDir: path.dirname(path.resolve(file)) });
 }
 
