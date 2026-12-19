@@ -115,6 +115,22 @@ test('events: only whitelisted codes survive; name, FaceRect, addresses are drop
   assert.equal(classify(c.event).kind, 'verified');
 });
 
+test('events: the employee number is the first NON-EMPTY of employeeNoString, then employeeNo', () => {
+  const emp = (ace, outer = {}) => toCandidate(
+    { eventType: 'AccessControllerEvent', dateTime: new Date().toISOString(), ...outer,
+      AccessControllerEvent: { majorEventType: 5, subEventType: 38, ...ace } },
+    { deviceSerial: SERIAL, receivedAt: new Date().toISOString() }).event.employeeNo;
+  assert.equal(emp({ employeeNoString: '1001' }), '1001');
+  assert.equal(emp({ employeeNo: 1001 }), '1001', 'older firmware: numeric');
+  assert.equal(emp({ employeeNoString: 'A1001', employeeNo: 1001 }), 'A1001', 'the string wins when present');
+  assert.equal(emp({ employeeNoString: '', employeeNo: 1001 }), '1001', 'an empty string does not hide the number');
+  assert.equal(emp({ employeeNoString: '   ', employeeNo: 1001 }), '1001', 'nor does whitespace');
+  assert.equal(emp({ employeeNoString: null, employeeNo: 1001 }), '1001');
+  assert.equal(emp({ employeeNoString: '' }, { employeeNoString: '2002' }), '2002', 'envelope level as a fallback');
+  assert.equal(emp({ employeeNoString: '', employeeNo: '' }), null);
+  assert.equal(emp({ verifyNo: 7 }), null, 'verifyNo is never a person id');
+});
+
 test('events: classification of the device\'s real event mix', () => {
   const now = Date.now();
   const kind = (env) => {

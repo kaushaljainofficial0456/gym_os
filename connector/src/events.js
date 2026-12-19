@@ -66,7 +66,12 @@ export function toCandidate(envelope, { deviceSerial, receivedAt, clockOffsetMs 
   if (major == null || minor == null) return { ignore: 'missing_event_codes' };
   const occurredAt = str(envelope.dateTime ?? ace.dateTime, 40);
   if (!occurredAt || !Number.isFinite(Date.parse(occurredAt))) return { ignore: 'missing_or_bad_time' };
-  const empRaw = pick('employeeNoString') ?? pick('employeeNo');
+  // First NON-EMPTY of employeeNoString, then employeeNo: firmware can
+  // send employeeNoString as "" alongside a numeric employeeNo, and an
+  // empty string must not hide the number.
+  const present = (v) => v !== undefined && v !== null && String(v).trim() !== '';
+  const pickPresent = (k) => (present(ace[k]) ? ace[k] : present(envelope[k]) ? envelope[k] : undefined);
+  const empRaw = pickPresent('employeeNoString') ?? pickPresent('employeeNo');
   let employeeNo = str(empRaw);
   if (employeeNo && !PERSON.test(employeeNo)) employeeNo = null;
   return {
