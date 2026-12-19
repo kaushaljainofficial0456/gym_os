@@ -3754,3 +3754,31 @@ CREATE TABLE IF NOT EXISTS health_declarations (
   created_at     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_health_decl_client ON health_declarations(org_id, client_id, created_at);
+
+-- Private concerns: a member or trainer raises a problem (a broken machine,
+-- hygiene, trainer feedback) with their gym, privately. Deliberately its own
+-- table, never a kind of community post, so no feed, search or realtime path
+-- can pick one up by accident. Who may read a row is decided in ONE place
+-- (backend/src/services/concerns/policy.js + access.js); every route goes
+-- through it. org_id is the gym.
+--   author_unseen_update  1 once the owner changes the status, back to 0
+--                         when the author opens "My concerns".
+--   category              validated in the app (policy.js), not by a CHECK,
+--                         so a new category is a code change, not a table
+--                         rebuild; an unknown category is owner-only.
+CREATE TABLE IF NOT EXISTS private_concerns (
+  id                    TEXT PRIMARY KEY,
+  org_id                TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  author_user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  category              TEXT NOT NULL,
+  message               TEXT NOT NULL,
+  photo_key             TEXT,
+  is_anonymous          INTEGER NOT NULL DEFAULT 0,
+  status                TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_progress','resolved')),
+  author_unseen_update  INTEGER NOT NULL DEFAULT 0,
+  created_at            TEXT NOT NULL,
+  updated_at            TEXT NOT NULL,
+  status_updated_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_private_concerns_org ON private_concerns(org_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_private_concerns_author ON private_concerns(author_user_id, created_at);

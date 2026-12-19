@@ -849,3 +849,23 @@ BEGIN
   CREATE POLICY member_self_delete ON health_declarations FOR DELETE
     USING (client_id = NULLIF(current_setting('app.self_client_id', true), ''));
 END $$;
+
+-- ---- private concerns (routes/concerns.js) ----
+-- Standard tenant policy: when app.org_id is set (inside db.tx with an
+-- org), only that gym's concerns are visible or writable. The concerns
+-- routes read with plain db.q() and filter by org_id/author/category in
+-- every query through services/concerns/access.js -- that is the primary
+-- control; this is the same defense-in-depth layer every org table gets.
+ALTER TABLE private_concerns ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private_concerns FORCE ROW LEVEL SECURITY;
+DO $$
+BEGIN
+  DROP POLICY IF EXISTS tenant_isolation ON private_concerns;
+  CREATE POLICY tenant_isolation ON private_concerns USING (
+    NULLIF(current_setting('app.org_id', true), '') IS NULL
+    OR org_id = current_setting('app.org_id', true)
+  ) WITH CHECK (
+    NULLIF(current_setting('app.org_id', true), '') IS NULL
+    OR org_id = current_setting('app.org_id', true)
+  );
+END $$;
