@@ -56,6 +56,7 @@ import consoleRoutes from './routes/console.js';
 import healthRoutes from './routes/health.js';
 import demoRoutes from './routes/demo.js';
 import uploadsRoutes from './routes/uploads.js';
+import assistantRoutes from './routes/assistant.js';
 
 // ---- Minimal cookie parser (no dependency needed) ----
 // Exported as a standalone pure function (rather than inlined in the
@@ -375,6 +376,7 @@ if (config.nodeEnv !== 'production') {
   app.use('/api/payments', paymentsDevRoutes());
 }
 app.use('/api/intel', intelligenceRoutes(db)); // SK Intelligence Engine: NL parsing, search, generation, label scan
+app.use('/api/assistant', assistantRoutes(db)); // owner assistant ("Ask Barbell"): read-only answers + confirmed reminders -- see services/assistant/
 app.use('/api/console', consoleRoutes(db)); // Admin Console (Phase 3): platform-operator API, SUPER_ADMIN only -- see console.js. Deliberately NOT /api/admin (already owned by adminRoutes)
 // Founder-approved interactive demo. PARTLY PUBLIC (the request form, the
 // pre-demo screen, and the one click that starts the 30-minute clock);
