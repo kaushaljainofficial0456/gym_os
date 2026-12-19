@@ -4,7 +4,7 @@ import { Suspense } from 'react';
 import { lazyWithReload as lazy } from './lazyWithReload.js';
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { useAuth, isTrainerRole } from './auth.jsx';
-import { getStoredUser } from './api.js';
+import { getStoredUser, peekReturnTo } from './api.js';
 import { Spinner } from './components/UI.jsx';
 import ClickSparkLazy from './components/ClickSparkLazy.jsx';
 import { ErrorBoundary } from './components/ErrorBoundary.jsx';
@@ -193,7 +193,11 @@ function Require({ ready, ok, fallback = '/login', children }) {
 // elsewhere in this file.
 function GuestOnly({ ready, authed, target, children }) {
   if (!ready) return PanelFallback;
-  if (authed) return <Navigate to={target} replace />;
+  // Signing in on a page that sent the person here ("sign in to link your
+  // membership", a shared meal) returns them there -- unless they must go
+  // somewhere first (terms, a gym join), which wins. Login also consumes it,
+  // but this redirect renders first and Login is gone by then.
+  if (authed) return <Navigate to={(target === '/app/client' && peekReturnTo()) || target} replace />;
   return children;
 }
 

@@ -43,6 +43,9 @@ import { readSheet, parseCsv, csvCell, decodeText, SheetError } from '../src/ser
 import { normalizePhone, parseDate, detectDateOrder, suggestMapping, normalizeRow, looksLikeFormula, startFromEnd } from '../src/services/onboarding/normalize.js';
 import { onboardingStatus, maskEmail } from '../src/services/onboarding/memberInvites.js';
 import { importChunk } from '../src/services/onboarding/importEngine.js';
+import { hashPassword } from '../src/auth.js';
+import { ensureIndependentOrgId } from '../src/services/enterprise/gymExit.js';
+import { issueEnrollmentToken } from '../src/services/enterprise/enrollmentToken.js';
 
 const today = dayKey(new Date());
 const K = (d) => shiftDayKey(today, d);
@@ -743,6 +746,206 @@ test('imported members across Barbell: trainers, owner screens, alerts -- no fak
   assert.equal(now1.hasAccount, true);
   assert.notEqual(now1.status, 'NO_ACCOUNT');
   assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM workouts WHERE client_id = ?', [one.id])).n), 1);
+});
+
+/* ─────────────── existing Barbell accounts ─────────────── */
+const linkCodeFor = (email) => { const m = outbox().filter((x) => x.to === email && /link your gym membership/.test(x.subject || '')).pop(); return m && /account is (\d{6})/.exec(m.text)?.[1]; };
+
+async function account(db, { email, org = null, verified = true, phone = null, name, meals = 4 }) {
+  const userId = `u_${email.split('@')[0].replace(/\W/g, '')}`;
+  await db.run(`INSERT INTO users (id, org_id, email, password_hash, role, name, phone, active, email_verified, created_at) VALUES (?, ?, ?, ?, 'CLIENT', ?, ?, 1, ?, ?)`,
+    [userId, org, email, await hashPassword('own password 1'), name, phone, verified ? 1 : 0, ts0]);
+  let clientId = null;
+  if (org) {
+    clientId = `c_${userId}`;
+    await db.run(`INSERT INTO clients (id, user_id, org_id, status, goal, current_weight, created_at) VALUES (?, ?, ?, 'ON_TRACK', 'STRENGTH', 71.5, ?)`, [clientId, userId, org, ts0]);
+    await db.run('INSERT INTO client_profiles (client_id, meals_per_day, sleep_target_h, water_target_l) VALUES (?, ?, 7, 2)', [clientId, meals]);
+  }
+  return { userId, clientId, token: tokenFor({ sub: userId, role: 'CLIENT', org }) };
+}
+
+test('existing Barbell accounts: secure linking, no second account, nothing overwritten, no duplicates', async (t) => {
+  resetRateLimits();
+  // On PostgreSQL a POOLED database, like production: the races below need
+  // real concurrent transactions, which one shared connection cannot hold.
+  let db; let exec;
+  if (PG_URL) { const p = await pgPoolDb({ t }); db = p.db; exec = (sql) => p.pool.query(sql); } else { db = await memDb(); exec = (sql) => db.raw.exec(sql); }
+  await prepareDb(db, exec);
+  await seedGym(db, 'LNK', 'Link Gym');
+  await seedGym(db, 'LNK2', 'Second Gym');
+  const solo = await ensureIndependentOrgId(db);
+  const w = await world(t, db);
+  const owner = ownerTok('LNK');
+  for (const org of ['LNK', 'LNK2']) await w.call('POST', '/manager/plans', { token: ownerTok(org), body: { name: 'Monthly', price: 1000, durationCount: 1, durationUnit: 'month' } });
+  const row = (name, email, phone, extra = {}) => ({ name, email, phone, plan: 'Monthly', startDate: K(-10), endDate: K(20), totalFee: '1000', amountPaid: '600', paymentMethod: 'cash', ...extra });
+  const up = await w.call('POST', '/manager/onboarding/imports/manual', { token: owner, body: { rows: [
+    row('Asha Link', 'asha@example.com', '9876511001', { emergencyContactName: 'Gym Contact', emergencyContactPhone: '9876511999' }),
+    row('Bina Gym', 'bina.gym@example.com', '9876511002'),
+    row('Chetan Twogym', 'chetan@example.com', '9876511003'),
+    row('Dev Race', 'dev@example.com', '9876511004'),
+    row('Esha Phone', '', '9876511005'),
+    row('Farah Guard', 'farah@example.com', '9876511006'),
+    row('Gita Qr', 'gita@example.com', '9876511007'),
+    row('Hari Bearer', '', '9876511008'),
+  ] } });
+  assert.equal(up.status, 201, JSON.stringify(up.body));
+  await w.call('POST', `/manager/onboarding/imports/${up.body.batchId}/validate`, { token: owner, body: { mapping: up.body.suggestedMapping } });
+  assert.equal((await importAll(w, owner, up.body.batchId)).counts.IMPORTED, 8);
+  const rec = async (name) => db.q1('SELECT * FROM clients WHERE org_id = ? AND display_name = ?', ['LNK', name]);
+  const gymMembers = async () => Number((await db.q1(`SELECT COUNT(*) AS n FROM clients WHERE org_id = 'LNK'`)).n);
+  const invite = async (member, purpose = 'link', token = owner) => {
+    const out = await w.call('POST', '/manager/onboarding/invites', { token, body: { memberIds: [member.id], channel: 'link', purpose } });
+    assert.equal(out.status, 200, JSON.stringify(out.body));
+    return out.body.results[0];
+  };
+
+  // ── staff: send the invitation, never choose the account ──
+  const asha = await account(db, { email: 'asha@example.com', org: solo, name: 'Asha Own Name', phone: '+919000000001' });
+  const ashaRec = await rec('Asha Link');
+  const ashaSub = await db.q1('SELECT * FROM subscriptions WHERE client_id = ?', [ashaRec.id]);
+  const ashaPay = await db.q1('SELECT * FROM payments WHERE client_id = ?', [ashaRec.id]);
+  assert.ok(ashaSub && ashaPay, 'the import carried a membership and a payment');
+  const viewOnly = await staffOf(w, 'LNK', 'Viewer', ['members.view']);
+  assert.equal((await w.call('POST', '/manager/onboarding/invites', { token: viewOnly, body: { memberIds: [ashaRec.id], channel: 'link', purpose: 'link' } })).status, 403, 'no permission, no invitation');
+  const inv = await invite(ashaRec);
+  assert.match(inv.link, /mode=link/);
+  const tok = linkToken(inv.link);
+  assert.equal((await w.call('POST', '/member-invite/link', { token: owner, body: { token: tok } })).status, 403, 'a staff account cannot take a member record');
+  assert.equal((await w.call('POST', '/member-invite/link', { token: tokenFor({ sub: 'tr0_LNK', role: 'TRAINER', org: 'LNK' }), body: { token: tok } })).status, 403);
+  assert.equal((await w.call('POST', '/member-invite/link', { body: { token: tok } })).status, 401, 'signed in only');
+  const userBefore = await db.q1('SELECT name, email, phone, password_hash, email_verified FROM users WHERE id = ?', [asha.userId]);
+  const membersBefore = await gymMembers();
+
+  // ── the account holder (same, verified email) links: no code needed ──
+  const linked = await w.call('POST', '/member-invite/link', { token: asha.token, body: { token: tok } });
+  assert.equal(linked.status, 200, JSON.stringify(linked.body));
+  assert.equal(linked.body.linked, true);
+  assert.equal(linked.body.memberId, asha.clientId, 'their own record stays THE member record');
+  assert.deepEqual(await db.q1('SELECT name, email, phone, password_hash, email_verified FROM users WHERE id = ?', [asha.userId]), userBefore, 'account untouched');
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM users WHERE LOWER(email) = ?', ['asha@example.com'])).n), 1, 'never a second account');
+  const mine = await db.q1('SELECT * FROM clients WHERE user_id = ?', [asha.userId]);
+  assert.equal(mine.org_id, 'LNK');
+  assert.equal(mine.goal, 'STRENGTH'); assert.equal(Number(mine.current_weight), 71.5);
+  assert.equal(mine.emergency_contact_name, 'Gym Contact', 'gym fields fill what was empty');
+  assert.equal(Number((await db.q1('SELECT meals_per_day FROM client_profiles WHERE client_id = ?', [asha.clientId])).meals_per_day), 4, 'their profile, not the gym default');
+  const subAfter = await db.q1('SELECT * FROM subscriptions WHERE id = ?', [ashaSub.id]);
+  assert.equal(subAfter.client_id, asha.clientId);
+  assert.equal(subAfter.start_date, ashaSub.start_date); assert.equal(subAfter.end_date, ashaSub.end_date);
+  const payAfter = await db.q1('SELECT * FROM payments WHERE id = ?', [ashaPay.id]);
+  assert.equal(payAfter.client_id, asha.clientId); assert.equal(Number(payAfter.amount), Number(ashaPay.amount));
+  assert.equal(await db.q1('SELECT id FROM clients WHERE id = ?', [ashaRec.id]), null, 'the empty gym copy is gone');
+  assert.equal(await gymMembers(), membersBefore, 'one member, not two');
+  assert.equal(Number((await db.q1('SELECT org_id FROM users WHERE id = ?', [asha.userId]).then((u) => (u.org_id === 'LNK' ? 1 : 0)))), 1);
+  assert.ok((await db.q(`SELECT action FROM gym_audit_logs WHERE org_id = 'LNK'`)).some((a) => a.action === 'member.account_linked'));
+  assert.ok((await db.q(`SELECT action FROM gym_audit_logs WHERE org_id = 'LNK'`)).some((a) => a.action === 'member.link_invite_created'));
+  // Same password still works, and they see the gym's membership.
+  const login = await w.call('POST', '/auth/login', { body: { email: 'asha@example.com', password: 'own password 1' } });
+  assert.equal(login.status, 200, JSON.stringify(login.body));
+  const ms = await w.call('GET', '/enrollment/client/membership', { token: login.body.token });
+  assert.equal(ms.body.gym?.id, 'LNK'); assert.equal(ms.body.membership?.end_date, ashaSub.end_date);
+  // Reused invitation.
+  assert.equal((await w.call('POST', '/member-invite/link', { token: asha.token, body: { token: tok } })).status, 410);
+  // Second gym membership: one gym per account.
+  const up2 = await w.call('POST', '/manager/onboarding/imports/manual', { token: ownerTok('LNK2'), body: { rows: [row('Asha Elsewhere', 'asha@example.com', '9876511001')] } });
+  await w.call('POST', `/manager/onboarding/imports/${up2.body.batchId}/validate`, { token: ownerTok('LNK2'), body: { mapping: up2.body.suggestedMapping } });
+  await importAll(w, ownerTok('LNK2'), up2.body.batchId);
+  const other = await db.q1(`SELECT * FROM clients WHERE org_id = 'LNK2' AND display_name = 'Asha Elsewhere'`);
+  const inv2 = await invite(other, 'link', ownerTok('LNK2'));
+  const twoGyms = await w.call('POST', '/member-invite/link', { token: asha.token, body: { token: linkToken(inv2.link) } });
+  assert.equal(twoGyms.status, 403); assert.equal(twoGyms.body.reason, 'other_gym');
+  assert.equal((await db.q1('SELECT status FROM member_invites WHERE client_id = ? ORDER BY created_at DESC', [other.id])).status, 'AVAILABLE', 'refused: invitation still usable');
+  assert.equal((await db.q1('SELECT org_id FROM clients WHERE user_id = ?', [asha.userId])).org_id, 'LNK');
+
+  // ── cross-gym: a gym cannot invite another gym's member; link-gym matches only its own ──
+  const steal = await w.call('POST', '/manager/onboarding/invites', { token: ownerTok('LNK2'), body: { memberIds: [(await rec('Bina Gym')).id], channel: 'link', purpose: 'link' } });
+  assert.equal(steal.body.results[0].result, 'skipped');
+
+  // ── account with a different email: must prove the GYM's address ──
+  const bina = await account(db, { email: 'bina@example.com', org: solo, name: 'Bina' });
+  const binaTok = linkToken((await invite(await rec('Bina Gym'))).link);
+  const ask = await w.call('POST', '/member-invite/link', { token: bina.token, body: { token: binaTok } });
+  assert.equal(ask.status, 428, JSON.stringify(ask.body));
+  assert.ok(!ask.body.error.includes('bina.gym@example.com'), 'the gym address is shown masked only');
+  assert.ok(linkCodeFor('bina.gym@example.com'), 'code went to the gym address');
+  assert.equal(linkCodeFor('bina@example.com'), undefined, 'not to the account address');
+  const wrongCode = linkCodeFor('bina.gym@example.com') === '000000' ? '111111' : '000000';
+  assert.equal((await w.call('POST', '/member-invite/link', { token: bina.token, body: { token: binaTok, emailCode: wrongCode } })).status, 422, 'wrong code: nothing linked');
+  assert.equal((await db.q1('SELECT user_id FROM clients WHERE display_name = ?', ['Bina Gym'])).user_id, null);
+  const ok2 = await w.call('POST', '/member-invite/link', { token: bina.token, body: { token: binaTok, emailCode: linkCodeFor('bina.gym@example.com') } });
+  assert.equal(ok2.status, 200, JSON.stringify(ok2.body));
+  assert.equal((await db.q1('SELECT email FROM users WHERE id = ?', [bina.userId])).email, 'bina@example.com', 'their login email is not changed');
+
+  // ── an account already in another real gym ──
+  const chetan = await account(db, { email: 'chetan@example.com', org: 'LNK2', name: 'Chetan' });
+  const chTok = linkToken((await invite(await rec('Chetan Twogym'))).link);
+  const ch = await w.call('POST', '/member-invite/link', { token: chetan.token, body: { token: chTok } });
+  assert.equal(ch.status, 403); assert.equal(ch.body.reason, 'other_gym');
+  assert.equal((await rec('Chetan Twogym')).user_id, null);
+
+  // ── many taps at once: one link, one member ──
+  const dev = await account(db, { email: 'dev@example.com', org: solo, name: 'Dev' });
+  const devRec = await rec('Dev Race');
+  const devTok = linkToken((await invite(devRec)).link);
+  const taps = await Promise.all(Array.from({ length: 6 }, () => w.call('POST', '/member-invite/link', { token: dev.token, body: { token: devTok } })));
+  assert.equal(taps.filter((x) => x.status === 200 && x.body.linked).length, 1, JSON.stringify(taps.map((x) => [x.status, x.body.linked ?? x.body.reason ?? String(x.body.error).slice(0, 300)])));
+  assert.ok(taps.every((x) => x.status === 200 || x.status === 410));
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM clients WHERE user_id = ?', [dev.userId])).n), 1);
+  assert.equal(await db.q1('SELECT id FROM clients WHERE id = ?', [devRec.id]), null);
+  // Two different accounts racing one bearer invite (no email on file).
+  const h1 = await account(db, { email: 'h1@example.com', org: solo, name: 'H One' });
+  const h2 = await account(db, { email: 'h2@example.com', org: solo, name: 'H Two' });
+  const hRec = await rec('Hari Bearer');
+  const hTok = linkToken((await invite(hRec)).link);
+  const both = await Promise.all([h1, h2].map((a) => w.call('POST', '/member-invite/link', { token: a.token, body: { token: hTok } })));
+  assert.equal(both.filter((x) => x.status === 200).length, 1, JSON.stringify(both.map((x) => x.status)));
+  assert.equal(both.filter((x) => x.status === 410).length, 1);
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM subscriptions WHERE client_id IN (?, ?, ?)', [h1.clientId, h2.clientId, hRec.id])).n), 1, 'the membership landed once');
+
+  // ── expired invitation ──
+  const farahRec = await rec('Farah Guard');
+  const fInv = await invite(farahRec);
+  await db.run(`UPDATE member_invites SET expires_at = '2020-01-01T00:00:00.000Z' WHERE client_id = ? AND status = 'AVAILABLE'`, [farahRec.id]);
+  const farah = await account(db, { email: 'farah@example.com', org: solo, name: 'Farah' });
+  assert.equal((await w.call('POST', '/member-invite/link', { token: farah.token, body: { token: linkToken(fInv.link) } })).status, 410);
+
+  // ── a clash that would lose data: nothing changes at all ──
+  await exec('CREATE TABLE link_guard (client_id TEXT UNIQUE REFERENCES clients(id) ON DELETE CASCADE, note TEXT)');
+  await db.run('INSERT INTO link_guard (client_id, note) VALUES (?, ?), (?, ?)', [farah.clientId, 'theirs', farahRec.id, 'gym']);
+  const fTok = linkToken((await invite(farahRec)).link);
+  const clash = await w.call('POST', '/member-invite/link', { token: farah.token, body: { token: fTok } });
+  assert.equal(clash.status, 409, JSON.stringify(clash.body)); assert.equal(clash.body.reason, 'merge_conflict');
+  assert.ok(await rec('Farah Guard'), 'gym record kept');
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM subscriptions WHERE client_id = ?', [farahRec.id])).n), 1, 'membership untouched');
+  assert.equal((await db.q1('SELECT status FROM member_invites WHERE client_id = ? ORDER BY created_at DESC', [farahRec.id])).status, 'AVAILABLE');
+  assert.equal((await db.q1('SELECT org_id FROM clients WHERE id = ?', [farah.clientId])).org_id, solo);
+  await db.run('DELETE FROM link_guard WHERE client_id = ?', [farahRec.id]);
+  assert.equal((await w.call('POST', '/member-invite/link', { token: farah.token, body: { token: fTok } })).status, 200);
+
+  // ── QR joining by an existing account ──
+  const gitaRec = await rec('Gita Qr');
+  const gita = await account(db, { email: 'gita@example.com', org: solo, verified: false, name: 'Gita' });
+  const qr = await issueEnrollmentToken(db, { orgId: 'LNK', createdBy: 'owner_LNK', purpose: 'CLIENT' });
+  const j = await w.call('POST', '/enrollment/client/join', { token: gita.token, body: { payload: qr.payload } });
+  assert.equal(j.status, 409, JSON.stringify(j.body)); assert.equal(j.body.code, 'membership_waiting');
+  assert.equal((await db.q1('SELECT status FROM enrollment_tokens WHERE id = ?', [qr.id])).status, 'AVAILABLE', 'the QR is not used up');
+  assert.equal((await db.q1('SELECT org_id FROM clients WHERE user_id = ?', [gita.userId])).org_id, solo, 'refused join created and moved nothing');
+  const gAsk = await w.call('POST', '/member-invite/link-gym', { token: gita.token, body: { orgId: 'LNK' } });
+  assert.equal(gAsk.status, 428, 'unverified email: prove it first');
+  assert.equal((await w.call('POST', '/member-invite/link-gym', { token: gita.token, body: { orgId: 'LNK2' } })).status, 404, 'no match in another gym');
+  const gOk = await w.call('POST', '/member-invite/link-gym', { token: gita.token, body: { orgId: 'LNK', emailCode: linkCodeFor('gita@example.com') } });
+  assert.equal(gOk.status, 200, JSON.stringify(gOk.body));
+  assert.equal(await db.q1('SELECT id FROM clients WHERE id = ?', [gitaRec.id]), null);
+  const again = await w.call('POST', '/enrollment/client/join', { token: tokenFor({ sub: gita.userId, role: 'CLIENT', org: 'LNK' }), body: { payload: qr.payload } });
+  assert.equal(again.status, 409); assert.equal(again.body.code, 'already_member_here');
+  // Same phone as an unclaimed member: asked, never silently duplicated.
+  const esha = await account(db, { email: 'esha@example.com', org: solo, phone: '98765 11005', name: 'Esha' });
+  const ej = await w.call('POST', '/enrollment/client/join', { token: esha.token, body: { payload: qr.payload } });
+  assert.equal(ej.status, 409); assert.equal(ej.body.code, 'possible_member');
+  const eYes = await w.call('POST', '/enrollment/client/join', { token: esha.token, body: { payload: qr.payload, confirmNewMember: true } });
+  assert.notEqual(eYes.body.code, 'possible_member', 'they said they are someone else');
+
+  // No account was ever created by linking.
+  assert.equal(Number((await db.q1(`SELECT COUNT(*) AS n FROM users WHERE role = 'CLIENT'`)).n), 9);
 });
 
 test('postgres: two people pressing Import at once create each member once (pooled, RLS)', { skip: PG_URL ? false : 'set TEST_DATABASE_URL to run against PostgreSQL' }, async (t) => {

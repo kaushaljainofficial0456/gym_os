@@ -279,11 +279,11 @@ export default function memberOnboardingRoutes(db, { can, scoped, write, actorOf
     const out = await scoped(req, async (q) => {
       const c = await q.q1('SELECT id FROM clients WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
       if (!c) return null;
-      return q.q(`SELECT i.channel, i.sent_to, i.delivered, i.status, i.expires_at, i.opened_at, i.code_requested_at, i.consumed_at, i.created_at, u.name AS by_name
+      return q.q(`SELECT i.channel, i.purpose, i.sent_to, i.delivered, i.status, i.expires_at, i.opened_at, i.code_requested_at, i.consumed_at, i.created_at, u.name AS by_name
                     FROM member_invites i LEFT JOIN users u ON u.id = i.created_by WHERE i.client_id = ? AND i.org_id = ? ORDER BY i.created_at DESC LIMIT 20`, [req.params.id, req.orgId]);
     });
     if (!out) return res.status(404).json({ error: 'Member not found' });
-    res.json({ invites: out.map((i) => ({ channel: i.channel, sentTo: i.sent_to, delivered: !!Number(i.delivered), status: i.status, expired: i.status === 'AVAILABLE' && i.expires_at < now(), expiresAt: i.expires_at, openedAt: i.opened_at, codeRequestedAt: i.code_requested_at, claimedAt: i.status === 'CONSUMED' ? i.consumed_at : null, declinedAt: i.status === 'DECLINED' ? i.consumed_at : null, sentAt: i.created_at, by: i.by_name || null })) });
+    res.json({ invites: out.map((i) => ({ channel: i.channel, purpose: i.purpose || 'claim', sentTo: i.sent_to, delivered: !!Number(i.delivered), status: i.status, expired: i.status === 'AVAILABLE' && i.expires_at < now(), expiresAt: i.expires_at, openedAt: i.opened_at, codeRequestedAt: i.code_requested_at, claimedAt: i.status === 'CONSUMED' ? i.consumed_at : null, declinedAt: i.status === 'DECLINED' ? i.consumed_at : null, sentAt: i.created_at, by: i.by_name || null })) });
   });
 
   /* ───────────────────────── invitations ─────────────────────────
@@ -297,8 +297,12 @@ export default function memberOnboardingRoutes(db, { can, scoped, write, actorOf
   r.post('/invites', inviteLimit, can('members.edit', 'members.create'), validate(z.object({
     memberIds: z.array(z.string().min(1).max(60)).min(1).max(200),
     channel: z.enum(CHANNELS),
+    // 'link': "Link Existing Barbell Account" on the member's page. Staff
+    // only choose how the invitation travels (to the contact the gym has);
+    // they never choose an account: the account holder signs in and accepts.
+    purpose: z.enum(['claim', 'link']).optional().default('claim'),
   })), async (req, res) => {
-    const { channel } = req.body;
+    const { channel, purpose } = req.body;
     if (channel === 'sms' && !smsConfigured()) {
       return res.status(422).json({ error: 'SMS is not set up for this gym yet. Use email, WhatsApp or a link instead.', code: 'sms_not_configured' });
     }
@@ -318,10 +322,10 @@ export default function memberOnboardingRoutes(db, { can, scoped, write, actorOf
       if (channel === 'email' && !m.email) { results.push({ ...base, result: 'skipped', reason: 'No email on file. Use WhatsApp or a link.' }); continue; }
       if (channel === 'whatsapp' && String(m.phone || '').replace(/\D/g, '').length < 10) { results.push({ ...base, result: 'skipped', reason: 'No phone number on file.' }); continue; }
       const sentTo = channel === 'email' ? m.email : channel === 'whatsapp' ? m.phone : null;
-      const inv = await write(req, (tx) => issueMemberInvite(tx, { orgId: req.orgId, clientId: m.id, channel, sentTo, createdBy: req.user.sub }));
-      const text = inviteMessage({ name: m.display_name, gymName, link: inv.link });
+      const inv = await write(req, (tx) => issueMemberInvite(tx, { orgId: req.orgId, clientId: m.id, channel, sentTo, createdBy: req.user.sub, purpose }));
+      const text = inviteMessage({ name: m.display_name, gymName, link: inv.link, purpose });
       if (channel === 'email') {
-        const sent = await sendMemberInviteEmail({ to: m.email, name: m.display_name, gymName, link: inv.link });
+        const sent = await sendMemberInviteEmail({ to: m.email, name: m.display_name, gymName, link: inv.link, purpose });
         if (sent.delivered) await db.run('UPDATE member_invites SET delivered = 1 WHERE id = ?', [inv.id]);
         results.push({ ...base, result: sent.delivered ? 'sent' : 'not_sent', expiresAt: inv.expiresAt,
           reason: sent.delivered ? null : sent.provider === 'mock' ? 'Email is not configured on this server, so nothing was sent. Use WhatsApp or copy the link.' : (sent.error || 'The email could not be sent.'),
@@ -331,8 +335,8 @@ export default function memberOnboardingRoutes(db, { can, scoped, write, actorOf
         results.push({ ...base, result: 'link', link: inv.link, message: text, expiresAt: inv.expiresAt,
           whatsappUrl: channel === 'whatsapp' ? `https://wa.me/${waDigits(m.phone)}?text=${encodeURIComponent(text)}` : undefined });
       }
-      await audit(db, { orgId: req.orgId, actor: actorOf(req), action: 'member.invite_created', entityType: 'member', entityId: m.id, ip: req.ip,
-        after: { channel, delivered: results[results.length - 1].result === 'sent' } }).catch(() => {});
+      await audit(db, { orgId: req.orgId, actor: actorOf(req), action: purpose === 'link' ? 'member.link_invite_created' : 'member.invite_created', entityType: 'member', entityId: m.id, ip: req.ip,
+        after: { channel, purpose, delivered: results[results.length - 1].result === 'sent' } }).catch(() => {});
     }
     const tally = (k) => results.filter((x) => x.result === k).length;
     res.json({ results, sent: tally('sent'), links: tally('link'), notSent: tally('not_sent'), skipped: tally('skipped') });

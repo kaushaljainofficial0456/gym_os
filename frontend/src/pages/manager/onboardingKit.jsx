@@ -33,8 +33,8 @@ async function copy(text) {
 }
 
 /** Ask the server for invites and say plainly what happened. */
-export async function sendInvites(memberIds, channel) {
-  return api('/manager/onboarding/invites', { method: 'POST', body: JSON.stringify({ memberIds, channel }) });
+export async function sendInvites(memberIds, channel, purpose = 'claim') {
+  return api('/manager/onboarding/invites', { method: 'POST', body: JSON.stringify({ memberIds, channel, purpose }) });
 }
 
 export function resultText(out, channel) {
@@ -48,14 +48,14 @@ export function resultText(out, channel) {
 }
 
 /** The invite buttons for one member who is not on Barbell yet. */
-export function InviteButtons({ member, onDone, compact = false }) {
+export function InviteButtons({ member, onDone, compact = false, purpose = 'claim' }) {
   const [busy, setBusy] = useState('');
   const [qr, setQr] = useState(null);
   const [msg, setMsg] = useState(null);
   const run = async (channel) => {
     setBusy(channel); setMsg(null);
     try {
-      const out = await sendInvites([member.id], channel);
+      const out = await sendInvites([member.id], channel, purpose);
       const r = out.results[0] || {};
       if (r.result === 'skipped') setMsg({ tone: 'warn', text: r.reason });
       else if (channel === 'email') setMsg(r.result === 'sent' ? { tone: 'good', text: `Invite emailed to ${member.email}.` } : { tone: 'warn', text: r.reason, link: r.link });
@@ -69,7 +69,7 @@ export function InviteButtons({ member, onDone, compact = false }) {
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap gap-1.5">
-        {member.email && <Button size={size} variant="secondary" loading={busy === 'email'} onClick={() => run('email')}>Email invite</Button>}
+        {member.email && <Button size={size} variant="secondary" loading={busy === 'email'} onClick={() => run('email')}>{purpose === 'link' ? 'Email link request' : 'Email invite'}</Button>}
         {member.phone && <Button size={size} variant="secondary" loading={busy === 'whatsapp'} onClick={() => run('whatsapp')}>WhatsApp</Button>}
         <Button size={size} variant="ghost" loading={busy === 'link'} onClick={() => run('link')}>Copy link</Button>
         <Button size={size} variant="ghost" loading={busy === 'qr'} onClick={() => run('qr')}>QR code</Button>
@@ -99,7 +99,7 @@ export function InviteHistory({ invites }) {
     <ul className="grid gap-2 text-sm">
       {invites.map((i, k) => (
         <li key={k} className="flex flex-wrap gap-x-2 items-baseline">
-          <b>{channelLabel(i.channel)}</b>
+          <b>{channelLabel(i.channel)}{i.purpose === 'link' ? ' (link existing account)' : ''}</b>
           <span className="t-sub">{fmtDate(i.sentAt)}{i.by ? ` by ${i.by}` : ''}{i.sentTo ? ` to ${i.sentTo}` : ''}</span>
           <span>
             {i.claimedAt ? 'claimed' : i.declinedAt ? 'declined' : i.status === 'REVOKED' ? 'replaced by a newer link' : i.expired ? 'expired unused'

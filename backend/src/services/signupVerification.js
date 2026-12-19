@@ -163,7 +163,17 @@ const REFUSALS = {
 // The same answer whether or not the address already has an account, so
 // this cannot be used to find out who is registered. The address's owner
 // learns which from the email itself.
-async function sendCode(db, email, res) {
+// `link`: proving an address to link a gym membership to the signed-in
+// account. That address may already have an account (often the person's
+// own), so the code is always sent, worded for linking, and the reply names
+// the address only masked (it may be the gym's copy of someone's email).
+const maskAddress = (email) => {
+  const [u = '', d = ''] = String(email).split('@');
+  const dot = d.lastIndexOf('.');
+  const host = dot > 0 ? d.slice(0, dot) : d;
+  return `${u[0] || ''}***${u.length > 1 ? u.slice(-1) : ''}@${host[0] || ''}***${dot > 0 ? d.slice(dot) : ''}`;
+};
+async function sendCode(db, email, res, { purpose = 'signup' } = {}) {
   const code = await issueCode(db, email);
   if (!code) {
     const row = await db.q1('SELECT last_sent_at FROM email_otps WHERE email = ?', [email]);
@@ -175,15 +185,16 @@ async function sendCode(db, email, res) {
     }
     return res.status(428).json({ error: `A code was already sent. You can send another in ${wait} seconds.`, code: 'EMAIL_CODE_REQUIRED', retryAfter: wait });
   }
-  const taken = await db.q1('SELECT id FROM users WHERE email = ?', [email]);
-  const text = taken
+  const taken = purpose === 'link' ? null : await db.q1('SELECT id FROM users WHERE email = ?', [email]);
+  const linkText = `Your Barbell code to link your gym membership to your account is ${code}. It expires in 10 minutes. If you didn't ask for it, ignore this email: nothing is linked without the code.`;
+  const text = purpose === 'link' ? linkText : taken
     ? 'Someone tried to create a Barbell account with this email, but you already have one. Sign in instead, or use "Forgot password". If it wasn\'t you, ignore this email.'
     : `Your Barbell sign-up code is ${code}. It expires in 10 minutes. If you didn't ask for it, ignore this email.`;
   const sent = await sendEmail({
     to: email,
-    subject: taken ? 'You already have a Barbell account' : 'Your Barbell sign-up code',
+    subject: purpose === 'link' ? 'Your Barbell code to link your gym membership' : taken ? 'You already have a Barbell account' : 'Your Barbell sign-up code',
     text,
-    html: `<p>${taken ? text : `Your Barbell sign-up code is <strong style="font-size:22px;letter-spacing:3px">${code}</strong>.</p><p>It expires in 10 minutes. If you didn't ask for it, ignore this email.`}</p>`,
+    html: purpose === 'link' ? `<p>Your Barbell code to link your gym membership to your account is <strong style="font-size:22px;letter-spacing:3px">${code}</strong>.</p><p>It expires in 10 minutes. If you didn't ask for it, ignore this email: nothing is linked without the code.</p>` : `<p>${taken ? text : `Your Barbell sign-up code is <strong style="font-size:22px;letter-spacing:3px">${code}</strong>.</p><p>It expires in 10 minutes. If you didn't ask for it, ignore this email.`}</p>`,
   });
   if (!sent.ok) {
     // Nothing went out: kill the code and lift the cooldown so a retry works.
@@ -192,7 +203,7 @@ async function sendCode(db, email, res) {
     return res.status(503).json({ error: 'We could not send the email. Check the address and try again in a moment.', code: 'EMAIL_SEND_FAILED' });
   }
   // 428 Precondition Required: nothing has been created yet.
-  return res.status(428).json({ error: `We sent an email to ${email}. Enter the 6-digit code to finish.`, code: 'EMAIL_CODE_REQUIRED', retryAfter: RESEND_COOLDOWN_S });
+  return res.status(428).json({ error: `We sent an email to ${purpose === 'link' ? maskAddress(email) : email}. Enter the 6-digit code to finish.`, code: 'EMAIL_CODE_REQUIRED', retryAfter: RESEND_COOLDOWN_S });
 }
 
 // Express middleware for the self sign-up routes, after validate().
@@ -200,7 +211,8 @@ async function sendCode(db, email, res) {
 // { always: true } -- for claiming a membership a gym imported: the code is
 // required in every environment (in development it goes to the mock
 // outbox), because there the code is the only proof of who is claiming.
-export function proveEmail(db, { always = false } = {}) {
+// { purpose: 'link' } -- see sendCode.
+export function proveEmail(db, { always = false, purpose = 'signup' } = {}) {
   return async (req, res, next) => {
     const email = req.body.email.toLowerCase().trim();
     if (domainCheckOn() && !(await domainAcceptsMail(email.split('@').pop()))) {
@@ -215,7 +227,7 @@ export function proveEmail(db, { always = false } = {}) {
     }
 
     const given = (req.body.emailCode || '').trim();
-    if (!given) return sendCode(db, email, res);
+    if (!given) return sendCode(db, email, res, { purpose });
     const outcome = await checkCode(db, email, given);
     if (outcome !== 'ok') {
       const [status, code, error] = REFUSALS[outcome];

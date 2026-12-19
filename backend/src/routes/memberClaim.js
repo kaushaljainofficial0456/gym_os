@@ -11,6 +11,12 @@
 //                          account, links it to the gym's record and signs in
 //   POST /decline          { token } -- "No thanks"; the gym keeps managing
 //                          the member, no account is made
+//   POST /link             SIGNED IN { token, emailCode? } -- the member
+//                          already has a Barbell account: join the gym's
+//                          record to it (services/onboarding/linkAccount.js)
+//   POST /link-gym         SIGNED IN { orgId, emailCode? } -- the same with
+//                          no invite, when the gym's record carries the
+//                          account's own email (offered by QR joining)
 //
 // See services/onboarding/memberInvites.js for the security design.
 // ============================================================
@@ -18,11 +24,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../validate.js';
 import { rateLimit } from '../rateLimit.js';
-import { signToken, setAuthCookie } from '../auth.js';
+import { signToken, setAuthCookie, requireAuth } from '../auth.js';
 import { proveEmail } from '../services/signupVerification.js';
 import {
   findMemberInvite, maskEmail, firstNameOf, markOpened, markCodeRequested, claimMembership, declineInvite,
 } from '../services/onboarding/memberInvites.js';
+import { linkExistingAccount, linkReasonText, unclaimedByEmail } from '../services/onboarding/linkAccount.js';
 
 const MESSAGES = {
   invalid: 'This link is not valid. Check that you opened the whole link, or ask your gym for a new one.',
@@ -75,17 +82,75 @@ export default function memberClaimRoutes(db) {
     const taken = await db.q1('SELECT id FROM users WHERE email = ?', [req.body.email]);
     if (taken) {
       return res.status(409).json({ code: 'existing_account',
-        error: 'This email already has a Barbell account, so this link cannot be used with it. Your membership is safe with your gym. Ask them to change the email on your gym record to one you have not used on Barbell, then send you a new link.' });
+        error: 'This email already has a Barbell account. Sign in to it and link your membership instead: nothing in your account changes.' });
     }
     const out = await claimMembership(db, { invite, client, email: req.body.email, password: req.body.password, ip: req.ip });
     if (!out.ok) {
-      if (out.reason === 'email_taken') return res.status(409).json({ code: 'existing_account', error: 'This email already has a Barbell account.' });
+      if (out.reason === 'email_taken') return res.status(409).json({ code: 'existing_account', error: 'This email already has a Barbell account. Sign in to it and link your membership instead.' });
       return refuse(res, out.reason);
     }
     const user = { id: out.userId, org_id: invite.org_id, role: 'CLIENT', name: client.display_name, email: req.body.email };
     const token = signToken(user);
     setAuthCookie(res, token);
     res.status(201).json({ ok: true, token, user: { id: user.id, name: user.name, email: user.email, role: 'CLIENT', orgId: invite.org_id } });
+  });
+
+  /* ───────────── an existing account takes its gym membership ─────────────
+     Proof, in this order: (1) signed in as the account (its password or
+     Google); (2) control of the email the GYM has for the member -- already
+     shown when that is the account's own verified email, otherwise a code
+     sent to the gym's address. With no email on file, the gym's single-use
+     invite is the proof, as for a new account. Staff accounts are refused
+     inside linkExistingAccount, so nobody at the desk can attach a member
+     to an account by opening the link themselves. */
+  const proveLink = proveEmail(db, { always: true, purpose: 'link' });
+  const linkLimit = rateLimit({ windowMs: 60_000, max: 10, keyFn: (req) => `mlink:${req.user?.sub || req.ip || 'anon'}` });
+  const sameVerifiedEmail = (me, email) => !!email && !!me?.email && me.email.toLowerCase() === email.toLowerCase() && !!Number(me.email_verified);
+  const linked = async (req, res, out, orgId) => {
+    if (!out.ok) {
+      const status = out.reason === 'used' ? 410 : out.reason === 'merge_conflict' ? 409 : 403;
+      return res.status(status).json({ error: linkReasonText(out.reason), reason: out.reason });
+    }
+    // The account's gym changed: a fresh session says so.
+    const fresh = await db.q1('SELECT * FROM users WHERE id = ?', [req.user.sub]);
+    const token = signToken({ id: fresh.id, org_id: fresh.org_id, role: fresh.role, name: fresh.name, email: fresh.email });
+    setAuthCookie(res, token);
+    res.json({ ok: true, linked: !out.already, memberId: out.clientId, orgId, token });
+  };
+
+  r.post('/link', requireAuth, linkLimit, validate(z.object({ token: z.string().min(1).max(200), emailCode: z.string().max(12).optional() })), async (req, res, next) => {
+    const found = await findMemberInvite(db, req.body.token);
+    if (!found.ok) return refuse(res, found.reason);
+    const me = await db.q1('SELECT id, email, email_verified, role FROM users WHERE id = ?', [req.user.sub]);
+    if (!me || me.role !== 'CLIENT') return res.status(403).json({ error: linkReasonText('not_member_account'), reason: 'not_member_account' });
+    req.claim = found;
+    if (!found.client.email || sameVerifiedEmail(me, found.client.email)) { req.emailProven = true; return next(); }
+    if (!(req.body.emailCode || '').trim()) await markCodeRequested(db, found.invite.id);
+    req.body.email = found.client.email; // the gym's address, never one the caller picks
+    return proveLink(req, res, next);
+  }, async (req, res) => {
+    if (!req.emailProven) return res.status(428).json({ error: 'Enter the code from your email.', code: 'EMAIL_CODE_REQUIRED' });
+    const { invite } = req.claim;
+    const out = await linkExistingAccount(db, { userId: req.user.sub, orgId: invite.org_id, clientId: invite.client_id, invite, via: `invite:${invite.channel}`, ip: req.ip });
+    return linked(req, res, out, invite.org_id);
+  });
+
+  r.post('/link-gym', requireAuth, linkLimit, validate(z.object({ orgId: z.string().min(1).max(80), emailCode: z.string().max(12).optional() })), async (req, res, next) => {
+    const me = await db.q1('SELECT id, email, email_verified, role FROM users WHERE id = ?', [req.user.sub]);
+    if (!me || me.role !== 'CLIENT') return res.status(403).json({ error: linkReasonText('not_member_account'), reason: 'not_member_account' });
+    const matches = await unclaimedByEmail(db, req.body.orgId, me.email);
+    if (matches.length !== 1) {
+      return res.status(404).json({ code: matches.length ? 'ambiguous' : 'no_match',
+        error: matches.length ? 'Your gym has more than one member with your email. Ask the front desk to send you your Barbell invite.' : 'Your gym has no membership waiting for this account.' });
+    }
+    req.match = matches[0];
+    if (sameVerifiedEmail(me, me.email)) { req.emailProven = true; return next(); }
+    req.body.email = me.email;
+    return proveLink(req, res, next);
+  }, async (req, res) => {
+    if (!req.emailProven) return res.status(428).json({ error: 'Enter the code from your email.', code: 'EMAIL_CODE_REQUIRED' });
+    const out = await linkExistingAccount(db, { userId: req.user.sub, orgId: req.body.orgId, clientId: req.match.id, via: 'email_match', ip: req.ip });
+    return linked(req, res, out, req.body.orgId);
   });
 
   r.post('/decline', limit, validate(z.object({ token: z.string().min(1).max(200) })), async (req, res) => {

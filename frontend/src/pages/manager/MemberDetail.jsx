@@ -200,6 +200,9 @@ export default function MemberDetail() {
             <div className="text-sm">Barbell account: <OnboardingChip status={unclaimedStatus(m.account)} /></div>
             <div className="t-sub text-xs">Added by the gym. They can use the gym as normal; with an account they also see their membership and workouts.</div>
             {m.active && portal.can('members.edit', 'members.create') && <InviteButtons member={{ id: m.id, name: m.name, email: m.email, phone: m.phone }} onDone={() => { reload(); invites.reload(); }} />}
+            {m.active && portal.can('members.edit', 'members.create') && (
+              <div><Button variant="ghost" size="sm" onClick={() => setDialog({ t: 'link' })}>Link Existing Barbell Account</Button></div>
+            )}
             {invites.data?.invites?.length > 0 && <InviteHistory invites={invites.data.invites} />}
           </div>
           ) : (
@@ -313,6 +316,19 @@ export default function MemberDetail() {
         </Card>
       </div>
 
+      <Modal open={dialog?.t === 'link'} onClose={close} title="Link Existing Barbell Account"
+        sub="For a member who already uses Barbell.">
+        <div className="grid gap-3 text-sm">
+          <p>{m.name} gets a link, signs in to their own account and confirms. You never pick the account: only its owner can accept.</p>
+          <ul className="grid gap-1 t-sub">
+            <li>Their account, workouts and personal details are not changed.</li>
+            <li>This membership, its dates and payments move onto their account.</li>
+            <li>{m.email ? `To prove it is them, a code goes to the email you have on file (${m.email}). If they no longer use that address, correct it with Edit details first.` : 'You have no email for them, so the link itself is the proof: send it only to them.'}</li>
+            <li>An account that belongs to another gym must leave it first.</li>
+          </ul>
+          <InviteButtons purpose="link" member={{ id: m.id, name: m.name, email: m.email, phone: m.phone }} onDone={() => { reload(); invites.reload(); }} />
+        </div>
+      </Modal>
       {dialog?.t === 'edit' && <EditMemberModal member={m} onClose={close} onDone={doneWith('Details saved')} />}
       {dialog?.t === 'deactivate' && <ReasonModal title={`Deactivate ${m.name}?`} body="They won't be able to sign in. Their memberships, payments and history are kept, and you can reactivate them later." label="Deactivate" danger path={`/manager/members/${m.id}/deactivate`} onClose={close} onDone={doneWith('Member deactivated')} />}
       {dialog?.t === 'reactivate' && <ReasonModal title={`Reactivate ${m.name}?`} label="Reactivate" path={`/manager/members/${m.id}/reactivate`} onClose={close} onDone={doneWith('Member reactivated')} />}

@@ -34,10 +34,11 @@ function safeEqualHex(a, b) {
   return x.length === y.length && x.length > 0 && crypto.timingSafeEqual(x, y);
 }
 
-export const claimLink = (payload) => `${config.frontendUrl}/claim?token=${encodeURIComponent(payload)}`;
+export const claimLink = (payload, purpose = 'claim') => `${config.frontendUrl}/claim?token=${encodeURIComponent(payload)}${purpose === 'link' ? '&mode=link' : ''}`;
 
 /** New invite for one member; revokes their older unused ones. */
-export async function issueMemberInvite(db, { orgId, clientId, channel, sentTo = null, createdBy, ttlMs = MEMBER_INVITE_TTL_MS }) {
+export async function issueMemberInvite(db, { orgId, clientId, channel, sentTo = null, createdBy, ttlMs = MEMBER_INVITE_TTL_MS, purpose = 'claim' }) {
+  if (!['claim', 'link'].includes(purpose)) throw new Error(`invalid purpose ${purpose}`);
   if (!CHANNELS.includes(channel)) throw new Error(`invalid channel ${channel}`);
   await db.run(`UPDATE member_invites SET status = 'REVOKED' WHERE client_id = ? AND org_id = ? AND status = 'AVAILABLE'`, [clientId, orgId]);
   // Sending a fresh invite is the gym asking again: a "no thanks" is lifted.
@@ -46,11 +47,11 @@ export async function issueMemberInvite(db, { orgId, clientId, channel, sentTo =
   const secret = crypto.randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + ttlMs).toISOString();
   await db.run(
-    `INSERT INTO member_invites (id, org_id, client_id, token_hash, channel, sent_to, delivered, status, expires_at, created_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, 0, 'AVAILABLE', ?, ?, ?)`,
-    [rowId, orgId, clientId, sha256Hex(secret), channel, sentTo, expiresAt, createdBy || null, now()]);
+    `INSERT INTO member_invites (id, org_id, client_id, token_hash, channel, sent_to, delivered, status, expires_at, created_by, created_at, purpose)
+     VALUES (?, ?, ?, ?, ?, ?, 0, 'AVAILABLE', ?, ?, ?, ?)`,
+    [rowId, orgId, clientId, sha256Hex(secret), channel, sentTo, expiresAt, createdBy || null, now(), purpose]);
   const payload = `${rowId}.${secret}`;
-  return { id: rowId, payload, link: claimLink(payload), expiresAt };
+  return { id: rowId, payload, link: claimLink(payload, purpose), expiresAt };
 }
 
 function parse(payload) {
@@ -158,12 +159,19 @@ function escapeHtml(s) {
 }
 
 /** The words of an invite, the same in an email, an SMS or a WhatsApp message. */
-export const inviteMessage = ({ name, gymName, link }) =>
+export const inviteMessage = ({ name, gymName, link, purpose = 'claim' }) => purpose === 'link'
+  ? `Hi ${firstNameOf(name) || 'there'}, ${gymName} has your membership on Barbell. You already use Barbell: open this link, sign in and confirm to add it to your account (nothing in your account changes). It works once, for 14 days: ${link}`
+  :
   `Hi ${firstNameOf(name) || 'there'}, ${gymName} is now on Barbell. Your membership is already there: open this link to see it and set up your account: ${link} (works once, for 14 days).`;
 
 /** Email an invite. `delivered` is true only when a real provider accepted it. */
-export async function sendMemberInviteEmail({ to, name, gymName, link }) {
-  const result = await sendEmail({
+export async function sendMemberInviteEmail({ to, name, gymName, link, purpose = 'claim' }) {
+  const result = await sendEmail(purpose === 'link' ? {
+    to,
+    subject: `${gymName}: link your membership to your Barbell account`,
+    text: `Hi ${firstNameOf(name) || 'there'},\n\n${gymName} runs on Barbell and has your membership there. If you already use Barbell, open this link, sign in to your account, and confirm: your membership, its dates and payments join your account. Nothing in your account is changed or replaced.\n${link}\n\nThe link works once and expires in 14 days. If you don't have a Barbell account, the same link lets you create one.`,
+    html: `<p>Hi ${escapeHtml(firstNameOf(name) || 'there')},</p><p>${escapeHtml(gymName)} runs on Barbell and has your membership there. If you already use Barbell, open this link, sign in to your account, and confirm: your membership, its dates and payments join your account. Nothing in your account is changed or replaced.</p><p><a href="${link}">Link my membership</a></p><p>The link works once and expires in 14 days. If you don't have a Barbell account, the same link lets you create one.</p>`,
+  } : {
     to,
     subject: `${gymName} is on Barbell -- your membership is waiting`,
     text: `Hi ${firstNameOf(name) || 'there'},\n\n${gymName} now runs on Barbell, and your membership is already set up there.\n\nOpen this link to see your membership and create your account:\n${link}\n\nYou'll confirm your email with a 6-digit code. The link works once and expires in 14 days. If you don't want an account, you can ignore this email or choose "No thanks" on the page -- the gym will keep looking after your membership as before.`,

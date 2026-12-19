@@ -33,6 +33,9 @@ export const MEMBER_ONBOARDING_COLUMNS = [
   // The member said "no thanks" to joining Barbell. The gym keeps managing
   // them exactly as before; the desk just stops being nudged to invite.
   ['clients', 'onboarding_declined_at', `onboarding_declined_at TEXT`],
+  // Added after member_invites first shipped: a database made by the first
+  // version of this feature has the table without it.
+  ['member_invites', 'purpose', `purpose TEXT NOT NULL DEFAULT 'claim'`],
 ];
 
 export const MEMBER_ONBOARDING_INDEXES = [

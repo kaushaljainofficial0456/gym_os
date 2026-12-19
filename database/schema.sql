@@ -3816,7 +3816,11 @@ CREATE TABLE IF NOT EXISTS member_invites (
   consumed_at       TEXT,
   consumed_user_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
   created_by        TEXT REFERENCES users(id) ON DELETE SET NULL,
-  created_at        TEXT NOT NULL
+  created_at        TEXT NOT NULL,
+  -- 'claim': set up a new account. 'link': the member already has a
+  -- Barbell account and links it (sent by staff from the member's page).
+  -- Either kind can do either; this only words the message.
+  purpose           TEXT NOT NULL DEFAULT 'claim'
 );
 CREATE INDEX IF NOT EXISTS idx_member_invites_client ON member_invites(client_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_member_invites_org ON member_invites(org_id, status);
