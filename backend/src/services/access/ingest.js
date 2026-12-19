@@ -104,6 +104,11 @@ export async function ingestAccessEvent(db, {
   source = 'webhook',
   payload = null,
   actorUserId = null,
+  /* Optional: a member the caller has ALREADY resolved and checked (the
+     Hikvision connector path verifies the mapping belongs to this gym).
+     { userId, clientId }, or null to record the event as unmatched.
+     Omitted -> resolved here from externalUserId, as before. */
+  resolvedMember = undefined,
 }) {
   const receivedAt = nowIso();
   const at = parseInstant(occurredAt);
@@ -156,7 +161,9 @@ export async function ingestAccessEvent(db, {
     }
   }
 
-  const { userId, clientId } = await resolveMember(db, { orgId, providerId, externalUserId });
+  const { userId, clientId } = resolvedMember !== undefined
+    ? { userId: resolvedMember?.userId || null, clientId: resolvedMember?.clientId || null }
+    : await resolveMember(db, { orgId, providerId, externalUserId });
   const eventId = randomUUID();
 
   /* THE EVENT ROW IS WRITTEN FIRST, then processed.

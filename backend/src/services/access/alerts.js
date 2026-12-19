@@ -57,6 +57,45 @@ export async function detectConditions(db, orgId, { settings = {}, crowd = null,
     });
   }
 
+  // Local connectors (Hikvision) that were running and have gone quiet,
+  // and terminals a running connector reports it cannot reach. A connector
+  // that has NEVER reported is "not set up yet" -- the health card says so.
+  const connectors = await db.q(
+    `SELECT c.provider_id, c.last_heartbeat_at, c.devices_json, c.queue_pending, p.display_name
+       FROM access_connectors c JOIN access_providers p ON p.id = c.provider_id
+      WHERE c.org_id = ? AND p.status != 'DISABLED'`, [orgId]);
+  for (const c of connectors) {
+    const mins = c.last_heartbeat_at ? Math.round((now - Date.parse(c.last_heartbeat_at)) / 60000) : null;
+    if (mins != null && mins >= 5) {
+      out.push({
+        key: `connector_offline:${c.provider_id}`, kind: 'connector_offline', severity: mins > 60 ? 'critical' : 'warning',
+        title: `The Barbell Connector for ${c.display_name} is offline`,
+        detail: `No report from the gym PC for ${mins >= 120 ? `${Math.round(mins / 60)} hours` : `${mins} minutes`}. `
+          + 'Scans are kept on the terminal side only while the connector runs -- check the PC and the service.',
+        entityType: 'access_provider', entityId: c.provider_id,
+      });
+      continue;
+    }
+    let devs = [];
+    try { devs = JSON.parse(c.devices_json || '[]'); } catch { devs = []; }
+    for (const d of devs.filter((x) => !x.online)) {
+      out.push({
+        key: `connector_device_unreachable:${c.provider_id}:${d.serial}`, kind: 'device_offline', severity: 'warning',
+        title: `Terminal ${d.serial} is unreachable from the gym PC`,
+        detail: d.lastError ? `Connector reports: ${d.lastError}` : 'The connector cannot reach it on the local network.',
+        entityType: 'access_provider', entityId: c.provider_id,
+      });
+    }
+    if (Number(c.queue_pending) >= 500) {
+      out.push({
+        key: `connector_backlog:${c.provider_id}`, kind: 'connector_backlog', severity: 'warning',
+        title: `${c.queue_pending} scans are waiting on the gym PC`,
+        detail: 'The connector cannot deliver them to Barbell yet. They are kept and retried; check the PC\'s internet connection.',
+        entityType: 'access_provider', entityId: c.provider_id,
+      });
+    }
+  }
+
   // Webhook signature failures in the last hour. Three is the threshold:
   // one is a misconfigured test, a stream of them is either a broken
   // integration or someone probing the endpoint.

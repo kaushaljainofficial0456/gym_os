@@ -50,6 +50,7 @@ import { readSecret } from '../services/access/secrets.js';
 import { createHmac } from 'node:crypto';
 import { assertSafeUrl as checkUrl } from '../services/access/safeUrl.js';
 import '../services/access/providers/builtin.js';   // registers the adapters
+import { publicConnector } from '../services/access/hikvision.js';
 
 const nowIso = () => new Date().toISOString();
 const safeParse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
@@ -150,7 +151,12 @@ export default function accessRoutes(db) {
     const rows = await db.q('SELECT * FROM access_providers WHERE org_id = ? ORDER BY created_at', [req.orgId]);
     const out = [];
     for (const row of rows) {
-      out.push(publicProvider(row, await describeSecrets(db, row.id), getProvider(row.provider_key)));
+      const pub = publicProvider(row, await describeSecrets(db, row.id), getProvider(row.provider_key));
+      if (getProvider(row.provider_key)?.connectorSecret) {
+        pub.connector = publicConnector(await db.q1('SELECT * FROM access_connectors WHERE provider_id = ?', [row.id]));
+        pub.connectorEndpointPath = `/api/access/connector/${row.id}`;
+      }
+      out.push(pub);
     }
     res.json({ providers: out });
   });
@@ -202,7 +208,16 @@ export default function accessRoutes(db) {
         generatedSecret = randomBytes(32).toString('hex');
         await storeSecret(db, { orgId: req.orgId, providerId: id, kind: 'webhook_secret', value: generatedSecret });
       }
+      /* A local-connector provider (Hikvision) authenticates the connector
+         on the gym PC with a per-connection HMAC secret. Same rule as the
+         webhook secret: generated, returned once, never again. */
+      let connectorSecret = null;
+      if (adapter.connectorSecret) {
+        connectorSecret = randomBytes(32).toString('hex');
+        await storeSecret(db, { orgId: req.orgId, providerId: id, kind: 'hmac_secret', value: connectorSecret });
+      }
       for (const [kind, value] of Object.entries(body.secrets || {})) {
+        if (adapter.connectorSecret && kind === 'hmac_secret') continue;   // never owner-chosen
         await storeSecret(db, { orgId: req.orgId, providerId: id, kind, value });
       }
 
@@ -218,6 +233,11 @@ export default function accessRoutes(db) {
         webhookUrl: adapter.capabilities.supportsWebhooks ? `/api/access/hook/${id}` : null,
         // Shown once, with that fact stated plainly in the UI.
         signingSecretShownOnce: generatedSecret,
+        connector: connectorSecret ? {
+          providerId: id,
+          endpointPath: `/api/access/connector/${id}`,
+          secretShownOnce: connectorSecret,
+        } : null,
       });
     } catch (e) { next(e); }
   });
@@ -261,7 +281,9 @@ export default function accessRoutes(db) {
       if (!row) return res.status(404).json({ error: 'Connection not found.' });
       const kind = z.enum(['webhook_secret', 'api_key', 'bearer', 'client_secret', 'hmac_secret'])
         .parse(req.body?.kind || 'webhook_secret');
-      const value = kind === 'webhook_secret'
+      const generated = kind === 'webhook_secret'
+        || (kind === 'hmac_secret' && getProvider(row.provider_key)?.connectorSecret);
+      const value = generated
         ? randomBytes(32).toString('hex')
         : z.string().min(8).max(4096).parse(req.body?.value);
       await storeSecret(db, { orgId: req.orgId, providerId: row.id, kind, value });
@@ -270,7 +292,7 @@ export default function accessRoutes(db) {
         entityType: 'access_provider', entityId: row.id, after: { kind },
       });
       // The generated value is returned once; a supplied one never is.
-      res.json({ ok: true, shownOnce: kind === 'webhook_secret' ? value : null });
+      res.json({ ok: true, shownOnce: generated ? value : null });
     } catch (e) { next(e); }
   });
 
@@ -1068,7 +1090,46 @@ export default function accessRoutes(db) {
         ...stateFor(p),
       })),
       devices: devices.map(publicDevice),
+      connectors: (await db.q(
+        `SELECT c.* FROM access_connectors c JOIN access_providers p ON p.id = c.provider_id
+          WHERE c.org_id = ? AND p.status != 'DISABLED'`, [req.orgId]))
+        .map((c) => ({ providerId: c.provider_id, ...publicConnector(c) })),
       alerts: await listAlerts(db, req.orgId),
+    });
+  });
+
+  /* ── local connector status (Hikvision) ─────────────────────────── */
+
+  r.get('/providers/:id/connector', readable, async (req, res) => {
+    const row = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
+    if (!row) return res.status(404).json({ error: 'Connection not found.' });
+    if (!getProvider(row.provider_key)?.connectorSecret) {
+      return res.status(400).json({ error: 'This connection does not use the Barbell Connector.' });
+    }
+    const c = await db.q1('SELECT * FROM access_connectors WHERE provider_id = ? AND org_id = ?', [row.id, req.orgId]);
+    const since = new Date(Date.now() - 86400000).toISOString();
+    const counts = await db.q1(
+      `SELECT COUNT(*) AS total,
+              SUM(CASE WHEN processing_status = 'PROCESSED' THEN 1 ELSE 0 END) AS processed,
+              SUM(CASE WHEN processing_status = 'UNMATCHED' THEN 1 ELSE 0 END) AS unmatched,
+              SUM(CASE WHEN processing_status IN ('REJECTED','ERROR') THEN 1 ELSE 0 END) AS rejected,
+              SUM(CASE WHEN processing_status = 'IGNORED_DUPLICATE' THEN 1 ELSE 0 END) AS duplicates
+         FROM access_events WHERE org_id = ? AND provider_id = ? AND received_at >= ?`, [req.orgId, row.id, since]);
+    const rejections = await db.q(
+      `SELECT reason, created_at FROM access_audit_logs
+        WHERE org_id = ? AND entity_id = ? AND action = 'access.webhook.rejected' AND created_at >= ?
+        ORDER BY created_at DESC LIMIT 10`, [req.orgId, row.id, since]);
+    res.json({
+      providerId: row.id,
+      endpointPath: `/api/access/connector/${row.id}`,
+      secret: (await describeSecrets(db, row.id)).find((x) => x.kind === 'hmac_secret') || null,
+      connector: publicConnector(c),
+      last24h: {
+        events: Number(counts?.total) || 0, processed: Number(counts?.processed) || 0,
+        unmatched: Number(counts?.unmatched) || 0, rejected: Number(counts?.rejected) || 0,
+        duplicates: Number(counts?.duplicates) || 0, authFailures: rejections.length,
+      },
+      recentAuthFailures: rejections.map((x) => ({ reason: x.reason, at: x.created_at })),
     });
   });
 

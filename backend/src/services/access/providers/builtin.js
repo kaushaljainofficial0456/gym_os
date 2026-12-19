@@ -20,8 +20,14 @@
 // services/access/adms.js). It ships as beta until a gym's own terminal
 // has handshaked.
 //
+// A second vendor adapter, Hikvision, works through a LOCAL CONNECTOR on
+// the gym PC (see /connector and services/access/hikvision.js), because a
+// Hikvision terminal speaks ISAPI on the LAN only and must never be put on
+// the internet. It was built against a real DS-K1T320EFWX (fw V3.5.2) and
+// is labelled beta until each gym's own terminal has delivered events.
+//
 // WHAT IS DELIBERATELY ABSENT: the other named vendor adapters. Matrix,
-// Hikvision, Suprema and ZKTeco's BioTime software each need real
+// Suprema and ZKTeco's BioTime software each need real
 // credentials, a real device on a bench and their actual API documentation
 // to build against. Listing them here with a Connect button, backed by a
 // guess at their payload shape, would be claiming support this codebase
@@ -417,6 +423,81 @@ registerProvider({
   },
 });
 
+/* ── Hikvision terminals (ISAPI, via the local connector) ─────────── */
+
+/**
+ * The terminal never talks to Barbell. The connector on the gym PC holds
+ * the device's ISAPI credentials, reads its alertStream, and posts signed,
+ * non-biometric events to /api/access/connector/:id. Barbell holds only
+ * the connector's signing secret (kind 'hmac_secret'), generated here and
+ * shown to the owner once.
+ */
+registerProvider({
+  key: 'hikvision',
+  name: 'Hikvision terminal (beta, via Barbell Connector)',
+  kind: 'vendor',
+  authType: 'hmac',
+  // Tells the connect route to generate a connector secret.
+  connectorSecret: true,
+  description:
+    'Hikvision face / fingerprint terminals (e.g. DS-K1T320 series) on your gym network. Install the '
+    + 'Barbell Connector on a Windows PC at the gym; it reads verified events from the terminal and '
+    + 'sends them to Barbell. The terminal is never exposed to the internet, and faces, fingerprints '
+    + 'and photos never leave it -- Barbell receives the person\'s Employee No. and the time.',
+  requiredFields: [
+    { key: 'direction_mode', label: 'How members scan', secret: false, optional: true,
+      options: [
+        ['toggle', 'One terminal, in and out'],
+        ['attendance_status', 'Terminal sends Check-in / Check-out status'],
+      ],
+      help: 'In and out: each verified scan alternates -- arriving, then leaving. Entry-only or exit-only terminals are set per device.' },
+    { key: 'ineligible_policy', label: 'Lapsed or blocked members', secret: false, optional: true,
+      options: [
+        ['record', 'Record the visit and alert me'],
+        ['deny', 'Do not count the visit'],
+      ],
+      help: 'The terminal decides whether the door opens. This decides whether Barbell counts a scan by someone whose membership has lapsed.' },
+  ],
+  capabilities: {
+    supportsDeviceStatus: true,
+    supportsEntryExitEvents: true,
+    supportsTestConnection: true,
+    supportsBranchMapping: true,
+  },
+
+  async testConnection(ctx) {
+    // Traffic flows connector -> Barbell; report what it has actually done.
+    const c = await ctx.db.q1('SELECT * FROM access_connectors WHERE provider_id = ?', [ctx.provider.id]);
+    if (!c?.last_heartbeat_at) {
+      return {
+        ok: false,
+        message: 'The Barbell Connector has not contacted Barbell yet. Install it on the gym PC with this '
+          + 'connection\'s ID and connector secret, then start the service.',
+        details: { awaitingConnector: true },
+      };
+    }
+    const ageMin = (Date.now() - Date.parse(c.last_heartbeat_at)) / 60000;
+    if (ageMin > 3) {
+      return { ok: false, message: `The connector was last heard from ${Math.round(ageMin)} minutes ago. Check that the gym PC is on and the service is running.` };
+    }
+    let devices = [];
+    try { devices = JSON.parse(c.devices_json || '[]'); } catch { devices = []; }
+    const down = devices.filter((d) => !d.online);
+    if (!devices.length) return { ok: false, message: 'The connector is running but reports no terminal. Check its device settings.' };
+    if (down.length) {
+      return { ok: false, message: `The connector is running but cannot reach ${down.map((d) => d.serial).join(', ')}: ${down[0].lastError || 'no response'}.` };
+    }
+    return { ok: true, message: `Connector ${c.connector_version || ''} online on ${c.hostname || 'the gym PC'}; ${devices.length} terminal${devices.length === 1 ? '' : 's'} reachable.` };
+  },
+
+  async getDeviceStatus(ctx, externalId) {
+    const d = await ctx.db.q1(
+      'SELECT last_seen_at FROM access_devices WHERE org_id = ? AND provider_id = ? AND device_identifier = ?',
+      [ctx.orgId, ctx.provider.id, String(externalId)]);
+    return { online: isAdmsDeviceOnline(d?.last_seen_at), lastSeenAt: d?.last_seen_at || null };
+  },
+});
+
 /* ── vendors we do NOT claim to support ────────────────────────────── */
 
 /**
@@ -434,7 +515,6 @@ for (const [key, name] of [
   // (BioTime, ZKAccess), which still has no adapter.
   ['zkteco', 'ZKTeco BioTime / ZKAccess'],
   ['matrix', 'Matrix COSEC'],
-  ['hikvision', 'Hikvision'],
   ['suprema', 'Suprema BioStar'],
 ]) {
   registerProvider({

@@ -300,6 +300,10 @@ ALTER TABLE access_audit_logs        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE access_audit_logs        FORCE ROW LEVEL SECURITY;
 ALTER TABLE access_alerts            ENABLE ROW LEVEL SECURITY;
 ALTER TABLE access_alerts            FORCE ROW LEVEL SECURITY;
+ALTER TABLE access_connectors        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE access_connectors        FORCE ROW LEVEL SECURITY;
+ALTER TABLE access_connector_nonces  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE access_connector_nonces  FORCE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE t text;
@@ -314,7 +318,9 @@ BEGIN
     'occupancy_snapshots',
     'access_sync_jobs',
     'access_audit_logs',
-    'access_alerts'
+    'access_alerts',
+    'access_connectors',
+    'access_connector_nonces'
   ] LOOP
     EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
     EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (

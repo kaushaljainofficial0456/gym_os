@@ -102,6 +102,8 @@ export function listProviders() {
     // work -- see the master spec's rule about never claiming support for
     // a provider whose adapter does not exist.
     implemented: p.implemented !== false,
+    // Uses the Barbell Connector on a gym PC (local-network devices).
+    usesConnector: !!p.connectorSecret,
     docsUrl: p.docsUrl || null,
   }));
 }

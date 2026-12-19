@@ -1,0 +1,521 @@
+// ============================================================
+// HIKVISION (ISAPI) — server side of the local-connector integration.
+//
+// A Hikvision access terminal (reference device: DS-K1T320EFWX, firmware
+// V3.5.2) speaks ISAPI on the gym LAN only. It is never exposed to the
+// internet. A connector service on a gym PC (see /connector) holds the
+// device credentials, reads GET /ISAPI/Event/notification/alertStream,
+// and forwards a NORMALIZED, NON-BIOMETRIC summary of each candidate event
+// to Barbell over signed outbound HTTPS (routes/accessConnector.js).
+//
+// THIS FILE TRUSTS NOTHING THE CONNECTOR SAYS ABOUT MEANING. The connector
+// pre-filters to keep traffic down, but every event is re-classified here
+// from the raw device codes, the dedup key is recomputed here, the device
+// serial is checked against this connection's registered devices, the
+// branch is taken from the DEVICE row, and the person is resolved through
+// an explicit owner-created access_member_mappings row. A tenant id or
+// member id in the payload is never read -- the payload does not even
+// have a field for one.
+//
+// WHAT COUNTS AS A VERIFICATION. The physical terminal's stream carries
+// far more than verifications: door state, remote operations, tamper,
+// heartbeats, historical replays after reconnect, and events whose
+// currentVerifyMode is "invalid". Only an AccessControllerEvent with
+//   - majorEventType 5 (EVENT),
+//   - a subEventType in the configured PASS set (default: 1 card,
+//     38 fingerprint, 75 face -- Hikvision's published minor codes; the set
+//     is configurable per connection because firmware differs),
+//   - a non-"invalid" verify mode,
+//   - and a person reference (employeeNoString / employeeNo)
+// is treated as a member verification. A FAIL code with a person
+// reference is recorded as DENIED (never counted). Everything else is
+// ignored and only counted for diagnostics.
+//
+// BIOMETRICS. The normalized event has no field for an image, a template,
+// FaceRect coordinates or a name, and validateConnectorEvent drops any
+// key it does not know. Nothing biometric can reach the database even if
+// a future connector version sent it.
+// ============================================================
+import { createHash, randomUUID } from 'node:crypto';
+import { ingestAccessEvent, resolveMember, redactPayload } from './ingest.js';
+import { localToUtcIso } from './adms.js';
+import { writeAudit } from './audit.js';
+import { desiredAccessFor, syncMapping } from './membershipSync.js';
+import { getOrgTzCached } from '../../utils/time.js';
+
+export const HIK_MAJOR_EVENT = 5;
+/* Hikvision minor codes under major 5 (EVENT), from the ISAPI / HCNetSDK
+   access-control event table. Defaults only: a connection can override
+   them in its config (pass_minor_codes / deny_minor_codes) once the gym's
+   own terminal has been observed. */
+export const DEFAULT_PASS_MINORS = Object.freeze([1, 38, 75]);   // card, fingerprint, face passed
+export const DEFAULT_DENY_MINORS = Object.freeze([39, 76]);      // fingerprint, face comparison failed
+
+/** An event this much older than the moment the connector received it is
+ *  a replay of the device's history, not a person at the door now. */
+export const HISTORICAL_WINDOW_MS = 10 * 60 * 1000;
+/** How far ahead of the server clock a device / connector clock may run. */
+export const MAX_CLOCK_AHEAD_MS = 15 * 60 * 1000;
+/** How long the connector may hold an event offline before it is refused. */
+export const MAX_OFFLINE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+/** Two passes by one member this close together are one arrival. Same
+ *  value and reasoning as the ADMS toggle (routes/adms.js). */
+export const DOUBLE_SCAN_MS = 2 * 60 * 1000;
+export const MAX_BATCH = 200;
+
+const SERIAL = /^[A-Za-z0-9._-]{1,64}$/;
+const PERSON = /^[A-Za-z0-9._-]{1,64}$/;
+const INVALID_VERIFY = new Set(['invalid', 'none', '']);
+const ATTENDANCE_IN = new Set(['checkin', 'breakin', 'overtimein']);
+const ATTENDANCE_OUT = new Set(['checkout', 'breakout', 'overtimeout']);
+
+const intOrNull = (v) => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isInteger(n) ? n : NaN;
+};
+const strOrNull = (v, max = 64) => {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== 'string' && typeof v !== 'number') return undefined;
+  const s = String(v).trim();
+  return s ? s.slice(0, max) : null;
+};
+
+/**
+ * The connector's event, reduced to the fields Barbell understands.
+ * Returns { ok: true, event } or { ok: false, reason }. Unknown keys are
+ * dropped, so nothing the connector adds later is ever stored by accident.
+ */
+export function validateConnectorEvent(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, reason: 'not an object' };
+  const deviceSerial = strOrNull(raw.deviceSerial);
+  if (!deviceSerial || !SERIAL.test(deviceSerial)) return { ok: false, reason: 'missing or malformed deviceSerial' };
+  const occurredAt = strOrNull(raw.occurredAt, 40);
+  if (!occurredAt) return { ok: false, reason: 'missing occurredAt' };
+  const receivedAt = strOrNull(raw.receivedAt, 40);
+  if (!receivedAt || !Number.isFinite(Date.parse(receivedAt))) return { ok: false, reason: 'missing or malformed receivedAt' };
+  const major = intOrNull(raw.majorEventType);
+  const minor = intOrNull(raw.subEventType);
+  if (Number.isNaN(major) || Number.isNaN(minor) || major == null || minor == null) {
+    return { ok: false, reason: 'majorEventType / subEventType must be integers' };
+  }
+  const serialNo = intOrNull(raw.serialNo);
+  if (Number.isNaN(serialNo)) return { ok: false, reason: 'serialNo must be an integer' };
+  const employeeNo = strOrNull(raw.employeeNo);
+  if (employeeNo === undefined || (employeeNo && !PERSON.test(employeeNo))) {
+    return { ok: false, reason: 'malformed employeeNo' };
+  }
+  const clientEventId = strOrNull(raw.clientEventId, 80);
+  return {
+    ok: true,
+    event: {
+      clientEventId: clientEventId || null,
+      deviceSerial,
+      occurredAt,
+      receivedAt: new Date(Date.parse(receivedAt)).toISOString(),
+      majorEventType: major,
+      subEventType: minor,
+      serialNo,
+      employeeNo: employeeNo || null,
+      currentVerifyMode: strOrNull(raw.currentVerifyMode) ?? null,
+      attendanceStatus: strOrNull(raw.attendanceStatus) ?? null,
+      doorNo: Number.isInteger(Number(raw.doorNo)) ? Number(raw.doorNo) : null,
+    },
+  };
+}
+
+function codeSet(cfgValue, fallback) {
+  if (Array.isArray(cfgValue) && cfgValue.length) {
+    const nums = cfgValue.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < 65536);
+    if (nums.length) return new Set(nums);
+  }
+  return new Set(fallback);
+}
+
+/**
+ * What a device event means, from the device's own codes.
+ * -> { kind: 'verified' | 'denied' | 'ignored', reason }
+ */
+export function classifyHikEvent(ev, config = {}) {
+  if (ev.majorEventType !== HIK_MAJOR_EVENT) return { kind: 'ignored', reason: 'not_access_event' };
+  const pass = codeSet(config.pass_minor_codes, DEFAULT_PASS_MINORS);
+  const deny = codeSet(config.deny_minor_codes, DEFAULT_DENY_MINORS);
+  const isPass = pass.has(ev.subEventType);
+  const isDeny = deny.has(ev.subEventType);
+  if (!isPass && !isDeny) return { kind: 'ignored', reason: 'unsupported_event' };
+  if (!ev.employeeNo) return { kind: 'ignored', reason: 'no_person_reference' };
+  if (isPass) {
+    const mode = String(ev.currentVerifyMode ?? '').trim().toLowerCase();
+    if (ev.currentVerifyMode != null && INVALID_VERIFY.has(mode)) return { kind: 'ignored', reason: 'invalid_verify_mode' };
+    return { kind: 'verified', reason: 'verification_passed' };
+  }
+  return { kind: 'denied', reason: 'verification_failed' };
+}
+
+/** Device time -> UTC ISO. ISAPI sends an offset; an offset-less wall time
+ *  is read in the gym's timezone, exactly as the ADMS path does. */
+export function hikTimeToIso(value, tz) {
+  const s = String(value || '').trim();
+  if (/([zZ]|[+-]\d{2}:?\d{2})$/.test(s)) {
+    const t = Date.parse(s);
+    return Number.isFinite(t) ? new Date(t).toISOString() : null;
+  }
+  return localToUtcIso(s.replace('T', ' '), tz);
+}
+
+/** Freshness against the connector's receive time and the server clock. */
+export function freshness(occurredAtIso, receivedAtIso, now = Date.now()) {
+  const occ = Date.parse(occurredAtIso);
+  const rec = Date.parse(receivedAtIso);
+  if (rec > now + MAX_CLOCK_AHEAD_MS) return { ok: false, reason: 'connector_clock_ahead' };
+  if (occ > now + MAX_CLOCK_AHEAD_MS) return { ok: false, reason: 'device_clock_ahead' };
+  if (now - rec > MAX_OFFLINE_AGE_MS) return { ok: false, reason: 'held_offline_too_long' };
+  if (rec - occ > HISTORICAL_WINDOW_MS) return { ok: false, reason: 'historical_replay' };
+  return { ok: true };
+}
+
+/** The dedup key, computed HERE from device facts -- never the connector's. */
+export function hikEventKey(ev, occurredAtIso) {
+  if (ev.serialNo != null) return `hik:${ev.deviceSerial}:${ev.serialNo}:${occurredAtIso}`;
+  const h = createHash('sha256')
+    .update([ev.deviceSerial, ev.employeeNo, occurredAtIso, ev.majorEventType, ev.subEventType].join('|'))
+    .digest('hex').slice(0, 32);
+  return `hik:${ev.deviceSerial}:h:${h}`;
+}
+
+/** Only the device codes we keep. No name, no image, no FaceRect. */
+function storedPayload(ev, extra = {}) {
+  return redactPayload({
+    deviceSerial: ev.deviceSerial, serialNo: ev.serialNo, major: ev.majorEventType, minor: ev.subEventType,
+    employeeNo: ev.employeeNo, verifyMode: ev.currentVerifyMode, attendanceStatus: ev.attendanceStatus,
+    doorNo: ev.doorNo, deviceTime: ev.occurredAt, connectorReceivedAt: ev.receivedAt, ...extra,
+  });
+}
+
+/* Serialize processing per connection inside this process: in toggle mode
+   an event's direction depends on the previous one, so two batches from
+   the same gym must not interleave. (The connector sends one batch at a
+   time; this protects against a retry overlapping a slow request.) */
+const chains = new Map();
+export function withProviderLock(providerId, fn) {
+  const prev = chains.get(providerId) || Promise.resolve();
+  const next = prev.catch(() => {}).then(fn);
+  chains.set(providerId, next);
+  next.finally(() => { if (chains.get(providerId) === next) chains.delete(providerId); }).catch(() => {});
+  return next;
+}
+
+async function openVisit(db, { orgId, branchId, userId }) {
+  return branchId
+    ? db.q1(`SELECT entered_at FROM gym_presence_sessions
+              WHERE org_id = ? AND user_id = ? AND branch_id = ? AND status = 'OPEN'`, [orgId, userId, branchId])
+    : db.q1(`SELECT entered_at FROM gym_presence_sessions
+              WHERE org_id = ? AND user_id = ? AND branch_id IS NULL AND status = 'OPEN'`, [orgId, userId]);
+}
+
+/**
+ * Direction of a verified pass.
+ *   - an entry-only / exit-only device says so itself;
+ *   - direction_mode 'attendance_status' reads the device's checkIn/checkOut;
+ *   - otherwise (default 'toggle', one terminal at reception): a pass while
+ *     inside is the way out, unless it is a double scan of the arrival.
+ */
+export async function hikDirection(db, { ev, device, config, orgId, branchId, userId, occurredAt }) {
+  if (device?.direction === 'entry') return 'ENTRY';
+  if (device?.direction === 'exit') return 'EXIT';
+  if (config.direction_mode === 'attendance_status') {
+    const s = String(ev.attendanceStatus || '').toLowerCase();
+    if (ATTENDANCE_IN.has(s)) return 'ENTRY';
+    if (ATTENDANCE_OUT.has(s)) return 'EXIT';
+    return 'UNKNOWN';
+  }
+  if (!userId) return 'ENTRY';      // unmatched: kept for reconciliation as an arrival
+  const open = await openVisit(db, { orgId, branchId, userId });
+  if (!open) return 'ENTRY';
+  if (Date.parse(occurredAt) - Date.parse(open.entered_at) < DOUBLE_SCAN_MS) return 'ENTRY';
+  return 'EXIT';
+}
+
+/** A diagnostic row for a person event we will not count (stale, clock). */
+async function recordRejected(db, { orgId, provider, device, branchId, ev, occurredAt, externalEventId, reason }) {
+  const id = randomUUID();
+  const ts = new Date().toISOString();
+  try {
+    await db.run(
+      `INSERT INTO access_events (id, org_id, branch_id, provider_id, device_id, external_user_id, external_event_id,
+         event_type, occurred_at, received_at, verification_status, source, processing_status, error_reason,
+         affected_occupancy, payload_json, created_at)
+       VALUES (?,?,?,?,?,?,?,'UNKNOWN',?,?,'verified','webhook','REJECTED',?,0,?,?)`,
+      [id, orgId, branchId, provider.id, device.id, ev.employeeNo, externalEventId,
+        occurredAt || ts, ts, reason, JSON.stringify(storedPayload(ev)), ts]);
+  } catch (e) {
+    if (/UNIQUE|duplicate key/i.test(String(e?.message || ''))) return { status: 'duplicate', reason };
+    throw e;
+  }
+  return { status: 'rejected', eventId: id, reason };
+}
+
+/** A mapping that points outside this gym is a data fault, not a member.
+ *  A member is checked through their client row; staff (no client row)
+ *  through their account's gym or an active gym membership, because a
+ *  trainer can work at more than one gym. */
+async function mappingBelongsToOrg(db, orgId, { userId, clientId }) {
+  if (clientId) {
+    const c = await db.q1('SELECT user_id FROM clients WHERE id = ? AND org_id = ?', [clientId, orgId]);
+    if (!c) return false;
+    return !userId || !c.user_id || c.user_id === userId;
+  }
+  if (!userId) return false;
+  const u = await db.q1('SELECT id FROM users WHERE id = ? AND org_id = ?', [userId, orgId]);
+  if (u) return true;
+  const m = await db.q1(
+    "SELECT id FROM gym_memberships WHERE user_id = ? AND org_id = ? AND status = 'ACTIVE'", [userId, orgId]);
+  return !!m;
+}
+
+/**
+ * Process one connector event for an authenticated connection.
+ *
+ * @returns {{ status: 'accepted'|'duplicate'|'rejected'|'ignored', retryable?: boolean, reason?, outcome? }}
+ *   retryable:true tells the connector to keep the event and try later
+ *   (only for conditions an owner can fix: an unregistered device).
+ */
+export async function processConnectorEvent(db, { provider, config = {}, raw, devicesBySerial, tz, now = Date.now() }) {
+  const v = validateConnectorEvent(raw);
+  if (!v.ok) return { status: 'rejected', retryable: false, reason: `invalid: ${v.reason}` };
+  const ev = v.event;
+  const orgId = provider.org_id;
+
+  const cls = classifyHikEvent(ev, config);
+  if (cls.kind === 'ignored') return { status: 'ignored', retryable: false, reason: cls.reason };
+
+  // The device must be registered to THIS connection at THIS gym.
+  const device = devicesBySerial.get(ev.deviceSerial);
+  if (!device) return { status: 'rejected', retryable: true, reason: 'device_not_registered' };
+  const branchId = device.branch_id ?? provider.branch_id ?? null;
+  if (branchId && !device._branchOk) return { status: 'rejected', retryable: false, reason: 'branch_mismatch' };
+
+  const occurredAt = hikTimeToIso(ev.occurredAt, tz);
+  if (!occurredAt) return { status: 'rejected', retryable: false, reason: 'unparseable occurredAt' };
+  const externalEventId = hikEventKey(ev, occurredAt);
+
+  const fresh = freshness(occurredAt, ev.receivedAt, now);
+  if (!fresh.ok) {
+    return { ...(await recordRejected(db, { orgId, provider, device, branchId, ev, occurredAt, externalEventId, reason: fresh.reason })), retryable: false };
+  }
+
+  // Cheap duplicate check before any state is read for direction.
+  const dup = await db.q1(
+    'SELECT id FROM access_events WHERE org_id = ? AND provider_id = ? AND external_event_id = ?',
+    [orgId, provider.id, externalEventId]);
+  if (dup) return { status: 'duplicate', retryable: false, eventId: dup.id };
+
+  let { userId, clientId, mapping } = await resolveMember(db, { orgId, providerId: provider.id, externalUserId: ev.employeeNo });
+  if (mapping && !(await mappingBelongsToOrg(db, orgId, { userId, clientId }))) {
+    await writeAudit(db, {
+      orgId, action: 'access.hikvision.mapping_rejected', entityType: 'access_member_mapping', entityId: mapping.id,
+      reason: 'mapping points at a person outside this gym', result: 'FAILED',
+    });
+    userId = null; clientId = null; mapping = null;
+  }
+
+  let eventType;
+  let eligibility = null;
+  if (cls.kind === 'denied') {
+    eventType = 'DENIED';
+  } else {
+    eventType = await hikDirection(db, { ev, device, config, orgId, branchId, userId, occurredAt });
+    if (mapping && eventType === 'ENTRY') {
+      const settings = (await db.q1('SELECT access_grace_days FROM gym_settings WHERE org_id = ?', [orgId])) || {};
+      const graceDays = Number.isFinite(Number(settings.access_grace_days)) ? Number(settings.access_grace_days) : 3;
+      const d = await desiredAccessFor(db, mapping, { graceDays, now: new Date(now), tz });
+      eligibility = d.desired === 'ALLOWED' ? 'eligible' : d.reason;
+      if (d.desired === 'DENIED' && config.ineligible_policy === 'deny') eventType = 'DENIED';
+    }
+  }
+
+  const result = await ingestAccessEvent(db, {
+    orgId,
+    providerId: provider.id,
+    deviceId: device.id,
+    branchId,
+    externalUserId: ev.employeeNo,
+    externalEventId,
+    eventType,
+    occurredAt,
+    // Signed by the connector's per-connection secret and re-validated here.
+    verificationStatus: 'verified',
+    source: 'webhook',
+    resolvedMember: userId ? { userId, clientId } : null,
+    payload: storedPayload(ev, { classification: cls.reason, eligibility }),
+  });
+
+  if (result.status === 'accepted' && eligibility && eligibility !== 'eligible') {
+    if (eventType === 'DENIED') {
+      await db.run('UPDATE access_events SET error_reason = ? WHERE id = ?', [eligibility, result.eventId]);
+    }
+    // Keep the mapping's desired_access current so the owner's existing
+    // "lapsed member came in" alert and access screens reflect it.
+    if (mapping.desired_access !== 'DENIED') {
+      const settings = (await db.q1('SELECT * FROM gym_settings WHERE org_id = ?', [orgId])) || {};
+      await syncMapping(db, mapping, { settings, tz }).catch(() => {});
+    }
+  }
+  return { status: result.status, retryable: false, outcome: result.outcome, eventId: result.eventId, eligibility };
+}
+
+/** Load this connection's registered devices once per batch. */
+export async function loadDevices(db, provider) {
+  const rows = await db.q(
+    `SELECT d.*, b.org_id AS branch_org_id FROM access_devices d
+       LEFT JOIN branches b ON b.id = d.branch_id
+      WHERE d.org_id = ? AND d.provider_id = ? AND d.status = 'ACTIVE'`, [provider.org_id, provider.id]);
+  const map = new Map();
+  for (const d of rows) map.set(d.device_identifier, { ...d, _branchOk: !d.branch_id || d.branch_org_id === provider.org_id });
+  return map;
+}
+
+/** Process a batch in order. */
+export async function processConnectorBatch(db, { provider, config, events, now = Date.now() }) {
+  return withProviderLock(provider.id, async () => {
+    const tz = await getOrgTzCached(db, provider.org_id);
+    const devicesBySerial = await loadDevices(db, provider);
+    const results = [];
+    for (const raw of events.slice(0, MAX_BATCH)) {
+      try {
+        results.push({
+          clientEventId: typeof raw?.clientEventId === 'string' ? raw.clientEventId.slice(0, 80) : null,
+          ...(await processConnectorEvent(db, { provider, config, raw, devicesBySerial, tz, now })),
+        });
+      } catch (e) {
+        // One bad event must not lose the rest; the connector retries this one.
+        console.error('[hikvision] event processing failed:', e?.message || e);
+        results.push({ clientEventId: raw?.clientEventId || null, status: 'error', retryable: true, reason: 'server_error' });
+      }
+    }
+    return results;
+  });
+}
+
+const CONNECTOR_ONLINE_MS = 3 * 60 * 1000;
+export const isConnectorOnline = (c, now = Date.now()) =>
+  !!c?.last_heartbeat_at && now - Date.parse(c.last_heartbeat_at) < CONNECTOR_ONLINE_MS;
+
+const safeParse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
+
+/** What an owner may see about a connector. */
+export function publicConnector(c, now = Date.now()) {
+  if (!c) return null;
+  return {
+    online: isConnectorOnline(c, now),
+    version: c.connector_version,
+    hostname: c.hostname,
+    startedAt: c.started_at,
+    lastHeartbeatAt: c.last_heartbeat_at,
+    lastDeliveryAt: c.last_delivery_at,
+    lastEventAt: c.last_event_at,
+    queuePending: Number(c.queue_pending) || 0,
+    queueFailed: Number(c.queue_failed) || 0,
+    eventsIgnored: Number(c.events_ignored) || 0,
+    reconnectCount: Number(c.reconnect_count) || 0,
+    devices: safeParse(c.devices_json) || [],
+    diagnostics: safeParse(c.diagnostics_json) || {},
+  };
+}
+
+const clampInt = (v, max = 1e9) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), max) : 0;
+};
+const isoOrNull = (v) => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : null);
+const shortStr = (v, max = 120) => (typeof v === 'string' ? v.slice(0, max) : null);
+
+/** Heartbeat body -> sanitized row values. Unknown keys dropped. */
+export function sanitizeHeartbeat(body) {
+  const b = body && typeof body === 'object' ? body : {};
+  const devices = Array.isArray(b.devices) ? b.devices.slice(0, 20).map((d) => ({
+    serial: shortStr(d?.serial, 64),
+    name: shortStr(d?.name, 80),
+    model: shortStr(d?.model, 64),
+    firmware: shortStr(d?.firmware, 64),
+    online: !!d?.online,
+    streamConnected: !!d?.streamConnected,
+    lastContactAt: isoOrNull(d?.lastContactAt),
+    lastEventAt: isoOrNull(d?.lastEventAt),
+    reconnects: clampInt(d?.reconnects),
+    lastError: shortStr(d?.lastError, 200),
+  })).filter((d) => d.serial) : [];
+  const diag = b.diagnostics && typeof b.diagnostics === 'object' ? b.diagnostics : {};
+  const ignored = {};
+  for (const [k, v] of Object.entries(diag.ignoredByReason || {}).slice(0, 20)) {
+    if (/^[a-z_]{1,40}$/.test(k)) ignored[k] = clampInt(v);
+  }
+  return {
+    version: shortStr(b.version, 40),
+    hostname: shortStr(b.hostname, 80),
+    startedAt: isoOrNull(b.startedAt),
+    lastDeliveryAt: isoOrNull(b.lastDeliveryAt),
+    lastEventAt: isoOrNull(b.lastEventAt),
+    queuePending: clampInt(b.queue?.pending),
+    queueFailed: clampInt(b.queue?.failed),
+    eventsIgnored: Object.values(ignored).reduce((a, n) => a + n, 0),
+    reconnects: devices.reduce((a, d) => a + d.reconnects, 0),
+    devices,
+    diagnostics: {
+      ignoredByReason: ignored,
+      deliveryFailures: clampInt(diag.deliveryFailures),
+      lastDeliveryError: shortStr(diag.lastDeliveryError, 200),
+    },
+  };
+}
+
+/** Store a heartbeat; mark the devices it reports as seen. */
+export async function recordHeartbeat(db, provider, body, now = new Date()) {
+  const hb = sanitizeHeartbeat(body);
+  const ts = now.toISOString();
+  const existing = await db.q1('SELECT provider_id FROM access_connectors WHERE provider_id = ?', [provider.id]);
+  const vals = [hb.version, hb.hostname, hb.startedAt, ts, hb.lastDeliveryAt, hb.lastEventAt, hb.queuePending,
+    hb.queueFailed, hb.eventsIgnored, hb.reconnects, JSON.stringify(hb.devices), JSON.stringify(hb.diagnostics), ts];
+  if (existing) {
+    await db.run(
+      `UPDATE access_connectors SET connector_version = ?, hostname = ?, started_at = ?, last_heartbeat_at = ?,
+         last_delivery_at = ?, last_event_at = ?, queue_pending = ?, queue_failed = ?, events_ignored = ?,
+         reconnect_count = ?, devices_json = ?, diagnostics_json = ?, updated_at = ?
+       WHERE provider_id = ?`, [...vals, provider.id]);
+  } else {
+    await db.run(
+      `INSERT INTO access_connectors (connector_version, hostname, started_at, last_heartbeat_at, last_delivery_at,
+         last_event_at, queue_pending, queue_failed, events_ignored, reconnect_count, devices_json, diagnostics_json,
+         updated_at, provider_id, org_id, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [...vals, provider.id, provider.org_id, ts]);
+    await writeAudit(db, {
+      orgId: provider.org_id, action: 'access.connector.first_contact', entityType: 'access_provider',
+      entityId: provider.id, after: { version: hb.version, hostname: hb.hostname },
+    });
+  }
+  // A signed heartbeat IS an end-to-end test of the connection.
+  if (provider.status === 'CONFIGURED' || provider.status === 'ERROR') {
+    await db.run(
+      `UPDATE access_providers SET status = 'ACTIVE', last_tested_at = ?, last_test_ok = 1, last_test_error = NULL, updated_at = ?
+        WHERE id = ?`, [ts, ts, provider.id]);
+  }
+  // Devices are "seen" when the connector can reach them, and only the
+  // devices registered to this connection are touched.
+  const unknown = [];
+  for (const d of hb.devices) {
+    const row = await db.q1(
+      `SELECT id FROM access_devices WHERE org_id = ? AND provider_id = ? AND device_identifier = ? AND status = 'ACTIVE'`,
+      [provider.org_id, provider.id, d.serial]);
+    if (!row) { unknown.push(d.serial); continue; }
+    if (d.online) {
+      await db.run('UPDATE access_devices SET last_seen_at = ?, firmware = COALESCE(?, firmware), updated_at = ? WHERE id = ?',
+        [ts, d.firmware, ts, row.id]);
+    }
+  }
+  return { ok: true, unregisteredDevices: unknown };
+}
+
+export default {
+  validateConnectorEvent, classifyHikEvent, hikTimeToIso, freshness, hikEventKey,
+  processConnectorEvent, processConnectorBatch, recordHeartbeat, sanitizeHeartbeat, publicConnector,
+};
