@@ -238,7 +238,7 @@ node src/cli.js run --config ./config.json
 
 ## 14. Known limitations and items to confirm on the physical terminal
 
-Verified with automated tests only (mock terminal + real connector + real backend routes + SQLite):
+Verified with automated tests only (mock terminal + real connector + real backend routes, on SQLite, plus the endpoint on PostgreSQL 16 under RLS):
 
 * The digest authentication and the multipart parsing match the documented ISAPI behaviour and RFC 2617 test vectors.
 * The event shape matches the field list observed on the DS-K1T320EFWX (V3.5.2).
@@ -277,12 +277,14 @@ Backend:
 * `backend/src/services/access/hikvision.js`;
 * `backend/src/routes/accessConnector.js`;
 * `backend/src/index.js` (raw body + mount);
-* `backend/src/services/access/ingest.js` (optional pre-verified `resolvedMember`);
+* `backend/src/services/access/ingest.js` (optional pre-verified `resolvedMember`; Postgres fix: the idempotency read's bare `? IS NULL` parameter is now `CAST(? AS TEXT) IS NULL`. Without it, every access event with an external id failed on Postgres with "could not determine data type of parameter $4", for every provider, not only Hikvision);
 * `providers/builtin.js`, `providers/index.js`, `routes/access.js` (secret issue/rotate, connector status endpoint, health), `alerts.js`.
 
 Tests:
 * `backend/test/hikvisionConnector.test.js`;
-* `backend/test/accessApi.test.js` (appended test).
+* `backend/test/accessApi.test.js` (appended test);
+* `backend/test/hikvisionConnectorPg.test.js`: real Postgres, as a NOSUPERUSER/NOBYPASSRLS role. Covers signature auth, nonce replay, ingest, concurrent redelivery, the heartbeat upsert and RLS on the connector tables. Needs `TEST_DATABASE_URL`;
+* `frontend/test/hikvisionConnections.test.jsx`: the connect, status, settings and rotate flows in the real Connections panel.
 
 Frontend:
 * `frontend/src/components/access/HikvisionSetup.jsx`;
