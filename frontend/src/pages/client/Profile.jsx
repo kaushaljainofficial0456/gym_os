@@ -184,11 +184,11 @@ function BackButton({ onClick }) {
 function HelpInline() {
   const [expanded, setExpanded] = useState(null);
   const HELP_SECTIONS = [
-    { id: 'overview', icon: 'home', title: 'How Barbell Works', content: 'Barbell is your personal fitness operating system. It connects you with your coach, tracks your workouts, nutrition, and progress — all in one place.', items: ['Your coach designs personalized plans', 'Track daily activities — workouts, meals, sleep', 'Barbell analyzes your data and provides insights', 'Your coach gets real-time updates'] },
-    { id: 'workouts', icon: 'strength', title: 'How Workouts Work', content: 'Your coach assigns structured workout plans with exercises, sets, reps, and weights.', items: ['Open a workout to see all exercises', 'Log your actual weights and reps', 'Rest timer helps track between sets', 'Complete all exercises to finish the session'] },
-    { id: 'nutrition', icon: 'food', title: 'How Nutrition Works', content: 'Your nutrition plan is designed by your coach based on your goals.', items: ['View your daily meal plan', 'Mark meals as eaten when complete', 'Use Ask Barbell to quickly log foods', 'Take a meal photo for calorie estimates'] },
+    { id: 'overview', icon: 'home', title: 'How Barbell Works', content: 'Workouts, nutrition and progress in one place, connected to your coach.', items: ['Your coach designs personalized plans', 'Track daily activities — workouts, meals, sleep', 'Barbell analyzes your data and provides insights', 'Your coach gets real-time updates'] },
+    { id: 'workouts', icon: 'strength', title: 'How Workouts Work', content: 'Your coach assigns structured workout plans with exercises, sets, reps, and weights.', items: ['Open a workout to see all exercises', 'Log your actual weights and reps', 'Complete all exercises to finish the session'] },
+    { id: 'nutrition', icon: 'food', title: 'How Nutrition Works', content: 'Your nutrition plan is designed by your coach based on your goals.', items: ['View your daily meal plan', 'Mark meals as eaten when complete', 'Type what you ate to log it', 'Scan barcodes on packaged foods'] },
     { id: 'progress', icon: 'trending', title: 'Progress Tracking', content: 'Track your body transformation over time with weight, measurements, and photos.', items: ['Log weight regularly on Progress page', 'View weight trends with charts', 'Track body measurements', 'See your adherence score'] },
-    { id: 'coach', icon: 'robot', title: 'Coach & Intelligence', content: 'Barbell provides intelligent coaching insights and recommendations.', items: ['Coach Brief shows daily priorities', 'Weekly reviews summarize performance', 'Ask Barbell natural language questions', 'Message your coach from Profile'] },
+    { id: 'coach', icon: 'robot', title: 'Coach & Intelligence', content: 'Daily priorities and weekly reviews from your data.', items: ['Coach Brief shows daily priorities', 'Weekly reviews summarize performance', 'Message your coach from Profile'] },
   ];
   return (
     <div className="space-y-3">
@@ -256,19 +256,19 @@ function HelpInline() {
    ──────────────────────────────────────────────────────────────── */
 const COACH_FIELDS = [
   { key: 'training_time', label: 'When you train',
-    why: 'Sessions get scheduled when you actually have energy.',
+    why: 'Sessions are planned around it.',
     options: ['Early morning', 'Morning', 'Afternoon', 'Evening', 'Late night'] },
   { key: 'workout_duration', label: 'Time per session',
-    why: 'The plan is built to fit this, not trimmed to fit later.',
+    why: 'Plans are built to fit this.',
     options: ['30 min', '45 min', '60 min', '75 min', '90 min'] },
   { key: 'equipment_pref', label: 'What you can train with',
-    why: 'Anything you have no kit for is left out entirely.',
+    why: 'Exercises without your kit are left out.',
     options: ['Full gym', 'Home basics', 'Dumbbells only', 'Bodyweight only', 'Resistance bands'] },
   { key: 'liked_foods', label: 'Foods you actually eat',
     why: 'Meal suggestions are built from these first.',
     placeholder: 'paneer, oats, eggs, rajma…' },
   { key: 'disliked_exercises', label: 'Exercises to avoid',
-    why: 'Each one gets swapped for something that trains the same muscle.',
+    why: 'Swapped for an alternative.',
     placeholder: 'burpees, overhead press…' },
   { key: 'note', label: 'Anything else worth knowing',
     why: 'Injuries, a competition, travel coming up.',
@@ -852,8 +852,7 @@ export default function Profile() {
                     </label>
                   </div>
                   <p className="text-[10.5px] mt-2 leading-snug" style={{ color: 'var(--faint)' }}>
-                    A date turns the target into a pace you can check against — without one, Progress
-                    can only say how far you've come.
+                    Add a date to track your pace.
                   </p>
                 </div>
 
@@ -861,7 +860,7 @@ export default function Profile() {
                 <div className="card p-4">
                   <div className="t-micro">About you</div>
                   <p className="text-[10.5px] mt-0.5 mb-3 leading-snug" style={{ color: 'var(--faint)' }}>
-                    Used to work out your calorie and energy targets. Set once — you'll rarely come back here.
+                    Used to calculate your calorie targets.
                   </p>
 
                   <div className="text-[10px] mb-1.5 font-grotesk" style={{ color: 'var(--faint)' }}>EXPERIENCE</div>
@@ -945,8 +944,7 @@ export default function Profile() {
               <div className="flex items-center gap-1 mb-3">
                 <div className="t-micro">My Equipment</div>
                 <InfoDot label="My Equipment" title="Why this matters">
-                  Pick what you can actually get to. Your coach plans around it, and the
-                  exercise library stops suggesting kit you do not have.
+                  Your plans and exercise suggestions only use this equipment.
                 </InfoDot>
               </div>
               {gForm ? (
@@ -1073,7 +1071,7 @@ export default function Profile() {
                 })}
                 {/* A failed load is not an empty list: this would ask someone who
                     tracks five metrics to create their first. */}
-                {metrics.error ? <ErrorState error={metrics.error} onRetry={metrics.reload} /> : !metrics.loading && !metrics.data?.metrics?.length && <div className="text-center text-xs text-mute py-3">No personal metrics yet — create your first one above (e.g. waist, steps, bench press).</div>}
+                {metrics.error ? <ErrorState error={metrics.error} onRetry={metrics.reload} /> : !metrics.loading && !metrics.data?.metrics?.length && <div className="text-center text-xs text-mute py-3">No personal metrics yet.</div>}
               </div>
             </div>
           </div>
@@ -1097,8 +1095,7 @@ export default function Profile() {
             <div className="card p-4">
               <div className="t-micro">Coach preferences</div>
               <p className="text-[10.5px] mt-0.5 mb-3 leading-snug" style={{ color: 'var(--faint)' }}>
-                What the coach knows about you before it writes anything. Fill in what's
-                true — every one of these changes the plans you get.
+                Your coach uses these to build your plans.
               </p>
 
               <div className="space-y-4">
@@ -1170,7 +1167,7 @@ export default function Profile() {
             ) : (
               <div className="card p-4 text-center">
                 <div className="t-micro mb-1.5">Training independently</div>
-                <p className="text-xs leading-relaxed" style={{ color: 'var(--mute)' }}>No human coach assigned — SK Coach above still tracks your data and gives you priorities.</p>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--mute)' }}>No coach assigned. Barbell Coach still tracks your data and sets priorities.</p>
               </div>
             )}
           </div>
@@ -1238,8 +1235,7 @@ export default function Profile() {
             <div className="card p-4">
               <div className="t-micro">My home screen</div>
               <p className="text-[11px] leading-snug mt-1" style={{ color: 'var(--mute)' }}>
-                Choose which cards appear on Home and the order they appear in.
-                Cards still only show when there is something to put in them.
+                Choose which cards appear on Home, and their order.
               </p>
 
               <div className="space-y-1.5 mt-3">

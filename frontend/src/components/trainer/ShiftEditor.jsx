@@ -125,8 +125,7 @@ export default function ShiftEditor({ trainerId, trainerName, onClose, onChanged
         </div>
 
         <p className="text-[11.5px] leading-relaxed mb-3" style={{ color: 'var(--mute)' }}>
-          Days with a shift are days this trainer is expected in. Only those days can count as
-          late or absent — a day with no shift is simply not tracked.
+          Only shift days count toward late or absent.
         </p>
 
         {err && <div className="text-[11.5px] mb-2.5" role="alert" style={{ color: 'var(--bad)' }}>{err}</div>}

@@ -153,7 +153,7 @@ export default function HealthDevices() {
       <PageHeader
         eyebrow="Health Intelligence"
         title="Connected devices"
-        sub="Barbell combines your wearable data with your logged workouts for a more complete picture — no wearable is required."
+        sub="Optional. Adds wearable data to your logged workouts."
         onBack={() => nav(-1)}
         right={connected.length > 0 && (
           <button className="btn btn-sm" disabled={busyProvider === '__sync__'} onClick={syncNow}>
@@ -178,9 +178,6 @@ export default function HealthDevices() {
         <div className="space-y-2">{others.map(renderDevice)}</div>
       </div>
 
-      <div className="text-[10px] leading-relaxed px-1" style={{ color: 'var(--faint)' }}>
-        Barbell never guesses missing data or double-counts energy across sources — your workout estimate always works even without a connected device.
-      </div>
     </div>
   );
 }

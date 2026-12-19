@@ -165,26 +165,11 @@ function StepWelcome({ t, name }) {
       <h2 className="leading-tight" style={{ fontFamily: SERIF, fontWeight: 400, fontSize: 32, letterSpacing: '-.02em', color: t.ink }}>
         {name ? `Welcome, ${name.split(' ')[0]}` : 'Welcome to Barbell'}
       </h2>
-      {/* The count comes from the steps themselves: this said "Six"
-          while there were seven questions. */}
-      <p className="text-[14.5px] mt-3 leading-relaxed" style={{ color: t.mute }}>
-        {COUNT_WORDS[QUESTION_COUNT] || QUESTION_COUNT} quick questions so your training and nutrition targets are built
-        around you rather than an average. It takes about a minute.
+      <p className="text-[13px] mt-2.5 leading-relaxed" style={{ color: t.mute }}>
+        {COUNT_WORDS[QUESTION_COUNT] || QUESTION_COUNT} quick questions to set your targets. About a minute.
       </p>
-      <ul className="mt-6 text-left" style={{ borderTop: `1px solid ${t.border}` }}>
-        {[
-          ['Calorie and macro targets', 'calculated from your own body and goal'],
-          ['A plan that fits your level', 'not a generic beginner template'],
-          ['Progress measured against you', 'your starting point, not someone else’s'],
-        ].map(([h, s]) => (
-          <li key={h} className="py-3" style={{ borderBottom: `1px solid ${t.border}` }}>
-            <span className="block text-[15px] font-semibold" style={{ color: t.ink }}>{h}</span>
-            <span className="block text-[13px] mt-0.5" style={{ color: t.mute }}>{s}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="text-[12.5px] mt-5" style={{ color: t.mute }}>
-        You can change any of this later in your profile.
+      <p className="text-[11px] mt-6" style={{ color: t.faint }}>
+        You can change these later in Profile.
       </p>
     </div>
   );
@@ -193,7 +178,7 @@ function StepWelcome({ t, name }) {
 function StepName({ form, setForm, t }) {
   return (
     <div>
-      <StepHead t={t} title="What should we call you?" why="Used across the app and shown to your coach." />
+      <StepHead t={t} title="What should we call you?" why="Shown to your coach." />
       <input
         className="w-full px-4 rounded-2xl font-grotesk outline-none transition-colors"
         style={{
@@ -218,7 +203,7 @@ function StepSex({ form, setForm, t }) {
       <StepHead
         t={t}
         title="What's your sex?"
-        why="Energy expenditure formulas differ, so this changes your calorie target."
+        why="Used to calculate your calorie target."
       />
       <div className="space-y-2">
         {options.map((o) => (
@@ -237,7 +222,7 @@ function StepSex({ form, setForm, t }) {
 function StepHeight({ form, setForm, t }) {
   return (
     <div>
-      <StepHead t={t} title="How tall are you?" why="Part of the body-composition baseline your targets start from." />
+      <StepHead t={t} title="How tall are you?" why="Used to set your targets." />
       <div className="flex justify-center">
         <HeightSelector value={form.height} onChange={(v) => setForm({ ...form, height: v })} t={t}
           unit={form.heightUnit} onUnitChange={(uu) => setForm({ ...form, heightUnit: uu })} />
@@ -249,7 +234,7 @@ function StepHeight({ form, setForm, t }) {
 function StepWeight({ form, setForm, t }) {
   return (
     <div>
-      <StepHead t={t} title="What do you weigh?" why="Your starting point. Log it again whenever you like — nothing here is fixed." />
+      <StepHead t={t} title="What do you weigh?" why="Your starting point. Update it any time." />
       <div className="flex justify-center">
         <WeightSelector value={form.weight} onChange={(v) => setForm({ ...form, weight: v })} t={t}
           unit={form.weightUnit} onUnitChange={(uu) => setForm({ ...form, weightUnit: uu })} />
@@ -261,7 +246,7 @@ function StepWeight({ form, setForm, t }) {
 function StepAge({ form, setForm, t }) {
   return (
     <div>
-      <StepHead t={t} title="How old are you?" why="Metabolic rate shifts with age, so it affects your daily target." />
+      <StepHead t={t} title="How old are you?" why="Affects your daily calorie target." />
       <div className="flex flex-col items-center">
         <ScrollWheel
           value={Number(form.age) || 25}
@@ -282,7 +267,7 @@ function StepAge({ form, setForm, t }) {
 function StepGoal({ form, setForm, t }) {
   return (
     <div>
-      <StepHead t={t} title="What are you training for?" why="Sets the direction of your calorie target and your programme." />
+      <StepHead t={t} title="What are you training for?" why="Shapes your calorie target and programme." />
       <div className="space-y-2">
         {GOALS.map((g) => (
           <Choice key={g.id} t={t} selected={form.goal === g.id} onClick={() => setForm({ ...form, goal: g.id })}>
@@ -304,7 +289,7 @@ function StepGoal({ form, setForm, t }) {
 function StepActivity({ form, setForm, t }) {
   return (
     <div>
-      <StepHead t={t} title="How much training have you done?" why="Sets your starting volume so week one is neither trivial nor punishing." />
+      <StepHead t={t} title="How much training have you done?" why="Sets your starting training volume." />
       <div className="space-y-2">
         {ACTIVITY.map((a) => (
           <Choice key={a.id} t={t} selected={form.experience === a.id} onClick={() => setForm({ ...form, experience: a.id })}>
@@ -344,7 +329,7 @@ function StepReview({ form, t, goTo }) {
   ];
   return (
     <div>
-      <StepHead t={t} title="Does this look right?" why="Tap anything to change it. You can also edit all of it later in your profile." />
+      <StepHead t={t} title="Does this look right?" why="Tap anything to change it." />
       <div className="rounded-2xl overflow-hidden" style={{ border: `1px solid ${t.border}` }}>
         {rows.map(([label, val, stepIdx], i) => (
           <button

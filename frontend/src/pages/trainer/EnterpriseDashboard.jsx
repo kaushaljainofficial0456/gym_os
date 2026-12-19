@@ -54,7 +54,7 @@ export default function EnterpriseDashboard() {
       <div>
         <SettingsBack />
         <h1 className="t-title">Plan & billing</h1>
-        <p className="t-sub mt-1.5">Your Barbell plan, how many clients it covers, and your receipts.</p>
+        <p className="t-sub mt-1.5">Your plan, capacity and receipts.</p>
       </div>
 
       {alerts.length > 0 && (
@@ -89,7 +89,7 @@ export default function EnterpriseDashboard() {
         </Card>
         <Card className="p-5 sm:p-6 flex flex-col">
           <h2 className="ws-section-title">Receipts & invoices</h2>
-          <p className="text-[15px] mt-1" style={{ color: 'var(--mute)' }}>Every payment you have made to Barbell, as a PDF you can download or email.</p>
+          <p className="text-[15px] mt-1" style={{ color: 'var(--mute)' }}>Download or email any receipt as a PDF.</p>
           <div className="mt-auto pt-5">
             <button className="btn" onClick={() => nav('/app/trainer/enterprise/billing')}>See receipts</button>
           </div>

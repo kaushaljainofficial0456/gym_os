@@ -132,9 +132,7 @@ export default function CommunityInvite() {
                   {busy ? 'Joining…' : 'Join community'}
                 </button>
                 <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: 'var(--faint)' }}>
-                  Members see your workout count, active days, volume, streak and number of personal
-                  records. Individual workouts and records are shared only when you choose to.
-                  Sleep, recovery, body weight and nutrition are never shared.
+                  Members see your workout stats, streak and record count. Health data is never shared.
                 </p>
               </>
             )}

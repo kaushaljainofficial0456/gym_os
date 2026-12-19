@@ -16,7 +16,7 @@ export function ModeBanner({ setup }) {
       <Icon name={test ? 'sparkle' : 'clock'} size={18} style={{ color: test ? 'var(--m-training)' : 'var(--m-strength)', marginTop: 2 }} />
       <div className="text-[14px]" style={{ color: 'var(--ink)' }}>
         {test
-          ? <><b>Test mode.</b> Calls and messages are simulated with realistic results, and nothing reaches a real phone. Everything else works for real.</>
+          ? <><b>Test mode.</b> Calls and messages are simulated. Nothing reaches a real phone.</>
           : <><b>Not live yet.</b> You can set everything up now. Sending starts once Barbell connects the phone and WhatsApp providers.</>}
       </div>
     </div>
@@ -33,7 +33,7 @@ export function PlatformBanner({ platform }) {
     <div className="rounded-2xl p-4 flex gap-3 items-start" style={{ background: 'var(--m-strength-bg)', border: '1px solid var(--line)' }} role="status">
       <Icon name="clock" size={18} style={{ color: 'var(--m-strength)', marginTop: 2 }} />
       <div className="text-[14px]" style={{ color: 'var(--ink)' }}>
-        <b>Paused by Barbell.</b> Sending {what} is on hold for every gym for now. Nothing is lost: your campaigns, settings and balance stay as they are and pick up again when it resumes.
+        <b>Paused by Barbell.</b> Sending {what} is on hold for all gyms. Your campaigns, settings and balance are kept.
       </div>
     </div>
   );
@@ -135,7 +135,7 @@ export default function Overview({ go }) {
         <SectionHead title="Campaigns" action={<button type="button" className="btn btn-sm" onClick={() => go('campaigns')}>+ New campaign</button>} />
         {d.campaigns.length === 0 ? (
           <Card className="p-5 text-[15px]" style={{ color: 'var(--mute)' }}>
-            No campaigns yet. A campaign decides who is contacted, when, and how, for example a call 7 days after a member stops coming.
+            No campaigns yet. Example: call members 7 days after their last visit.
           </Card>
         ) : (
           <Card className="divide-y" style={{ '--tw-divide-opacity': 1 }}>

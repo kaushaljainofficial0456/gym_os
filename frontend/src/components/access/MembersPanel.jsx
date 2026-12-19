@@ -199,10 +199,8 @@ export default function MembersPanel({ onToast, canManage }) {
         <div className="px-3 pt-3">
           <Label right={
             <InfoDot label="the two statuses" title="Should be vs door" size={26} align="end">
-              &ldquo;Should be&rdquo; comes from the membership: an end date past its grace period, or a paused,
-              suspended or transferred membership, means denied. &ldquo;Door&rdquo; is what the access system has
-              been told. If your system cannot be updated from Barbell, the door column says so and the person
-              has to be removed at the device.
+              &ldquo;Should be&rdquo; follows the membership. &ldquo;Door&rdquo; is what the access system
+              has been told. If they differ and the system can&rsquo;t be updated, remove the person at the device.
             </InfoDot>
           }>Mapped ({data.mappings.length})</Label>
         </div>

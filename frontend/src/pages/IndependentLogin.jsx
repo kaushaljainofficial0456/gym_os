@@ -85,8 +85,8 @@ export default function IndependentLogin() {
       <p className="auth-foot">Already have an account? <Link to="/login" state={{ view: 'signin' }}>Sign in</Link></p>
       {googleBlockedHere && (
         <p className="auth-hint">
-          Made your account with Google on the website? Google sign-in doesn&rsquo;t work inside the app.
-          Use <Link to="/forgot-password">Forgot password</Link> to set a password, then sign in with your email.
+          Signed up with Google? Use <Link to="/forgot-password">Forgot password</Link> to set a
+          password for the app.
         </p>
       )}
     </>

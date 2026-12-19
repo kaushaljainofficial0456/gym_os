@@ -115,9 +115,9 @@ export function MeasurementsSection({ measurements, Section, ChipRow, NeedMore, 
     return (
       <Section title="Measurements">
         <Card className="p-4">
-          <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>Track how your shape is changing</div>
+          <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>Track your measurements</div>
           <div className="mt-1 text-[11.5px] leading-snug" style={{ color: 'var(--faint)' }}>
-            Weight alone can't tell recomposition from loss. Waist, chest and arms can.
+            Waist, chest and arms show changes weight can't.
           </div>
           {clientId && (
             logging
@@ -375,7 +375,7 @@ function MeasurementForm({ clientId, onDone, onCancel, editing, previous }) {
       {odd.length > 0 && (
         <div className="mt-2 text-[11px] leading-snug" style={{ color: 'var(--warn)' }}>
           {odd.map((f) => f.label).join(' and ')} {odd.length === 1 ? 'looks' : 'look'} unusual for
-          {u.isImperial ? ' inches' : ' centimetres'} — worth a second look before saving.
+          {u.isImperial ? ' inches' : ' centimetres'}. Double-check before saving.
         </div>
       )}
       {err && <div className="mt-2 text-[11px]" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
@@ -386,7 +386,7 @@ function MeasurementForm({ clientId, onDone, onCancel, editing, previous }) {
         </button>
       </div>
       <div className="mt-2 text-[9.5px]" style={{ color: 'var(--faint)' }}>
-        {isEdit ? 'Clear a box to remove just that reading.' : 'Leave any blank — only what you fill in is saved.'}
+        {isEdit ? 'Clear a box to remove that reading.' : 'Fill in only what you measured.'}
       </div>
     </form>
   );
@@ -660,7 +660,7 @@ function CustomMetrics() {
             </button>
           </div>
           <div className="mt-2 text-[9.5px]" style={{ color: 'var(--faint)' }}>
-            The unit is shown exactly as you type it — custom metrics are never converted.
+            Units are kept as typed.
           </div>
         </form>
       )}
@@ -670,8 +670,7 @@ function CustomMetrics() {
       {metrics.error && <ErrorState error={metrics.error} onRetry={metrics.reload} />}
       {!metrics.error && !rows.length && !adding && (
         <p className="mt-2 text-[11.5px] leading-snug" style={{ color: 'var(--faint)' }}>
-          Resting heart rate, sleep hours, step count, a lift you want to watch — anything with a
-          number and a date belongs here.
+          Track anything with a number: resting heart rate, steps, a lift.
         </p>
       )}
 
@@ -883,10 +882,10 @@ export function AchievementsSection({ intel, Section }) {
       {!latest.length && !nearest.length && (
         <Card className="p-4">
           <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>
-            Your first milestone is one session away
+            No milestones yet
           </div>
           <div className="mt-1 text-[11.5px] leading-snug" style={{ color: 'var(--faint)' }}>
-            Log a workout or a day of food and this fills in. There are {total} to find.
+            Log a workout or a day of food to start. {total} to unlock.
           </div>
         </Card>
       )}
@@ -1038,7 +1037,7 @@ export function StrengthProgressSection({ progress, Section, onSelect }) {
             </div>
             {losing.slice(0, 2).map((p) => <Row key={p.exerciseId} p={p} />)}
             <div className="mt-1 px-1 text-[10px]" style={{ color: 'var(--faint)' }}>
-              Compared on estimated 1RM, so lighter weight at higher reps still counts.
+              Compared on estimated 1RM.
             </div>
           </div>
         )}

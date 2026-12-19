@@ -152,7 +152,7 @@ export default function JoinGym() {
       {done && dueAtDesk ? (
         <div className="auth-view">
           <Done title="You're in."
-            sub={`Welcome to ${preview?.gym?.name || 'your gym'}. Pay ₹${Number(dueAtDesk).toLocaleString('en-IN')} at the front desk; they'll give you a receipt, and it will appear in your Membership page.`} />
+            sub={`Welcome to ${preview?.gym?.name || 'your gym'}. Pay ₹${Number(dueAtDesk).toLocaleString('en-IN')} at the front desk.`} />
           <button type="button" className="btn-primary w-full mt-4" onClick={() => nav('/app/client', { replace: true })}>Go to my dashboard</button>
         </div>
       ) : done ? (

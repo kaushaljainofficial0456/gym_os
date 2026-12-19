@@ -169,8 +169,7 @@ export default function InvitePanel({ communityId, communityName, onToast, onCha
               <SmallButton onClick={shareInvite} primary>Share</SmallButton>
             </div>
             <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: 'var(--faint)' }}>
-              Save it now — for security this code is shown only once. You can always create another,
-              and old codes keep working until they expire or you turn them off.
+              Save it now. This code is shown only once.
             </p>
           </div>
         ) : (

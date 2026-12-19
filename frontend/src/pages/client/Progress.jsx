@@ -416,13 +416,13 @@ function describeMetric(metric, a, windowed, period) {
   const moved = spread > 0 && Math.abs(shift) / spread > 0.12;
 
   if (!moved) {
-    return `Your ${metric.label.toLowerCase()} has held steady around ${fmt(a.average)} across these ${period} days.`;
+    return `Steady around ${fmt(a.average)} over ${period} days.`;
   }
 
   const dir = shift < 0 ? 'down' : 'up';
   const good = down ? shift < 0 : shift > 0;
   const rate = a.ratePerWeek != null ? `, about ${fmt(a.ratePerWeek)} a week` : '';
-  let sentence = `Your ${metric.label.toLowerCase()} has moved ${dir} ${fmt(shift)} from the start of this window to now${rate}.`;
+  let sentence = `${dir === 'down' ? 'Down' : 'Up'} ${fmt(shift)} over this period${rate}.`;
 
   // Has the recent pace changed? Only worth saying if it clearly has.
   const half = Math.floor(windowed.length / 2);
@@ -430,10 +430,10 @@ function describeMetric(metric, a, windowed, period) {
     const firstHalfShift = mean(windowed.slice(half - half, half)) - windowed[0].value;
     const secondHalfShift = windowed[windowed.length - 1].value - mean(windowed.slice(half - half, half));
     if (Math.sign(firstHalfShift) === Math.sign(secondHalfShift) && Math.abs(secondHalfShift) < Math.abs(firstHalfShift) * 0.5) {
-      sentence += ' The pace has slowed over the second half.';
+      sentence += ' Slowing lately.';
     }
   }
-  if (!good) sentence += down ? ' That is away from a lower target.' : '';
+  if (!good) sentence += down ? ' Moving away from your target.' : '';
   return sentence;
 }
 
@@ -632,7 +632,7 @@ function MetricExplorer({ intel, period }) {
                   </div>
                 ) : (
                   <span className="text-[10.5px]" style={{ color: 'var(--faint)' }}>
-                    No data in the previous {period} days yet — nothing to compare against.
+                    No earlier data to compare.
                   </span>
                 )}
               </div>
@@ -660,7 +660,7 @@ function MetricExplorer({ intel, period }) {
 
             {active.goal != null && (
               <div className="mt-2 text-[10.5px]" style={{ color: 'var(--faint)' }}>
-                Dashed line is your {active.label.toLowerCase()} target ({active.decimals ? n1(active.goal) : fmtNum(active.goal)} {active.unit}).
+                Dashed line: target ({active.decimals ? n1(active.goal) : fmtNum(active.goal)} {active.unit}).
               </div>
             )}
           </>
@@ -727,7 +727,7 @@ function PrDetail({ open, onClose, exercise }) {
                 ariaLabel={`Estimated one rep max progression for ${exercise.exercise}`}
               />
               <div className="mt-1 text-[10px]" style={{ color: 'var(--faint)' }}>
-                Ringed points are sessions where you set a record. Estimated from weight × reps (Epley) — a comparison tool, not a tested max.
+                Rings mark records. Estimated 1RM.
               </div>
             </div>
           ) : series.length === 1 ? (
@@ -771,9 +771,9 @@ function PersonalRecords({ intel, sectionRef }) {
       <Section title="Personal records" id="prs">
         <div ref={sectionRef} />
         <Card className="p-5 text-center">
-          <div className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>Your first PR will appear here</div>
+          <div className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>No records yet</div>
           <div className="mt-1 text-[11.5px]" style={{ color: 'var(--faint)' }}>
-            Log a workout with weight and reps, and Barbell records your bests automatically.
+            Log weight and reps to track your bests.
           </div>
         </Card>
       </Section>
@@ -889,8 +889,7 @@ function TrainingSection({ intel, period }) {
                 Where the work went
               </div>
               <InfoDot label="where the work went" title="Where the work went">
-                Sets per muscle group, counted from the exercises you logged over this
-                period — not from what was prescribed.
+                Sets per muscle group from the workouts you logged.
               </InfoDot>
             </div>
             <div className="space-y-1.5">
@@ -1056,7 +1055,7 @@ function ConsistencySection({ intel }) {
         {c.skippedShortSessions > 0 && (
           <div className="mt-2.5 text-[10.5px]" style={{ color: 'var(--faint)' }}>
             {c.skippedShortSessions} very short session{c.skippedShortSessions === 1 ? '' : 's'} didn't count
-            {' '}— a day needs 3+ sets or 8+ minutes of real work.
+            {' '}(under 3 sets or 8 minutes).
           </div>
         )}
       </Card>
@@ -1125,10 +1124,9 @@ function GoalSection({ intel }) {
     return (
       <Section title="Goals">
         <Card className="p-5">
-          <div className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>Your next milestone</div>
+          <div className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>No goal set</div>
           <p className="mt-1 text-[11.5px] leading-snug" style={{ color: 'var(--faint)' }}>
-            You haven't set a goal yet. Give yourself a target weight and a date, and this becomes
-            a read on whether your current trend actually gets you there.
+            Add a target weight and date to track your pace.
           </p>
           <Link to="/app/client/profile" className="btn-primary btn-sm mt-3 inline-flex">Set a goal</Link>
         </Card>
@@ -1170,13 +1168,13 @@ function GoalSection({ intel }) {
           : 'Target reached.',
       };
     } else if (weeksLeft <= 0) {
-      pace = { tone: 'warn', text: `Your target date has passed, with ${u.fmtWeight(Math.abs(g.remaining))} still to go.` };
+      pace = { tone: 'warn', text: `Target date passed, ${u.fmtWeight(Math.abs(g.remaining))} to go.` };
     } else {
       const needed = g.remaining / weeksLeft;          // kg per week, signed
       const actual = intel.weight?.analysis?.ratePerWeek ?? null;
       const needAbs = u.weightNum(Math.abs(needed), { decimals: 2 });
       if (actual == null || Math.abs(actual) < 1e-6) {
-        pace = { tone: 'mute', text: `Needs about ${needAbs} ${u.weightUnit}/week to land on ${g.date}.` };
+        pace = { tone: 'mute', text: `Need ${needAbs} ${u.weightUnit}/week to hit ${g.date}.` };
       } else {
         // Same sign means the trend is heading the right way.
         const rightWay = Math.sign(actual) === Math.sign(needed);
@@ -1184,8 +1182,8 @@ function GoalSection({ intel }) {
         pace = {
           tone: onTrack ? 'good' : 'warn',
           text: onTrack
-            ? `On pace — you're moving ${u.weightNum(Math.abs(actual), { decimals: 2 })} ${u.weightUnit}/week and need about ${needAbs}.`
-            : `Behind pace — ${needAbs} ${u.weightUnit}/week gets you there; you're at ${u.weightNum(Math.abs(actual), { decimals: 2 })}${rightWay ? '' : ' in the other direction'}.`,
+            ? `On pace: ${u.weightNum(Math.abs(actual), { decimals: 2 })} ${u.weightUnit}/week, need ${needAbs}.`
+            : `Behind pace: need ${needAbs} ${u.weightUnit}/week, at ${u.weightNum(Math.abs(actual), { decimals: 2 })}${rightWay ? '' : ' the wrong way'}.`,
         };
       }
     }
@@ -1295,15 +1293,14 @@ function GoalSection({ intel }) {
 
           {!g.date && (
             <div className="mt-2.5 text-[11px] leading-snug" style={{ color: 'var(--mute)' }}>
-              Add a target date and this can tell you whether your current trend actually gets you there.{' '}
+              Add a target date to track your pace.{' '}
               <Link to="/app/client/profile" style={{ color: 'var(--accent)' }}>Set one</Link>
             </div>
           )}
 
           {g.weeksToTarget != null && !g.date && (
             <div className="mt-1 text-[11px]" style={{ color: 'var(--mute)' }}>
-              About <strong style={{ color: 'var(--ink)' }}>{Math.round(g.weeksToTarget)} weeks</strong> away at your
-              current trend — an estimate that moves as the trend moves.
+              About <strong style={{ color: 'var(--ink)' }}>{Math.round(g.weeksToTarget)} weeks</strong> away at this pace.
             </div>
           )}
 
@@ -1313,7 +1310,7 @@ function GoalSection({ intel }) {
                 Weight vs target
                 {trajectory.length > 0 && (
                   <span className="ml-1.5 font-semibold tracking-normal normal-case" style={{ color: 'var(--faint)' }}>
-                    — the pale line is where you'd need to be
+                    · pale line is your target pace
                   </span>
                 )}
               </div>
@@ -1345,7 +1342,7 @@ function GoalSection({ intel }) {
           <div className="min-w-0">
             <div className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>No weight goal set</div>
             <div className="text-[10.5px] leading-snug mt-0.5" style={{ color: 'var(--faint)' }}>
-              Set a target and a date to see whether your trend gets you there.
+              Add a target and date to track your pace.
             </div>
           </div>
           <Link to="/app/client/profile" className="btn-secondary btn-sm shrink-0">Set a goal</Link>
@@ -1463,7 +1460,7 @@ function PhotosSection({ photos }) {
           </>
         ) : (
           <div className="text-[11.5px]" style={{ color: 'var(--faint)' }}>
-            One photo so far. Add another to see them side by side.
+            Add another photo to compare.
           </div>
         )}
       </Card>
@@ -1511,12 +1508,12 @@ function LogWeight({ clientId, current, onLogged }) {
     // The 500 bound is the backend's (schemas.weightLog), so it must be
     // checked against the CANONICAL value -- 900 lb is under 500 as a
     // typed number and over it as a weight.
-    if (w > 500) { setMsg({ text: 'That weight looks too high — double-check it', tone: 'bad' }); return; }
-    if (w < 20) { setMsg({ text: 'That weight looks too low — double-check it', tone: 'bad' }); return; }
+    if (w > 500) { setMsg({ text: 'That looks too high. Check it?', tone: 'bad' }); return; }
+    if (w < 20) { setMsg({ text: 'That looks too low. Check it?', tone: 'bad' }); return; }
     const jump = weightJump(w, current);
     if (jump != null && !(await confirm({
       title: `Log ${u.fmtWeight(w)}?`,
-      body: `That is ${u.fmtWeight(Math.abs(jump))} ${jump < 0 ? 'below' : 'above'} your last weigh-in of ${u.fmtWeight(current)}. It will become your current weight.`,
+      body: `That's ${u.fmtWeight(Math.abs(jump))} ${jump < 0 ? 'below' : 'above'} your last weigh-in (${u.fmtWeight(current)}).`,
       confirmLabel: 'Yes, log it',
       cancelLabel: 'Fix it',
       danger: false,
@@ -1627,7 +1624,7 @@ export default function Progress() {
         <h1 className="text-[26px] font-black tracking-[-.03em]" style={{ color: 'var(--ink)' }}>Progress</h1>
         <Empty
           title="Nothing to show yet"
-          hint="Log a workout, a meal or your weight — this page fills in as soon as there's something real to measure."
+          hint="Log a workout, a meal or your weight to get started."
         />
         {clientId && <LogWeight clientId={clientId} current={null} onLogged={() => { intelFetch.reload({ silent: true }); }} />}
       </div>

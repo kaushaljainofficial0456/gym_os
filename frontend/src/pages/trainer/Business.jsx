@@ -164,7 +164,7 @@ export default function Business() {
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="min-w-0">
               <div className="text-[15px] font-bold" style={{ color: 'var(--ink)' }}>Online payments are off</div>
-              <p className="text-[13.5px] mt-0.5" style={{ color: 'var(--mute)' }}>Set up payouts so members can pay you online. Until then, record desk payments here.</p>
+              <p className="text-[13.5px] mt-0.5" style={{ color: 'var(--mute)' }}>Set up payouts to accept online payments.</p>
             </div>
             <button type="button" className="btn btn-sm shrink-0" onClick={() => nav('/app/trainer/settings/payouts')}>Set up payouts</button>
           </div>

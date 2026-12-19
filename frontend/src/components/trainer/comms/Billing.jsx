@@ -13,11 +13,11 @@ import PaymentCheckout from '../../PaymentCheckout.jsx';
 import { CHANNEL, PRODUCT_HUE, SectionHead, Stepper, Tag, Tile, inr, num, when, useApi } from './shared.jsx';
 
 const SHELVES = [
-  { plan: 'voice', title: 'AI voice calls', icon: 'phone', hue: 'training', blurb: 'An AI voice reads your message to the member, who answers with the keypad. Billed per connected minute; unanswered calls cost nothing. Each quality has its own balance.' },
-  { plan: 'agent', title: 'AI conversations', icon: 'robot', hue: 'nutrition', blurb: 'A two-way AI agent talks with the member, answers questions from your facts, and books call backs. Billed per connected minute. Each quality has its own balance.' },
-  { plan: 'sms', title: 'SMS', icon: 'chat', hue: 'strength', blurb: 'Text messages on a registered sender. Billed per SMS part; long or Indian-script messages use more parts.' },
-  { plan: 'whatsapp', title: 'WhatsApp', icon: 'chat', hue: 'body', blurb: 'Approved WhatsApp templates with reply buttons. Billed per message sent; failed ones are given back.' },
-  { plan: 'lines', title: 'Your own numbers', icon: 'phone', hue: 'recovery', blurb: 'Call from numbers registered to your gym, so members recognise you. Without one, calls use Barbell’s shared business line.' },
+  { plan: 'voice', title: 'AI voice calls', icon: 'phone', hue: 'training', blurb: 'An AI voice reads your message; members reply on the keypad. Per connected minute.' },
+  { plan: 'agent', title: 'AI conversations', icon: 'robot', hue: 'nutrition', blurb: 'Two-way AI calls that answer from your facts and book call backs. Per connected minute.' },
+  { plan: 'sms', title: 'SMS', icon: 'chat', hue: 'strength', blurb: 'Texts from a registered sender. Per SMS part.' },
+  { plan: 'whatsapp', title: 'WhatsApp', icon: 'chat', hue: 'body', blurb: 'Approved templates with reply buttons. Per message; failed ones are refunded.' },
+  { plan: 'lines', title: 'Your own numbers', icon: 'phone', hue: 'recovery', blurb: 'Call from your gym’s own numbers. Otherwise, Barbell’s shared line is used.' },
 ];
 
 export default function Billing() {
@@ -233,7 +233,7 @@ function Numbers() {
     <div className="space-y-4">
       <SectionHead title="Your numbers" />
       <p className="text-[14px] -mt-1" style={{ color: 'var(--mute)' }}>
-        Each member is always called from the same number, so they can save it. Your numbers are never switched to get past a member who blocked or ignored a call: a member who asks to stop is not called from any of them.
+        Each member is always called from the same number. A member who asks to stop is never called from any of them.
       </p>
       <Card className="p-4 text-[14px]" style={{ color: 'var(--ink)' }}>
         {d.capacity.lines > 0

@@ -765,11 +765,11 @@ function AITab({ clientId }) {
           <div className="absolute -top-20 -right-16 w-64 h-64 rounded-full bg-violetx/10 blur-[80px] pointer-events-none" />
           <div className="flex items-center justify-between flex-wrap gap-3 relative">
             <div className="flex items-center gap-3">
-              <Logo alt="SK Coach" className="w-10 h-10 rounded-xl object-cover shadow-glow" />
+              <Logo alt="Barbell" className="w-10 h-10 rounded-xl object-cover shadow-glow" />
               <div>
-                <div className="font-grotesk font-bold">SK Coach AI · Client analysis</div>
+                <div className="font-grotesk font-bold">Client analysis</div>
                 <div className="text-xs text-mute mt-0.5 max-w-md">
-                  Insights derived only from recorded data — <b className="text-cyanx">measured</b>, <b className="text-gold">calculated</b>, or <b className="text-violetx">estimated</b>.
+                  <b className="text-cyanx">Measured</b>, <b className="text-gold">calculated</b> or <b className="text-violetx">estimated</b> from recorded data.
                 </div>
               </div>
             </div>

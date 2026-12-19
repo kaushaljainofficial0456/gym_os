@@ -127,7 +127,7 @@ export default function CommunitySettingsSheet({ community, members = [], onClos
         <Switch
           on={you.shareStats}
           label="Training stats"
-          hint="Your workout count, active days, volume, streak and number of records appear on this community's boards and totals."
+          hint="Your workout stats and streak appear on this community's boards."
           onChange={(next) => setMine({ share_stats: next }, next ? 'Your stats are shared here' : 'Your stats are hidden here')}
         />
         <Switch
@@ -143,8 +143,7 @@ export default function CommunitySettingsSheet({ community, members = [], onClos
           onChange={(next) => setMine({ muted: next }, next ? 'Muted' : 'Unmuted')}
         />
         <p className="text-[10.5px] leading-relaxed mt-2" style={{ color: 'var(--faint)' }}>
-          Individual workouts and records are only ever shared when you choose to share them.
-          Sleep, recovery, body weight and nutrition are never shared with any community.
+          Workouts are shared only when you choose. Health data is never shared.
         </p>
       </Section>
 
@@ -234,7 +233,7 @@ export default function CommunitySettingsSheet({ community, members = [], onClos
         {confirm === 'leave' ? (
           <Confirm
             title={`Leave ${community.name}?`}
-            body="You will stop seeing this community's activity, boards and challenges, and the workouts you shared here will be removed from it. Your own training history is not affected."
+            body="Workouts you shared here will be removed from it. Your own history stays."
             cancel={() => setConfirm(null)}
             confirm={leave}
             confirmLabel="Leave"
@@ -248,8 +247,7 @@ export default function CommunitySettingsSheet({ community, members = [], onClos
             <div className="rounded-xl p-3 mt-2" style={{ background: 'rgb(var(--bad-rgb) / .08)', border: '1px solid rgb(var(--bad-rgb) / .4)' }}>
               <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>Delete {community.name}?</div>
               <p className="text-[11.5px] mt-1.5 leading-relaxed" style={{ color: 'var(--mute)' }}>
-                This removes the community, its members, its posts and its challenges for everyone.
-                Nobody&apos;s workouts, records or profiles are touched. It cannot be undone.
+                Removes it for everyone. Members&apos; own workouts are kept. This can&apos;t be undone.
               </p>
               <input
                 value={typedName}
