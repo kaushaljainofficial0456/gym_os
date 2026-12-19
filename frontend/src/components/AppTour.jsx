@@ -79,13 +79,13 @@ const prefersReducedMotion = () =>
 // Shared intro step (same for all roles)
 const INTRO_STEP = {
   title: 'A quick look around',
-  body: 'Six short stops covering the things that are not obvious. About thirty seconds — and you can leave at any point with the ✕.',
+  body: 'A few quick stops. Close it any time with ✕.',
 };
 
 /** A real ending, rather than stopping dead on the last anchored step. */
 const OUTRO_STEP = {
   title: "That's the tour",
-  body: 'Everything else is where you would expect it. You can replay this any time from Help.',
+  body: 'Replay it any time from Help.',
 };
 
 // Shared navigation step
@@ -93,7 +93,7 @@ const NAV_STEP = {
   route: '/app/client',
   target: '[data-tour="bottom-nav"]',
   title: 'Getting around',
-  body: 'Your main pages sit on this bar at the bottom of every screen.',
+  body: 'Your main pages are always on this bar.',
   placement: 'top',
 };
 
@@ -103,35 +103,35 @@ const CLIENT_STEPS = [
     route: '/app/client',
     target: '[data-tour="home-hero"]',
     title: 'Start here each day',
-    body: "Home opens on today's session. Start workout begins live tracking — you tick off each set with what you actually lifted, and it works out volume, duration and calories from that.",
+    body: "Today's session is here. Tap Start workout to log each set as you go.",
     placement: 'bottom',
   },
   {
     route: '/app/client/nutrition',
     target: '[data-tour="nutrition-tools"]',
     title: 'Logging food is the quick bit',
-    body: 'Search a food, scan a barcode, speak it, or photograph a plate and let the AI estimate it. Anything you eat often can be saved once and re-logged in a tap.',
+    body: 'Search, scan a barcode, speak, or snap a photo. Save foods you eat often.',
     placement: 'bottom',
   },
   {
     route: '/app/client/workout',
     target: '[data-tour="workout-actions"]',
     title: 'Build your own sessions',
-    body: 'My Workout stores sessions you reuse and your weekly plan. Build Today picks exercises for a one-off. Trained without the app? You can log that session afterwards.',
+    body: 'Save sessions and a weekly plan, build a one-off, or log a past workout.',
     placement: 'bottom',
   },
   {
     route: '/app/client/progress',
     target: '[data-tour="progress-weight"]',
     title: 'One number, most days',
-    body: 'Log your weight here. Charts, trends and your measurement history build themselves from it — the app only needs the number.',
+    body: 'Log your weight here. Trends and charts update from it.',
     placement: 'bottom',
   },
   {
     route: '/app/client',
     target: '[data-tour="header-profile"]',
     title: 'Your settings live here',
-    body: 'Your avatar, top-left, opens Profile, Measurements, Goals, Settings and Sign out — including your equipment and dashboard preferences.',
+    body: 'Tap your avatar for Profile, Goals, Settings and Sign out.',
     placement: 'bottom',
   },
 ];
@@ -152,56 +152,56 @@ const TRAINER_STEPS = [
     route: '/app/trainer',
     target: '[data-tour="trainer-hamburger"]',
     title: 'Navigation menu',
-    body: 'Everything is in the menu: down the left on a computer, along the bottom on a phone (More holds the rest).',
+    body: 'Every section is in this menu.',
     placement: 'bottom',
   },
   {
     route: '/app/trainer',
     target: '[data-tour="trainer-dashboard-hero"]',
     title: 'Your dashboard',
-    body: 'The headline shows how many clients need your attention today. This is your command center — the first thing you check each morning.',
+    body: 'Who needs your attention today.',
     placement: 'bottom',
   },
   {
     route: '/app/trainer',
     target: '[data-tour="trainer-dashboard-kpis"]',
     title: 'Key metrics',
-    body: 'Active clients, on-track count, needs-attention and at-risk clients at a glance. Tap any KPI card to dive deeper.',
+    body: 'Your clients at a glance. Tap a card for details.',
     placement: 'bottom',
   },
   {
     route: '/app/trainer/clients',
     target: '[data-tour="trainer-clients-list"]',
     title: 'Client management',
-    body: 'Search, filter by status, sort by adherence or weight change. Tap a client to see their full profile, workouts, nutrition and progress.',
+    body: 'Search, filter and sort. Tap a client for their full profile.',
     placement: 'bottom',
   },
   {
     route: '/app/trainer/clients',
     target: '[data-tour="trainer-clients-new"]',
     title: 'Add a new client',
-    body: "Create a client account directly — they'll get their login and can start training immediately.",
+    body: 'Create an account and they can start right away.',
     placement: 'bottom',
   },
   {
     route: '/app/trainer/workouts',
     target: '[data-tour="trainer-workouts-templates"]',
     title: 'Workout templates',
-    body: 'Build reusable workout templates with exercises, sets, reps and rest times. Duplicate templates and assign to any client.',
+    body: 'Reusable workouts you can assign to any client.',
     placement: 'bottom',
   },
   {
     route: '/app/trainer/workouts',
     target: '[data-tour="trainer-workouts-programs"]',
     title: 'Training programs',
-    body: 'Assign a weekly split (PPL, Upper/Lower, Full Body) to a client — their workout page then serves the right session for each day automatically.',
+    body: 'Assign a weekly split. Clients see the right session each day.',
     placement: 'bottom',
   },
   {
     route: '/app/trainer/nutrition',
     target: '[data-tour="trainer-nutrition-plans"]',
     title: 'Nutrition plans',
-    body: 'Create calorie-targeted plans with realistic Indian meals — assign them to clients so their Nutrition page fills in automatically.',
+    body: 'Build meal plans and assign them to clients.',
     placement: 'bottom',
   },
 ];
@@ -212,14 +212,14 @@ const OWNER_STEPS = [
     route: '/app/trainer/business',
     target: '[data-tour="trainer-business"]',
     title: 'Business management',
-    body: 'Manage membership plans, pricing, and payment collection for your gym. Set up plans that clients purchase when they join.',
+    body: 'Membership plans, pricing and payments.',
     placement: 'bottom',
   },
   {
     route: '/app/trainer/enterprise',
     target: '[data-tour="trainer-enterprise"]',
     title: 'Plan & billing',
-    body: 'Your Barbell plan: how many clients it covers, renewals and receipts. Everything else you set up -- your gym, branding, join codes, getting paid -- is in Settings.',
+    body: 'Your Barbell plan, renewals and receipts.',
     placement: 'bottom',
   },
 ];
@@ -229,7 +229,7 @@ const TRAINER_NAV_STEP = {
   route: '/app/trainer',
   target: '[data-tour="trainer-hamburger"]',
   title: 'Navigation menu',
-  body: 'Everything is in the menu: down the left on a computer, along the bottom on a phone (More holds the rest).',
+  body: 'Every section is in this menu.',
   placement: 'bottom',
 };
 

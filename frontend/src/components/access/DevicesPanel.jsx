@@ -178,7 +178,7 @@ export default function DevicesPanel({ onToast, canManage }) {
       )}
       {devices.length === 0 ? (
         <Empty title="No devices yet"
-               hint="Add each reader, turnstile or gate so Barbell knows which door — and which branch — an event came from." />
+               hint="Add each reader, turnstile or gate and its branch." />
       ) : (
         <div className="card" style={{ padding: 0 }}>
           {devices.map((d, i) => (

@@ -67,7 +67,7 @@ export function RecoverySection({ intel, Section, Stat }) {
           <div className="mt-3 border-t pt-2.5" style={{ borderColor: 'var(--line)' }}>
             <div className="text-[11.5px] leading-snug" style={{ color: 'var(--mute)' }}>{relationship}</div>
             <div className="mt-1 text-[10px]" style={{ color: 'var(--faint)' }}>
-              An observed pattern across {paired.length} days — not a claim that one causes the other.
+              Pattern across {paired.length} days.
             </div>
           </div>
         )}

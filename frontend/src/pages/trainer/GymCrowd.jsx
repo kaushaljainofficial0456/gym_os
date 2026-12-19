@@ -196,8 +196,7 @@ function CloseSessionSheet({ session, onClose, onDone }) {
     <Modal open onClose={onClose} title={`Mark ${session.name} as left`}>
       <div className="space-y-3">
         <p className="text-[12px]" style={{ color: 'var(--mute)' }}>
-          Their exit time is recorded as unknown — not as now — and the visit is marked estimated, so no report
-          treats it as a measured duration.
+          Exit time is recorded as unknown and the visit is marked estimated.
         </p>
         <Field label="Reason" help="Recorded in the audit log.">
           <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Seen leaving, forgot to scan out" />
@@ -298,10 +297,10 @@ export default function GymCrowd() {
               <Metric label="Inside" value={d?.inside ?? '—'} />
               <Metric label="Entries today" value={d?.entriesToday ?? 0}
                       sub={cmp?.pctChange != null ? `${cmp.pctChange >= 0 ? '+' : ''}${cmp.pctChange}% vs yesterday by now` : null}
-                      info="Counted from door events. The comparison is with yesterday up to the same hour, not with all of yesterday." />
+                      info="From door events, compared with yesterday at this hour." />
               <Metric label="Exits today" value={d?.exitsToday ?? 0} />
               <Metric label="Capacity" value={d?.capacity || 'Not set'}
-                      info={d?.capacity ? 'Set in Access control → Settings. The percentage is measured against it.' : 'No capacity is set, so no percentage is shown anywhere — only the head-count.'} />
+                      info={d?.capacity ? 'Set in Access control → Settings.' : 'Set a capacity to show how full the gym is.'} />
             </div>
           </div>
         </div>
@@ -321,7 +320,7 @@ export default function GymCrowd() {
           <div className="flex items-center gap-1 mb-2.5">
             <div className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>Device health</div>
             <InfoDot label="device health" title="What online means" size={26}>
-              A device is online because it sent something in the last 30 minutes, not because it is configured.
+              Online means it sent data in the last 30 minutes.
             </InfoDot>
           </div>
           {d?.devices?.total ? (
@@ -349,8 +348,7 @@ export default function GymCrowd() {
           <div className="flex items-center gap-1 mb-2.5">
             <div className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>Unresolved</div>
             <InfoDot label="unresolved events" title="What ends up here" size={26}>
-              Scans we could not attribute to anyone, events we could not read, and people still marked inside long
-              after they left. None of these break the count — they explain it.
+              Unmatched scans, unreadable events and people still marked inside.
             </InfoDot>
           </div>
           <div className="font-black text-[22px] tabular-nums" style={{ color: unresolved ? 'var(--warn)' : 'var(--good)' }}>{unresolved}</div>
@@ -387,8 +385,7 @@ export default function GymCrowd() {
           <div className="flex items-center gap-1">
             <div className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>Arrivals by hour</div>
             <InfoDot label="arrivals by hour" title="How this is counted" size={26}>
-              Each bar counts entries in that hour, in your gym&rsquo;s local time. The dashed line is yesterday.
-              Future hours are greyed out — they have not happened.
+              Entries per hour, local time. Dashed line: yesterday.
             </InfoDot>
           </div>
           <button className="btn btn-sm" onClick={refreshAll}>Refresh</button>
@@ -422,7 +419,7 @@ export default function GymCrowd() {
           </div>
           {analytics.weekly.sufficient ? <WeeklyHeat weekly={analytics.weekly} /> : (
             <div className="text-[12px]" style={{ color: 'var(--mute)' }}>
-              The weekly pattern appears after {analytics.weekly.daysRequired} days of arrivals. There are {analytics.weekly.daysWithData} so far.
+              Weekly pattern appears after {analytics.weekly.daysRequired} days of arrivals ({analytics.weekly.daysWithData} so far).
             </div>
           )}
         </div>
@@ -457,8 +454,7 @@ export default function GymCrowd() {
           <div className="flex items-center gap-1">
             <div className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>People inside</div>
             <InfoDot label="people inside" title="Why names are opt-in" size={26}>
-              Who was in the building, and when, is personal information. Names are shown only when you ask, and
-              each time you do it is recorded in the access audit log.
+              Names are shown only on request, and each view is logged.
             </InfoDot>
           </div>
           <div className="flex gap-1" role="radiogroup" aria-label="People inside view">

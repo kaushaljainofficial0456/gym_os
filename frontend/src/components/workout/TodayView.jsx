@@ -57,7 +57,7 @@ export function TodayHero({ workout, meta = {}, focus = [], suggestions = [], u,
         <div className="wk-kicker">Rest day</div>
         <h2 className="wk-hero__name">Recovery is training too</h2>
         <p className="wk-hero__lede">
-          {onBuild ? 'Nothing is planned for today. Rest, or put a workout together.' : 'Nothing is scheduled today. Eat well, sleep well, or log something light.'}
+          {onBuild ? 'Nothing planned today. Rest, or build a workout.' : 'Nothing scheduled today.'}
         </p>
         {onBuild ? (
           <>
@@ -239,7 +239,7 @@ export function PlanList({ exercises = [], groups = {}, equipMap = {}, suggestio
                       rather than inventing form advice. */}
                   <p>
                     {ex.cues || ex.notes
-                      || `${ex.sets} sets of ${ex.reps}${ex.rest_sec ? `, about ${ex.rest_sec}s rest between sets` : ''}. No form notes from your coach for this one yet.`}
+                      || `${ex.sets} sets of ${ex.reps}${ex.rest_sec ? `, ${ex.rest_sec}s rest` : ''}.`}
                   </p>
                   {ex.secondary_muscles && <p className="wk-faint">Also works {String(ex.secondary_muscles).replace(/_/g, ' ').toLowerCase()}.</p>}
                   {s && <p className="wk-faint">{s.rationale}</p>}

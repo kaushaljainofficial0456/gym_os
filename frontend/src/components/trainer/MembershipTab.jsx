@@ -72,7 +72,7 @@ export default function MembershipTab({ clientId }) {
           <div className="mt-3">
             <div className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>No membership on record</div>
             <div className="text-[11.5px] mt-1" style={{ color: 'var(--faint)' }}>
-              This client has never had a plan. Add one from the Business screen.
+              No plan yet. Add one in Payments.
             </div>
           </div>
         ) : (

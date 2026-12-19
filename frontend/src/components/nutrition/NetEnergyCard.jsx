@@ -119,11 +119,11 @@ export default function NetEnergyCard({ t, refreshKey }) {
           <div className="text-[9.5px] font-semibold uppercase tracking-[.12em] mt-3 mb-0.5"
                style={{ color: t.faint }}>Out</div>
           <Line t={t} label="Resting energy"
-                sub={today.partialDay ? 'What your body uses doing nothing, so far today' : 'What your body uses doing nothing'}
+                sub={today.partialDay ? 'At rest, so far today' : 'At rest'}
                 value={today.burn.restingKcal} />
-          <Line t={t} label="Workouts" sub="Above resting, from the sessions you logged"
+          <Line t={t} label="Workouts" sub="From logged sessions"
                 value={today.burn.workoutKcal} />
-          <Line t={t} label="Cardio & sport" sub="Above resting, from bouts you logged"
+          <Line t={t} label="Cardio & sport" sub="From logged activity"
                 value={today.burn.cardioKcal} />
           <div style={{ borderTop: `1px solid ${t.border}` }} className="mt-1.5 pt-1.5">
             <Line t={t} label="Total burn" value={today.burn.totalKcal} strong />
@@ -140,11 +140,8 @@ export default function NetEnergyCard({ t, refreshKey }) {
           </div>
 
           <p className="text-[10px] mt-3 leading-snug" style={{ color: t.faint }}>
-            {today.partialDay ? 'So far today: resting burn is added as the day passes. ' : ''}
-            {!known ? "Your burn can't be estimated without them, and a made-up number is worse than none. " : ''}
-            Every figure here except the food you logged is an ESTIMATE — resting energy from a
-            standard formula, exercise from models of effort. Good for comparing your week to your
-            last one; not a measurement.
+            {!known ? 'Add the missing details to estimate your burn. ' : ''}
+            Burn figures are estimates.
           </p>
         </div>
       )}

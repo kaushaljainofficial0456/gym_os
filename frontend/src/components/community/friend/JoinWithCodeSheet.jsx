@@ -137,9 +137,7 @@ export default function JoinWithCodeSheet({ onClose, onJoined, toast }) {
 
       {preview && !preview.alreadyMember && (
         <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: 'var(--faint)' }}>
-          Joining shares your workout count, active days, training volume, streak and number of personal
-          records with this community. Individual workouts and records are shared only when you choose to.
-          Sleep, recovery, body weight and nutrition are never shared.
+          Members see your workout stats, streak and record count. Health data is never shared.
         </p>
       )}
 

@@ -80,7 +80,7 @@ export function EventsPanel() {
       </div>
       <ErrorLine>{error}</ErrorLine>
       {!events ? <Loading /> : events.length === 0 ? (
-        <Empty title="No events match" hint="Every scan from a connected access system appears here, including the ones that did not change occupancy — and why." />
+        <Empty title="No events match" hint="Scans from connected access systems appear here." />
       ) : (
         <div className="card" style={{ padding: 0 }}>
           {events.map((e, i) => {
@@ -174,7 +174,7 @@ export function SyncPanel({ onToast, canManage, refreshKey }) {
   if (error) return <ErrorLine>{error}</ErrorLine>;
   if (!jobs) return <Loading />;
   if (!jobs.length) {
-    return <Empty title="Nothing has synced yet" hint="Polling, history imports and CSV uploads appear here with their progress. Start one from a connection." />;
+    return <Empty title="Nothing has synced yet" hint="Polling, imports and CSV uploads appear here." />;
   }
   return (
     <div className="card" style={{ padding: 0 }}>
@@ -279,9 +279,7 @@ export function HealthPanel({ onToast }) {
       <div className="card p-4">
         <Label right={
           <InfoDot label="alerts" title="How alerts work" size={26} align="end">
-            Each alert is worked out from what is true right now — a quiet device, failed signatures, people
-            still marked inside. When the cause is fixed it resolves by itself. Acknowledging means
-            &ldquo;I know&rdquo;, not &ldquo;it&rsquo;s fixed&rdquo;.
+            Alerts clear on their own once the cause is fixed. Acknowledging only hides the reminder.
           </InfoDot>
         }>Needs attention</Label>
         <AlertList alerts={data.alerts} onAcknowledge={ack} />
@@ -390,8 +388,7 @@ export function SettingsPanel({ onToast, canEdit }) {
           <div className="flex items-center gap-1">
             <span className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>Crowd levels (% of capacity)</span>
             <InfoDot label="crowd levels" title="What these mean" size={26}>
-              Up to Quiet is quiet; up to Moderately busy is moderate; up to Busy is busy; above that is very busy,
-              and over 100% is at capacity. They must rise in that order.
+              Upper limit of each level, rising in order. Over 100% is at capacity.
             </InfoDot>
           </div>
           <div className="grid grid-cols-3 gap-2 mt-1">

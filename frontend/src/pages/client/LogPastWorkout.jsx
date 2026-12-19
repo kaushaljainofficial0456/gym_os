@@ -438,7 +438,7 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
               ))}
             </div>
             <div className="text-[10px] mt-1.5" style={{ color: 'var(--faint)' }}>
-              Calories are ESTIMATED from your exercises, duration and effort — not measured.
+              Calories are estimated.
             </div>
           </div>
 

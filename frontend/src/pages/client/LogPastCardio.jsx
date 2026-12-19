@@ -231,8 +231,8 @@ export default function LogPastCardio({ open, onClose, onSaved, bodyWeightKg, to
               </div>
               <div className="text-[10px] mt-1 leading-snug" style={{ color: 'var(--faint)' }}>
                 {bodyWeightKg
-                  ? 'Estimated from the activity, how long and your body weight — not measured.'
-                  : 'Add your weight in your profile and this can be estimated.'}
+                  ? 'Estimated from activity, duration and body weight.'
+                  : 'Add your weight in Profile to estimate this.'}
               </div>
             </div>
           </>

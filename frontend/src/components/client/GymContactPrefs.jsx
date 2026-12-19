@@ -38,7 +38,7 @@ export default function GymContactPrefs() {
   return (
     <Card className="p-4 space-y-1">
       <div className="text-[14px] font-bold" style={{ color: 'var(--ink)' }}>Calls & messages from {d.gym}</div>
-      <p className="text-[11px] leading-snug pb-1" style={{ color: 'var(--mute)' }}>Your gym can remind you about renewals, payments and visits. Choose what you are happy to get. Switching something off stops it straight away.</p>
+      <p className="text-[11px] leading-snug pb-1" style={{ color: 'var(--mute)' }}>Reminders about renewals, payments and visits. Turn off any you don't want.</p>
       {CHANNELS.map(([k, label, hint]) => (
         <Row key={k} label={label} hint={hint} checked={!!d.channels[k]} disabled={saving} onChange={(v) => save({ channels: { [k]: v } })} />
       ))}
