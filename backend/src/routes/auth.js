@@ -4,10 +4,13 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { newPasswordSchema } from '../passwordPolicy.js';
 import { OAuth2Client } from 'google-auth-library';
-import { hashPassword, verifyPassword, verifyLoginPassword, needsRehash, signToken, setAuthCookie, clearAuthCookie, requireAuth, reissueToken, invalidateUserActive, isMissingColumnError } from '../auth.js';
+import { hashPassword, verifyPassword, verifyLoginPassword, needsRehash, signToken, setAuthCookie, clearAuthCookie, requireAuth, reissueToken, carriedAuthTime, invalidateUserActive, isMissingColumnError } from '../auth.js';
+import { clearMfaLock, isEnrolled } from '../services/mfa/mfa.js';
+import { isMfaRequiredForRole } from '../services/mfa/policy.js';
 import { rateLimit, getRateLimitStore, noteRateLimitStoreError } from '../rateLimit.js';
 import { accountLoginGate, recordAccountFailure, clearAccountThrottle, describeWait, ACCOUNT_THROTTLE } from '../loginThrottle.js';
 import { securityEvent, SECURITY_EVENT } from '../services/securityEvents.js';
+import mfaRoutes, { finishSignIn } from './mfa.js';
 import { validate } from '../validate.js';
 import { id, now } from '../ids.js';
 import { track } from '../services/events.js';
@@ -148,6 +151,9 @@ export async function storeNewPassword(db, userId, passwordHash) {
     stamped = false;
     await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, userId]);
   }
+  // A two-step lockout ends with the password (services/mfa/mfa.js): the
+  // guesser had the old one; the owner must be able to sign in now.
+  await clearMfaLock(db, userId);
   invalidateUserActive(userId);
   return stamped;
 }
@@ -168,6 +174,8 @@ export default function authRoutes(db) {
     if (!org) return res.status(404).json({ error: 'Gym code not found. Check with your trainer or gym owner.' });
     return next();
   }
+  // Two-step sign-in: the second step, and setting it up (A-12).
+  r.use('/mfa', mfaRoutes(db));
   // Per-IP ceiling on auth endpoints (login + org setup) — 30/min.
   r.post('/login', rateLimit({ windowMs: 60_000, max: 30 }),
     validate(z.object({
@@ -227,17 +235,9 @@ export default function authRoutes(db) {
         .then((rehashed) => db.run('UPDATE users SET password_hash = ? WHERE id = ?', [rehashed, user.id]))
         .catch((e) => console.error('[auth] password rehash-on-login failed (non-fatal):', e?.message || e));
     }
-    const org = user.org_id ? await db.q1('SELECT id, name, slug FROM organizations WHERE id = ?', [user.org_id]) : null;
-    const token = signToken(user);
-    setAuthCookie(res, token);
-    void securityEvent(db, SECURITY_EVENT.LOGIN_SUCCEEDED, { req, userId: user.id, orgId: user.org_id || null, data: { method: 'password' } });
-    res.json({
-      token,
-      user: {
-        id: user.id, name: user.name, email: user.email, role: user.role,
-        orgId: user.org_id, orgName: org?.name || null, orgSlug: org?.slug || null
-      }
-    });
+    // A session, or the two-step challenge when this account has it on
+    // (A-12; routes/mfa.js).
+    return finishSignIn(db, req, res, user, { method: 'password' });
   });
 
   // Self-service client signup (pre-auth). Distinct from POST /clients
@@ -471,14 +471,7 @@ export default function authRoutes(db) {
       }
       if (!payload.verified) return res.status(403).json({ error: GOOGLE_UNVERIFIED });
       if (!existing.active) return res.status(403).json({ error: 'Account disabled' });
-      const org = existing.org_id ? await db.q1('SELECT id, name, slug FROM organizations WHERE id = ?', [existing.org_id]) : null;
-      const token = signToken(existing);
-      setAuthCookie(res, token);
-      void securityEvent(db, SECURITY_EVENT.LOGIN_SUCCEEDED, { req, userId: existing.id, orgId: existing.org_id || null, data: { method: 'google' } });
-      return res.json({
-        token,
-        user: { id: existing.id, name: existing.name, email: existing.email, role: 'CLIENT', orgId: existing.org_id, orgName: org?.name || null, orgSlug: org?.slug || null }
-      });
+      return finishSignIn(db, req, res, existing, { method: 'google' });
     }
 
     if (!payload.verified && codeRequired()) return res.status(403).json({ error: GOOGLE_UNPROVEN });
@@ -529,8 +522,8 @@ export default function authRoutes(db) {
     return { userId, orgId, clientId };
   }
 
-  function sendIndependentSession(res, status, { userId, orgId, name, email }) {
-    const token = signToken({ id: userId, org_id: orgId, role: 'CLIENT', name, email });
+  function sendIndependentSession(res, status, { userId, orgId, name, email }, { authTime } = {}) {
+    const token = signToken({ id: userId, org_id: orgId, role: 'CLIENT', name, email }, { authTime });
     setAuthCookie(res, token);
     res.status(status).json({
       token,
@@ -588,7 +581,7 @@ export default function authRoutes(db) {
       if (org?.slug === INDEPENDENT_ORG_SLUG) {
         // Already independent (a double tap, or a second device): answer
         // with a fresh session rather than an error.
-        return sendIndependentSession(res, 200, { userId: user.id, orgId: user.org_id, name: user.name, email: user.email });
+        return sendIndependentSession(res, 200, { userId: user.id, orgId: user.org_id, name: user.name, email: user.email }, { authTime: carriedAuthTime(req.user) });
       }
       return res.status(409).json({ error: 'You already belong to a gym.' });
     }
@@ -617,7 +610,7 @@ export default function authRoutes(db) {
     }
     await syncPrimaryMembership(db, { userId: user.id, orgId, role: 'CLIENT' }).catch(() => {});
     await track(db, { orgId, userId: user.id, type: 'client_chose_independent', data: {} }).catch(() => {});
-    sendIndependentSession(res, 200, { userId: user.id, orgId, name: user.name, email: user.email });
+    sendIndependentSession(res, 200, { userId: user.id, orgId, name: user.name, email: user.email }, { authTime: carriedAuthTime(req.user) });
   });
 
   // Google Sign-In for GYM OWNERS -- the "Enterprise" flow's Google
@@ -660,14 +653,9 @@ export default function authRoutes(db) {
       }
       if (!payload.verified) return res.status(403).json({ error: GOOGLE_UNVERIFIED });
       if (!existing.active) return res.status(403).json({ error: 'Account disabled' });
-      const org = existing.org_id ? await db.q1('SELECT id, name, slug FROM organizations WHERE id = ?', [existing.org_id]) : null;
-      const token = signToken(existing);
-      setAuthCookie(res, token);
-      void securityEvent(db, SECURITY_EVENT.LOGIN_SUCCEEDED, { req, userId: existing.id, orgId: existing.org_id || null, data: { method: 'google' } });
-      return res.json({
-        token,
-        user: { id: existing.id, name: existing.name, email: existing.email, role: 'GYM_OWNER', orgId: existing.org_id, orgName: org?.name || null, orgSlug: org?.slug || null }
-      });
+      // Google proves the email, not the person at the keyboard: an owner
+      // with two-step on still enters a code (A-12).
+      return finishSignIn(db, req, res, existing, { method: 'google' });
     }
 
     // Brand-new gym owner -- creating an org needs a name, which Google
@@ -714,13 +702,11 @@ export default function authRoutes(db) {
       });
       await track(db, { orgId, userId, type: 'org_created_via_google', data: { orgName } });
       await syncPrimaryMembership(db, { userId, orgId, role: 'GYM_OWNER' }).catch(() => {});
-      const user = { id: userId, org_id: orgId, role: 'GYM_OWNER', name, email };
-      const token = signToken(user);
-      setAuthCookie(res, token);
-      res.status(201).json({
-        token,
-        user: { id: userId, name, email, role: 'GYM_OWNER', orgId, orgName, orgSlug: slug }
-      });
+      // Through finishSignIn like every other owner sign-in (2026-12-06
+      // audit): with GYM_OWNER in MFA_REQUIRED_ROLES the new owner sets two-
+      // step up before the first session, instead of getting one without.
+      // Otherwise the same 201 and the same user shape as before.
+      return finishSignIn(db, req, res, { id: userId, org_id: orgId, role: 'GYM_OWNER', name, email }, { method: 'google', status: 201 });
     } catch (e) {
       if (isUniqueViolation(e)) return res.status(409).json({ error: 'Email already registered' });
       throw e;
@@ -749,16 +735,7 @@ export default function authRoutes(db) {
     }
     if (!payload.verified) return res.status(403).json({ error: GOOGLE_UNVERIFIED });
     if (!user.active) return res.status(403).json({ error: 'Account disabled' });
-    const org = user.org_id ? await db.q1('SELECT id, name, slug FROM organizations WHERE id = ?', [user.org_id]) : null;
-    const token = signToken(user);
-    setAuthCookie(res, token);
-    res.json({
-      token,
-      user: {
-        id: user.id, name: user.name, email: user.email, role: user.role,
-        orgId: user.org_id, orgName: org?.name || null, orgSlug: org?.slug || null
-      }
-    });
+    return finishSignIn(db, req, res, user, { method: 'google' });
   });
 
   // Create a new organization + owner (multi-tenant onboarding). This is
@@ -855,10 +832,9 @@ export default function authRoutes(db) {
       // gym, permission checks scoped per-membership) see this owner's
       // home gym from day one, without needing a separate backfill.
       await syncPrimaryMembership(db, { userId, orgId, role: 'GYM_OWNER' }).catch(() => {});
+      // See /google/enterprise: a new owner is signed in by finishSignIn.
       const user = { id: userId, org_id: orgId, role: 'GYM_OWNER', name: ownerName, email: email.toLowerCase().trim() };
-      const token = signToken(user);
-      setAuthCookie(res, token);
-      res.status(201).json({ token, user: { id: userId, name: ownerName, email: user.email, role: 'GYM_OWNER', orgId, orgName, orgSlug: slug } });
+      return finishSignIn(db, req, res, user, { method: 'password', status: 201 });
     } catch (e) {
       if (isUniqueViolation(e)) return res.status(409).json({ error: 'Email already registered' });
       throw e;
@@ -931,9 +907,17 @@ export default function authRoutes(db) {
       return res.status(403).json({ error: 'That membership cannot be used to sign in to this gym' });
     }
     const role = membership.role;
-    const user = await db.q1('SELECT id, name, email FROM users WHERE id = ?', [req.user.sub]);
+    const user = await db.q1('SELECT * FROM users WHERE id = ?', [req.user.sub]);
     if (!user) return res.status(404).json({ error: 'User not found' });
-    const token = signToken({ id: user.id, org_id: membership.org_id, role, name: user.name, email: user.email });
+    // A membership can carry a role that needs two-step sign-in when the
+    // account's own role does not (2026-12-06 audit): never mint a session
+    // in such a role for an account without it (requireAuth would refuse
+    // the token anyway; this says why).
+    if (isMfaRequiredForRole(role) && !isEnrolled(user)) {
+      return res.status(403).json({ error: 'Two-step sign-in is required to act as owner of that gym. Turn it on first.', code: 'mfa_required' });
+    }
+    // auth_time carried over: switching gym is not signing in again.
+    const token = signToken({ id: user.id, org_id: membership.org_id, role, name: user.name, email: user.email }, { authTime: carriedAuthTime(req.user) });
     setAuthCookie(res, token);
     const org = await db.q1('SELECT id, name, slug FROM organizations WHERE id = ?', [membership.org_id]);
     res.json({ token, user: { id: user.id, name: user.name, email: user.email, role, orgId: membership.org_id, orgName: org?.name || null, orgSlug: org?.slug || null } });

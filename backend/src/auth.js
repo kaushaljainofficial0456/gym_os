@@ -4,6 +4,7 @@ import { config } from './config.js';
 import { getDb, runWithOrg } from './db.js';
 import { getOrgTzCached, DEFAULT_TZ } from './utils/time.js';
 import { enforceSession, touchSession } from './services/demo/session.js';
+import { isMfaRequiredForRole } from './services/mfa/policy.js';
 
 // Suspending a gym (SUPER_ADMIN console -> POST /console/gyms/:id/suspend)
 // updated org_billing_state.status but nothing in the actual request path
@@ -151,10 +152,17 @@ const BCRYPT_COST = 12;
 // the reset. On a database that has not had the column added yet, the read
 // falls back to `active` alone, so deactivation keeps working and nothing
 // is revoked (the old behaviour) until the migration lands.
-const userActiveCache = new Map(); // userId -> { off: boolean, changedAtMs: number|null, at: ms }
+//
+// And users.mfa_enabled_at (A-12, 2026-12-06 audit): requireAuth refuses a
+// session whose role is in MFA_REQUIRED_ROLES for an account without
+// two-step on, so a session made before the requirement, or by any path
+// that skipped it, stops working within the TTL.
+const userActiveCache = new Map(); // userId -> { off, changedAtMs, mfaEnabled: true|false|null, at }
 const USER_ACTIVE_TTL_MS = 30_000;
 let passwordChangedColumn = true; // flips off (and retries later) if the column is absent
 let passwordChangedRetryAt = 0;
+let mfaColumn = true;             // the same, for mfa_enabled_at (migration M5)
+let mfaRetryAt = 0;
 
 /** Postgres 42703 undefined_column, or SQLite's "no such column" /
  *  "has no column named". Anything else is a real failure and is rethrown. */
@@ -166,7 +174,18 @@ export async function getUserSessionStateCached(db, userId) {
   const hit = userActiveCache.get(userId);
   if (hit && Date.now() - hit.at < USER_ACTIVE_TTL_MS) return hit;
   let row;
-  if (passwordChangedColumn || Date.now() > passwordChangedRetryAt) {
+  let mfaKnown = false;
+  if ((mfaColumn || Date.now() > mfaRetryAt) && (passwordChangedColumn || Date.now() > passwordChangedRetryAt)) {
+    try {
+      row = await db.q1('SELECT active, password_changed_at, mfa_enabled_at FROM users WHERE id = ?', [userId]);
+      mfaColumn = true; passwordChangedColumn = true; mfaKnown = true;
+    } catch (e) {
+      if (!isMissingColumnError(e)) throw e;
+      mfaColumn = false;
+      mfaRetryAt = Date.now() + 5 * 60_000;
+    }
+  }
+  if (row === undefined && (passwordChangedColumn || Date.now() > passwordChangedRetryAt)) {
     try {
       row = await db.q1('SELECT active, password_changed_at FROM users WHERE id = ?', [userId]);
       passwordChangedColumn = true;
@@ -179,7 +198,14 @@ export async function getUserSessionStateCached(db, userId) {
   if (row === undefined) row = await db.q1('SELECT active FROM users WHERE id = ?', [userId]);
   const off = !!row && (row.active === 0 || row.active === '0' || row.active === false);
   const parsed = row?.password_changed_at ? Date.parse(row.password_changed_at) : NaN;
-  const state = { off, changedAtMs: Number.isFinite(parsed) ? parsed : null, at: Date.now() };
+  const state = {
+    off,
+    changedAtMs: Number.isFinite(parsed) ? parsed : null,
+    // null = this database cannot say (no M5 column): treated as "not on"
+    // where two-step is required, so a missing migration fails closed.
+    mfaEnabled: row && mfaKnown ? !!row.mfa_enabled_at : null,
+    at: Date.now(),
+  };
   if (userActiveCache.size > 5000) userActiveCache.clear();
   userActiveCache.set(userId, state);
   return state;
@@ -189,21 +215,32 @@ export async function isUserDeactivatedCached(db, userId) {
 }
 export function invalidateUserActive(userId) { userActiveCache.delete(userId); }
 
-/** Was this token issued before the password last changed? JWT `iat` is in
- *  whole seconds, so a token minted in the same second as the change (the
- *  one change-password re-issues) counts as after it. */
-export function tokenPredatesPasswordChange(iat, changedAtMs) {
-  if (!changedAtMs || typeof iat !== 'number') return false;
+/** Was this token issued before the password last changed (or every other
+ *  device was signed out)? Tokens carry `iat_ms`, the issue time to the
+ *  millisecond: JWT `iat` is whole seconds, so a token another device got in
+ *  the same second as the change used to survive it (2026-12-06 audit; it
+ *  showed up as a session that outlived turning two-step on). A token
+ *  without `iat_ms` (issued before this change) falls back to seconds,
+ *  where one minted in the same second counts as after it. */
+export function tokenPredatesPasswordChange(iat, changedAtMs, iatMs) {
+  if (!changedAtMs) return false;
+  if (typeof iatMs === 'number') return iatMs < changedAtMs;
+  if (typeof iat !== 'number') return false;
   return iat < Math.floor(changedAtMs / 1000);
 }
 
 /** A fresh token for the SAME session context (gym, role) -- used after a
  *  password change so this device stays signed in while every older token
  *  is refused. Never widens anything: the claims are copied from a token
- *  requireAuth already verified. */
+ *  requireAuth already verified, `auth_time` included (see signToken). */
 export function reissueToken(claims) {
-  return signToken({ id: claims.sub, role: claims.role, org_id: claims.org, name: claims.name, email: claims.email });
+  return signToken({ id: claims.sub, role: claims.role, org_id: claims.org, name: claims.name, email: claims.email },
+    { authTime: carriedAuthTime(claims) });
 }
+
+/** The `auth_time` a re-signed token inherits from the one it replaces: 0
+ *  (never "fresh") for a token from before the claim existed. */
+export const carriedAuthTime = (claims) => (typeof claims?.auth_time === 'number' ? claims.auth_time : 0);
 
 export const hashPassword = (plain) => bcrypt.hash(plain, BCRYPT_COST);
 export const verifyPassword = (plain, hash) => bcrypt.compare(plain, hash);
@@ -247,9 +284,19 @@ export function needsRehash(hash) {
 // than an assumption about jsonwebtoken's internals.
 export const JWT_ALGORITHM = 'HS256';
 
-export function signToken(user) {
+// `auth_time` (OIDC's name for it): when the person last proved who they
+// are -- password, Google, a two-step code. A sign-in sets it to now; a
+// token RE-SIGNED from an existing session (switch gym, change password,
+// join a gym) must pass the old one on (reissueToken / carriedAuthTime), so
+// "signed in in the last 15 minutes" cannot be manufactured by re-signing
+// (2026-12-06 audit; see services/mfa/mfa.js sessionIsFresh).
+export function signToken(user, { authTime } = {}) {
   return jwt.sign(
-    { sub: user.id, role: user.role, org: user.org_id, name: user.name, email: user.email },
+    {
+      sub: user.id, role: user.role, org: user.org_id, name: user.name, email: user.email,
+      auth_time: typeof authTime === 'number' ? authTime : Math.floor(Date.now() / 1000),
+      iat_ms: Date.now(),
+    },
     config.jwtSecret,
     { expiresIn: config.jwtExpiresIn, algorithm: JWT_ALGORITHM }
   );
@@ -464,9 +511,21 @@ export async function requireAuth(req, res, next) {
     }
     // Signed in before the password last changed: this session belongs to
     // whoever had the old password. 401 so every client signs out cleanly.
-    if (state && tokenPredatesPasswordChange(req.user.iat, state.changedAtMs)) {
+    if (state && tokenPredatesPasswordChange(req.user.iat, state.changedAtMs, req.user.iat_ms)) {
       clearAuthCookie(res);
       return res.status(401).json({ error: 'session_revoked', message: 'Your password was changed. Please sign in again.' });
+    }
+    // Two-step sign-in is required for this role and the account does not
+    // have it on: no session works, however it was made (before the
+    // requirement, by a path that skipped it, a re-signed token). Signing
+    // in again leads straight to setting it up. Fails closed when the
+    // database cannot say (state.mfaEnabled null: migration M5 missing).
+    if (state && state.mfaEnabled !== true && isMfaRequiredForRole(req.user.role)) {
+      clearAuthCookie(res);
+      return res.status(401).json({
+        error: 'mfa_enrolment_required',
+        message: 'Two-step sign-in is now required for your account. Sign in again to set it up.',
+      });
     }
   }
 

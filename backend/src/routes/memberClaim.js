@@ -24,7 +24,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../validate.js';
 import { rateLimit } from '../rateLimit.js';
-import { signToken, setAuthCookie, requireAuth } from '../auth.js';
+import { signToken, setAuthCookie, requireAuth, carriedAuthTime } from '../auth.js';
 import { proveEmail } from '../services/signupVerification.js';
 import {
   findMemberInvite, maskEmail, firstNameOf, markOpened, markCodeRequested, claimMembership, declineInvite,
@@ -111,9 +111,10 @@ export default function memberClaimRoutes(db) {
       const status = out.reason === 'used' ? 410 : out.reason === 'merge_conflict' ? 409 : 403;
       return res.status(status).json({ error: linkReasonText(out.reason), reason: out.reason });
     }
-    // The account's gym changed: a fresh session says so.
+    // The account's gym changed: a fresh session says so. auth_time is
+    // carried over: linking is not signing in again (as /switch-gym).
     const fresh = await db.q1('SELECT * FROM users WHERE id = ?', [req.user.sub]);
-    const token = signToken({ id: fresh.id, org_id: fresh.org_id, role: fresh.role, name: fresh.name, email: fresh.email });
+    const token = signToken({ id: fresh.id, org_id: fresh.org_id, role: fresh.role, name: fresh.name, email: fresh.email }, { authTime: carriedAuthTime(req.user) });
     setAuthCookie(res, token);
     res.json({ ok: true, linked: !out.already, memberId: out.clientId, orgId, token });
   };
