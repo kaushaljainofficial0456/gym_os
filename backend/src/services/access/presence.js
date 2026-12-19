@@ -149,12 +149,17 @@ async function exit(db, { id, orgId, branchId, userId, at }) {
     return { outcome: 'invalid', sessionId: open.id, affectedOccupancy: 0, reason: 'exit precedes entry' };
   }
 
-  await closeSession(db, open, {
+  const { closed } = await closeSession(db, open, {
     exitedAt: at,
     reason: 'normal_exit',
     confidence: 'exact',
     exitEventId: id || null,
   });
+  /* Two exits can read the same open visit before either writes (a warm
+     PostgreSQL pool, two readers). The UPDATE only closes an OPEN visit, so
+     one of them closes it; the other is the duplicate it is, and must not
+     record a second -1. */
+  if (!closed) return { outcome: 'duplicate_exit', sessionId: open.id, affectedOccupancy: 0 };
   return { outcome: 'exited', sessionId: open.id, affectedOccupancy: -1 };
 }
 
@@ -170,13 +175,15 @@ export async function closeSession(db, session, { exitedAt, reason, confidence, 
   const duration = exitedAt
     ? Math.max(0, Math.round((Date.parse(exitedAt) - Date.parse(session.entered_at)) / 1000))
     : null;
-  await db.run(
+  const res = await db.run(
     `UPDATE gym_presence_sessions
         SET status = 'CLOSED', exited_at = ?, exit_event_id = ?, closure_reason = ?,
             confidence = ?, duration_sec = ?, updated_at = ?
       WHERE id = ? AND status = 'OPEN'`,
     [exitedAt, exitEventId, reason, confidence, duration, nowIso(), session.id]);
-  return { closed: true, duration, reason, actorNote };
+  // closed: false when the visit was no longer open -- something else
+  // closed it between the read and this write.
+  return { closed: Number(res?.changes ?? 1) > 0, duration, reason, actorNote };
 }
 
 /* A second scan within this window is the same arrival; beyond it, the

@@ -16,13 +16,14 @@
 //   - with NO provider (null, omitted or ''), the same holds. That index
 //     cannot cover it (NULLs are distinct in both engines), so the row id
 //     is derived from (org, event id) and the primary key guarantees it.
+//   - at a gym with no branches (branch_id NULL), N simultaneous entries
+//     with different ids open one visit. idx_presence_one_open cannot
+//     cover it (same NULL rule); idx_presence_one_open_no_branch does,
+//     created by scripts/lib/accessIntegritySchema.js as db:init does.
+//   - N simultaneous exits close the visit once and record one -1.
 //
-// What does not hold yet, recorded as `todo` tests: they run, and show
-// in the output as TODO, but cannot fail the build. Each needs a schema
-// or ingest change, which is a decision of its own:
-//   - at a gym with no branches (branch_id NULL), the "one open visit"
-//     index does not apply either, so simultaneous ENTRY events with
-//     different ids can open more than one visit for one member;
+// What does not hold yet, recorded as a `todo` test: it runs, and shows
+// in the output as TODO, but cannot fail the build:
 //   - the event row is stored before it is processed. If processing
 //     fails in between, the row stays PENDING and every retry is
 //     answered "duplicate": the visit is never recorded.
@@ -32,13 +33,22 @@ import assert from 'node:assert/strict';
 import { ingestAccessEvent } from '../src/services/access/ingest.js';
 import { memDb } from './helpers/followupsDb.js';
 import { PG_URL, pgPoolDb } from './helpers/accessDb.js';
+import { applyAccessIntegritySqlite, applyAccessIntegrityPg } from '../scripts/lib/accessIntegritySchema.js';
 
 const ts = '2026-01-01T00:00:00Z';
 const N = 8;
 
 /** A database where calls really run concurrently: a warm pool on PostgreSQL. */
 async function concurrentDb(t) {
-  const db = PG_URL ? (await pgPoolDb({ max: N + 4, t })).db : await memDb();
+  let db;
+  if (PG_URL) {
+    const pool = await pgPoolDb({ max: N + 4, t });
+    db = pool.db;
+    await applyAccessIntegrityPg((sql) => pool.admin.query(sql)); // what init-db.js adds
+  } else {
+    db = await memDb();
+    applyAccessIntegritySqlite(db.raw);
+  }
   await db.run('INSERT INTO organizations (id, name, slug, created_at) VALUES (?,?,?,?)', ['o1', 'Gym', 'gym', ts]);
   await db.run('INSERT INTO gym_settings (org_id, crowd_capacity) VALUES (?,?)', ['o1', 100]);
   await db.run(`INSERT INTO access_providers (id, org_id, provider_key, display_name, status, created_at, updated_at)
@@ -160,18 +170,74 @@ test(`${N} copies of an event with an unusable timestamp are recorded once, and 
 
 /* ── known gaps, recorded as todo ──────────────────────────────────── */
 
-test(`known gap: at a gym with no branches, ${N} simultaneous entries open one visit`, {
-  todo: 'idx_presence_one_open is (org_id, branch_id, user_id) and NULL branch_id values are distinct',
-}, async (t) => {
+/* ── a gym without branches (branch_id NULL) ───────────────────────── */
+
+const visitStatuses = async (db) => Object.fromEntries((await db.q(
+  'SELECT processing_status AS s, COUNT(*) AS n FROM access_events GROUP BY processing_status')).map((r) => [r.s, Number(r.n)]));
+
+test(`at a gym with no branches, ${N} simultaneous entries open one visit`, async (t) => {
   // One arrival reported under several ids at once: a face and a
   // fingerprint match on the same scan, two readers, or the poller and a
   // webhook both delivering it.
   const db = await concurrentDb(t);
   const occurredAt = tenMinutesAgo();
-  await atOnce((i) => ingestAccessEvent(db, {
+  const results = await atOnce((i) => ingestAccessEvent(db, {
     orgId: 'o1', providerId: 'p1', externalUserId: 'ext0', externalEventId: `scan-${i}`, eventType: 'ENTRY', occurredAt,
   }));
   assert.equal(await openVisits(db), 1);
+  assert.equal(results.filter((r) => r.outcome === 'entered').length, 1, JSON.stringify(results.map((r) => r.outcome)));
+  assert.equal(results.filter((r) => r.outcome === 'duplicate_entry').length, N - 1);
+  assert.equal(results.reduce((sum, r) => sum + r.occupancyDelta, 0), 1, 'occupancy moved by exactly one');
+  // Every scan is still on record, each with the reason it moved nothing.
+  assert.deepEqual(await visitStatuses(db), { PROCESSED: 1, IGNORED_DUPLICATE: N - 1 });
+});
+
+test(`at a gym with no branches, ${N} simultaneous re-entries after a missed exit replace the visit once`, async (t) => {
+  const db = await concurrentDb(t);
+  const fiveHoursAgo = new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString();
+  const first = await ingestAccessEvent(db, {
+    orgId: 'o1', providerId: 'p1', externalUserId: 'ext0', externalEventId: 'morning', eventType: 'ENTRY', occurredAt: fiveHoursAgo,
+  });
+  assert.equal(first.outcome, 'entered');
+  const occurredAt = tenMinutesAgo();
+  await atOnce((i) => ingestAccessEvent(db, {
+    orgId: 'o1', providerId: 'p1', externalUserId: 'ext0', externalEventId: `back-${i}`, eventType: 'ENTRY', occurredAt,
+  }));
+  assert.equal(await openVisits(db), 1);
+  const morning = await db.q1("SELECT status, closure_reason FROM gym_presence_sessions WHERE entered_at = ?", [fiveHoursAgo]);
+  assert.deepEqual({ ...morning }, { status: 'CLOSED', closure_reason: 'next_entry_reconciliation' });
+});
+
+test(`${N} simultaneous exits close the one visit once`, async (t) => {
+  const db = await concurrentDb(t);
+  await ingestAccessEvent(db, {
+    orgId: 'o1', providerId: 'p1', externalUserId: 'ext0', externalEventId: 'in', eventType: 'ENTRY', occurredAt: tenMinutesAgo(),
+  });
+  const occurredAt = new Date(Date.now() - 60 * 1000).toISOString();
+  const results = await atOnce((i) => ingestAccessEvent(db, {
+    orgId: 'o1', providerId: 'p1', externalUserId: 'ext0', externalEventId: `out-${i}`, eventType: 'EXIT', occurredAt,
+  }));
+  assert.equal(await openVisits(db), 0);
+  assert.equal(await count(db, "SELECT COUNT(*) AS n FROM gym_presence_sessions WHERE status = 'CLOSED'"), 1);
+  // One exit closes it. The rest -- including any that read the same open
+  // visit before it was closed -- are duplicates and record no second -1.
+  const exited = results.filter((r) => r.outcome === 'exited');
+  assert.equal(exited.length, 1, JSON.stringify(results.map((r) => r.outcome)));
+  assert.equal(results.filter((r) => r.outcome === 'duplicate_exit').length, N - 1);
+  assert.equal(results.reduce((sum, r) => sum + r.occupancyDelta, 0), -1);
+  const closed = await db.q1("SELECT exit_event_id FROM gym_presence_sessions WHERE status = 'CLOSED'");
+  assert.equal(closed.exit_event_id, exited[0].eventId);
+});
+
+test('one member at a branch and at no branch is still two visits (existing behaviour)', async (t) => {
+  const db = await concurrentDb(t);
+  await db.run("INSERT INTO branches (id, org_id, name, created_at, updated_at) VALUES ('b1','o1','North',?,?)", [ts, ts]);
+  const occurredAt = tenMinutesAgo();
+  await Promise.all([
+    ingestAccessEvent(db, { orgId: 'o1', providerId: 'p1', branchId: 'b1', externalUserId: 'ext0', externalEventId: 'at-b1', eventType: 'ENTRY', occurredAt }),
+    ingestAccessEvent(db, { orgId: 'o1', providerId: 'p1', externalUserId: 'ext0', externalEventId: 'no-branch', eventType: 'ENTRY', occurredAt }),
+  ]);
+  assert.equal(await openVisits(db), 2);
 });
 
 test('known gap: an event whose processing failed is processed when it is retried', {

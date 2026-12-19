@@ -14,12 +14,14 @@
 //
 // What a real database has that schema.sql alone does not is added here
 // the way scripts/init-db.js adds it: subscriptions.lifecycle_status is
-// a guarded migration there, not part of the CREATE TABLE.
+// a guarded migration there, not part of the CREATE TABLE, and the access
+// unique indexes come from scripts/lib/accessIntegritySchema.js.
 //
 // Never point TEST_DATABASE_URL at a database you care about: every
 // schema this creates (fu_t<pid>_<n>) is dropped when the run ends.
 // ============================================================
 import { memDb as sharedMemDb, pgPoolDb, PG_URL } from './followupsDb.js';
+import { applyAccessIntegrityPg } from '../../scripts/lib/accessIntegritySchema.js';
 
 export { PG_URL, pgPoolDb };
 
@@ -28,5 +30,6 @@ export async function accessPgDb() {
   if (!PG_URL) throw new Error('accessPgDb needs TEST_DATABASE_URL');
   const db = await sharedMemDb();
   await db.exec('ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS lifecycle_status TEXT');
+  await applyAccessIntegrityPg((sql) => db.exec(sql));
   return db;
 }

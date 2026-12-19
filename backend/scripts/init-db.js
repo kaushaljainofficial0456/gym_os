@@ -11,6 +11,9 @@ import {
 } from './lib/couponRedemptionsUpgrade.js';
 import { applyManagerPortalSqlite, applyManagerPortalPg } from './lib/managerPortalSchema.js';
 import {
+  applyAccessIntegritySqlite, applyAccessIntegrityPg, formatAccessIntegrityReport,
+} from './lib/accessIntegritySchema.js';
+import {
   isLocalDatabase, requestedTarget, readIdentity, migrationDecision, describe, writeLabel,
 } from './lib/dbTarget.js';
 
@@ -835,6 +838,9 @@ async function applySqliteMigrations(db) {
   await applyDemoSystemSchema((s) => db.exec(s));
   // --- Manager Portal: its columns, indexes, and the MANAGER role (see the module) ---
   applyManagerPortalSqlite(db);
+  // --- Access control: unique indexes created only when no row would
+  // violate them; otherwise skipped and reported (see the module) ---
+  for (const line of formatAccessIntegrityReport(applyAccessIntegritySqlite(db))) console.log(line);
 }
 
 async function applyPgMigrations(pool) {
@@ -924,6 +930,9 @@ async function applyPgMigrations(pool) {
   await applyDemoSystemSchema((s) => pool.query(s));
   // --- Manager Portal: its columns, indexes, and the MANAGER role (see the module) ---
   await applyManagerPortalPg((s) => pool.query(s));
+  // --- Access control: unique indexes created only when no row would
+  // violate them; otherwise skipped and reported (see the module) ---
+  for (const line of formatAccessIntegrityReport(await applyAccessIntegrityPg((s) => pool.query(s)))) console.log(line);
 }
 
 if (config.databaseUrl) {

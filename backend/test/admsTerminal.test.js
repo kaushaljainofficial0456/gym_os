@@ -29,6 +29,7 @@ import {
 } from '../src/services/access/punchMode.js';
 import { ingestAccessEvent } from '../src/services/access/ingest.js';
 import { PG_URL, accessPgDb } from './helpers/accessDb.js';
+import { applyAccessIntegritySqlite } from '../scripts/lib/accessIntegritySchema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
@@ -90,6 +91,7 @@ async function memDb() {
   const raw = new DatabaseSync(':memory:');
   raw.exec('PRAGMA foreign_keys = ON;');
   raw.exec(schema);
+  applyAccessIntegritySqlite(raw); // what init-db.js adds after schema.sql
   const mk = () => ({
     driver: 'sqlite',
     async q(sql, p = []) { const st = raw.prepare(sql); return p.length ? st.all(...p) : st.all(); },

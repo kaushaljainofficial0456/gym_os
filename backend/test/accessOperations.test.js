@@ -31,6 +31,7 @@ import { hourlyAnalytics, weekComparison } from '../src/services/access/analytic
 import '../src/services/access/providers/builtin.js';
 import { registerProvider, effectiveCapabilities, getProvider } from '../src/services/access/providers/index.js';
 import { PG_URL, accessPgDb } from './helpers/accessDb.js';
+import { applyAccessIntegritySqlite } from '../scripts/lib/accessIntegritySchema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
@@ -43,6 +44,7 @@ async function memDb() {
   const raw = new DatabaseSync(':memory:');
   raw.exec('PRAGMA foreign_keys = ON;');
   raw.exec(schema);
+  applyAccessIntegritySqlite(raw); // what init-db.js adds after schema.sql
   /* subscriptions.lifecycle_status is a guarded migration in init-db.js,
      not part of schema.sql's CREATE TABLE, so every real database has it
      and a schema-only test database does not. Applied here the way
