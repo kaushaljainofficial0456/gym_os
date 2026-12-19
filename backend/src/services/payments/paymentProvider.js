@@ -341,23 +341,34 @@ function mockFetchOrderStatus(providerOrderId) {
   };
 }
 
-async function razorpayRefundPayment({ providerPaymentId, amount, notes }) {
+async function razorpayRefundPayment({ providerPaymentId, amount, notes, idempotencyKey }) {
   const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
   const body = { notes: notes || {} };
   if (amount != null) body.amount = Math.round(amount * 100); // omitted entirely = full refund of whatever remains captured
+  const headers = { 'Content-Type': 'application/json', Authorization: `Basic ${auth}` };
+  // Razorpay's refund idempotency header (>= 10 chars): a retried request
+  // for the same Barbell refund can never refund twice at the gateway.
+  if (idempotencyKey) headers['X-Refund-Idempotency'] = idempotencyKey;
   const res = await fetch(`https://api.razorpay.com/v1/payments/${providerPaymentId}/refund`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Basic ${auth}` },
-    body: JSON.stringify(body),
+    method: 'POST', headers, body: JSON.stringify(body),
   });
   if (!res.ok) throw new Error(`razorpay refund ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data = await res.json();
-  return { providerRefundId: data.id, status: data.status === 'processed' ? 'SUCCESS' : 'PROCESSING' };
+  // pending | processed | failed -- reported as it is. A pending refund is
+  // completed later by the refund.processed / refund.failed webhook.
+  return { providerRefundId: data.id, providerStatus: data.status || null, status: mapRefundStatus(data.status) };
 }
+
+// TEST-ONLY knob for the mock gateway's refund answer: 'processed'
+// (default), 'pending', 'failed', or 'error' (the API call itself fails).
+let _mockRefundOutcome = 'processed';
+export function _setMockRefundOutcomeForTests(outcome = 'processed') { _mockRefundOutcome = outcome; }
 
 function mockRefundPayment({ providerPaymentId }) {
   if (!providerPaymentId) throw new Error('mockRefundPayment: providerPaymentId required');
-  return { providerRefundId: 'mock_rfnd_' + crypto.randomBytes(8).toString('hex'), status: 'SUCCESS' };
+  if (_mockRefundOutcome === 'error') throw new Error('mock refund API error');
+  const providerStatus = _mockRefundOutcome;
+  return { providerRefundId: 'mock_rfnd_' + crypto.randomBytes(8).toString('hex'), providerStatus, status: mapRefundStatus(providerStatus) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -381,10 +392,12 @@ export async function fetchProviderOrderStatus(providerOrderId) {
  *  is in RUPEES (converted to paise for Razorpay internally, matching
  *  every other amount in this file) -- omit for a full refund of
  *  whatever remains captured. Returns { providerRefundId, status }. */
-export async function refundProviderPayment({ providerPaymentId, amount, notes }) {
+export async function refundProviderPayment({ providerPaymentId, amount, notes, idempotencyKey }) {
   const provider = providerName();
   if (provider === 'none') throw new PaymentsNotConfiguredError();
-  return provider === 'razorpay' ? razorpayRefundPayment({ providerPaymentId, amount, notes }) : mockRefundPayment({ providerPaymentId, amount });
+  return provider === 'razorpay'
+    ? razorpayRefundPayment({ providerPaymentId, amount, notes, idempotencyKey })
+    : mockRefundPayment({ providerPaymentId, amount });
 }
 
 /** Creates a gateway order. Caller MUST have already resolved amount/
@@ -474,14 +487,54 @@ export function parseWebhookPayload(rawBody) {
   const data = JSON.parse(rawBody);
   const payment = data.payload?.payment?.entity;
   const order = data.payload?.order?.entity;
+  // Refund events (https://razorpay.com/docs/webhooks/payloads/refunds/)
+  // carry payload.refund.entity AND payload.payment.entity. Their payment
+  // entity's `amount` is the ORIGINAL payment's amount, not the refund's --
+  // the refund's own amount is refund.amount. Both in paise.
+  const refund = data.payload?.refund?.entity;
   return {
     eventType: data.event,
     providerOrderId: payment?.order_id || order?.id || null,
-    providerPaymentId: payment?.id || null,
+    providerPaymentId: payment?.id || refund?.payment_id || null,
     amount: payment?.amount != null ? payment.amount / 100 : (order?.amount != null ? order.amount / 100 : null), // paise -> rupees
     currency: payment?.currency || order?.currency || null,
     rawStatus: payment?.status || null,
+    payment: payment ? {
+      id: payment.id || null,
+      orderId: payment.order_id || null,
+      amount: payment.amount != null ? payment.amount / 100 : null,
+      currency: payment.currency || null,
+      status: payment.status || null,
+      captured: payment.captured ?? null,
+      amountRefunded: payment.amount_refunded != null ? payment.amount_refunded / 100 : null,
+      refundStatus: payment.refund_status || null,
+    } : null,
+    refund: refund ? {
+      id: refund.id || null,
+      paymentId: refund.payment_id || null,
+      amount: refund.amount != null ? refund.amount / 100 : null,
+      currency: refund.currency || null,
+      status: refund.status || null,
+      notes: refund.notes && typeof refund.notes === 'object' && !Array.isArray(refund.notes) ? refund.notes : {},
+    } : null,
   };
+}
+
+/** Razorpay's refund events. Handled by refunds.js, never by the
+ *  payment-activation path. */
+export const REFUND_EVENTS = ['refund.created', 'refund.processed', 'refund.failed', 'refund.speed_changed'];
+export function isRefundEvent(eventType) {
+  return REFUND_EVENTS.includes(eventType);
+}
+
+/** Razorpay's refund state (pending | processed | failed -- see
+ *  https://razorpay.com/docs/api/refunds/) as Barbell's refunds.status.
+ *  Only `processed` is SUCCESS. Anything unrecognised is treated as still
+ *  in progress, never as done. */
+export function mapRefundStatus(providerStatus) {
+  if (providerStatus === 'processed') return 'SUCCESS';
+  if (providerStatus === 'failed') return 'FAILED';
+  return 'PROCESSING';
 }
 
 /** Maps a provider's own status vocabulary to SK OS's internal
@@ -498,8 +551,8 @@ export function mapProviderEventToStatus(eventType) {
     'order.paid': 'SUCCESS',
     'payment.failed': 'FAILED',
     'payment.cancelled': 'CANCELLED',
-    'refund.created': 'REFUNDED',
-    'refund.processed': 'REFUNDED',
+    // refund.* events are deliberately NOT here: they are routed to
+    // refunds.js (see isRefundEvent) before this map is ever consulted.
     'payment.dispute.created': 'DISPUTED',
   };
   return map[eventType] || null; // an unrecognized event type is never guessed at -- caller must handle null explicitly
@@ -508,4 +561,5 @@ export function mapProviderEventToStatus(eventType) {
 // TEST-ONLY: clears mock provider in-process state between test files/cases.
 export function _resetMockProviderStateForTests() {
   _mockOrders.clear();
+  _mockRefundOutcome = 'processed';
 }

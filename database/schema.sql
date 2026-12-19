@@ -1896,7 +1896,11 @@ CREATE TABLE IF NOT EXISTS invoices (
   -- NULL means never emailed, or every attempt so far failed. Informational
   -- only -- re-sending is always allowed, this just lets the UI show
   -- "Emailed Aug 28" instead of nothing.
-  emailed_at     TEXT
+  emailed_at     TEXT,
+  -- The gateway payment this invoice is for (shown on the PDF). NULL on
+  -- desk receipts and on invoices issued before this column existed.
+  -- One invoice per order: see backend/scripts/lib/paymentIntegritySchema.js.
+  provider_payment_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_invoices_org ON invoices(org_id, issued_at);
 
@@ -2178,7 +2182,12 @@ CREATE TABLE IF NOT EXISTS refunds (
   failure_reason      TEXT,
   initiated_by        TEXT REFERENCES users(id),
   created_at          TEXT NOT NULL,
-  updated_at          TEXT NOT NULL
+  updated_at          TEXT NOT NULL,
+  -- Razorpay's own refund state, verbatim: pending | processed | failed.
+  -- status above is ours, derived from it: PROCESSING while pending,
+  -- SUCCESS only once processed, FAILED on failed. A pending refund is
+  -- never SUCCESS (see services/payments/refunds.js).
+  provider_status     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_refunds_order ON refunds(payment_order_id);
 CREATE INDEX IF NOT EXISTS idx_refunds_org ON refunds(org_id, created_at);
