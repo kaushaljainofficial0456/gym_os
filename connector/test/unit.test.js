@@ -235,7 +235,7 @@ test('config: validation, env overrides and masked description', () => {
   assert.ok(errors.length >= 3);
   const { config, errors: e2 } = normalizeConfig({
     barbell: { url: 'https://app.example.com', connectionId: 'abc' },
-    devices: [{ host: '192.168.100.132' }],
+    devices: [{ host: '192.168.1.64' }],
   }, { env: { BARBELL_CONNECTOR_SECRET: 'f'.repeat(64), HIK_DEVICE_PASSWORD: 'pw-from-env' }, baseDir: '/x' });
   assert.deepEqual(e2, []);
   assert.equal(config.devices[0].password, 'pw-from-env');
