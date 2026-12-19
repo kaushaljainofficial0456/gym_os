@@ -772,3 +772,100 @@ BEGIN
     OR session_id IN (SELECT id FROM demo_sessions WHERE demo_org_id = current_setting('app.org_id', true))
   );
 END $$;
+
+
+-- ============================================================
+-- MANAGER PORTAL (backend/src/routes/manager.js). On PostgreSQL every
+-- manager-portal query runs inside db.tx() with the caller's org (see
+-- routes/manager.js's scoped()), so for these routes RLS is a real second
+-- line under the WHERE org_id = ? every query also carries -- not only for
+-- multi-row writes. account_invites is read with no org context when a
+-- person accepts an invite (they are not signed in yet), where the policy
+-- leaves it visible exactly like every other table here.
+-- ============================================================
+ALTER TABLE payment_adjustments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payment_adjustments FORCE ROW LEVEL SECURITY;
+ALTER TABLE gym_audit_logs      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gym_audit_logs      FORCE ROW LEVEL SECURITY;
+ALTER TABLE account_invites     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE account_invites     FORCE ROW LEVEL SECURITY;
+ALTER TABLE member_notes        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE member_notes        FORCE ROW LEVEL SECURITY;
+ALTER TABLE gym_leads           ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gym_leads           FORCE ROW LEVEL SECURITY;
+ALTER TABLE health_declarations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE health_declarations FORCE ROW LEVEL SECURITY;
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['payment_adjustments','gym_audit_logs','account_invites','member_notes','gym_leads'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (
+      NULLIF(current_setting(''app.org_id'', true), '''') IS NULL
+      OR org_id = current_setting(''app.org_id'', true)
+    ) WITH CHECK (
+      NULLIF(current_setting(''app.org_id'', true), '''') IS NULL
+      OR org_id = current_setting(''app.org_id'', true)
+    )', t);
+  END LOOP;
+END $$;
+
+-- Health declarations hold medical answers, so their policy is STRICT:
+-- with no gym context (unset, empty or another gym) a query sees and
+-- writes nothing -- unlike the tables above, a missing context is never
+-- "everything". Every reader sets it: the portal through scoped()/write(),
+-- the member app, export and account deletion through db.tx(fn, { orgId }).
+-- Deleting a gym or a member still removes them (ON DELETE CASCADE runs
+-- beneath row-level security).
+--
+-- One narrow exception, for READING and DELETING only: the member's own
+-- rows, when the server sets app.self_client_id to the signed-in member's
+-- own clients.id (routes/me.js does, for export and account deletion). A
+-- declaration keeps the gym it was signed at, and a member can move gyms
+-- (gymExit.js, enrollment.js) -- without this, their own declarations from
+-- a gym they left would be invisible to their export and survive their
+-- account deletion. Nothing is ever written through the exception.
+--
+-- So the exception is its own SELECT and DELETE policies, never part of
+-- the FOR ALL policy: a FOR ALL policy's USING also picks the rows an
+-- UPDATE may touch, and with the exception there, a member with a gym
+-- context set could have UPDATEd a declaration from a gym they left
+-- (visible through self) to org_id = their new gym (passing WITH CHECK)
+-- -- moving medical answers into another gym's view. Permissive policies
+-- are OR-ed per command, so:
+--   SELECT, DELETE  this gym's rows, or the member's own
+--   INSERT, UPDATE  this gym's rows only (USING and WITH CHECK)
+-- One DO block, one statement: there is no moment without a policy.
+DO $$
+BEGIN
+  DROP POLICY IF EXISTS tenant_isolation ON health_declarations;
+  DROP POLICY IF EXISTS member_self_read ON health_declarations;
+  DROP POLICY IF EXISTS member_self_delete ON health_declarations;
+  CREATE POLICY tenant_isolation ON health_declarations
+    USING (org_id = NULLIF(current_setting('app.org_id', true), ''))
+    WITH CHECK (org_id = NULLIF(current_setting('app.org_id', true), ''));
+  CREATE POLICY member_self_read ON health_declarations FOR SELECT
+    USING (client_id = NULLIF(current_setting('app.self_client_id', true), ''));
+  CREATE POLICY member_self_delete ON health_declarations FOR DELETE
+    USING (client_id = NULLIF(current_setting('app.self_client_id', true), ''));
+END $$;
+
+-- ---- private concerns (routes/concerns.js) ----
+-- Standard tenant policy: when app.org_id is set (inside db.tx with an
+-- org), only that gym's concerns are visible or writable. The concerns
+-- routes read with plain db.q() and filter by org_id/author/category in
+-- every query through services/concerns/access.js -- that is the primary
+-- control; this is the same defense-in-depth layer every org table gets.
+ALTER TABLE private_concerns ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private_concerns FORCE ROW LEVEL SECURITY;
+DO $$
+BEGIN
+  DROP POLICY IF EXISTS tenant_isolation ON private_concerns;
+  CREATE POLICY tenant_isolation ON private_concerns USING (
+    NULLIF(current_setting('app.org_id', true), '') IS NULL
+    OR org_id = current_setting('app.org_id', true)
+  ) WITH CHECK (
+    NULLIF(current_setting('app.org_id', true), '') IS NULL
+    OR org_id = current_setting('app.org_id', true)
+  );
+END $$;

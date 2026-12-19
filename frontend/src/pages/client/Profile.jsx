@@ -15,6 +15,8 @@ import { ErrorState, Ring, XIcon, PageSkeleton, useConfirm, useDialog } from '..
 import ProgressArc from '../../components/Ring.jsx';
 import { AdherenceBreakdown } from '../../components/charts.jsx';
 import Icon from '../../components/Icon.jsx';
+import MyConcerns from '../../components/concerns/MyConcerns.jsx';
+import { useAuth } from '../../auth.jsx';
 import InfoDot from '../../components/InfoDot.jsx';
 
 const EQUIPMENT = [
@@ -345,6 +347,8 @@ function ThemeToggle() {
 }
 
 export default function Profile() {
+  // My concerns is for members of a gym (independent clients have no gym).
+  const { isIndependent } = useAuth();
   const units = useUnits();
   const nav = useNavigate();
   /* Which panel is open lives in the URL, not only in state, so the
@@ -1428,6 +1432,7 @@ export default function Profile() {
               </svg>
             </button>
           ))}
+          {!isIndependent && <MyConcerns />}
         </div>
       )}
     </div>

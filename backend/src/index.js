@@ -7,6 +7,7 @@ import { getDb } from './db.js';
 import { config } from './config.js';
 import { requireAuth } from './auth.js';
 import { setRateLimitStore } from './rateLimit.js';
+import { jsonShapeGuard } from './jsonShapeGuard.js';
 import { upstashStoreFromEnv } from './upstashRateLimitStore.js';
 
 let server = null;
@@ -39,12 +40,14 @@ import notificationRoutes from './routes/notifications.js';
 import accessRoutes, { accessWebhookRoutes } from './routes/access.js';
 import admsRoutes from './routes/adms.js';
 import communityRoutes from './routes/community.js';
+import concernRoutes from './routes/concerns.js';
 import communitiesRoutes from './routes/communities.js';
 import appShareRoutes from './routes/appShares.js';
 import communityInviteRoutes from './routes/communityInvite.js';
 import brandingRoutes from './routes/branding.js';
 import tournamentRoutes, { tournamentPublicRoutes } from './routes/tournaments.js';
 import receiptRoutes from './routes/receipts.js';
+import managerRoutes from './routes/manager.js';
 import planRoutes, { planGate } from './routes/plan.js';
 import attendanceRoutes from './routes/attendance.js';
 import followupRoutes, { followupPublicRoutes } from './routes/followups.js';
@@ -204,6 +207,12 @@ export async function buildApp() {
   // SMALLER effective ceiling than the route intends, and the client sees
   // a generic "body too large" instead of the route's specific message.
   app.use(['/api/intel', '/api/clients', '/api/me'], express.json({ limit: '8mb' }));
+  // A private concern may carry one photo (max 5 MB, sent base64 as every
+  // upload here is, so ~6.7 MB on the wire) -- see routes/concerns.js.
+  app.use('/api/concerns', express.json({ limit: '8mb' }));
+  // A member photo set at the front desk (Manager Portal): a <=1 MB image as
+  // a base64 data URL, which is ~1.37 MB of JSON -- over the 1 MB default.
+  app.use('/api/manager/members/:id/photo', express.json({ limit: '2mb' }));
   // Razorpay webhook signature verification needs the EXACT raw request
   // bytes (re-serializing parsed JSON can silently change byte layout
   // and break a genuinely authentic signature) -- this one path gets its
@@ -232,6 +241,13 @@ export async function buildApp() {
   // text/plain or not labelled at all -- read every body there as text.
   app.use('/iclock', express.text({ type: () => true, limit: '1mb' }));
   app.use(express.json({ limit: '1mb' }));
+  // JSON SHAPE GUARD. A few routes accept up to 8 MB of JSON, and zod 3
+  // walks every element of an array before it checks the array's .max():
+  // a few million tiny elements can exhaust a function's memory (npm
+  // advisory for zod < 4.6.6; zod 4 is a breaking upgrade). No endpoint
+  // takes more than 5,000 items, so any list over 10,000 -- or a body of
+  // more than 300,000 values -- is refused here, before any schema runs.
+  app.use(jsonShapeGuard({ maxArray: 10_000, maxNodes: 300_000 }));
 
 app.get(['/health', '/api/health'], (_req, res) => res.json({ ok: true, db: db.driver, ts: new Date().toISOString() }));
 
@@ -287,8 +303,10 @@ app.use('/iclock', admsRoutes(db)); // PUBLIC: eSSL / ZKTeco terminals push punc
 app.use('/api/notifications', notificationRoutes(db)); // client/trainer notification center: list, read, preferences -- see notifications.js
 app.use('/api/community', communityRoutes(db)); // gym community: leaderboards, workout sharing, membership
 app.use('/api/communities', communitiesRoutes(db)); // friend communities: private, invite-only, cross-gym -- see routes/communities.js
+app.use('/api/concerns', concernRoutes(db)); // private concerns: member/trainer -> owner, never part of community feeds -- see routes/concerns.js
 app.use('/api/app-shares', appShareRoutes(db)); // in-app sharing: a workout or meal sent to a person -- see routes/appShares.js
 app.use('/api/receipts', receiptRoutes(db)); // the PDF receipt for a payment: the member who paid, or that gym's owner
+app.use('/api/manager', managerRoutes(db)); // Manager Portal: the gym's front office -- members, memberships, desk payments, receipts, reports, staff (see routes/manager.js)
 app.use('/api/tournaments-public', tournamentPublicRoutes(db)); // PUBLIC: what a tournament QR opens, with guest sign-up
 app.use('/api/tournaments', tournamentRoutes(db)); // gym wars: hosting, QR enrolment, co-hosts, live scoring, results
 app.use('/api/community-invite', communityInviteRoutes(db)); // PUBLIC: what an invite link leads to (no auth) -- joining requires auth, see POST /api/communities/join
@@ -332,6 +350,9 @@ app.use('/uploads', requireAuth, async (req, res) => {
   // the requesting user must be authorized for this image
   // paths: tmp/<client_id>/... (label scans) | photos/<client_id>/... (progress photos)
   const seg = rel.split('/');
+  // Private concern photos are served ONLY by GET /api/concerns/:id/photo,
+  // which runs the concern's own access check. Never through here.
+  if (seg[0] === 'concerns') return res.status(404).json({ error: 'Not found' });
   const owner = seg[0] === 'tmp' || seg[0] === 'photos' ? seg[1] : seg[0];
   const client = await db.q1('SELECT id, org_id, user_id, trainer_id FROM clients WHERE id = ?', [owner]);
   if (!client) return res.status(404).json({ error: 'Not found' });

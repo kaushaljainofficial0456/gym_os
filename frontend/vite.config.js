@@ -10,7 +10,9 @@ import react from '@vitejs/plugin-react';
 // violations. Keep this string in sync with vercel.json's copy by hand;
 // there is no single source both configs can import from (one is JSON
 // consumed by Vercel's edge, the other is this JS config file).
-const PRODUCTION_CSP = "default-src 'self'; script-src 'self' https://checkout.razorpay.com https://accounts.google.com https://*.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.openfoodfacts.org https://*.openfoodfacts.net; font-src 'self'; connect-src 'self' https://*.razorpay.com https://accounts.google.com; frame-src https://*.razorpay.com https://accounts.google.com; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+// Mirrors vercel.json's policy exactly, so `vite preview` behaves like production.
+// (less upgrade-insecure-requests: the preview is served over plain http)
+const PRODUCTION_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://checkout.razorpay.com https://accounts.google.com https://*.razorpay.com; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https://*.openfoodfacts.org https://*.openfoodfacts.net https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://*.razorpay.com https://accounts.google.com https://faro-collector-prod-ap-south-1.grafana.net; frame-src https://*.razorpay.com https://accounts.google.com; worker-src 'self' blob:; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 export default defineConfig({
   plugins: [react()],
@@ -56,6 +58,7 @@ export default defineConfig({
           // heavy, must-stay-lazy dependency it is.
           'three.module': ['three'],
         },
+        sourcemap: true,
       },
     },
   },

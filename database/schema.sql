@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS users (
   org_id        TEXT REFERENCES organizations(id) ON DELETE CASCADE,
   email         TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
-  role          TEXT NOT NULL CHECK (role IN ('SUPER_ADMIN','GYM_OWNER','TRAINER','CLIENT')),
+  role          TEXT NOT NULL CHECK (role IN ('SUPER_ADMIN','GYM_OWNER','TRAINER','CLIENT','MANAGER')),
   name          TEXT NOT NULL,
   phone         TEXT,
   avatar        TEXT,
@@ -1800,6 +1800,21 @@ CREATE TABLE IF NOT EXISTS account_tokens (
   created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_account_tokens_user ON account_tokens(user_id, purpose, status);
+
+-- Sign-up email codes (services/signupVerification.js). One row per
+-- address, written before any account exists, so it carries no org or
+-- user and no row-level policy -- the same posture as account_tokens.
+-- Only an HMAC of the code is stored.
+CREATE TABLE IF NOT EXISTS email_otps (
+  email             TEXT PRIMARY KEY,
+  code_hash         TEXT NOT NULL,
+  expires_at        TEXT NOT NULL,
+  attempts          INTEGER NOT NULL DEFAULT 0,
+  consumed_at       TEXT,
+  last_sent_at      TEXT NOT NULL,
+  window_started_at TEXT NOT NULL,
+  send_count        INTEGER NOT NULL DEFAULT 1
+);
 
 -- Generic payment engine -- shared by gym-package purchases (SK OS
 -- billing the org) and client-membership purchases (member billing the
@@ -3613,3 +3628,157 @@ CREATE TABLE IF NOT EXISTS followup_audit (
   created_at      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_followup_audit_org ON followup_audit(org_id, created_at);
+
+-- ============================================================
+-- MANAGER PORTAL -- the gym's front office: members, memberships and the
+-- money taken at the desk. Columns added to existing tables (packages,
+-- subscriptions, payments, clients, gym_memberships, gym_settings) are in
+-- backend/scripts/lib/managerPortalSchema.js; the tables below are new.
+-- ============================================================
+
+-- Corrections and refunds against money already recorded. A payments row
+-- is never edited or deleted once written: a mistake is corrected by a
+-- signed adjustment that points at it, with a reason and the person who
+-- made it. What a member has paid = SUM(payments) + SUM(adjustments).
+CREATE TABLE IF NOT EXISTS payment_adjustments (
+  id              TEXT PRIMARY KEY,
+  org_id          TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  client_id       TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  subscription_id TEXT REFERENCES subscriptions(id) ON DELETE SET NULL,
+  payment_id      TEXT REFERENCES payments(id) ON DELETE SET NULL,
+  kind            TEXT NOT NULL CHECK (kind IN ('REFUND','CORRECTION')),
+  amount          REAL NOT NULL,            -- signed: negative takes money off what was paid
+  method          TEXT,
+  reason          TEXT NOT NULL,
+  created_by      TEXT NOT NULL REFERENCES users(id),
+  idempotency_key TEXT,
+  created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_payadj_org ON payment_adjustments(org_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_payadj_sub ON payment_adjustments(subscription_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payadj_idem ON payment_adjustments(org_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+
+-- Everything a gym's staff did to its members, memberships, money and
+-- staff accounts. Append-only: no route updates or deletes a row here.
+CREATE TABLE IF NOT EXISTS gym_audit_logs (
+  id          TEXT PRIMARY KEY,
+  org_id      TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  actor_id    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  actor_role  TEXT,
+  action      TEXT NOT NULL,
+  entity_type TEXT,
+  entity_id   TEXT,
+  before_json TEXT,
+  after_json  TEXT,
+  ip          TEXT,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_gym_audit_org ON gym_audit_logs(org_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_gym_audit_entity ON gym_audit_logs(entity_type, entity_id);
+
+-- Single-use links that let a person set their own password: a member the
+-- front desk registered, or a manager the owner invited. Same design as
+-- account_tokens (only sha256 of the secret is stored; consumed by an
+-- atomic conditional UPDATE), in its own table because these are issued
+-- BY a gym, for its own people, and are audited as such.
+CREATE TABLE IF NOT EXISTS account_invites (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  org_id      TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL CHECK (kind IN ('MEMBER','MANAGER')),
+  token_hash  TEXT NOT NULL UNIQUE,
+  status      TEXT NOT NULL DEFAULT 'AVAILABLE' CHECK (status IN ('AVAILABLE','CONSUMED','REVOKED')),
+  expires_at  TEXT NOT NULL,
+  consumed_at TEXT,
+  created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_account_invites_user ON account_invites(user_id, status);
+
+-- Notes the front desk keeps about a member. Visible to the gym's staff,
+-- never to the member.
+CREATE TABLE IF NOT EXISTS member_notes (
+  id          TEXT PRIMARY KEY,
+  org_id      TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  client_id   TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  body        TEXT NOT NULL,
+  created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_member_notes_client ON member_notes(client_id, created_at);
+
+-- Enquiries: people who asked about the gym and are not members yet (walk-in,
+-- phone, Instagram, a referral). The front desk follows them up until they
+-- join (converted_client_id) or are marked lost. No account exists for a
+-- lead; registering them goes through the normal member registration.
+CREATE TABLE IF NOT EXISTS gym_leads (
+  id                  TEXT PRIMARY KEY,
+  org_id              TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  name                TEXT NOT NULL,
+  phone               TEXT NOT NULL,
+  email               TEXT,
+  source              TEXT NOT NULL DEFAULT 'walk_in',
+  interest            TEXT,
+  status              TEXT NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW','CONTACTED','TRIAL','CONVERTED','LOST')),
+  next_follow_up      TEXT,
+  notes               TEXT,
+  lost_reason         TEXT,
+  converted_client_id TEXT REFERENCES clients(id) ON DELETE SET NULL,
+  assigned_to         TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_by          TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at          TEXT NOT NULL,
+  updated_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_gym_leads_org ON gym_leads(org_id, status, next_follow_up);
+
+-- Health declaration and liability waiver, signed by the member (in the app)
+-- or at the front desk on the gym's device. Append-only: signing again adds
+-- a row, and the newest row is the one that counts. The waiver wording is
+-- stored with each signature, so the gym can always show exactly what was
+-- agreed to, even after the standard text changes. answers_json holds the
+-- yes/no answers keyed by question id (services/manager/healthDeclaration.js).
+-- Deleted with the member's other health data when they delete their account.
+CREATE TABLE IF NOT EXISTS health_declarations (
+  id             TEXT PRIMARY KEY,
+  org_id         TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  client_id      TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  answers_json   TEXT NOT NULL,
+  details        TEXT,
+  flagged        INTEGER NOT NULL DEFAULT 0,
+  waiver_version TEXT NOT NULL,
+  waiver_text    TEXT NOT NULL,
+  signed_name    TEXT NOT NULL,
+  source         TEXT NOT NULL CHECK (source IN ('MEMBER','DESK')),
+  recorded_by    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  ip             TEXT,
+  created_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_health_decl_client ON health_declarations(org_id, client_id, created_at);
+
+-- Private concerns: a member or trainer raises a problem (a broken machine,
+-- hygiene, trainer feedback) with their gym, privately. Deliberately its own
+-- table, never a kind of community post, so no feed, search or realtime path
+-- can pick one up by accident. Who may read a row is decided in ONE place
+-- (backend/src/services/concerns/policy.js + access.js); every route goes
+-- through it. org_id is the gym.
+--   author_unseen_update  1 once the owner changes the status, back to 0
+--                         when the author opens "My concerns".
+--   category              validated in the app (policy.js), not by a CHECK,
+--                         so a new category is a code change, not a table
+--                         rebuild; an unknown category is owner-only.
+CREATE TABLE IF NOT EXISTS private_concerns (
+  id                    TEXT PRIMARY KEY,
+  org_id                TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  author_user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  category              TEXT NOT NULL,
+  message               TEXT NOT NULL,
+  photo_key             TEXT,
+  is_anonymous          INTEGER NOT NULL DEFAULT 0,
+  status                TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_progress','resolved')),
+  author_unseen_update  INTEGER NOT NULL DEFAULT 0,
+  created_at            TEXT NOT NULL,
+  updated_at            TEXT NOT NULL,
+  status_updated_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_private_concerns_org ON private_concerns(org_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_private_concerns_author ON private_concerns(author_user_id, created_at);

@@ -9,6 +9,7 @@ import GymLockup from '../../brand/GymLockup.jsx';
 import CoachBriefDrawer from '../../components/CoachBriefDrawer.jsx';
 import OnboardingWizard from '../../components/OnboardingWizard.jsx';
 import SharedInboxGate from '../../components/share/SharedInboxGate.jsx';
+import HealthDeclarationGate from '../../components/HealthDeclarationGate.jsx';
 import { prefetchBody } from '../../components/anatomy/prefetchBody.js';
 import AppTour, { isTourDone } from '../../components/AppTour.jsx';
 import Icon from '../../components/Icon.jsx';
@@ -164,6 +165,10 @@ export default function ClientLayout() {
   const needsOnboarding = clientData && !clientData.onboardingCompleted;
   const [onboardingDone, setOnboardingDone] = useState(false);
   const showOnboarding = needsOnboarding && !onboardingDone;
+  // The share inbox and the health declaration take turns: only one owns
+  // the screen at a time.
+  const [shareShowing, setShareShowing] = useState(false);
+  const [healthShowing, setHealthShowing] = useState(false);
 
   // ClientLayout persists across client-page navigation (Outlet swaps only
   // the page below it), so /tracking/me/home is fetched once here and handed
@@ -399,18 +404,25 @@ export default function ClientLayout() {
             </span>
           </button>
         )}
-        <div key={loc.pathname} className="anim-route">
+        {/* The page itself, as the document's main landmark: VoiceOver's
+            rotor and "skip to content" land here, past the header. */}
+        <main key={loc.pathname} id="main" className="anim-route">
           {showLock ? (
             <Suspense fallback={null}><Plan locked /></Suspense>
           ) : (
             <Outlet context={homeCtx} />
           )}
-        </div>
+        </main>
       </div>
 
       {/* ── SHARED WITH YOU: a workout or meal someone sent in the app.
           Waits until nothing else owns the screen. ── */}
-      <SharedInboxGate ready={!!clientData && !showOnboarding && !tourActive && !showLock} />
+      <SharedInboxGate ready={!!clientData && !showOnboarding && !tourActive && !showLock && !healthShowing} onShowing={setShareShowing} />
+
+      {/* ── HEALTH DECLARATION AND WAIVER: only when the member's gym asks
+          for it in the app, and only when nothing else owns the screen. ── */}
+      <HealthDeclarationGate ready={!!clientData && !showOnboarding && !tourActive && !showLock && !shareShowing}
+        defaultName={user?.name || ''} onShowing={setHealthShowing} />
 
       {/* ── NOTIFICATION PERMISSION PROMPT ── */}
       <NotificationPermissionPrompt />

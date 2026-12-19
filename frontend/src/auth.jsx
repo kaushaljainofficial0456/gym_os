@@ -184,10 +184,12 @@ export function AuthProvider({ children }) {
   //
   // replace(), not href: logging out should not leave the app page the
   // user just left behind as the Back-button destination.
-  const logout = async () => {
+  // `to`: where the signed-out screen is. The Manager Portal passes its own
+  // sign-in page; everything else keeps /login.
+  const logout = async (to = '/login') => {
     await clearSession();
     setUser(null);
-    location.replace('/login');
+    location.replace(typeof to === 'string' && to.startsWith('/') ? to : '/login');
   };
 
   // Called after a QR join/renewal/trainer-join completes and the API

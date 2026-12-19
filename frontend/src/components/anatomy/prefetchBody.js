@@ -9,6 +9,7 @@
  */
 import { hasWebGL } from '../../design/three/webgl.js';
 import { loadMuscleMap } from './MuscleBody3D.jsx';
+import { BODY_URL } from './bodyUrl.js';
 
 let started = false;
 
@@ -20,6 +21,17 @@ export function prefetchBody({ delay = 0 } = {}) {
   started = true;
   const go = () => {
     loadMuscleMap();
+    // Workout's hero already has a saved picture of the body (BodyFocus3D),
+    // so nothing needs three.js until the muscle picker opens. Starting it
+    // here anyway meant a few hundred milliseconds of compiling on whatever
+    // screen the member was on, right as they began tapping. Warm only the
+    // model file in the HTTP cache; the picker loads three when it opens.
+    let hasPicture = false;
+    try { hasPicture = !!localStorage.getItem('sk-body-snap:index'); } catch { /* storage blocked */ }
+    if (hasPicture) {
+      fetch(BODY_URL, { priority: 'low' }).catch(() => {});
+      return;
+    }
     import('./bodyModel.js').then((m) => m.preloadBody()).catch(() => { started = false; });
     // The picker's own chunk too, so React.lazy has it in hand.
     import('./MuscleBody3DImpl.jsx').catch(() => {});

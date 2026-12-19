@@ -12,6 +12,7 @@ import { syncPrimaryMembership, listUserMemberships, getActiveMembership } from 
 import { issueAccountToken, consumeAccountToken } from '../services/accountTokens.js';
 import { sendEmail } from '../services/notifications/emailProvider.js';
 import { config } from '../config.js';
+import { proveEmail, codeRequired } from '../services/signupVerification.js';
 
 // Login failed-attempt counter -- 5 failed attempts per email+IP in 60s
 // -> 429, reset immediately on a successful login. Deliberately its own
@@ -117,6 +118,20 @@ function isUniqueViolation(e) {
 
 export default function authRoutes(db) {
   const r = Router();
+  const provenEmail = proveEmail(db);
+  // A new self-made account: already proven by its emailed code, or (no
+  // code required) sent the verification link as before.
+  async function confirmEmail(req, { userId, email, name }) {
+    if (req.emailProven) await db.run('UPDATE users SET email_verified = 1 WHERE id = ?', [userId]);
+    else sendVerificationEmail(db, { userId, email, name }).catch(() => {});
+  }
+  // A mistyped gym code is reported before any code is emailed or spent.
+  async function knownGymCode(req, res, next) {
+    if (!req.body.gymCode) return next();
+    const org = await db.q1('SELECT id FROM organizations WHERE slug = ?', [req.body.gymCode.toLowerCase().trim()]);
+    if (!org) return res.status(404).json({ error: 'Gym code not found. Check with your trainer or gym owner.' });
+    return next();
+  }
   // Per-IP ceiling on auth endpoints (login + org setup) — 30/min.
   r.post('/login', rateLimit({ windowMs: 60_000, max: 30 }),
     validate(z.object({
@@ -183,10 +198,11 @@ export default function authRoutes(db) {
   r.post('/register', rateLimit({ windowMs: 60_000, max: 10 }),
     validate(z.object({
       name: z.string().min(1).max(80),
-      email: z.string().email(),
+      email: z.string().trim().email(),
       password: z.string().min(6),
-      gymCode: z.string().min(1).max(80).optional()
-    })), async (req, res) => {
+      gymCode: z.string().min(1).max(80).optional(),
+      emailCode: z.string().max(12).optional()
+    })), knownGymCode, provenEmail, async (req, res) => {
     const email = req.body.email.toLowerCase().trim();
 
     if (!req.body.gymCode) {
@@ -198,7 +214,7 @@ export default function authRoutes(db) {
            VALUES (?, NULL, ?, ?, 'CLIENT', ?, 1, ?)`,
           [userId, email, passwordHash, req.body.name, now()]);
         await track(db, { userId, type: 'client_self_registered_pending_gym', data: {} });
-        sendVerificationEmail(db, { userId, email, name: req.body.name }).catch(() => {});
+        await confirmEmail(req, { userId, email, name: req.body.name });
         const user = { id: userId, org_id: null, role: 'CLIENT', name: req.body.name, email };
         const token = signToken(user);
         setAuthCookie(res, token);
@@ -237,7 +253,7 @@ export default function authRoutes(db) {
           [clientId]);
       });
       await track(db, { orgId: org.id, userId, type: 'client_self_registered', data: {} });
-      sendVerificationEmail(db, { userId, email, name: req.body.name }).catch(() => {});
+      await confirmEmail(req, { userId, email, name: req.body.name });
       const user = { id: userId, org_id: org.id, role: 'CLIENT', name: req.body.name, email };
       const token = signToken(user);
       setAuthCookie(res, token);
@@ -259,9 +275,10 @@ export default function authRoutes(db) {
   r.post('/register-trainer', rateLimit({ windowMs: 60_000, max: 10 }),
     validate(z.object({
       name: z.string().min(1).max(80),
-      email: z.string().email(),
-      password: z.string().min(6)
-    })), async (req, res) => {
+      email: z.string().trim().email(),
+      password: z.string().min(6),
+      emailCode: z.string().max(12).optional()
+    })), provenEmail, async (req, res) => {
     const email = req.body.email.toLowerCase().trim();
     const userId = id('usr');
     try {
@@ -271,7 +288,7 @@ export default function authRoutes(db) {
          VALUES (?, NULL, ?, ?, 'TRAINER', ?, 1, ?)`,
         [userId, email, passwordHash, req.body.name, now()]);
       await track(db, { userId, type: 'trainer_self_registered_pending_gym', data: {} });
-      sendVerificationEmail(db, { userId, email, name: req.body.name }).catch(() => {});
+      await confirmEmail(req, { userId, email, name: req.body.name });
       const user = { id: userId, org_id: null, role: 'TRAINER', name: req.body.name, email };
       const token = signToken(user);
       setAuthCookie(res, token);
@@ -331,6 +348,7 @@ export default function authRoutes(db) {
       verified: payload.email_verified === true || payload.email_verified === 'true',
     };
   }
+  const GOOGLE_UNPROVEN = 'Google has not verified this email address. Sign up with email and password instead.';
   const GOOGLE_UNVERIFIED = 'Google has not verified this email address, so it cannot sign in to an existing account. Sign in with your password instead.';
 
   // All independent clients share one pseudo-organization rather than a
@@ -393,6 +411,7 @@ export default function authRoutes(db) {
       });
     }
 
+    if (!payload.verified && codeRequired()) return res.status(403).json({ error: GOOGLE_UNPROVEN });
     const name = String(payload.name || email.split('@')[0]).slice(0, 80);
     try {
       // Google users never set a password -- a random unusable hash fills
@@ -458,9 +477,10 @@ export default function authRoutes(db) {
   r.post('/register-independent', rateLimit({ windowMs: 60_000, max: 10 }),
     validate(z.object({
       name: z.string().trim().min(1).max(80),
-      email: z.string().email(),
-      password: z.string().min(6).max(200)
-    })), async (req, res) => {
+      email: z.string().trim().email(),
+      password: z.string().min(6).max(200),
+      emailCode: z.string().max(12).optional()
+    })), provenEmail, async (req, res) => {
     const email = req.body.email.toLowerCase().trim();
     const name = req.body.name;
     const taken = await db.q1('SELECT id FROM users WHERE email = ?', [email]);
@@ -474,7 +494,7 @@ export default function authRoutes(db) {
       const passwordHash = await hashPassword(req.body.password);
       const { userId, orgId } = await createIndependentClient({ email, name, passwordHash });
       await track(db, { orgId, userId, type: 'client_independent_registered', data: {} });
-      sendVerificationEmail(db, { userId, email, name }).catch(() => {});
+      await confirmEmail(req, { userId, email, name });
       sendIndependentSession(res, 201, { userId, orgId, name, email });
     } catch (e) {
       if (isUniqueViolation(e)) return res.status(409).json({ error: 'An account with this email already exists. Sign in instead.', code: 'EMAIL_TAKEN' });
@@ -594,6 +614,7 @@ export default function authRoutes(db) {
       const contentOk = lengthOk && crypto.timingSafeEqual(providedBuf, secretBuf);
       if (!contentOk) return res.status(403).json({ error: 'Setup not available. An invitation is required.' });
     }
+    if (!payload.verified && codeRequired()) return res.status(403).json({ error: GOOGLE_UNPROVEN });
     if (!req.body.orgName) return res.status(422).json({ error: 'orgName is required to create a new gym.' });
 
     const orgId = id('org');
@@ -684,11 +705,20 @@ export default function authRoutes(db) {
   // setup is open to anyone, in every environment. This is a deliberate
   // security-posture change, not an oversight -- flagged to the user.
   const setupSecret = process.env.SETUP_SECRET || '';
+  // Only gates when a secret has actually been configured.
+  function invited(req, res, next) {
+    if (!setupSecret) return next();
+    const providedBuf = Buffer.from(req.headers['x-setup-secret'] || '', 'utf8');
+    const secretBuf = Buffer.from(setupSecret, 'utf8');
+    // timingSafeEqual requires equal-length buffers; compare length first.
+    if (providedBuf.length === secretBuf.length && crypto.timingSafeEqual(providedBuf, secretBuf)) return next();
+    return res.status(403).json({ error: 'Setup not available. An invitation is required.' });
+  }
   r.post('/setup-org', rateLimit({ windowMs: 60_000, max: 10 }),
     validate(z.object({
       orgName: z.string().min(2).max(80),
       ownerName: z.string().min(2).max(80),
-      email: z.string().email(),
+      email: z.string().trim().email(),
       password: z.string().min(6),
       type: z.enum(['gym', 'independent']).default('gym'),
       // Enterprise signup's optional gym-profile fields (spec: "Gym
@@ -698,21 +728,9 @@ export default function authRoutes(db) {
       contactPhone: z.string().max(30).optional(),
       country: z.string().max(60).optional(),
       city: z.string().max(60).optional(),
-      address: z.string().max(300).optional()
-    })), async (req, res) => {
-    // Only gate when a secret has actually been configured.
-    if (setupSecret) {
-      const provided = req.headers['x-setup-secret'] || '';
-      const providedBuf = Buffer.from(provided, 'utf8');
-      const secretBuf = Buffer.from(setupSecret, 'utf8');
-      // timingSafeEqual requires equal-length buffers; compare length first
-      // to avoid a RangeError crash. Different lengths → invalid secret.
-      const lengthOk = providedBuf.length === secretBuf.length;
-      const contentOk = lengthOk && crypto.timingSafeEqual(providedBuf, secretBuf);
-      if (!contentOk) {
-        return res.status(403).json({ error: 'Setup not available. An invitation is required.' });
-      }
-    }
+      address: z.string().max(300).optional(),
+      emailCode: z.string().max(12).optional()
+    })), invited, provenEmail, async (req, res) => {
     const { orgName, ownerName, email, password, type } = req.body;
     const orgId = id('org');
     const userId = id('usr');
@@ -760,7 +778,7 @@ export default function authRoutes(db) {
         }
       });
       await track(db, { orgId, userId, type: 'org_created', data: { orgName } });
-      sendVerificationEmail(db, { userId, email: email.toLowerCase().trim(), name: ownerName }).catch(() => {});
+      await confirmEmail(req, { userId, email: email.toLowerCase().trim(), name: ownerName });
       // Phase 2: mirrors the primary org_id/role relationship just
       // created into gym_memberships too, so multi-gym features (switch-
       // gym, permission checks scoped per-membership) see this owner's
@@ -964,7 +982,7 @@ export default function authRoutes(db) {
       };
       return res.status(422).json({ error: messages[result.reason] || 'This reset link is invalid.', reason: result.reason });
     }
-    await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [await hashPassword(req.body.newPassword), result.userId]);
+    await db.run('UPDATE users SET password_hash = ?, email_verified = 1 WHERE id = ?', [await hashPassword(req.body.newPassword), result.userId]);
     // Clears THIS browser's own session cookie, if the reset happened to
     // be performed from an already-logged-in tab -- forces a fresh
     // login with the new password on this device. Does NOT invalidate

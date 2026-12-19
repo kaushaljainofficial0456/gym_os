@@ -4,6 +4,7 @@ import { useAuth } from '../auth.jsx';
 import { PasswordInput } from '../components/UI.jsx';
 import { useAuthStage } from '../components/auth/AuthLayout.jsx';
 import { AuthTitle, Cta, Divider, ErrorNote, Field, GoogleButton, Steps, googleAvailable } from '../components/auth/authKit.jsx';
+import EmailCode, { useEmailCode } from '../components/auth/EmailCode.jsx';
 import { afterTerms } from '../afterTerms.js';
 
 const HEADLINE = [{ text: 'Run your gym.' }, { text: 'Not spreadsheets.', accent: true }];
@@ -27,6 +28,7 @@ export default function SetupOrg() {
   const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const otp = useEmailCode(email);
 
   const gym = orgName.trim();
   // A new account is sent to the terms first; this is where it continues
@@ -48,9 +50,9 @@ export default function SetupOrg() {
     e.preventDefault();
     setBusy(true); setErr('');
     try {
-      await setupOrg({ orgName: gym, ownerName, email, password });
+      await setupOrg({ orgName: gym, ownerName, email, password, ...otp.body });
       done();
-    } catch (ex) { setErr(ex.message); }
+    } catch (ex) { if (!otp.handle(ex)) setErr(ex.message); }
     finally { setBusy(false); }
   };
 
@@ -96,8 +98,9 @@ export default function SetupOrg() {
               <PasswordInput id="setup-password" className="auth-input" autoComplete="new-password" value={password}
                 onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" required minLength={6} />
             </Field>
+            <EmailCode otp={otp} id="setup-code" busy={busy} />
             <ErrorNote>{err}</ErrorNote>
-            <Cta busy={busy}>Create gym</Cta>
+            <Cta busy={busy} {...otp.cta}>{otp.label('Create gym')}</Cta>
           </form>
           {googleAvailable && (
             <>

@@ -278,7 +278,7 @@ export default function demoRoutes(db) {
   // ---- feature telemetry (spec 24) ----
   r.post('/event', requireAuth, requireDemo, eventLimiter, validate(z.object({
     type: z.string().max(64),
-    data: z.record(z.any()).optional(),
+    data: z.record(z.string(), z.any()).optional(),
   })), async (req, res) => {
     // Unknown event names are dropped rather than stored. The founder
     // dashboard renders "features visited" from a known set, and letting

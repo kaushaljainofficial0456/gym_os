@@ -104,6 +104,12 @@
   overscroll-behavior: contain;
   background: var(--bg);
 }
+/* The row above each setup question: Back on the left (empty on step 1),
+   the step count on the right. Fixed height, so the question below it
+   sits at the same place on every step. */
+.auth-steprow { display: flex; align-items: center; gap: 12px; min-height: 32px; margin-bottom: 16px; }
+.auth-steprow .auth-back { margin: 0 0 0 -2px; }
+.auth-steprow .auth-eyebrow { margin: 0 0 0 auto; }
 .auth-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 8px; }
 .auth-tile {
   position: relative;

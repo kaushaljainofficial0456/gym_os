@@ -86,8 +86,11 @@ function Ring({ radius, tube, color, trackColor, target }) {
     capMat.uniforms.uColor.value.set(color);
     // Critically damped ease toward the target: no overshoot on a number
     // someone is reading as "how much is left".
-    p.current += (target - p.current) * (1 - Math.exp(-Math.min(dt, 0.1) * 3.2));
-    if (Math.abs(target - p.current) < 0.0005) p.current = target;
+    // A target that is not a finite number can never be reached, and would
+    // keep this canvas drawing every frame: treat it as empty.
+    const goal = Number.isFinite(target) ? target : 0;
+    p.current += (goal - p.current) * (1 - Math.exp(-Math.min(dt, 0.1) * 3.2));
+    if (!Number.isFinite(p.current) || Math.abs(goal - p.current) < 0.0005) p.current = goal;
     else state.invalidate(); // still filling: ask for the next frame
     mat.uniforms.uProgress.value = p.current;
     const a = p.current * Math.PI * 2;

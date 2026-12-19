@@ -82,12 +82,16 @@ export const clearStoredUser = () => { localStorage.removeItem(USER_KEY); };
 // admin/'s own downloadCsv() helper. api()'s JSON-only parsing can't be
 // reused here. Auth is the httpOnly cookie via credentials: 'include',
 // same as api() below -- no Authorization header needed or sent.
+/** The sign-in screen for wherever the visitor is: the Manager Portal has
+ *  its own (/manager/login); everywhere else uses /login. */
+const loginPathHere = () => (typeof location !== 'undefined' && location.pathname.startsWith('/manager') ? '/manager/login' : '/login');
+
 export async function downloadFile(path, filename) {
   const res = await fetch('/api' + path, { credentials: 'include' });
   if (res.status === 401) {
     // Awaited for the same reason as api()'s 401 branch above.
     await clearSession();
-    if (!location.pathname.startsWith('/login')) location.href = '/login';
+    if (!location.pathname.startsWith(loginPathHere())) location.href = loginPathHere();
     throw new Error('Session expired');
   }
   if (!res.ok) throw new Error('Download failed');
@@ -249,7 +253,7 @@ export async function api(path, opts = {}) {
       if (location.pathname.startsWith('/app')) location.href = '/demo-expired';
       throw new Error('Demo session ended');
     }
-    if (!isSessionProbe && !location.pathname.startsWith('/login')) location.href = '/login';
+    if (!isSessionProbe && !location.pathname.startsWith(loginPathHere())) location.href = loginPathHere();
     throw new Error('Session expired');
   }
   const data = await res.json().catch(() => ({}));

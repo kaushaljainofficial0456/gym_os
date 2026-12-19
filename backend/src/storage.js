@@ -202,6 +202,15 @@ export async function deleteObject(storageKey) {
   }
 }
 
+/** Absolute path of a 'local'-driver object, or null if the key would
+ *  escape the uploads folder. For routes that run their own access check
+ *  before serving a file (e.g. the private-concern photo endpoint). */
+export function localObjectPath(storageKey) {
+  if (!storageKey || typeof storageKey !== 'string') return null;
+  const abs = path.resolve(UPLOAD_ROOT, storageKey);
+  return abs.startsWith(UPLOAD_ROOT + path.sep) ? abs : null;
+}
+
 /** Resolve a stored object to an authenticated URL path (or null for legacy data_url rows). */
 export function objectUrl(storageKey) {
   return storageKey ? `/uploads/${storageKey}` : null;

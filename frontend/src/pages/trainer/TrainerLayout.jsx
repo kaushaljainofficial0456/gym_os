@@ -11,7 +11,7 @@ import AppTour, { isTourDone } from '../../components/AppTour.jsx';
 import GlassTabBar from '../../components/GlassTabBar.jsx';
 import Icon from '../../components/Icon.jsx';
 import { Avatar } from '../../components/UI.jsx';
-import Logo from '../../components/Logo.jsx';
+import BrandMark from '../../components/brand/BrandMark.jsx';
 import { useBrand } from '../../brand/BrandProvider.jsx';
 import GymLockup from '../../brand/GymLockup.jsx';
 import { workspaceSections, workspaceTabs, hubForPath } from '../../components/trainer/workspaceNav.js';
@@ -101,7 +101,16 @@ export default function TrainerLayout() {
   /* One unread count for the whole workspace. Silent on failure: a badge
      is a convenience, never a reason the navigation fails to render. */
   const unread = useFetch(() => api('/messages/unread'));
-  const badges = { messages: unread.data?.total || 0 };
+  /* Open private concerns, for the owner's Concerns tab. Owners only --
+     the endpoint answers 404 to anyone else. Silent on failure too. */
+  const concernCount = useFetch(() => (isOwner ? api('/concerns/gym?limit=1') : Promise.resolve(null)), [isOwner]);
+  const badges = { messages: unread.data?.total || 0, concerns: concernCount.data?.open_count || 0 };
+  const reloadConcerns = concernCount.reload;
+  useEffect(() => {
+    const onChange = () => reloadConcerns({ silent: true });
+    window.addEventListener('sk-os:concerns-changed', onChange);
+    return () => window.removeEventListener('sk-os:concerns-changed', onChange);
+  }, [reloadConcerns]);
   const reloadUnread = unread.reload;
   useEffect(() => {
     const onRead = () => reloadUnread({ silent: true });
@@ -152,7 +161,10 @@ export default function TrainerLayout() {
         <button className="ws-brand" onClick={() => nav('/app/trainer')} aria-label={brand ? `${brand.gymName} home` : 'Home'}>
           {brand ? <GymLockup brand={brand} variant="stack" markSize={36} /> : (
             <>
-              <Logo alt="" aria-hidden="true" className="w-9 h-9 rounded-xl object-cover shrink-0" />
+              {/* The ring badge, not the wordmark PNG: that file is a wide
+                  "barbell" logotype (1600x533), and cropped into this
+                  square with object-cover it read as "rbe". */}
+              <BrandMark className="w-9 h-9 shrink-0" style={{ color: 'var(--ink)' }} />
               <span className="min-w-0 text-left">
                 <span className="ws-brand-name">Barbell</span>
                 <span className="ws-brand-gym">{user?.orgName || 'Workspace'}</span>
@@ -205,7 +217,7 @@ export default function TrainerLayout() {
         <button className="ws-top-home flex items-center gap-2.5 min-w-0" onClick={() => nav('/app/trainer')} aria-label={brand ? `${brand.gymName} home` : 'Home'}>
           {brand ? <GymLockup brand={brand} variant="stack" markSize={32} className="min-w-0" /> : (
             <>
-              <Logo alt="" aria-hidden="true" className="w-8 h-8 rounded-lg object-cover shrink-0" />
+              <BrandMark className="w-8 h-8 shrink-0" style={{ color: 'var(--ink)' }} />
               <span className="min-w-0 text-left">
                 <span className="ws-brand-name">Barbell</span>
                 {/* truncate: a long gym name must not push the bar wider than a 360px phone */}

@@ -18,9 +18,9 @@ import { BODY_URL, muscleIdOf, matcapFor, hotColor, isDark, groupsForMuscles } f
 
 const FOV = 24;
 
-function Pair({ map, groups, onReady }) {
+function Pair({ map, groups, onReady, onSnapshot }) {
   const { scene } = useGLTF(BODY_URL);
-  const { camera, size, invalidate } = useThree();
+  const { camera, size, invalidate, gl, scene: root } = useThree();
   const theme = useMemo(() => ({ matcap: matcapFor(isDark()), white: new THREE.Color(1, 1, 1), hot: hotColor() }), []);
 
   const { front, back, dims } = useMemo(() => {
@@ -73,9 +73,25 @@ function Pair({ map, groups, onReady }) {
 
   // Tell the page once the first real frame is on screen, so the flat
   // figures it shows meanwhile can step aside without a blank moment.
+  //
+  // Then it is photographed: the picture never changes until the session
+  // does, so BodyFocus3D keeps this frame as an image and the next visit
+  // shows it without starting three.js or a GPU context at all -- that
+  // start-up was most of the time the Workout tab took to open. Drawn and
+  // read in the same task, so the frame is still in the drawing buffer.
   useEffect(() => {
     let a = 0; let b = 0;
-    a = requestAnimationFrame(() => { b = requestAnimationFrame(() => onReady?.()); });
+    a = requestAnimationFrame(() => {
+      b = requestAnimationFrame(() => {
+        onReady?.();
+        if (!onSnapshot) return;
+        try {
+          gl.render(root, camera);
+          const webp = gl.domElement.toDataURL('image/webp', 0.9);
+          onSnapshot(webp.startsWith('data:image/webp') ? webp : gl.domElement.toDataURL('image/png'));
+        } catch { /* a tainted or lost context: keep the live canvas */ }
+      });
+    });
     return () => { cancelAnimationFrame(a); cancelAnimationFrame(b); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -89,7 +105,7 @@ function Pair({ map, groups, onReady }) {
   );
 }
 
-export default function BodyPreview3DImpl({ map, muscles, onReady }) {
+export default function BodyPreview3DImpl({ map, muscles, onReady, onSnapshot }) {
   const groups = useMemo(() => groupsForMuscles(muscles), [muscles]);
   return (
     <Stage
@@ -101,7 +117,7 @@ export default function BodyPreview3DImpl({ map, muscles, onReady }) {
       gl={{ antialias: true, alpha: true, powerPreference: 'default' }}
       onCreated={({ gl }) => { gl.toneMapping = THREE.NoToneMapping; }}
     >
-      {map && <Pair map={map} groups={groups} onReady={onReady} />}
+      {map && <Pair map={map} groups={groups} onReady={onReady} onSnapshot={onSnapshot} />}
     </Stage>
   );
 }

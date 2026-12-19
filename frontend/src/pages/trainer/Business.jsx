@@ -227,7 +227,7 @@ export default function Business() {
           <div className="overflow-x-auto mt-2 relative">
             {/* relative: the sr-only "Receipt" header is absolutely positioned and, without a
                 positioned ancestor here, escaped this scroller and widened the whole page at 320px. */}
-            <table className="w-full text-sm">
+            <table className="w-full text-sm ls-table">
               <thead>
                 <tr className="text-left text-[10px] uppercase tracking-wider text-mute font-grotesk border-b border-line">
                   <th className="py-2 pr-3 font-semibold">Date</th>
@@ -251,23 +251,23 @@ export default function Business() {
                     : status === 'failed' ? 'var(--bad)' : 'var(--warn)';
                   return (
                     <tr key={p.id || `${p.paid_at}-${p.amount}`} className="border-b border-line/50 last:border-0">
-                      <td className="py-2 pr-3 text-xs tabular-nums whitespace-nowrap" style={{ color: 'var(--mute)' }}>
+                      <td data-ls="meta" className="py-2 pr-3 text-xs tabular-nums whitespace-nowrap" style={{ color: 'var(--mute)' }}>
                         {p.paid_at ? new Date(p.paid_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—'}
                       </td>
-                      <td className="py-2 pr-3 text-xs" style={{ color: 'var(--ink)' }}>
+                      <td data-ls="primary" className="py-2 pr-3 text-xs" style={{ color: 'var(--ink)' }}>
                         {p.client_name || <span style={{ color: 'var(--faint)' }}>Unknown member</span>}
                       </td>
-                      <td className="py-2 pr-3 font-grotesk font-bold tabular-nums whitespace-nowrap">₹{fmtK(p.amount)}</td>
-                      <td className="py-2 pr-3 text-xs whitespace-nowrap" style={{ color: 'var(--mute)' }}>
+                      <td data-ls="value" className="py-2 pr-3 font-grotesk font-bold tabular-nums whitespace-nowrap">₹{fmtK(p.amount)}</td>
+                      <td data-ls="meta" className="py-2 pr-3 text-xs whitespace-nowrap" style={{ color: 'var(--mute)' }}>
                         {METHOD_LABEL[String(p.method || '').toLowerCase()] || p.method || '—'}
                       </td>
-                      <td className="py-2 pr-3">
+                      <td data-ls="meta" className="py-2 pr-3">
                         <span className="inline-block rounded-full px-2.5 py-0.5 text-[12.5px] font-semibold"
                           style={{ color: tone, background: `color-mix(in srgb, ${tone} 14%, transparent)` }}>
                           {status.charAt(0).toUpperCase() + status.slice(1).toLowerCase()}
                         </span>
                       </td>
-                      <td className="py-2 pr-3 text-right">
+                      <td data-ls="end" className="py-2 pr-3 text-right">
                         {p.id && status !== 'failed' && (
                           <button type="button" className="btn btn-sm whitespace-nowrap" disabled={receiptBusy === p.id}
                             aria-label={`Download receipt for ${p.client_name || 'this payment'}`} onClick={() => downloadReceipt(p.id)}>

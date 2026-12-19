@@ -159,8 +159,8 @@ export default function accessRoutes(db) {
     providerKey: z.string().min(1).max(60),
     displayName: z.string().min(1).max(80),
     branchId: z.string().max(40).nullish(),
-    config: z.record(z.any()).optional(),
-    secrets: z.record(z.string().min(1).max(4096)).optional(),
+    config: z.record(z.string(), z.any()).optional(),
+    secrets: z.record(z.string(), z.string().min(1).max(4096)).optional(),
   });
 
   r.post('/providers', connectable, async (req, res, next) => {
@@ -735,7 +735,9 @@ export default function accessRoutes(db) {
 
   /* ── connection configuration (the Custom API builder) ──────────── */
 
-  const fieldMapSchema = z.record(
+  // partialRecord: zod 4 makes a record with enum keys require EVERY key;
+  // a field map names only the fields it maps.
+  const fieldMapSchema = z.partialRecord(
     z.enum(['externalUserId', 'externalEventId', 'deviceIdentifier', 'eventType', 'occurredAt']),
     z.string().max(120).regex(/^[A-Za-z0-9_$-]+(\.[A-Za-z0-9_$-]+)*$/, 'Use a field name or a dotted path like data.user.id'),
   );
