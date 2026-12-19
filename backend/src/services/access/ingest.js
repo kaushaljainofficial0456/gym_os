@@ -152,9 +152,11 @@ export async function ingestAccessEvent(db, {
      by a unique index so a genuinely concurrent redelivery still cannot
      get through. */
   if (externalEventId) {
+    // CAST: Postgres cannot infer a type for a bare `? IS NULL` parameter
+    // ("could not determine data type of parameter $4").
     const existing = await db.q1(
       `SELECT id, processing_status FROM access_events
-        WHERE org_id = ? AND external_event_id = ? AND (provider_id = ? OR (provider_id IS NULL AND ? IS NULL))`,
+        WHERE org_id = ? AND external_event_id = ? AND (provider_id = ? OR (provider_id IS NULL AND CAST(? AS TEXT) IS NULL))`,
       [orgId, String(externalEventId), providerId, providerId]);
     if (existing) {
       return { status: 'duplicate', eventId: existing.id, outcome: 'duplicate_event', duplicate: true, occupancyDelta: 0 };
