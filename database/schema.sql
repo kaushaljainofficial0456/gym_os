@@ -63,7 +63,17 @@ CREATE TABLE IF NOT EXISTS clients (
   sex             TEXT,
   last_checkin_at TEXT,
   onboarding_completed INTEGER NOT NULL DEFAULT 0,
-  created_at      TEXT NOT NULL
+  created_at      TEXT NOT NULL,
+  -- Existing-member onboarding (a member the gym added who has no Barbell
+  -- account yet). Declared here so every new database has them; existing
+  -- databases get them from scripts/lib/memberOnboardingSchema.js, which
+  -- also creates their indexes (not here: on an existing database this file
+  -- runs before those columns exist).
+  display_name    TEXT,
+  phone           TEXT,
+  email           TEXT,
+  import_row_id   TEXT,
+  onboarding_declined_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_clients_org ON clients(org_id);
 CREATE INDEX IF NOT EXISTS idx_clients_trainer ON clients(trainer_id);
@@ -3743,6 +3753,103 @@ CREATE TABLE IF NOT EXISTS gym_leads (
   updated_at          TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_gym_leads_org ON gym_leads(org_id, status, next_follow_up);
+
+-- ============================================================
+-- EXISTING-MEMBER ONBOARDING (backend/src/routes/memberOnboarding.js).
+-- A gym that already has hundreds of members brings them onto Barbell
+-- without registering each person again: upload a sheet (or type rows),
+-- map its columns, preview every row's problems, then import. Imported
+-- members are gym records, NOT login accounts (see clients.display_name in
+-- scripts/lib/memberOnboardingSchema.js); each person later claims their
+-- own record through a single-use invite and the emailed 6-digit code.
+-- ============================================================
+
+-- One upload (or one manual-entry session). Nothing is created in the gym
+-- until it is committed; a committed batch can be committed again safely
+-- (rows already done are skipped), so a failed or interrupted import is
+-- retried by pressing the same button.
+CREATE TABLE IF NOT EXISTS member_import_batches (
+  id            TEXT PRIMARY KEY,
+  org_id        TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  source        TEXT NOT NULL DEFAULT 'file' CHECK (source IN ('file','manual')),
+  file_name     TEXT,
+  file_sha256   TEXT,
+  status        TEXT NOT NULL DEFAULT 'UPLOADED' CHECK (status IN ('UPLOADED','VALIDATED','IMPORTING','IMPORTED','CANCELLED')),
+  headers_json  TEXT,
+  mapping_json  TEXT,
+  options_json  TEXT,
+  total_rows    INTEGER NOT NULL DEFAULT 0,
+  counts_json   TEXT,
+  created_by    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  committed_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_member_import_batches_org ON member_import_batches(org_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_member_import_batches_sha ON member_import_batches(org_id, file_sha256);
+
+-- One row of the sheet: what was uploaded (raw), what it means after the
+-- column mapping (data), what is wrong with it (issues), and -- once
+-- imported -- the member it became. client_id is the retry guard: a row
+-- that already produced a member is never imported again.
+CREATE TABLE IF NOT EXISTS member_import_rows (
+  id          TEXT PRIMARY KEY,
+  batch_id    TEXT NOT NULL REFERENCES member_import_batches(id) ON DELETE CASCADE,
+  org_id      TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  row_number  INTEGER NOT NULL,
+  raw_json    TEXT NOT NULL,
+  data_json   TEXT,
+  status      TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','READY','WARNING','ERROR','DUPLICATE','EXISTING','IMPORTED','SKIPPED','FAILED')),
+  issues_json TEXT,
+  client_id   TEXT REFERENCES clients(id) ON DELETE SET NULL,
+  updated_at  TEXT NOT NULL,
+  UNIQUE (batch_id, row_number)
+);
+CREATE INDEX IF NOT EXISTS idx_member_import_rows_batch ON member_import_rows(batch_id, status);
+
+-- An invitation to claim an imported membership. Same bearer-secret design
+-- as account_invites: the link carries <id>.<secret>, only sha256(secret)
+-- is stored, consumption is one conditional UPDATE (two clicks, one
+-- winner), a new invite revokes the member's older ones, and it expires.
+-- The link alone is not enough to claim: the person must also prove an
+-- email address with the 6-digit code (services/signupVerification.js),
+-- and when the gym has an email on file it must be THAT address.
+CREATE TABLE IF NOT EXISTS member_invites (
+  id                TEXT PRIMARY KEY,
+  org_id            TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  client_id         TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  token_hash        TEXT NOT NULL UNIQUE,
+  channel           TEXT NOT NULL CHECK (channel IN ('email','sms','whatsapp','link','qr')),
+  sent_to           TEXT,
+  delivered         INTEGER NOT NULL DEFAULT 0,
+  status            TEXT NOT NULL DEFAULT 'AVAILABLE' CHECK (status IN ('AVAILABLE','CONSUMED','REVOKED','DECLINED')),
+  expires_at        TEXT NOT NULL,
+  opened_at         TEXT,
+  code_requested_at TEXT,
+  consumed_at       TEXT,
+  consumed_user_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_by        TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at        TEXT NOT NULL,
+  -- 'claim': set up a new account. 'link': the member already has a
+  -- Barbell account and links it (sent by staff from the member's page).
+  -- Either kind can do either; this only words the message.
+  purpose           TEXT NOT NULL DEFAULT 'claim'
+);
+CREATE INDEX IF NOT EXISTS idx_member_invites_client ON member_invites(client_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_member_invites_org ON member_invites(org_id, status);
+
+-- The gym's set-up checklist: which optional steps the owner skipped or
+-- marked done by hand. Most steps are worked out from real data (a plan
+-- exists, a trainer joined, members were imported); this only remembers the
+-- owner's own decisions, so "save and resume" is simply coming back.
+CREATE TABLE IF NOT EXISTS gym_setup_progress (
+  org_id      TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  step        TEXT NOT NULL,
+  state       TEXT NOT NULL CHECK (state IN ('DONE','SKIPPED')),
+  updated_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  updated_at  TEXT NOT NULL,
+  PRIMARY KEY (org_id, step)
+);
 
 -- Health declaration and liability waiver, signed by the member (in the app)
 -- or at the front desk on the gym's device. Append-only: signing again adds

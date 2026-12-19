@@ -191,6 +191,8 @@ export function StatusChip({ status }) {
     NEEDS_ATTENTION: ['Needs attention', 'badge-warn'],
     AT_RISK: ['At risk', 'badge-bad'],
     INACTIVE: ['Inactive', ''],
+    // Imported by the gym, no Barbell account yet: the app has no data on them.
+    NO_ACCOUNT: ['Not on Barbell yet', ''],
   }[status] || [String(status || '').replace(/_/g, ' ').toLowerCase(), ''];
   return <span className={cls('badge', meta[1])}>{meta[0]}</span>;
 }

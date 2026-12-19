@@ -11,6 +11,7 @@ import {
 } from './lib/couponRedemptionsUpgrade.js';
 import { applyManagerPortalSqlite, applyManagerPortalPg } from './lib/managerPortalSchema.js';
 import { applyPaymentIntegritySqlite, applyPaymentIntegrityPg } from './lib/paymentIntegritySchema.js';
+import { applyMemberOnboardingSqlite, applyMemberOnboardingPg } from './lib/memberOnboardingSchema.js';
 import {
   isLocalDatabase, requestedTarget, readIdentity, migrationDecision, describe, writeLabel,
 } from './lib/dbTarget.js';
@@ -844,6 +845,8 @@ async function applySqliteMigrations(db) {
   applyManagerPortalSqlite(db);
   // --- Payment integrity: one invoice / history row / refund record each (see the module) ---
   await applyPaymentIntegritySqlite(db);
+  // --- Existing-member onboarding: identity columns on clients (see the module) ---
+  applyMemberOnboardingSqlite(db);
 }
 
 async function applyPgMigrations(pool) {
@@ -935,6 +938,8 @@ async function applyPgMigrations(pool) {
   await applyManagerPortalPg((s) => pool.query(s));
   // --- Payment integrity: one invoice / history row / refund record each (see the module) ---
   await applyPaymentIntegrityPg((s) => pool.query(s));
+  // --- Existing-member onboarding: identity columns on clients (see the module) ---
+  await applyMemberOnboardingPg((s) => pool.query(s));
 }
 
 if (config.databaseUrl) {

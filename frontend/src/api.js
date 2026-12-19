@@ -22,6 +22,13 @@ const RETURN_TO_KEY = 'pos_return_to';
 // pending navigation for the current tab's session, not a persisted
 // preference that should survive after being consumed or across tabs.
 export const setReturnTo = (path) => { try { sessionStorage.setItem(RETURN_TO_KEY, path); } catch { /* storage unavailable -- return-to is a convenience, not required */ } };
+/** Read the return path without using it up. Only a path on this site. */
+export const peekReturnTo = () => {
+  try {
+    const v = sessionStorage.getItem(RETURN_TO_KEY);
+    return v && v.startsWith('/') && !v.startsWith('//') ? v : null;
+  } catch { return null; }
+};
 export const consumeReturnTo = () => {
   try {
     const v = sessionStorage.getItem(RETURN_TO_KEY);

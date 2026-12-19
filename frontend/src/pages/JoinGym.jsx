@@ -15,6 +15,7 @@ import { Spinner } from '../components/UI.jsx';
 import AuthShell from '../components/auth/AuthShell.jsx';
 import '../components/auth/auth-flow.css';
 import { AuthTitle, Cta, ErrorNote } from '../components/auth/authKit.jsx';
+import EmailCode, { useEmailCode } from '../components/auth/EmailCode.jsx';
 
 const HEADLINE = [{ text: 'One scan.' }, { text: "You're in.", accent: true }];
 
@@ -43,6 +44,10 @@ export default function JoinGym() {
   const [done, setDone] = useState(false);
   // Joined a gym that takes payments at the desk for now: in, with this due.
   const [dueAtDesk, setDueAtDesk] = useState(null);
+  // The gym already has this person (server-side check, see enrollment.js):
+  // { kind: 'link' | 'maybe' | 'member', gym, text }.
+  const [found, setFound] = useState(null);
+  const linkCode = useEmailCode('link');
   const isClient = user?.role === 'CLIENT';
   // The scanned gym's own look, from the moment its preview is on screen:
   // "join this gym" already looks like that gym's app. Dropped when the
@@ -67,11 +72,11 @@ export default function JoinGym() {
     finally { setBusy(false); }
   };
 
-  const join = async () => {
+  const join = async (opts = {}) => {
     setBusy(true); setErr('');
     try {
       if (isClient) {
-        const res = await api('/enrollment/client/join', { method: 'POST', body: JSON.stringify({ payload }) });
+        const res = await api('/enrollment/client/join', { method: 'POST', body: JSON.stringify({ payload, ...opts }) });
         // A FREE membership has no payment step at all -- the server has
         // already enrolled them. Without this branch the screen sat on the
         // join prompt showing neither a payment sheet nor a success state,
@@ -93,7 +98,26 @@ export default function JoinGym() {
         localStorage.setItem('sk-os-start-tour-next', '1');
         setTimeout(() => nav('/app/trainer', { replace: true }), 1400);
       }
-    } catch (e) { setErr(e.message); }
+    } catch (e) {
+      const code = e.data?.code;
+      if (code === 'membership_waiting') setFound({ kind: 'link', gym: e.data.gym, text: e.data.error });
+      else if (code === 'possible_member') setFound({ kind: 'maybe', gym: e.data.gym, text: e.data.error });
+      else if (code === 'already_member_here') setFound({ kind: 'member', gym: e.data.gym, text: e.data.error });
+      else setErr(e.data?.error || e.message);
+    }
+    finally { setBusy(false); }
+  };
+
+  // Their gym membership joins this account: nothing in the account changes.
+  const linkMembership = async (e) => {
+    e?.preventDefault();
+    setBusy(true); setErr('');
+    try {
+      const res = await api('/member-invite/link-gym', { method: 'POST', body: JSON.stringify({ orgId: found.gym.id, ...linkCode.body }) });
+      if (res.token) await refreshSession(res.token);
+      setDone(true);
+      setTimeout(() => nav('/app/client', { replace: true }), 1400);
+    } catch (ex) { if (!linkCode.handle(ex)) setErr(ex.data?.error || ex.message); }
     finally { setBusy(false); }
   };
 
@@ -139,6 +163,26 @@ export default function JoinGym() {
           <PaymentCheckout order={order} orgName={preview?.gym?.name} onComplete={onPaid} />
           {err && <div className="mt-4"><ErrorNote>{err}</ErrorNote></div>}
         </div>
+      ) : found ? (
+        <div className="auth-view">
+          <AuthTitle eyebrow={found.gym?.name || preview?.gym?.name} title={found.kind === 'link' ? 'Your membership is already here' : found.kind === 'maybe' ? 'Are you already a member?' : "You're already a member"}
+            sub={found.text} onBack={() => { setFound(null); setErr(''); }} />
+          {found.kind === 'link' && (
+            <form onSubmit={linkMembership} className="auth-form">
+              <p className="auth-hint">Your workouts and settings stay as they are; your membership, dates and payments are added to your account.</p>
+              <EmailCode otp={linkCode} id="join-link-code" busy={busy} />
+              <ErrorNote>{err}</ErrorNote>
+              <Cta busy={busy} {...linkCode.cta}>{linkCode.asked ? 'Verify and link' : 'Link my membership'}</Cta>
+            </form>
+          )}
+          {found.kind === 'maybe' && (
+            <>
+              <ErrorNote>{err}</ErrorNote>
+              <Cta busy={busy} onClick={() => join({ confirmNewMember: true })}>I'm someone else, join as a new member</Cta>
+            </>
+          )}
+          {found.kind === 'member' && <Cta onClick={() => nav('/app/client', { replace: true })}>Go to my dashboard</Cta>}
+        </div>
       ) : preview ? (
         <div className="auth-view">
           <AuthTitle eyebrow="Your gym" title={preview.gym.name} />
@@ -150,7 +194,7 @@ export default function JoinGym() {
             </dl>
           )}
           <ErrorNote>{err}</ErrorNote>
-          <Cta busy={busy} onClick={join}>{isClient && plan ? 'Continue to payment' : 'Join this gym'}</Cta>
+          <Cta busy={busy} onClick={() => join()}>{isClient && plan ? 'Continue to payment' : 'Join this gym'}</Cta>
           <button type="button" className="auth-ghost mt-3" onClick={() => { setPreview(null); setPayload(''); setErr(''); }}>
             Scan a different code
           </button>

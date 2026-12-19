@@ -515,8 +515,9 @@ export const orgScope = (req, res, next) => {
 //   * the client themselves
 export async function resolveClient(db, req, res, clientId) {
   const client = await db.q1(
-    `SELECT c.*, u.name, u.email, u.avatar, u.phone
-       FROM clients c JOIN users u ON u.id = c.user_id
+    `SELECT c.*, COALESCE(u.name, c.display_name) AS name, COALESCE(u.email, c.email) AS email, u.avatar,
+            COALESCE(u.phone, c.phone) AS phone
+       FROM clients c LEFT JOIN users u ON u.id = c.user_id
       WHERE c.id = ?`, [clientId]);
   if (!client) { res.status(404).json({ error: 'Client not found' }); return null; }
   const { role, org, sub } = req.user;
