@@ -150,8 +150,7 @@ export default function PaymentCheckout({ order, orgName, onComplete, onCancel, 
         <div style={{ borderRadius: 'var(--r-md)', border: '1px solid rgb(var(--warn-rgb) / .35)', background: 'rgb(var(--warn-rgb) / .08)', padding: 14 }}>
           <div className="badge badge-warn mb-2">Test mode</div>
           <p className="t-sub" style={{ fontSize: '.75rem' }}>
-            No real payment gateway is configured, so this simulates a checkout — no money moves, but the same
-            server-side signature verification runs.
+            Simulated checkout. No money moves.
           </p>
           {/* Wraps rather than squeezing: .btn-primary is overflow:hidden (its
               sheen), which lets it shrink below its own label in a flex row,
@@ -177,7 +176,7 @@ export default function PaymentCheckout({ order, orgName, onComplete, onCancel, 
       {/* Trust cue: people abandon checkouts that don't say who is handling
           the money. One quiet line, not a badge farm. */}
       <p className="t-sub text-center" style={{ fontSize: '.6875rem' }}>
-        Payments are verified server-side. Barbell never stores your card details.
+        Secure payment. Barbell never stores your card details.
       </p>
     </div>
   );

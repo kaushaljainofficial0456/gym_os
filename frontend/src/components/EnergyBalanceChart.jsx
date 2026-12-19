@@ -141,9 +141,8 @@ export default function EnergyBalanceChart() {
             here instead and the caption below is free to say something
             that is actually about YOUR days. */}
         <InfoDot label="the balance chart" title="Reading this chart" align="end">
-          Each bar is one day. Above the line you ate more than you burned; below it,
-          less. Tap a bar for that day&rsquo;s intake and burn. Days with nothing logged
-          are left blank rather than counted as zero.
+          Each bar is a day. Above the line you ate more than you burned. Tap a bar
+          for details. Days with nothing logged stay blank.
         </InfoDot>
       </div>
 
@@ -161,8 +160,7 @@ export default function EnergyBalanceChart() {
             Add your {data.missing.join(', ')} first
           </div>
           <div className="text-[11px] mt-1 leading-snug px-4" style={{ color: 'var(--faint)' }}>
-            Your resting burn can't be estimated without them — and without that there is no
-            surplus or deficit to chart, only what you ate.
+            Needed to estimate your burn.
           </div>
         </div>
       )}
@@ -171,7 +169,7 @@ export default function EnergyBalanceChart() {
         <div className="py-8 text-center">
           <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>Nothing logged in this range</div>
           <div className="text-[11px] mt-1" style={{ color: 'var(--faint)' }}>
-            Log your food and training and this fills in day by day.
+            Log food and workouts to see your balance.
           </div>
         </div>
       )}
@@ -314,7 +312,7 @@ export default function EnergyBalanceChart() {
               <strong style={{ color: 'var(--mute)' }}>
                 {(Math.abs(model.total) / 7700).toFixed(1)} kg
               </strong>{' '}
-              of {model.total > 0 ? 'gain' : 'loss'} in energy terms — a rough guide, not a promise.
+              of {model.total > 0 ? 'gain' : 'loss'} in energy terms (rough guide).
             </div>
           )}
         </>

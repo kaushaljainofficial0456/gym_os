@@ -48,7 +48,7 @@ function VoiceScripts({ ctx }) {
   return (
     <>
       <SectionHead title="Voice messages" action={<button type="button" className="btn-primary" onClick={() => setEdit({ name: '', purpose: 'missed_visits', language: ctx.settings.language || 'en', body: '' })}>+ New message</button>} />
-      <p className="text-[14px] -mt-1" style={{ color: 'var(--mute)' }}>Every call starts by saying it is an automated call from your gym, and ends with the keypad menu (1 talk to us, 2 on it, 9 stop). You write the middle.</p>
+      <p className="text-[14px] -mt-1" style={{ color: 'var(--mute)' }}>You write the message. Every call opens as an automated call from your gym and ends with the keypad menu (1 talk to us, 2 on it, 9 stop).</p>
       {groups.length === 0 ? <Card className="p-5 text-[15px]" style={{ color: 'var(--mute)' }}>No voice messages yet.</Card> : (
         <Card>
           {groups.map((g) => (

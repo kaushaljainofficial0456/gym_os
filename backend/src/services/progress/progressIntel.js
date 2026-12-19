@@ -362,7 +362,7 @@ function buildInsights({ weightAnalysis, weightGoal, training, nutrition, prs, a
         type: ratePerWeek < 0 ? 'positive' : 'observation',
         priority: 90,
         title: `Trending ${ratePerWeek < 0 ? 'down' : 'up'} ${Math.abs(u.wNum(ratePerWeek, 2))} ${u.weightUnit}/week`,
-        description: `Your weight moved ${u.wDelta(change)} over the last ${Math.round(spanDays)} days, now ${u.w(current)}.`,
+        description: `${u.wDelta(change)} over ${Math.round(spanDays)} days · now ${u.w(current)}`,
         metric: 'weight',
         confidence: weightAnalysis.count >= 8 ? 'high' : 'medium',
       });
@@ -371,7 +371,7 @@ function buildInsights({ weightAnalysis, weightGoal, training, nutrition, prs, a
         type: 'warning',
         priority: 80,
         title: 'Your weight has plateaued',
-        description: `Essentially flat across ${Math.round(spanDays)} days (${u.wNum(weightAnalysis.min)}–${u.w(weightAnalysis.max)}). If the goal is movement, calories or training volume are the levers.`,
+        description: `Flat across ${Math.round(spanDays)} days (${u.wNum(weightAnalysis.min)}–${u.w(weightAnalysis.max)}).`,
         metric: 'weight',
         confidence: 'medium',
       });
@@ -455,7 +455,7 @@ function buildInsights({ weightAnalysis, weightGoal, training, nutrition, prs, a
       type: 'observation',
       priority: 85,
       title: `About ${Math.round(weightGoal.weeksToTarget)} weeks from your target`,
-      description: `${u.w(Math.abs(weightGoal.remaining))} to go at your current trend. An estimate, not a promise — it moves as the trend moves.`,
+      description: `${u.w(Math.abs(weightGoal.remaining))} to go at your current trend.`,
       metric: 'goal',
       confidence: 'low',
     });

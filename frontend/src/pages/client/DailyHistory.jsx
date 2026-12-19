@@ -87,7 +87,7 @@ export default function DailyHistory() {
       />
 
       {empty && (
-        <Empty title="Nothing logged this day" hint="No workout and no food logged — a rest day, or one this app has no record of." />
+        <Empty title="Nothing logged this day" hint="No workout or food logged." />
       )}
 
       {/* ── WORKOUTS ── */}

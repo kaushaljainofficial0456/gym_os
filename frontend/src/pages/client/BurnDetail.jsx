@@ -119,7 +119,7 @@ function EntryRow({ entry }) {
 
         {entry.dataQuality === 'suspicious' && (
           <div className="mt-1 text-[10.5px]" style={{ color: 'var(--warn)' }}>
-            Flagged — this session's duration looks implausible, so no energy was counted for it.
+            Duration looks wrong, so it wasn't counted.
           </div>
         )}
       </div>
@@ -193,7 +193,7 @@ export default function BurnDetail() {
                 </div>
                 {b.totals.total == null && (
                   <div className="mt-1 text-[11px]" style={{ color: 'var(--faint)' }}>
-                    Add your height, weight, age and sex in your profile to see a full-day total.
+                    Add height, weight, age and sex in Profile for a full-day total.
                   </div>
                 )}
               </div>
@@ -213,8 +213,7 @@ export default function BurnDetail() {
 
             {b.activeSource === 'wearable_daily_total' && (
               <div className="mt-3 text-[10.5px]" style={{ color: 'var(--faint)' }}>
-                Active energy comes from your wearable's own whole-day figure, so individual
-                sessions below are shown for detail rather than added on top.
+                Active energy is from your wearable. Sessions below aren't added on top.
               </div>
             )}
           </Card>

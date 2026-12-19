@@ -495,7 +495,7 @@ export default function Nutrition() {
         <div className="absolute inset-0 pointer-events-none" style={{ background: t.heroGlow }} />
         <div className="absolute top-3 right-3 z-20">
           <InfoDot label="About these rings" title="Today's rings" align="end" size={28}>
-            The outer ring is calories against today's target{activePlan ? ' (adjusted by your calorie balance plan)' : ''}. Inside it: protein, carbs and fat. The number in the middle is what is left.
+            Outer ring: calories{activePlan ? ' (adjusted plan)' : ''}. Inner rings: protein, carbs, fat. Centre: what's left.
             {plan && <> Target: {effectivePlan?.calories} kcal · P {effectivePlan?.protein} g · C {effectivePlan?.carbs} g · F {effectivePlan?.fat} g.</>}
           </InfoDot>
         </div>

@@ -296,7 +296,7 @@ export default function EnterpriseOnboarding() {
         {s === BRAND && (
           <>
             <AuthTitle eyebrow={`Step 5 of ${STEP_COUNT}`} title="Make it yours"
-              sub="Your gym’s colours. Your members, trainers and you will see the app in them, with your gym’s name on top." onBack={back} />
+              sub="Your gym’s colours across the app." onBack={back} />
             <BrandStudio initial={brand} gymName={user?.orgName} saveLabel="Save and continue"
               onSaved={() => go(PLAN)} onSkip={() => go(PLAN)} />
           </>

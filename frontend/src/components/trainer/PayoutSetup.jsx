@@ -16,9 +16,9 @@ import { Card, Modal } from '../UI.jsx';
 import Select from '../Select.jsx';
 
 const STATUS = {
-  NOT_CONNECTED: { title: 'Not set up yet', tone: 'var(--mute)', body: 'Add your bank details so members can pay you online. Until then, record desk payments on Payments.' },
-  KYC_PENDING: { title: 'Razorpay is checking your details', tone: 'var(--warn)', body: 'This usually takes one or two working days. Members pay at the desk until then.' },
-  LIMITED: { title: 'Razorpay needs something from you', tone: 'var(--bad)', body: 'Fix what is listed below and send your details again. Members pay at the desk until then.' },
+  NOT_CONNECTED: { title: 'Not set up yet', tone: 'var(--mute)', body: 'Add your bank details to accept online payments.' },
+  KYC_PENDING: { title: 'Razorpay is checking your details', tone: 'var(--warn)', body: 'Usually takes 1–2 working days.' },
+  LIMITED: { title: 'Razorpay needs something from you', tone: 'var(--bad)', body: 'Fix the items below and resubmit.' },
   ACTIVE: { title: 'Members can pay you online', tone: 'var(--good)', body: 'Payments settle to your bank account through Razorpay.' },
 };
 
@@ -103,8 +103,8 @@ export default function PayoutSetup() {
             </ul>
           )}
           <p className="text-xs mt-3" style={{ color: 'var(--faint)' }}>
-            Barbell keeps {a?.feePercent ?? 2.36}% of each online payment to cover Razorpay&rsquo;s fee. The rest is yours.
-            {a?.provider === 'mock' && ' Practice mode: an account is switched on as soon as it is sent.'}
+            Fee: {a?.feePercent ?? 2.36}% per online payment (Razorpay).
+            {a?.provider === 'mock' && ' Practice mode.'}
           </p>
           {err && <div className="field-error mt-2" role="alert">{err}</div>}
           <div className="flex flex-wrap gap-2 mt-4">

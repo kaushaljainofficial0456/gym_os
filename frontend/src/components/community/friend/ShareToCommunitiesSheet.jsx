@@ -120,8 +120,7 @@ export default function ShareToCommunitiesSheet({ workoutId, onClose, onShared, 
 
       {targets && destinations.length === 0 && (
         <div className="text-[12.5px] py-4 leading-relaxed text-center" style={{ color: 'var(--mute)' }}>
-          You are not in a community yet. Create one, or join your gym community, and this session
-          will have somewhere to go.
+          Join or create a community to share this.
         </div>
       )}
 

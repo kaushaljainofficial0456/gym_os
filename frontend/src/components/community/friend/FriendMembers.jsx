@@ -277,8 +277,7 @@ export function FriendMemberSheet({ communityId, member, onClose, onChanged, toa
                 <div className="rounded-xl p-3" style={{ background: 'var(--panel)', border: '1px solid rgb(var(--bad-rgb) / .4)' }}>
                   <div className="text-[12.5px]" style={{ color: 'var(--ink)' }}>Remove {member.name}?</div>
                   <p className="text-[11.5px] mt-1 leading-relaxed" style={{ color: 'var(--mute)' }}>
-                    They lose access immediately and what they shared here is removed. Their own
-                    workouts and records are untouched, and they can be invited back.
+                    They lose access and their posts here are removed. You can invite them back.
                   </p>
                   <div className="grid grid-cols-2 gap-2 mt-2.5">
                     <button type="button" onClick={() => setConfirmRemove(false)}
@@ -301,8 +300,7 @@ export function FriendMemberSheet({ communityId, member, onClose, onChanged, toa
         )}
 
         <p className="text-[10.5px] mt-4 leading-relaxed" style={{ color: 'var(--faint)' }}>
-          Community profiles show training activity only. Body measurements, nutrition, sleep and
-          recovery are never shared here.
+          Profiles show training only. Health data is never shared.
         </p>
 
         {err && <div className="text-[11.5px] mt-3" style={{ color: 'var(--bad)' }}>{err}</div>}

@@ -6,7 +6,7 @@ const HELP_SECTIONS = [
     id: 'overview',
     icon: 'home',
     title: 'How Barbell Works',
-    content: 'Barbell is your personal fitness operating system. It connects you with your coach, tracks your workouts, nutrition, and progress — all in one place. Think of it as your fitness command center.',
+    content: 'Workouts, nutrition and progress in one place, connected to your coach.',
     items: [
       'Your coach designs personalized workout and nutrition plans',
       'You track your daily activities — workouts, meals, sleep',
@@ -96,7 +96,7 @@ const HELP_SECTIONS = [
     id: 'coach',
     icon: 'robot',
     title: 'Coach & Intelligence Features',
-    content: 'Barbell has an intelligent coach system that provides insights and recommendations.',
+    content: 'Barbell Coach turns your data into daily priorities.',
     items: [
       'Your Coach Brief shows daily priorities and insights',
       'Weekly reviews summarize what went well and needs attention',

@@ -196,7 +196,7 @@ function Agents({ notify }) {
   return (
     <div className="space-y-4">
       <SectionHead title="AI agents" action={<button type="button" className="btn-primary" onClick={() => setEdit({ name: '', language: 'en', voice_id: null, greeting: '', purpose: '', knowledge: '', faqs: [] })}>+ New agent</button>} />
-      <p className="text-[14px] -mt-1" style={{ color: 'var(--mute)' }}>An AI agent holds a real two-way conversation. It says it is an AI, sticks to the facts you give it, never offers discounts you did not write, and hands over to your team when asked. AI conversations are a separate plan.</p>
+      <p className="text-[14px] -mt-1" style={{ color: 'var(--mute)' }}>Two-way AI calls that stick to your facts and hand over to your team when asked. Separate plan.</p>
       {list.length === 0 ? <Card className="p-5 text-[15px]" style={{ color: 'var(--mute)' }}>No AI agents yet.</Card> : (
         <Card>
           {list.map((x) => (

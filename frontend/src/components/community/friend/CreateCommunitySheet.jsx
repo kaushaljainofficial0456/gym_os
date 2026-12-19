@@ -174,8 +174,7 @@ export default function CreateCommunitySheet({ onClose, onCreated, toast }) {
       </Field>
 
       <p className="text-[11px] leading-relaxed mt-1" style={{ color: 'var(--faint)' }}>
-        Only people you invite can see this community. Your workouts and records stay private until
-        you choose to share them, and health data is never shared.
+        Invite only. You choose what to share; health data is never shared.
       </p>
 
       {err && <div className="text-[12px] mt-3" style={{ color: 'var(--bad)' }}>{err}</div>}

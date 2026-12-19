@@ -18,10 +18,10 @@ import InfoDot from '../InfoDot.jsx';
 
 const STRATEGY_ORDER = ['EASY', 'MODERATE', 'AGGRESSIVE', 'INTENSE'];
 const STRATEGY_HINT = {
-  EASY: 'Gentlest — spreads it out over more days',
+  EASY: 'Gentlest, over more days',
   MODERATE: 'Balanced pace',
   AGGRESSIVE: 'Faster, bigger daily adjustment',
-  INTENSE: 'Fastest — largest daily adjustment we allow',
+  INTENSE: 'Fastest, largest daily change',
 };
 
 function fmtDate(dateKey) {
@@ -218,7 +218,7 @@ export default function CalorieBalance({ balance, t, onToast, baseTarget }) {
       {active?.targetChanged && (
         <div className="rounded-2xl p-4" style={{ ...card, borderColor: t.gold }}>
           <div className="font-grotesk text-[10px] uppercase tracking-[.14em] font-semibold mb-1" style={{ color: t.gold }}>Calorie Balance</div>
-          <div className="text-sm font-medium mb-3" style={{ color: t.ink }}>Your daily target changed. Your current balance plan needs to be recalculated.</div>
+          <div className="text-sm font-medium mb-3" style={{ color: t.ink }}>Your daily target changed. Recalculate this plan?</div>
           <div className="flex gap-2">
             <button disabled={busy} onClick={recalculate} className="flex-1 py-2.5 rounded-xl font-grotesk text-xs font-bold transition-all active:scale-[.97]" style={btnPrimary}>Recalculate</button>
             <button disabled={busy} onClick={cancelPlan} className="flex-1 py-2.5 rounded-xl font-grotesk text-xs font-bold transition-all active:scale-[.97]" style={btnGhost}>Cancel adjustment</button>
@@ -249,8 +249,8 @@ export default function CalorieBalance({ balance, t, onToast, baseTarget }) {
               <div className="text-sm font-semibold mt-1" style={{ color: t.ink }}>{prompt.surplusCalories} kcal above target on {fmtDate(prompt.sourceDate)}</div>
               <div className="text-xs mt-0.5" style={{ color: t.mute }}>
                 {data.baseTargetTooLow
-                  ? "Your daily target is already at or below a safe minimum, so flexible adjustment isn't available right now. Consider reviewing your target."
-                  : 'Totally optional — spread it across the next few days, or leave your target exactly as it is.'}
+                  ? 'Your target is already at the safe minimum, so this isn’t available.'
+                  : 'Optional. Spread it over the next few days, or leave it.'}
               </div>
             </div>
             <button onClick={() => { setDismissed(true); setReconsidering(false); }} aria-label="Dismiss" className="w-6 h-6 rounded-md grid place-items-center text-[10px] shrink-0" style={{ color: t.mute, background: t.glass }}><XIcon /></button>
@@ -295,7 +295,7 @@ export default function CalorieBalance({ balance, t, onToast, baseTarget }) {
       {customFormOpen && (
         <ModalShell kicker="Flexible Calorie Balance" title="Custom plan" t={t} onClose={() => setCustomFormOpen(false)}>
           <div className="text-xs mb-3" style={{ color: t.mute }}>
-            Choose your own number of days and protein target — we'll work out the safest daily adjustment and the rest of your macros.
+            Pick the days and protein. We'll work out the rest.
           </div>
           <div className="space-y-3 mb-4">
             <div>
@@ -312,8 +312,7 @@ export default function CalorieBalance({ balance, t, onToast, baseTarget }) {
                   Protein target, g ({customBounds.minProtein}–{customBounds.maxProtein})
                 </label>
                 <InfoDot label="the protein target" title="This is a floor" size={30}>
-                  Protein is protected: while your plan is active it is never reduced below
-                  this number, whatever else has to move to hit the calorie goal.
+                  Protein never drops below this while the plan is active.
                 </InfoDot>
               </div>
               <input type="number" min={customBounds.minProtein} max={customBounds.maxProtein} className="w-full px-4 py-3 rounded-xl font-grotesk text-sm font-bold outline-none"
@@ -324,9 +323,8 @@ export default function CalorieBalance({ balance, t, onToast, baseTarget }) {
           <div className="flex items-center gap-2">
             <button disabled={busy || !customDaysInput || !customProteinInput} onClick={submitCustomForm} className="flex-1 py-2.5 rounded-xl font-grotesk text-xs font-bold transition-all active:scale-[.97]" style={btnPrimary}>Preview</button>
             <InfoDot label="what Preview does" title="Before anything is saved">
-              Preview shows the plan this would produce — nothing is applied until you
-              confirm it. If your chosen days would need too big a daily cut, the plan is
-              safely extended rather than pushed past a safe daily limit.
+              Nothing changes until you confirm. Plans that need too big a daily cut
+              are extended to stay safe.
             </InfoDot>
           </div>
         </ModalShell>
@@ -352,7 +350,7 @@ export default function CalorieBalance({ balance, t, onToast, baseTarget }) {
                   <Row t={t} label="Back to normal" value={fmtDate(addDaysKey(new Date().toLocaleDateString('en-CA'), preview.preview.plannedDays))} />
                   {preview.preview.extended && (
                     <div className="text-[11px] mt-2 pt-2" style={{ color: t.gold, borderTop: `1px solid ${t.border}` }}>
-                      We've extended the plan to {preview.preview.plannedDays} days to keep your daily target within your safe range.
+                      Extended to {preview.preview.plannedDays} days to stay in a safe range.
                     </div>
                   )}
                 </div>

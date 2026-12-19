@@ -181,8 +181,8 @@ export default function Login() {
               password -- which Forgot password lets them set. */}
           {googleBlockedHere && (
             <p className="auth-hint">
-              Made your account with Google? Google sign-in doesn&rsquo;t work inside the app.
-              Tap <Link to="/forgot-password">Forgot password</Link> to set a password for your email.
+              Signed up with Google? Use <Link to="/forgot-password">Forgot password</Link> to set a
+              password for the app.
             </p>
           )}
 

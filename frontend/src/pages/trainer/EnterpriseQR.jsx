@@ -103,13 +103,13 @@ export default function EnterpriseQR() {
               <ErrorState error={plans.error} onRetry={plans.reload} />
             ) : noPackages ? (
               <div className="text-sm" style={{ color: 'var(--mute)' }}>
-                You haven't added any membership plans yet — <Link to="/app/trainer/business" className="text-gold hover:underline">add one in Business</Link> to start generating client QR codes.
+                <Link to="/app/trainer/business" className="text-gold hover:underline">Add a membership plan</Link> to create client QR codes.
               </div>
             ) : (
               <>
                 <Select aria-label="Membership plan" value={planId} onChange={setPlanId} placeholder="Choose a plan"
                   options={(plans.data?.packages || []).map((p) => ({ value: p.id, label: p.name, hint: `₹${Number(p.amount).toLocaleString('en-IN')} · ${p.period_days} days` }))} />
-                {capacityKnownZero && <div className="text-xs text-bad mt-2">No client capacity remaining — buy more from Billing before generating a client QR.</div>}
+                {capacityKnownZero && <div className="text-xs text-bad mt-2">No client capacity left. Buy more in Plan & billing.</div>}
               </>
             )}
           </div>
@@ -132,7 +132,7 @@ export default function EnterpriseQR() {
       <div>
         <div className="kicker">Recent {purpose === 'CLIENT' ? 'client' : 'trainer'} QR codes</div>
         {list.loading ? <Spinner /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data?.tokens?.length ? (
-          <Empty title="No QR codes yet" hint="Generate one above to onboard your first person this way." />
+          <Empty title="No QR codes yet" hint="Generate one above." />
         ) : (
           <div className="space-y-2">
             {list.data.tokens.map((t) => { const st = effectiveStatus(t); return (
