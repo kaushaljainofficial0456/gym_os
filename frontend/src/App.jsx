@@ -11,6 +11,7 @@ import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 // Login/SignUp stay eager: they're the first thing an unauthenticated visitor
 // needs, so there's no "next page" to defer them in favor of.
 import Login from './pages/Login.jsx';
+import { loginHome, readPickedRole } from './loginDestination.js';
 // Password recovery is lazy: it is reached from an email link or a
 // single tap off the login form, never on first paint.
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword.jsx'));
@@ -58,6 +59,8 @@ const ClientProfile = lazy(() => import('./pages/trainer/ClientProfile.jsx'));
 const WorkoutBuilder = lazy(() => import('./pages/trainer/WorkoutBuilder.jsx'));
 const NutritionBuilder = lazy(() => import('./pages/trainer/NutritionBuilder.jsx'));
 const Alerts = lazy(() => import('./pages/trainer/Alerts.jsx'));
+const Concerns = lazy(() => import('./pages/trainer/Concerns.jsx'));
+const GymConcerns = lazy(() => import('./pages/trainer/GymConcerns.jsx'));
 const Reports = lazy(() => import('./pages/trainer/Reports.jsx'));
 const Communication = lazy(() => import('./pages/trainer/Communication.jsx'));
 const Messages = lazy(() => import('./pages/trainer/Messages.jsx'));
@@ -225,6 +228,9 @@ export default function App() {
   const needsTerms = authed && !termsAccepted;
   const isManager = user?.role === 'MANAGER';
   const home = authedHome(needsTerms, pendingGym, isTrainer, isManager);
+  // A gym owner who signed in on /login with the "Manager" tab picked goes
+  // to the Manager Portal instead of the workspace (see loginDestination.js).
+  const signedInHome = loginHome(user?.role, readPickedRole(), home);
 
   return (
     <ClickSparkLazy>
@@ -234,7 +240,7 @@ export default function App() {
           brand mark and its draw-in -- carries on from screen to screen instead
           of being torn down and redrawn at every step. */}
       <Route element={<AuthLayout />}>
-        <Route path="/login" element={<GuestOnly ready={ready} authed={authed} target={home}><Login /></GuestOnly>} />
+        <Route path="/login" element={<GuestOnly ready={ready} authed={authed} target={signedInHome}><Login /></GuestOnly>} />
         {/* The reset emails already linked to /reset-password; the route
             did not exist, so every one of them landed on a 404. Both are
             public on purpose -- someone who cannot sign in is by
@@ -350,6 +356,9 @@ export default function App() {
         <Route path="workouts" element={page(WorkoutBuilder)} />
         <Route path="nutrition" element={page(NutritionBuilder)} />
         <Route path="alerts" element={page(Alerts)} />
+        {/* Private concerns: the owner's inbox, or a trainer's read-only
+            equipment/hygiene list. The API decides what each may see. */}
+        <Route path="concerns" element={isOwner ? page(Concerns) : page(GymConcerns)} />
         <Route path="reports" element={page(Reports)} />
         <Route path="communication" element={<OwnerOnly ok={isOwner} ready={ready}>{page(Communication)}</OwnerOnly>} />
         <Route path="messages" element={page(Messages)} />

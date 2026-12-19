@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Barbell | Gym management software for India</title>
+<meta name="description" content="Barbell runs your gym's front desk, fees and member app, and shows you which members are slipping. Request a demo for your gym.">
+<link rel="canonical" href="https://www.barbell.co.in/">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="theme-color" content="#0A0A0A">
+<meta name="color-scheme" content="dark">
+<link rel="icon" type="image/png" href="/favicon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Barbell">
+<meta property="og:locale" content="en_IN">
+<meta property="og:title" content="Barbell | Gym management software for India">
+<meta property="og:description" content="Barbell runs your gym's front desk, fees and member app, and shows you which members are slipping. Request a demo for your gym.">
+<meta property="og:url" content="https://www.barbell.co.in/">
+<meta property="og:image" content="https://www.barbell.co.in/landing/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Barbell | Gym management software for India">
+<meta name="twitter:description" content="Barbell runs your gym's front desk, fees and member app, and shows you which members are slipping. Request a demo for your gym.">
+<meta name="twitter:image" content="https://www.barbell.co.in/landing/og.png">
+<link rel="preload" href="/fonts/dmsans-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/sentient-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" as="image" href="/landing/owner_home.webp" type="image/webp">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "Organization", "@id": "https://www.barbell.co.in/#org", "name": "Barbell", "url": "https://www.barbell.co.in/", "logo": "https://www.barbell.co.in/logo-dark.png", "email": "skventures1111@gmail.com", "address": {"@type": "PostalAddress", "addressLocality": "Bengaluru", "addressRegion": "Karnataka", "addressCountry": "IN"}, "contactPoint": {"@type": "ContactPoint", "contactType": "customer support", "email": "skventures1111@gmail.com", "areaServed": "IN", "availableLanguage": ["en"]}}, {"@type": "WebSite", "@id": "https://www.barbell.co.in/#site", "url": "https://www.barbell.co.in/", "name": "Barbell", "publisher": {"@id": "https://www.barbell.co.in/#org"}, "inLanguage": "en-IN"}, {"@type": "SoftwareApplication", "name": "Barbell", "url": "https://www.barbell.co.in/", "applicationCategory": "BusinessApplication", "operatingSystem": "Web", "description": "Barbell runs your gym's front desk, fees and member app, and shows you which members are slipping. Request a demo for your gym.", "publisher": {"@id": "https://www.barbell.co.in/#org"}, "countriesSupported": "IN"}]}</script>
+<style>
+/* Layout: one calm column on near-black, product windows doing the talking.
+   Tokens are the app's own (frontend/src/theme.css, dark): black canvas, blush ink,
+   platinum accent, DM Sans for everything, Sentient for the one human sentence. */
+@font-face{font-family:'Sentient';src:url('/fonts/sentient-400.woff2') format('woff2');font-weight:400;font-style:normal;font-display:block}
+@font-face{font-family:'Sentient';src:url('/fonts/sentient-500.woff2') format('woff2');font-weight:500;font-style:normal;font-display:block}
+@font-face{font-family:'DM Sans';src:url('/fonts/dmsans-var-latin.woff2') format('woff2');font-weight:400 1000;font-style:normal;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'DM Sans';src:url('/fonts/dmsans-var-latin-ext.woff2') format('woff2');font-weight:400 1000;font-style:normal;font-display:swap;unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+
+:root{
+  --bg:#0A0909; --bg2:#121011; --panel:#1A1717; --panel2:#241F20;
+  --ink:#FFDFDD; --mute:rgba(255,223,221,.70); --faint:rgba(255,223,221,.60);
+  --line:rgba(255,223,221,.08); --line2:rgba(255,223,221,.16);
+  --accent:#B4C2CE; --accent-deep:#8FA1B2; --accent-soft:rgba(180,194,206,.12);
+  --warm:rgba(150,52,52,.26);
+  --cta-bg:#FFDFDD; --cta-ink:#0A0909;
+  --good:#7AA880; --warn:#C7955C; --bad:#E26C59;
+  --ui:'DM Sans',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif;
+  --serif:'Sentient',Georgia,'Times New Roman',serif;
+  --r:16px; --r-lg:22px; --ease:cubic-bezier(.22,.8,.3,1);
+  color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--ui);font-size:17px;line-height:1.6;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow-x:hidden}
+img{max-width:100%;height:auto}
+a{color:inherit}
+h1,h2,h3,p,ul,ol,figure{margin:0}
+ul,ol{padding:0;list-style:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+.skip{position:absolute;left:-9999px;top:8px;background:var(--cta-bg);color:var(--cta-ink);padding:10px 14px;border-radius:10px;z-index:100;font-weight:600}
+.skip:focus{left:12px}
+
+.wrap{width:100%;max-width:1180px;margin:0 auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+.eyebrow{font-size:11.5px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--faint)}
+.display{font-family:var(--serif);font-weight:400;letter-spacing:-.018em;text-wrap:balance;color:var(--ink)}
+h1.display{font-size:clamp(2.7rem,6vw,4.6rem);line-height:1.03}
+h2.display{font-size:clamp(2rem,4.2vw,3.15rem);line-height:1.08}
+h3{font-size:1.125rem;font-weight:600;line-height:1.35}
+.lede{font-size:clamp(1.05rem,1.6vw,1.22rem);line-height:1.6;color:var(--mute);max-width:34em;text-wrap:pretty}
+.muted{color:var(--mute)}
+.small{font-size:.875rem;color:var(--faint)}
+
+/* top band for phone safe area + sticky nav */
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:60}
+.nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:50;background:rgba(10,9,9,.82);-webkit-backdrop-filter:saturate(1.4) blur(14px);backdrop-filter:saturate(1.4) blur(14px);border-bottom:1px solid var(--line)}
+.nav__in{display:flex;align-items:center;gap:20px;height:64px}
+.brand{display:inline-flex;align-items:center;gap:11px;text-decoration:none;color:var(--ink)}
+.brand svg{width:28px;height:28px;flex:none}
+.brand span{font-size:13px;font-weight:700;letter-spacing:.3em;text-transform:uppercase;padding-left:.3em}
+.nav__links{display:flex;gap:26px;margin-left:34px}
+.nav__links a{font-size:14.5px;font-weight:500;color:var(--mute);text-decoration:none;transition:color .14s}
+.nav__links a:hover{color:var(--ink)}
+.nav__cta{margin-left:auto;display:flex;align-items:center;gap:10px}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 22px;border-radius:999px;font:inherit;font-size:15px;font-weight:600;text-decoration:none;border:1px solid transparent;cursor:pointer;transition:transform .14s var(--ease),background .14s,border-color .14s,filter .14s;white-space:nowrap}
+.btn--solid{background:var(--cta-bg);color:var(--cta-ink)}
+.btn--solid:hover{filter:brightness(1.06);transform:translateY(-1px)}
+.btn--ghost{background:transparent;color:var(--ink);border-color:var(--line2)}
+.btn--ghost:hover{background:rgba(255,223,221,.05);border-color:rgba(255,223,221,.28)}
+.btn--sm{min-height:38px;padding:0 16px;font-size:14px}
+.btn svg{width:16px;height:16px;flex:none}
+
+/* HERO */
+.hero{position:relative;padding-top:clamp(32px,5vw,64px);padding-bottom:clamp(56px,8vw,112px);background:radial-gradient(60% 55% at 78% 8%,var(--warm),transparent 70%),radial-gradient(40% 40% at 8% 60%,rgba(255,223,221,.035),transparent 70%)}
+.hero__txt{max-width:860px;margin:0 auto;display:flex;flex-direction:column;align-items:center;text-align:center;gap:22px}
+.hero__txt .lede{max-width:30em}
+.pill{display:inline-flex;align-items:center;gap:9px;padding:7px 14px 7px 12px;border:1px solid var(--line2);border-radius:999px;background:rgba(255,223,221,.04);font-size:11.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--mute)}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--good);box-shadow:0 0 0 3px rgba(122,168,128,.18)}
+.hero__cta{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:4px}
+.hero__note{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 22px;font-size:.875rem;color:var(--mute)}
+.hero__note li{display:inline-flex;align-items:center;gap:7px}
+.hero__note li::before{content:"";width:12px;height:7px;border-left:2px solid var(--good);border-bottom:2px solid var(--good);transform:rotate(-45deg) translateY(-2px)}
+.stage{position:relative;margin-top:clamp(32px,4.5vw,56px)}
+.win{border:1px solid var(--line2);border-radius:var(--r-lg);background:#000;overflow:hidden;box-shadow:0 50px 110px -50px rgba(0,0,0,.95),0 0 0 1px rgba(255,223,221,.03)}
+.win__bar{display:flex;gap:7px;align-items:center;height:30px;padding:0 14px;background:var(--bg2);border-bottom:1px solid var(--line)}
+.win__bar i{width:9px;height:9px;border-radius:50%;background:var(--line2)}
+.win img{display:block;width:100%;height:auto}
+.ph{border:1px solid var(--line2);border-radius:34px;padding:7px;background:#050404;box-shadow:0 40px 80px -30px rgba(0,0,0,.95)}
+.ph img{display:block;width:100%;height:auto;border-radius:27px}
+.stage .ph{position:absolute;right:3.5%;bottom:-9%;width:min(24%,260px)}
+.cap{margin-top:14px;font-size:.8125rem;color:var(--faint)}
+.stage+.cap{margin-top:clamp(30px,5vw,52px);text-align:center}
+
+/* roles */
+.roles{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--bg2)}
+.roles ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.roles li{padding:26px 24px 28px 0;display:flex;flex-direction:column;gap:6px}
+.roles li+li{padding-left:24px;border-left:1px solid var(--line)}
+.roles h2{font-size:1rem;font-weight:600;line-height:1.35}
+.roles p{font-size:.9375rem;color:var(--mute);line-height:1.5}
+
+/* feature rows */
+.sec{padding-top:clamp(72px,10vw,136px)}
+.feat{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:clamp(32px,6vw,84px);align-items:center}
+.feat--flip{grid-template-columns:minmax(0,1.18fr) minmax(0,.82fr)}
+.feat--flip .feat__txt{order:2}
+.feat__txt{display:flex;flex-direction:column;gap:20px;min-width:0}
+
+/* members phones */
+.phones{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(14px,2.4vw,30px);margin-top:clamp(36px,5vw,56px)}
+.phones figure{display:flex;flex-direction:column;gap:14px;min-width:0}
+.phones figcaption{display:flex;flex-direction:column;gap:2px;padding:0 4px}
+.phones figcaption b{font-size:.98rem;font-weight:600}
+.phones figcaption span{font-size:.875rem;color:var(--mute);line-height:1.45}
+.head2{display:flex;flex-direction:column;align-items:center;text-align:center;gap:18px;max-width:760px;margin:0 auto}
+.head2 .lede{max-width:32em}
+
+/* three facts */
+.trio,.minis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:clamp(28px,4vw,44px)}
+.trio>div,.minis>li{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:24px;display:flex;flex-direction:column;gap:8px;min-width:0;box-shadow:inset 0 1px 0 rgba(255,223,221,.04)}
+.trio h3,.minis h3{font-size:1.02rem}
+.trio p,.minis p{color:var(--mute);font-size:.9375rem;line-height:1.55}
+.minis{margin-top:clamp(36px,5vw,56px)}
+.minis--4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.minis .tag{margin-bottom:2px}
+.num{font-size:12px;font-weight:700;letter-spacing:.1em;color:var(--accent)}
+
+/* feature tiles */
+.bento{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;max-width:1120px;margin:clamp(28px,4vw,44px) auto 0}
+.bento>li{position:relative;overflow:hidden;background:linear-gradient(180deg,#1D191A 0%,#141112 100%);border:1px solid rgba(255,223,221,.09);border-radius:var(--r-lg);padding:22px 20px 20px;transition:border-color .3s var(--ease),translate .3s var(--ease)}
+.bento>li::before{content:"";position:absolute;inset:0 0 auto;height:1px;background:linear-gradient(90deg,transparent,rgba(255,223,221,.28),transparent)}
+.bento>li:hover{border-color:rgba(255,223,221,.22);translate:0 -3px}
+.bento .ico{width:40px;height:40px;padding:9px;border-radius:12px;fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;background:rgba(255,223,221,.06);border:1px solid rgba(255,223,221,.12);box-shadow:0 0 18px rgba(255,223,221,.10);margin-bottom:16px}
+.bento h3{font-size:1.02rem;font-weight:600;color:var(--ink);margin-bottom:4px}
+.bento p{font-size:.9rem;line-height:1.45;color:var(--mute)}
+.bento .tag{position:absolute;top:18px;right:18px;font-size:.66rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.bento .big{grid-column:span 2;padding:28px;background:radial-gradient(120% 90% at 100% 0%,rgba(150,52,52,.20),transparent 60%),linear-gradient(180deg,#1F1A1B 0%,#141112 100%)}
+.bento .big h3{font-family:var(--serif);font-weight:400;font-size:1.6rem;margin-bottom:6px}
+.bento .big p{max-width:34ch;font-size:.98rem}
+.meter{display:flex;align-items:center;gap:6px;margin-top:22px;flex-wrap:wrap}
+.meter b{flex:1;min-width:64px;padding:8px 0;text-align:center;font-size:.74rem;font-weight:600;border-radius:999px;color:var(--faint);background:rgba(255,223,221,.04);border:1px solid var(--line)}
+.meter b.on{color:#0A0909;background:var(--good);border-color:transparent}
+.meter b.on+b.on{background:var(--warn)}
+.live{display:inline-flex;align-items:center;gap:7px;margin-right:6px;font-size:.72rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--good)}
+.live i{position:relative;width:8px;height:8px;border-radius:50%;background:var(--good)}
+.live i::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--good);animation:ping 2s cubic-bezier(0,0,.2,1) infinite}
+.board{display:grid;gap:8px;margin-top:22px}
+.board span{display:flex;align-items:center;gap:10px}
+.board em{font-style:normal;width:22px;height:22px;display:grid;place-items:center;border-radius:7px;font-size:.72rem;font-weight:700;color:var(--ink);background:rgba(255,223,221,.08)}
+.board span:first-child em{color:#0A0909;background:var(--ink)}
+.board i{height:8px;border-radius:999px;background:linear-gradient(90deg,rgba(255,223,221,.75),rgba(255,223,221,.18))}
+
+/* in testing */
+.panelwrap{max-width:1000px;margin-left:auto;margin-right:auto;margin-top:clamp(28px,4vw,44px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:28px;display:flex;flex-direction:column;gap:12px;box-shadow:0 24px 48px -28px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,223,221,.04)}
+.card p{color:var(--mute);font-size:.98rem;line-height:1.55}
+.tag{align-self:flex-start;font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);border:1px solid rgba(180,194,206,.32);background:var(--accent-soft);border-radius:999px;padding:4px 10px}
+
+/* faq */
+.faq{margin:clamp(28px,4vw,44px) auto 0;border-top:1px solid var(--line2);max-width:820px}
+.faq details{border-bottom:1px solid var(--line)}
+.faq summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:20px;padding:22px 0;font-size:1.06rem;font-weight:600;line-height:1.4}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"";flex:none;width:9px;height:9px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg) translateY(-3px);transition:transform .2s var(--ease)}
+.faq details[open] summary::after{transform:rotate(225deg) translateY(-1px)}
+.faq details p{padding:0 40px 24px 0;color:var(--mute);max-width:44em;line-height:1.65}
+
+/* closing */
+.close{margin-top:clamp(72px,10vw,136px);padding:clamp(56px,8vw,104px) 0;background:radial-gradient(55% 90% at 50% 100%,var(--warm),transparent 70%),var(--bg2);border-top:1px solid var(--line);text-align:left}
+.close__in{display:flex;flex-direction:column;align-items:center;text-align:center;gap:22px;max-width:720px;margin:0 auto}
+.close__in .lede{max-width:30em}
+.close__row{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;align-items:center;margin-top:6px}
+.mail{font-size:.9375rem;color:var(--mute)}
+.mail a{color:var(--ink);text-underline-offset:3px;overflow-wrap:anywhere}
+
+footer{border-top:1px solid var(--line);padding:44px 0 calc(44px + env(safe-area-inset-bottom,0px));background:var(--bg)}
+.foot{display:grid;grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,.7fr));gap:36px}
+.foot h3{margin:0 0 12px;line-height:1.6;font-size:11.5px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--faint)}
+.foot ul{display:flex;flex-direction:column;gap:9px}
+.foot a{text-decoration:none;color:var(--mute);font-size:.9375rem}
+.foot a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.foot__tag{margin-top:14px;font-family:var(--serif);font-size:1.2rem;line-height:1.3;color:var(--mute);max-width:15em}
+.legal{margin-top:36px;padding-top:20px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px 24px;justify-content:space-between;font-size:.8125rem;color:var(--faint)}
+
+/* ---------- polish layer: light, depth and rhythm (CSS only) ---------- */
+/* hero: faint grid that fades out, softer layered glow */
+.hero{overflow:hidden;background:radial-gradient(55% 50% at 50% 0%,rgba(150,52,52,.30),transparent 70%),radial-gradient(35% 35% at 85% 40%,rgba(180,194,206,.07),transparent 70%),radial-gradient(35% 35% at 10% 55%,rgba(255,223,221,.04),transparent 70%)}
+.hero::before{content:"";position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(rgba(255,223,221,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,223,221,.05) 1px,transparent 1px);background-size:56px 56px;-webkit-mask-image:radial-gradient(60% 55% at 50% 18%,#000 25%,transparent 75%);mask-image:radial-gradient(60% 55% at 50% 18%,#000 25%,transparent 75%)}
+.hero>.wrap{position:relative}
+h1.display{font-size:clamp(2.9rem,6.6vw,5.2rem);line-height:1;letter-spacing:-.025em;background:linear-gradient(180deg,#FFF4F2 0%,#FFDFDD 55%,#E3BDB9 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.pill{background:linear-gradient(180deg,rgba(255,223,221,.07),rgba(255,223,221,.02));-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.btn--solid{box-shadow:0 10px 30px -10px rgba(255,223,221,.45),inset 0 -1px 0 rgba(0,0,0,.08)}
+.btn--ghost{background:rgba(255,223,221,.03);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+
+/* neon: the same blush as the buttons, glowing softly */
+:root{--neon:255,223,221}
+.btn--solid{box-shadow:0 0 0 1px rgba(var(--neon),.65),0 0 14px rgba(var(--neon),.55),0 0 36px rgba(var(--neon),.32),0 0 72px rgba(var(--neon),.14);animation:neon-pulse 3.2s ease-in-out infinite}
+.btn--solid:hover{box-shadow:0 0 0 1px rgba(var(--neon),.85),0 0 18px rgba(var(--neon),.75),0 0 46px rgba(var(--neon),.45),0 0 90px rgba(var(--neon),.22)}
+.btn--ghost{border-color:rgba(var(--neon),.70);text-shadow:0 0 10px rgba(var(--neon),.55);box-shadow:0 0 10px rgba(var(--neon),.32),0 0 26px rgba(var(--neon),.14),inset 0 0 12px rgba(var(--neon),.12)}
+.btn--ghost:hover{border-color:rgba(var(--neon),.95);background:rgba(var(--neon),.07);box-shadow:0 0 14px rgba(var(--neon),.5),0 0 36px rgba(var(--neon),.24),inset 0 0 16px rgba(var(--neon),.18)}
+@keyframes neon-pulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.07) drop-shadow(0 0 10px rgba(var(--neon),.35))}}
+
+/* screenshots float on a soft platinum glow */
+.stage,.feat figure{position:relative;isolation:isolate}
+.stage::before,.feat figure::before{content:"";position:absolute;z-index:-1;left:10%;right:10%;top:12%;bottom:4%;border-radius:50%;background:radial-gradient(closest-side,rgba(180,194,206,.20),rgba(150,52,52,.10) 60%,transparent);filter:blur(48px);pointer-events:none}
+.win{border-color:rgba(255,223,221,.13);box-shadow:0 60px 120px -50px rgba(0,0,0,.95),0 0 0 1px rgba(255,223,221,.03),inset 0 1px 0 rgba(255,255,255,.06)}
+.win__bar i:nth-child(1){background:rgba(226,108,89,.55)}
+.win__bar i:nth-child(2){background:rgba(199,149,92,.55)}
+.win__bar i:nth-child(3){background:rgba(122,168,128,.55)}
+.ph{background:linear-gradient(160deg,#1a1617,#050404 40%);border-color:rgba(255,223,221,.14)}
+
+/* sections: a fading hairline between them, platinum eyebrows */
+.sec{position:relative}
+.sec::before{content:"";position:absolute;top:0;left:50%;width:min(1180px,90%);height:1px;transform:translateX(-50%);background:linear-gradient(90deg,transparent,rgba(255,223,221,.14),transparent)}
+.sec .eyebrow,.close .eyebrow{color:var(--accent)}
+.roles{background:linear-gradient(180deg,rgba(255,223,221,.025),rgba(255,223,221,0)),var(--bg2)}
+
+/* cards: subtle gradient, top highlight, gentle lift on hover */
+.trio>div,.minis>li,.card{position:relative;background:linear-gradient(180deg,#1D191A 0%,#151213 100%);border-color:rgba(255,223,221,.09);transition:translate .25s var(--ease),border-color .25s,box-shadow .25s}
+.trio>div::after,.minis>li::after,.card::after{content:"";position:absolute;top:0;left:18px;right:18px;height:1px;background:linear-gradient(90deg,transparent,rgba(255,223,221,.22),transparent);pointer-events:none}
+.trio>div:hover,.minis>li:hover,.card:hover{translate:0 -3px;border-color:rgba(255,223,221,.18);box-shadow:0 24px 50px -30px rgba(0,0,0,.9)}
+.num{align-self:flex-start;display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:22px;padding:0 8px;border-radius:999px;background:var(--accent-soft);border:1px solid rgba(180,194,206,.22);font-size:11px}
+
+/* member phones: a little rhythm on wide screens */
+@media (min-width:981px){
+  .phones figure:nth-child(even){translate:0 32px}
+  .phones{padding-bottom:32px}
+}
+
+/* closing: bigger and warmer, with the hero's grid */
+.close{position:relative;overflow:hidden;background:radial-gradient(60% 90% at 50% 110%,rgba(150,52,52,.38),transparent 70%),radial-gradient(40% 50% at 50% 0%,rgba(180,194,206,.06),transparent 70%),var(--bg2)}
+.close::before{content:"";position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(rgba(255,223,221,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(255,223,221,.04) 1px,transparent 1px);background-size:56px 56px;-webkit-mask-image:radial-gradient(55% 70% at 50% 60%,#000 20%,transparent 75%);mask-image:radial-gradient(55% 70% at 50% 60%,#000 20%,transparent 75%)}
+.close>.wrap{position:relative}
+.close h2.display{font-size:clamp(2.4rem,5.4vw,4rem)}
+
+/* entrance: hero text rises in, the product window settles flat */
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes settle{from{opacity:0;transform:perspective(1800px) rotateX(12deg) translateY(30px)}to{opacity:1;transform:perspective(1800px) rotateX(0) translateY(0)}}
+.hero__txt>*{animation:rise .8s var(--ease) both}
+.hero__txt>:nth-child(2){animation-delay:.06s}
+.hero__txt>:nth-child(3){animation-delay:.12s}
+.hero__txt>:nth-child(4){animation-delay:.18s}
+.hero__txt>:nth-child(5){animation-delay:.24s}
+.stage{animation:settle 1.1s .2s var(--ease) both;transform-origin:50% 0}
+
+/* ambient motion: slow, quiet, never in the way */
+@keyframes drift{0%{background-position:0 0,0 0}100%{background-position:0 56px,56px 0}}
+@keyframes breathe{0%,100%{opacity:.75;transform:scale(1)}50%{opacity:1;transform:scale(1.06)}}
+@keyframes ping{0%{box-shadow:0 0 0 0 rgba(122,168,128,.55)}80%,100%{box-shadow:0 0 0 8px rgba(122,168,128,0)}}
+@keyframes float{0%,100%{translate:0 0}50%{translate:0 -10px}}
+@keyframes sheen{from{transform:translateX(-120%) skewX(-20deg)}to{transform:translateX(220%) skewX(-20deg)}}
+@keyframes shimmer{0%,100%{background-position:50% 0%}50%{background-position:50% 100%}}
+.hero::before,.close::before{animation:drift 14s linear infinite}
+.stage::before,.feat figure::before{animation:breathe 7s ease-in-out infinite}
+.pill::before{animation:ping 2.4s cubic-bezier(0,0,.2,1) infinite}
+.stage .ph{animation:float 6s ease-in-out 1.4s infinite}
+h1.display{background-size:100% 160%;animation:rise .8s .06s var(--ease) both,shimmer 9s ease-in-out 1s infinite}
+.btn--solid{position:relative;overflow:hidden;isolation:isolate}
+.btn--solid::after{content:"";position:absolute;inset:0 auto 0 0;width:40%;z-index:-1;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);transform:translateX(-120%) skewX(-20deg);pointer-events:none}
+.btn--solid:hover::after{animation:sheen .8s var(--ease)}
+.faq details[open] p{animation:rise .35s var(--ease) both}
+
+/* scroll reveals: things rise in as they come into view (browsers that
+   support scroll-driven animations; everyone else sees them in place) */
+@keyframes reveal{from{opacity:0;transform:translateY(28px) scale(.985)}to{opacity:1;transform:none}}
+@supports (animation-timeline:view()){
+  .sec .head2,.feat__txt,.feat figure,.minis>li,.trio>div,.bento>li,.card,.phones figure,.faq details,.close__in,.roles li{animation:reveal linear both;animation-timeline:view();animation-range:entry 0% entry 80%}
+  .roles li:nth-child(2),.minis>li:nth-child(3n+2),.trio>div:nth-child(2),.phones figure:nth-child(2){animation-range:entry 8% entry 88%}
+  .roles li:nth-child(3),.minis>li:nth-child(3n),.trio>div:nth-child(3),.phones figure:nth-child(3){animation-range:entry 16% entry 96%}
+  .roles li:nth-child(4),.minis--4>li:nth-child(4),.phones figure:nth-child(4){animation-range:entry 24% entry 100%}
+}
+
+@media (max-width:980px){
+  .nav__links{display:none}
+  .feat,.feat--flip{grid-template-columns:minmax(0,1fr)}
+  .feat--flip .feat__txt{order:0}
+  .roles ul{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .roles li:nth-child(3){padding-left:0;border-left:0}
+  .roles li:nth-child(n+3){border-top:1px solid var(--line)}
+  .trio{grid-template-columns:minmax(0,1fr)}
+  .minis,.minis--4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .panelwrap{grid-template-columns:minmax(0,1fr)}
+  .bento{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bento>li:not(.big) .tag{display:none}
+  .bento>li{padding:18px 16px}
+  .bento .big{padding:22px}
+  .foot{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .foot>div:first-child{grid-column:1/-1}
+  .phones{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:min(64%,260px);overflow-x:auto;scroll-snap-type:x mandatory;gap:16px;padding-bottom:14px;margin-left:calc(-1*max(20px,env(safe-area-inset-left,0px)));margin-right:calc(-1*max(20px,env(safe-area-inset-right,0px)));padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px));scroll-padding-left:max(20px,env(safe-area-inset-left,0px));-webkit-overflow-scrolling:touch}
+  .phones figure{scroll-snap-align:start}
+}
+@media (max-width:560px){
+  .nav__in{height:58px;gap:10px}
+  .nav__cta{gap:8px}
+  .nav__cta .btn--sm{min-height:36px;padding:0 12px;font-size:13.5px}
+  .brand{gap:9px}
+  .brand span{font-size:12px;letter-spacing:.2em}
+  .stage .ph{display:none}
+  .hero__cta{width:100%;flex-wrap:nowrap}
+  .hero__cta .btn{flex:1 1 0;padding:0 14px}
+  .pill{font-size:10.5px;letter-spacing:.12em}
+  .roles li,.roles li+li{padding:18px 14px 18px 0}
+  .roles li:nth-child(even){padding-left:14px}
+  .roles p{font-size:.875rem}
+  .card{padding:22px}
+  .minis{gap:10px}
+  .minis>li{padding:16px;gap:6px}
+  .minis h3{font-size:.95rem}
+  .minis p{font-size:.85rem;line-height:1.5}
+  .trio>div{padding:20px}
+}
+/* very narrow phones: keep both buttons, show the logo mark without the word */
+@media (max-width:369px){
+  .brand span{display:none}
+}
+/* ===== Interaction layer: squeeze, shimmer, basket fly, book bar, form tick,
+   sliding tabs, count-up, scroll reveal fallback, send to sent ===== */
+.btn:active{transform:scale(.95)!important;transition-duration:.08s}
+.win img,.ph img{transition:opacity .5s var(--ease)}
+.shim{background-image:linear-gradient(100deg,#141112 30%,#262021 50%,#141112 70%)!important;background-size:300% 100%!important;animation:shim 1.4s linear infinite}
+.shim img{opacity:0}
+@keyframes shim{from{background-position:100% 0}to{background-position:-100% 0}}
+.pick{margin-top:10px;align-self:flex-start;display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 13px;border-radius:999px;border:1px solid var(--line2);background:transparent;color:var(--mute);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .18s,color .18s,border-color .18s,transform .14s var(--ease)}
+.pick:hover{color:var(--ink);border-color:rgba(255,223,221,.3)}
+.pick:active{transform:scale(.93)}
+.pick[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);border-color:rgba(180,194,206,.42)}
+.pick .ic{font-size:14px;line-height:1}
+.fly{position:fixed;z-index:95;width:14px;height:14px;border-radius:50%;background:var(--accent);box-shadow:0 0 22px 2px var(--accent);pointer-events:none}
+.count{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--cta-ink);color:var(--cta-bg);font-size:11.5px;font-weight:700;line-height:1}
+.count[hidden]{display:none!important}
+.bump{animation:bump .5s var(--ease)}
+@keyframes bump{35%{transform:scale(1.14)}70%{transform:scale(.97)}}
+.bookbar{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:70;display:flex;align-items:center;gap:16px;width:max-content;max-width:calc(100% - 24px);padding:8px 8px 8px 20px;border-radius:999px;background:rgba(26,23,23,.86);-webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);border:1px solid var(--line2);box-shadow:0 24px 60px -20px rgba(0,0,0,.95);transform:translate(-50%,150%);opacity:0;transition:transform .5s var(--ease),opacity .3s}
+.bookbar.on{transform:translate(-50%,0);opacity:1}
+.bookbar p{margin:0;font-size:14px;color:var(--mute);white-space:nowrap}
+.bookbar p b{color:var(--ink);font-weight:600}
+.close__in .bookform{width:100%;text-align:left}
+.bookform{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:8px}
+.bookform .full{grid-column:1/-1}
+.bookform .close__row,.bookform .picked,.bookform #formnote{text-align:center}
+.field{position:relative;display:flex;flex-direction:column;gap:7px;min-width:0}
+.field label{font-size:13px;font-weight:600;color:var(--mute)}
+.field input{width:100%;height:52px;padding:0 46px 0 16px;border-radius:14px;border:1px solid var(--line2);background:rgba(255,223,221,.03);color:var(--ink);font:inherit;font-size:16px;transition:border-color .2s,box-shadow .2s,background .2s}
+.field input::placeholder{color:rgba(255,223,221,.32)}
+.field input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft);background:rgba(255,223,221,.05)}
+.field .tick{position:absolute;right:15px;bottom:16px;width:20px;height:20px;border-radius:50%;background:var(--good);display:grid;place-items:center;transform:scale(0);transition:transform .35s cubic-bezier(.3,1.7,.5,1)}
+.field .tick svg{width:12px;height:12px;fill:none;stroke:#0A0909;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:14;stroke-dashoffset:14;transition:stroke-dashoffset .3s .12s}
+.field.ok .tick{transform:scale(1)}
+.field.ok .tick svg{stroke-dashoffset:0}
+.field.ok input{border-color:rgba(122,168,128,.6)}
+.field.bad input{border-color:rgba(226,108,89,.7)}
+.picked{margin:0;font-size:.9375rem;color:var(--mute)}
+.send{min-width:190px;transition:transform .14s var(--ease),background .35s,color .35s,filter .14s}
+.send .lbl{display:inline-flex;align-items:center;gap:8px;transition:opacity .2s,transform .3s var(--ease)}
+.send .lbl svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:20;stroke-dashoffset:20;animation:draw .4s .1s var(--ease) forwards}
+.send .spin{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:2px solid rgba(10,9,9,.22);border-top-color:var(--cta-ink);opacity:0;transition:opacity .2s;animation:spin .7s linear infinite}
+.send.is-sending .lbl{opacity:0;transform:translateY(-10px)}
+.send.is-sending .spin{opacity:1}
+.send.is-sent{background:var(--good);color:#0A0909;cursor:default}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes draw{to{stroke-dashoffset:0}}
+.tabs{position:relative;display:flex;width:max-content;max-width:100%;overflow-x:auto;scrollbar-width:none;padding:4px;margin:clamp(32px,4.5vw,56px) auto 0;border-radius:999px;border:1px solid var(--line2);background:var(--bg2)}
+.tabs::-webkit-scrollbar{display:none}
+.tabs+.stage{margin-top:16px}
+.tabs button{position:relative;z-index:1;flex:none;min-height:38px;padding:0 17px;border:0;border-radius:999px;background:none;color:var(--mute);font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;transition:color .3s}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--cta-ink);background:var(--cta-bg)}
+.js .tabs button[aria-selected=true]{background:none}
+.tabs__ind{position:absolute;top:4px;bottom:4px;left:0;width:0;border-radius:999px;background:var(--cta-bg);transition:transform .5s var(--ease),width .5s var(--ease)}
+#stageImg{transition:opacity .3s var(--ease)}
+.stats{padding-top:clamp(56px,8vw,96px)}
+.stats ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}
+.stats li{display:flex;flex-direction:column;gap:8px;padding-top:18px;border-top:1px solid var(--line2)}
+.stats b{font-family:var(--serif);font-weight:400;font-size:clamp(2.6rem,5vw,3.8rem);line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--ink)}
+.stats span{font-size:.9375rem;color:var(--mute);line-height:1.45}
+.js .rv{opacity:0;transform:translateY(28px);transition:opacity .9s var(--ease),transform .9s var(--ease)}
+.js .rv.in{opacity:1;transform:none}
+@supports (animation-timeline:view()){.stats li{animation:reveal linear both;animation-timeline:view();animation-range:entry 0% entry 80%}}
+@media (max-width:980px){.stats ul{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.bookform{grid-template-columns:minmax(0,1fr)}.bookbar p span{display:none}.bookbar{gap:12px;padding-left:16px}}
+
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *{transition:none!important;animation:none!important}
+  .js .rv{opacity:1!important;transform:none!important}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap nav__in">
+    <a class="brand" href="#top" aria-label="Barbell home">
+      <svg viewBox="0 0 240 240" fill="none" aria-hidden="true"><circle cx="120" cy="120" r="114" stroke="currentColor" stroke-width="11"/><rect x="46" y="114.6" width="148" height="10.8" fill="currentColor"/><rect x="77.5" y="64" width="19" height="112" rx="9.5" fill="currentColor"/><rect x="58.3" y="83" width="15" height="74" rx="7.5" fill="currentColor"/><rect x="143.5" y="64" width="19" height="112" rx="9.5" fill="currentColor"/><rect x="166.5" y="83" width="15" height="74" rx="7.5" fill="currentColor"/></svg>
+      <span>Barbell</span>
+    </a>
+    <nav class="nav__links" aria-label="Sections">
+      <a href="#owners">For owners</a>
+      <a href="#desk">Front desk</a>
+      <a href="#members">For members</a>
+      <a href="#faq">Questions</a>
+    </nav>
+    <div class="nav__cta">
+      <a class="btn btn--ghost btn--sm" href="/login">Log in</a>
+      <a class="btn btn--solid btn--sm" href="#book">Request a demo <span class="count" hidden>0</span></a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <div class="wrap">
+    <div class="hero__txt">
+      <p class="pill">The smartest gym operating system</p>
+      <h1 class="display">Keep the members you already won.</h1>
+      <p class="lede">Front desk, fees and a member app in one place. See who is slipping, and why.</p>
+      <div class="hero__cta">
+        <a class="btn btn--solid" href="/demo">Request a demo</a>
+        <a class="btn btn--ghost" href="#owners">See how it works</a>
+      </div>
+      <ul class="hero__note" aria-label="About the demo"><li>Set up by hand for your gym</li><li>30-minute live demo</li><li>Real data</li></ul>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="Product screens">
+      <span class="tabs__ind" aria-hidden="true"></span>
+      <button type="button" role="tab" aria-selected="true" aria-controls="stageImg" data-src="/landing/owner_home.webp" data-alt="The owner's home screen in Barbell: money collected this month, members checked in today, and a list of what needs the owner today." data-cap="Owner and member home. Screens from a demo gym with sample data.">Owner home</button>
+      <button type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="stageImg" data-src="/landing/needs_attention.webp" data-alt="The Needs attention queue: members with a weight plateau, low protein and no workout, each with Mark read, Follow up and Dismiss." data-cap="Needs attention and member home. Demo gym, sample data.">Needs attention</button>
+      <button type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="stageImg" data-src="/landing/mgr_today.webp" data-alt="The manager portal's Today screen: renewals to chase, dues to collect, enquiries to follow up and birthdays this week." data-cap="Front desk Today and member home. Demo gym, sample data.">Front desk</button>
+    </div>
+    <div class="stage">
+      <div class="win">
+        <div class="win__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img id="stageImg" src="/landing/owner_home.webp" width="1600" height="1067" alt="The owner's home screen in Barbell: money collected this month, members checked in today, and a list of what needs the owner today." fetchpriority="high">
+      </div>
+      <div class="ph">
+        <img src="/landing/c_home.webp" width="600" height="1298" alt="The member's home screen: today's workout, calories left and macros." loading="eager">
+      </div>
+    </div>
+    <p class="cap" id="stageCap">Owner and member home. Screens from a demo gym with sample data.</p>
+  </div>
+</section>
+
+<section class="roles" aria-label="Who uses Barbell">
+  <div class="wrap">
+    <ul>
+      <li><h2>Owner</h2><p>Money in, renewals due and who needs a call.</p><button class="pick" type="button" data-pick="Owner view" aria-pressed="false"><span class="ic" aria-hidden="true">+</span><span class="pl">Add to demo</span></button></li>
+      <li><h2>Manager</h2><p>A front desk portal that shows only what you allow.</p><button class="pick" type="button" data-pick="Front desk" aria-pressed="false"><span class="ic" aria-hidden="true">+</span><span class="pl">Add to demo</span></button></li>
+      <li><h2>Trainer</h2><p>Workout and meal plans, with adherence tracked.</p><button class="pick" type="button" data-pick="Trainer plans" aria-pressed="false"><span class="ic" aria-hidden="true">+</span><span class="pl">Add to demo</span></button></li>
+      <li><h2>Member</h2><p>Workouts, meals and progress on their phone.</p><button class="pick" type="button" data-pick="Member app" aria-pressed="false"><span class="ic" aria-hidden="true">+</span><span class="pl">Add to demo</span></button></li>
+    </ul>
+  </div>
+</section>
+
+<section class="stats" aria-label="Barbell in numbers">
+  <div class="wrap">
+    <ul>
+      <li><b class="cnt" data-to="4">4</b><span>roles in one system: owner, desk, trainer and member</span></li>
+      <li><b class="cnt" data-to="3">3</b><span>steps to register a new member</span></li>
+      <li><b class="cnt" data-to="4">4</b><span>ways to take a payment, with a PDF receipt</span></li>
+      <li><b class="cnt" data-to="30" data-suffix=" min">30 min</b><span>demo in a live gym with real data</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec" id="owners">
+  <div class="wrap">
+    <div class="feat">
+      <div class="feat__txt">
+        <p class="eyebrow">For owners</p>
+        <h2 class="display">Know your numbers. Keep your members.</h2>
+        <p class="lede">Money, renewals and churn in one place, and a queue of members who are slipping, each with the reason and a button to follow up.</p>
+      </div>
+      <figure>
+        <div class="win">
+          <div class="win__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+          <img src="/landing/needs_attention.webp" width="1600" height="1067" alt="The Needs attention queue: members with a weight plateau, low protein and no workout, each with Mark read, Follow up and Dismiss." loading="lazy">
+        </div>
+        <figcaption class="cap">Needs attention. Demo gym, sample data.</figcaption>
+      </figure>
+    </div>
+    <ul class="minis minis--4">
+      <li><span class="num">01</span><h3>Churn and growth</h3><p>Joins, leavers and churn by month.</p></li>
+      <li><span class="num">02</span><h3>Business insights</h3><p>Collections, dues and renewals.</p></li>
+      <li><span class="num">03</span><h3>Members at risk</h3><p>One queue, with the reason.</p></li>
+      <li><span class="tag">In testing</span><h3>AI calls and WhatsApp</h3><p>Automated follow-ups, in their language.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec" id="desk">
+  <div class="wrap">
+    <div class="feat feat--flip">
+      <div class="feat__txt">
+        <p class="eyebrow">Front desk</p>
+        <h2 class="display">A front desk that runs from one screen.</h2>
+        <p class="lede">Today's renewals, dues and enquiries, waiting when the desk opens.</p>
+      </div>
+      <figure>
+        <div class="win">
+          <div class="win__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+          <img src="/landing/mgr_today.webp" width="1600" height="1067" alt="The manager portal's Today screen: renewals to chase, dues to collect, enquiries to follow up and birthdays this week." loading="lazy">
+        </div>
+        <figcaption class="cap">Manager portal, Today. Demo gym, sample data.</figcaption>
+      </figure>
+    </div>
+    <ul class="minis">
+      <li><span class="num">01</span><h3>Register in three steps</h3><p>Details, plan, payment.</p></li>
+      <li><span class="num">02</span><h3>Payment and receipt</h3><p>Cash, UPI, bank or card. PDF receipt.</p></li>
+      <li><span class="num">03</span><h3>Quick check-in</h3><p>By name or phone digits.</p></li>
+      <li><span class="num">04</span><h3>Enquiries</h3><p>New to Joined, with follow-ups.</p></li>
+      <li><span class="num">05</span><h3>Call or WhatsApp</h3><p>Message typed. You press send.</p></li>
+      <li><span class="num">06</span><h3>Staff permissions</h3><p>Only what you allow. All logged.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec" id="members">
+  <div class="wrap">
+    <div class="head2">
+      <p class="eyebrow">For members</p>
+      <h2 class="display">An app members open without being asked.</h2>
+      <p class="lede">Today's session, a meal log with macros, and progress measured against their own starting point.</p>
+    </div>
+    <div class="phones" role="region" aria-label="Member app screens" tabindex="0">
+      <figure>
+        <div class="ph"><img src="/landing/c_home.webp" width="600" height="1298" alt="Member home with today's workout and fuel." decoding="async"></div>
+        <figcaption><b>Home</b><span>Today's session, fuel and burn.</span></figcaption>
+      </figure>
+      <figure>
+        <div class="ph"><img src="/landing/c_workout.webp" width="600" height="1298" alt="Today's training with a muscle map, sets and the week's training days." decoding="async"></div>
+        <figcaption><b>Workout</b><span>A muscle map, the sets and the week at a glance.</span></figcaption>
+      </figure>
+      <figure>
+        <div class="ph"><img src="/landing/c_nutrition.webp" width="600" height="1298" alt="Nutrition tracker with calories, protein, carbs and fat against targets, and logged meals." decoding="async"></div>
+        <figcaption><b>Nutrition</b><span>Meals logged with calories and macros.</span></figcaption>
+      </figure>
+      <figure>
+        <div class="ph"><img src="/landing/c_progress.webp" width="600" height="1298" alt="Progress screen with weight trend, sessions, adherence and energy balance." decoding="async"></div>
+        <figcaption><b>Progress</b><span>Trend, adherence and personal records.</span></figcaption>
+      </figure>
+    </div>
+    <p class="cap" style="text-align:center">Calories and macros are estimates, and the app shows them as estimates.</p>
+
+  </div>
+</section>
+
+<section class="sec" id="more">
+  <div class="wrap">
+    <div class="head2">
+      <p class="eyebrow">And more</p>
+      <h2 class="display">Everything else in Barbell.</h2>
+    </div>
+    <ul class="bento">
+        <li class="big"><span class="tag">Members and gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 20h18M6 20v-6M10 20V9M14 20v-8M18 20V5"/></svg><h3>Live gym crowd</h3><p>Members see how busy it is before they leave home. You see the live count.</p>
+          <div class="meter" aria-hidden="true"><span class="live"><i></i>Live</span><b class="on">Quiet</b><b class="on">Moderate</b><b>Busy</b></div>
+        </li>
+        <li class="big"><span class="tag">Members</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 4h8v5a4 4 0 0 1-8 0V4ZM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M9 20h6"/></svg><h3>Tournaments</h3><p>QR entry, live scoring, results, and a board for the gym TV.</p>
+          <div class="board" aria-hidden="true"><span><em>1</em><i style="width:92%"></i></span><span><em>2</em><i style="width:74%"></i></span><span><em>3</em><i style="width:58%"></i></span></div>
+        </li>
+        <li><span class="tag">Members</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0M16 5.5a3 3 0 0 1 0 5.5M18 19a6 6 0 0 0-2.5-4.9"/></svg><h3>Communities</h3><p>Private groups with friends.</p></li>
+        <li><span class="tag">Members</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M8 14l3-3 2 2 3-3"/></svg><h3>Share cards</h3><p>A workout or meal, as a card.</p></li>
+        <li><span class="tag">Members</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2ZM10 21h4"/></svg><h3>Reminders</h3><p>Workouts, meals and water.</p></li>
+        <li><span class="tag">Members</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 11h18a9 9 0 0 1-18 0ZM8 7c0-1.5 1-2 1-3.5M12 7c0-1.5 1-2 1-3.5M16 7c0-1.5 1-2 1-3.5"/></svg><h3>Indian food log</h3><p>Bowl, plate, piece.</p></li>
+        <li><span class="tag">Members</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4M8 14h3"/></svg><h3>Session history</h3><p>Every day, logged.</p></li>
+        <li><span class="tag">Gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 4h10v16H7zM10 8h4M10 12h4M10 16h2"/><path d="M4 7v10M20 7v10"/></svg><h3>Plan builders</h3><p>Workouts and meals, by trainers.</p></li>
+        <li><span class="tag">Gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg><h3>Staff attendance</h3><p>Trainer check-ins.</p></li>
+        <li><span class="tag">Gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></svg><h3>Plans and renewals</h3><p>Every membership, on time.</p></li>
+        <li><span class="tag">Gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/></svg><h3>Receipts and exports</h3><p>PDF and spreadsheet.</p></li>
+        <li><span class="tag">Gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2M14 18h2v2M18 18h2v2h-2z"/></svg><h3>Join by link or QR</h3><p>Your gym already filled in.</p></li>
+        <li><span class="tag">Gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4l6 6-8 8H6v-6l8-8ZM11 7l6 6"/></svg><h3>Your brand</h3><p>Logo and colours, everywhere.</p></li>
+        <li><span class="tag">Gym</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/><path d="M9 12l2 2 4-4"/></svg><h3>Health waiver</h3><p>Signed in the app.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec" id="testing">
+  <div class="wrap">
+    <div class="head2">
+      <p class="eyebrow">Being tested now</p>
+      <h2 class="display">Two more things we are working on.</h2>
+    </div>
+    <div class="panelwrap">
+      <div class="card">
+        <span class="tag">In testing</span>
+        <h3>AI voice agent</h3>
+        <p>Talks with members on follow-up calls and answers questions about your plans, prices, hours and renewals, using only the facts you give it. Members agree first, every call says it is automated, and they can opt out any time.</p>
+      </div>
+      <div class="card">
+        <span class="tag">Beta</span>
+        <h3>Fingerprint terminals</h3>
+        <p>eSSL and ZKTeco terminals push check-ins to Barbell, so members punch in at the door and attendance fills itself.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="care">
+  <div class="wrap">
+    <div class="head2">
+      <p class="eyebrow">Built carefully</p>
+      <h2 class="display">Members trust you with their data. We handle it that way.</h2>
+    </div>
+    <div class="trio">
+      <div><h3>Each gym is kept apart</h3><p>Walled off from every other gym.</p></div>
+      <div><h3>Staff get what you grant</h3><p>Permissions you set. Changes logged.</p></div>
+      <div><h3>Health declaration, signed in the app</h3><p>Signed in the member's app.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="faq">
+  <div class="wrap">
+    <div class="head2">
+      <p class="eyebrow">Questions</p>
+      <h2 class="display">What gym owners ask first.</h2>
+    </div>
+    <div class="faq">
+      <details><summary>Do I need special hardware?</summary><p>No. Barbell runs in the browser at the desk and on your members' phones. If you already use eSSL or ZKTeco fingerprint terminals, check-ins from them are in beta.</p></details>
+      <details><summary>What does it cost?</summary><p>Pricing is set for each gym. Request a demo and we will go through it with you.</p></details>
+      <details><summary>Does it send reminders automatically?</summary><p>Today the front desk gets a worklist of renewals and dues, with a call and a WhatsApp message ready to send. Automated calls and WhatsApp follow-ups are being tested and are not switched on for gyms yet.</p></details>
+      <details><summary>Are the calorie numbers exact?</summary><p>No. Calories and macros are estimates, and Barbell shows them as estimates. They are a guide for members and coaches, and not medical advice.</p></details>
+      <details><summary>Can we use our own logo and colours?</summary><p>Yes. Choose two colours and upload your logo, and the member app takes on your gym's look.</p></details>
+      <details><summary>What happens in the demo?</summary><p>Our team sets up a demo link for you. You get 30 minutes in a live gym with real data. The clock starts when you press Start, so there is no rush.</p></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<section class="close" id="book" aria-labelledby="closeh">
+  <div class="wrap">
+    <div class="close__in">
+      <p class="eyebrow">Try it</p>
+      <h2 class="display" id="closeh">See it in a live gym.</h2>
+      <p class="lede">Our team sets up a link for you. Walk through the owner view, front desk and member app with real data.</p>
+      <form class="bookform" id="bookform" novalidate>
+        <div class="field"><label for="fName">Your name</label><input id="fName" name="name" autocomplete="name" placeholder="Rahul Sharma" required><span class="tick" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg></span></div>
+        <div class="field"><label for="fGym">Gym name</label><input id="fGym" name="gym" autocomplete="organization" placeholder="Iron House Fitness" required><span class="tick" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg></span></div>
+        <div class="field"><label for="fEmail">Email</label><input id="fEmail" name="email" type="email" inputmode="email" autocomplete="email" placeholder="you@yourgym.com" required><span class="tick" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg></span></div>
+        <div class="field"><label for="fPhone">Mobile number</label><input id="fPhone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="98765 43210" required><span class="tick" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg></span></div>
+        <div class="field full"><label for="fCity">City</label><input id="fCity" name="city" autocomplete="address-level2" placeholder="Bengaluru" required><span class="tick" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg></span></div>
+        <p class="picked full" id="picked">Tip: tap Add to demo on any role above, and we will cover it first.</p>
+        <div class="close__row full">
+          <button class="btn btn--solid send" type="submit"><span class="lbl">Send request</span><span class="spin" aria-hidden="true"></span></button>
+          <a class="btn btn--ghost" href="/login">Log in</a>
+        </div>
+        <p class="small full" id="formnote" aria-live="polite"></p>
+      </form>
+      <p class="mail">Prefer email? Write to <a href="mailto:skventures1111@gmail.com">skventures1111@gmail.com</a>.</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <a class="brand" href="#top" aria-label="Barbell home">
+          <svg viewBox="0 0 240 240" fill="none" aria-hidden="true"><circle cx="120" cy="120" r="114" stroke="currentColor" stroke-width="11"/><rect x="46" y="114.6" width="148" height="10.8" fill="currentColor"/><rect x="77.5" y="64" width="19" height="112" rx="9.5" fill="currentColor"/><rect x="58.3" y="83" width="15" height="74" rx="7.5" fill="currentColor"/><rect x="143.5" y="64" width="19" height="112" rx="9.5" fill="currentColor"/><rect x="166.5" y="83" width="15" height="74" rx="7.5" fill="currentColor"/></svg>
+          <span>Barbell</span>
+        </a>
+        <p class="foot__tag">Train smarter. Coach better. Prove progress.</p>
+      </div>
+      <div>
+        <h3>Company</h3>
+        <ul>
+          <li><a href="/about">About</a></li>
+          <li><a href="/contact">Contact</a></li>
+          <li><a href="/demo">Request a demo</a></li>
+          <li><a href="/login">Log in</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Legal</h3>
+        <ul>
+          <li><a href="/terms">Terms and conditions</a></li>
+          <li><a href="/privacy">Privacy policy</a></li>
+          <li><a href="/refund-policy">Refund and cancellation</a></li>
+          <li><a href="/shipping-policy">Shipping policy</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="legal"><span>&copy; 2026 Barbell. Made in Bengaluru, India.</span><span>Support hours: Monday to Friday, 10:00 to 18:00 IST.</span></div>
+  </div>
+</footer>
+
+<div class="bookbar" id="bookbar" aria-hidden="true">
+  <p><b>See Barbell in your gym.</b><span> 30 minutes, real data.</span></p>
+  <a class="btn btn--solid btn--sm" href="#book" tabindex="-1">Book a demo <span class="count" hidden>0</span></a>
+</div>
+
+<script src="/landing/motion.js" defer></script>
+</body>
+</html>
