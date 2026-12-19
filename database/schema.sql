@@ -3283,6 +3283,7 @@ CREATE TABLE IF NOT EXISTS followup_agents (
   allow_callbacks INTEGER NOT NULL DEFAULT 1,        -- may book a call back at the member's chosen time
   allow_handover  INTEGER NOT NULL DEFAULT 1,        -- may record that the member wants a person
   answer_plans    INTEGER NOT NULL DEFAULT 1,        -- may quote the gym's own plans (packages table)
+  switch_language INTEGER NOT NULL DEFAULT 0,        -- may switch to another language the gym enabled, if the member speaks it
   version         INTEGER NOT NULL DEFAULT 1,
   provider        TEXT,                              -- who runs it (providers/index.js): elevenlabs | http | test
   provider_agent_id TEXT,
@@ -3428,6 +3429,17 @@ CREATE TABLE IF NOT EXISTS followup_jobs (
   error           TEXT,
   variables_json  TEXT,
   callback_id     TEXT,                              -- set when this job carries out a scheduled call back
+  -- What the call actually used, for the usage ledger. Estimates live in
+  -- followup_ledger.cost_estimate; these are the measured inputs and, when
+  -- the provider reports them, its own figures (never presented as invoices).
+  billed_secs     INTEGER,                           -- connected seconds rounded up to the provider's pulse
+  tts_chars       INTEGER,                           -- characters newly synthesised for this call (0 when all audio was cached)
+  provider_cost   REAL,                              -- INR the telephony provider reported for this call, when it does
+  provider_credits REAL,                             -- AI provider usage units reported (ElevenLabs credits)
+  llm_tokens      INTEGER,                           -- language-model tokens reported by the AI provider
+  stt_secs        INTEGER,                           -- seconds of audio sent to speech-to-text (Barbell voice service)
+  llm_input_tokens INTEGER,                          -- LLM input tokens, when reported
+  llm_output_tokens INTEGER,                         -- LLM output tokens, when reported
   created_at      TEXT NOT NULL,
   dialed_at       TEXT,
   ended_at        TEXT,

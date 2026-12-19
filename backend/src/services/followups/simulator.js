@@ -19,7 +19,8 @@ const parse = (s, d) => { try { return s ? JSON.parse(s) : d; } catch { return d
 
 /** Which member the simulator plays, by campaign kind (weights add up per kind). */
 const MIX = {
-  membership_ending: [['busy_callback', 3], ['renew_yes', 3], ['decline', 2], ['discount_question', 1], ['price_question', 1], ['wants_person', 1], ['callback_tomorrow', 1], ['stop', 0.5], ['wrong_number', 0.5], ['not_understood', 0.5], ['hangup', 0.5]],
+  membership_ending: [['busy_callback', 3], ['renew_yes', 3], ['decline', 2], ['discount_question', 1], ['price_question', 1], ['wants_person', 1], ['callback_tomorrow', 1], ['stop', 0.5], ['wrong_number', 0.5], ['not_understood', 0.5], ['hangup', 0.5],
+    ['renew_later', 2], ['renew_later_no_reminder', 1], ['already_renewed', 0.5], ['membership_question', 0.5]],
   missed_visits: [['coming_back', 3], ['busy_callback', 2], ['decline', 1], ['wants_person', 1], ['callback_tomorrow', 1], ['price_question', 1], ['stop', 0.5], ['wrong_number', 0.5], ['not_understood', 0.5], ['hangup', 0.5]],
   payment_due: [['will_pay', 3], ['busy_callback', 2], ['wants_person', 2], ['decline', 1], ['stop', 0.5], ['wrong_number', 0.5], ['hangup', 0.5]],
   onboarding: [['coming_back', 3], ['callback_tomorrow', 2], ['price_question', 1], ['wants_person', 1], ['hangup', 1]],
@@ -82,6 +83,42 @@ export async function simulateConversation(db, job, { kind = null, scenario = nu
   agent(job.callback_id ? `You asked us to call you back at this time. ${purposeLine(kind, v)}` : purposeLine(kind, v));
 
   switch (pick.scenario) {
+    case 'renew_later':
+    case 'renew_later_no_reminder': {
+      // "I will renew next Wednesday" -> offer a reminder; book ONLY on a yes.
+      member("I'll renew next Wednesday.");
+      const offer = await tool('schedule_callback', { when_text: 'next Wednesday', reason: 'will renew next Wednesday' });
+      if (offer.status !== 'offer') {
+        agent('Thank you. The gym team will be ready for you. Have a great day!');
+        return finish(base, t, { ...res, outcome: 'renewing_later', intent: 'will_renew_later', renewal_interest: 'yes', reason: 'Will renew next Wednesday' });
+      }
+      agent(offer.ask);
+      if (pick.scenario === 'renew_later_no_reminder') {
+        member("No, that's fine. I'll remember.");
+        agent('No problem. The gym team will be ready for you. Have a great day!');
+        return finish(base, t, { ...res, outcome: 'renewing_later', intent: 'will_renew_later', renewal_interest: 'yes', reason: 'Will renew next Wednesday; did not want a reminder' });
+      }
+      member('Yes please, around 6 PM.');
+      const booked = await tool('schedule_callback', { when_text: 'next Wednesday at 6 PM', reason: 'reminder to renew', confirmed: true });
+      agent(booked.status === 'scheduled' ? `Done. I'll call you ${booked.when} as a reminder. Have a great day!` : 'I could not book that time. The gym team will be ready for you. Thank you!');
+      return finish(base, t, { ...res, outcome: 'renewing_later', intent: 'will_renew_later', renewal_interest: 'yes', reason: 'Will renew next Wednesday; asked for a reminder call' });
+    }
+    case 'already_renewed':
+      member('I already renewed it yesterday at the desk.');
+      agent('Thank you for letting me know! The gym will check and update its records. Have a great day!');
+      return finish(base, t, { ...res, outcome: 'already_renewed', intent: 'already_renewed', renewal_interest: 'yes', reason: 'Says they renewed yesterday at the desk' });
+    case 'membership_question':
+      member('Does my membership include personal training sessions?');
+      agent("I can't confirm that. Someone from the gym team will get back to you about it. Thank you!");
+      return finish(base, t, { ...res, outcome: 'question_open', renewal_interest: 'maybe', unanswered_question: 'Does my membership include personal training sessions?', reason: 'Asked what the membership includes' });
+    case 'interrupted':
+      member('Yes, one sec--');
+      return finish(base, t, { ...res, outcome: 'no_conversation' }, 9);
+    case 'time_limit':
+      member("Well, let me tell you about my week, it's been really busy and I'm not sure about my schedule...");
+      agent('I understand. Would you like to renew your membership?');
+      member('Hmm, maybe, I need to think about a lot of things first...');
+      return finish(base, t, { ...res, outcome: 'other', renewal_interest: 'maybe', reason: 'Long conversation; undecided' }, 180);
     case 'renew_yes':
       member("Yes, I'll renew. I'll do it at the front desk this week.");
       agent("Wonderful. The team will be ready for you. Thank you, and have a great day!");
@@ -150,7 +187,8 @@ export async function simulateConversation(db, job, { kind = null, scenario = nu
       const answers = [first, `${bare} at 6 PM`, `${bare} at 11 AM`];
       let r = null;
       for (let i = 0; i < answers.length; i++) {
-        r = await tool('schedule_callback', { when_text: answers[i], reason: 'busy during the call' });
+        // The member ASKED to be called, so the booking is confirmed by them.
+        r = await tool('schedule_callback', { when_text: answers[i], reason: 'busy during the call', confirmed: true });
         if (r.status === 'scheduled') break;
         if (r.status !== 'need_more') break;
         agent(r.ask);

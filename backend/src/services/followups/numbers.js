@@ -14,7 +14,7 @@
 // stopped calls.
 // ============================================================
 import { now } from '../../ids.js';
-import { exotelEnv, elevenEnv } from './config.js';
+import { exotelEnv, elevenEnv, telephonyId } from './config.js';
 import { lineCapacity } from './wallet.js';
 
 export async function usableNumbers(db, orgId) {
@@ -26,7 +26,12 @@ export async function usableNumbers(db, orgId) {
   return rows.slice(0, cap.lines);
 }
 
+/** The platform's own caller line (for gyms without one), on whichever carrier places calls. */
 export function platformLine() {
+  if (telephonyId() === 'plivo') {
+    const n = String(process.env.PLIVO_CALLER_ID || '').trim();
+    return n ? { numberId: null, number: n, agentPhoneId: null, shared: true } : null;
+  }
   const ex = exotelEnv();
   return ex.callerId ? { numberId: null, number: ex.callerId, agentPhoneId: elevenEnv().agentPhoneId || null, shared: true } : null;
 }

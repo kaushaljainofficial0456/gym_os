@@ -172,7 +172,46 @@ export function elevenTools(tools = []) {
   ];
 }
 
-export async function upsertAgent({ agentId, name, prompt, firstMessage, language, voiceId, maxSecs = 180, tools = [], dataCollection = null }) {
+/**
+ * LLM tokens the conversation used, if the webhook reported them
+ * (metadata.charging.llm_usage: per-model input/output token counts). The
+ * shape is not a documented contract, so every numeric `tokens` field under
+ * the billed part (irreversible_generation, else the whole object) is summed,
+ * and null is returned when nothing is found -- never a guessed 0.
+ */
+export function llmTokens(usage) {
+  const root = usage?.irreversible_generation || usage;
+  if (!root || typeof root !== 'object') return null;
+  let total = 0;
+  let seen = false;
+  const walk = (o, depth) => {
+    if (!o || typeof o !== 'object' || depth > 6) return;
+    for (const [k, v] of Object.entries(o)) {
+      if (k === 'tokens' && Number.isFinite(Number(v)) && v !== null && v !== '') { total += Number(v); seen = true; }
+      else if (typeof v === 'object') walk(v, depth + 1);
+    }
+  };
+  walk(root, 0);
+  return seen ? Math.round(total) : null;
+}
+
+/**
+ * The agent's prompt block. `llm` (FOLLOWUP_AGENT_LLM) picks a cheaper model
+ * when set -- it must be one of ElevenLabs' model ids, e.g. gemini-2.0-flash,
+ * or the API refuses the agent. Language switching uses the documented
+ * language_detection system tool under built_in_tools; it is sent only when
+ * the owner switched it on for this agent (pilot it with a test call first).
+ */
+export function agentPromptConfig({ prompt, tools = [], switchLanguages = [], llm = null }) {
+  const out = { prompt, tools: elevenTools(tools) };
+  if (llm) out.llm = String(llm);
+  if (switchLanguages.length) {
+    out.built_in_tools = { language_detection: { type: 'system', name: 'language_detection', params: { system_tool_type: 'language_detection' } } };
+  }
+  return out;
+}
+
+export async function upsertAgent({ agentId, name, prompt, firstMessage, language, voiceId, maxSecs = 180, tools = [], dataCollection = null, switchLanguages = [], llm = null }) {
   const collect = dataCollection || {
     outcome: 'How the call ended for the gym. Exactly one of: coming_back, renewing, will_pay, callback_requested, not_interested, opted_out, wrong_number, no_conversation, other.',
     reason: 'In one short sentence, why the member has not been coming, or their main objection. Empty if not said.',
@@ -180,9 +219,12 @@ export async function upsertAgent({ agentId, name, prompt, firstMessage, languag
   const body = {
     name: name.slice(0, 80),
     conversation_config: {
-      agent: { first_message: firstMessage, language, prompt: { prompt, tools: elevenTools(tools) } },
+      agent: { first_message: firstMessage, language, prompt: agentPromptConfig({ prompt, tools, switchLanguages, llm }) },
       tts: voiceId ? { voice_id: voiceId } : undefined,
       conversation: { max_duration_seconds: maxSecs },
+      // Cost: re-engage after 7 s of silence (ElevenLabs' default) and end a
+      // call nobody is speaking on after 20 s, instead of running to the limit.
+      turn: { turn_timeout: 7, silence_end_call_timeout: 20 },
     },
     platform_settings: {
       data_collection: Object.fromEntries(Object.entries(collect).map(([k, description]) => [k, { type: k === 'understood' ? 'boolean' : 'string', description }])),
@@ -290,7 +332,8 @@ export const conversation = {
     const cost = m.cost !== undefined || m.charging ? { credits: m.cost ?? null, llm_charge: m.charging?.llm_charge ?? null, call_charge: m.charging?.call_charge ?? null } : null;
     return {
       provider: 'elevenlabs', token, ref: data.conversation_id || null, status: 'completed', duration: Number(m.call_duration_secs) || 0,
-      outcome: val('outcome') || null, summary: val('reason') || data.analysis?.transcript_summary || null,
+      outcome: val('outcome') || null, intent: val('intent') || null, summary: val('reason') || data.analysis?.transcript_summary || null,
+      llm_tokens: llmTokens(m.charging?.llm_usage),
       renewal_interest: val('renewal_interest') || null, unanswered_question: val('unanswered_question') || null, objection: val('objection') || null,
       understood: understood === false || understood === 'false' ? false : understood === true || understood === 'true' ? true : null,
       transcript, cost,

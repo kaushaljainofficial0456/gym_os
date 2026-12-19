@@ -51,6 +51,7 @@ function keyFor(provider) {
   if (provider === 'gemini') return process.env.GEMINI_API_KEY || '';
   if (provider === 'groq') return process.env.GROQ_API_KEY || '';
   if (provider === 'openrouter') return process.env.OPENROUTER_API_KEY || '';
+  if (provider === 'sarvam') return process.env.SARVAM_API_KEY || '';
   return '';
 }
 
@@ -102,6 +103,7 @@ export function paidProviderDiagnostics() {
       gemini: !!keyFor('gemini'),
       openrouter: !!keyFor('openrouter'),
       openai: !!keyFor('openai'),
+      sarvam: !!keyFor('sarvam'),
     },
   };
 }
@@ -432,6 +434,69 @@ async function callAI(system, user, opts = {}) {
 // {...} blob" -- LLMs wrap JSON in prose/markdown often enough that every
 // caller needs this, and a second implementation could silently diverge in
 // what it accepts.
+// ------------------------------------------------------------------
+// chatRaw -- a multi-turn chat with token usage, for callers that hold a
+// conversation (the AI phone agent in backend/src/voice). Same zero-cost gate
+// and named-provider dispatch as callProviderRaw above; every provider here
+// speaks the OpenAI chat-completions shape (Gemini and Ollama through their
+// OpenAI-compatible endpoints; Sarvam's /v1/chat/completions). Returns
+// { content, model, usage: { input, output } } -- usage is what the vendor
+// reported (null fields when it did not say), never an estimate.
+// ------------------------------------------------------------------
+const CHAT = {
+  openai: { url: () => 'https://api.openai.com/v1/chat/completions', model: () => process.env.LLM_MODEL || 'gpt-4o-mini' },
+  groq: { url: () => 'https://api.groq.com/openai/v1/chat/completions', model: () => process.env.GROQ_MODEL || process.env.LLM_MODEL || 'openai/gpt-oss-120b' },
+  openrouter: { url: () => 'https://openrouter.ai/api/v1/chat/completions', model: () => process.env.OPENROUTER_MODEL || process.env.LLM_MODEL || 'openrouter/free' },
+  gemini: { url: () => 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: () => process.env.GEMINI_MODEL || process.env.LLM_MODEL || 'gemini-3.5-flash-lite' },
+  sarvam: { url: () => (process.env.SARVAM_CHAT_URL || 'https://api.sarvam.ai/v1/chat/completions'), model: () => 'sarvam-105b-conversations' },
+  ollama: { url: () => `${OLLAMA_BASE}/v1/chat/completions`, model: () => OLLAMA_MODEL },
+};
+
+export async function chatRaw(provider, messages, opts = {}) {
+  const p = String(provider || '').toLowerCase();
+  const spec = CHAT[p];
+  if (!spec) throw new Error(`Unknown provider '${p}'`);
+  if (!isProviderConfigured(p)) {
+    throw new Error(FREE_PROVIDERS.has(p) || p === 'ollama'
+      ? `Provider '${p}' is not available`
+      : `Zero-cost policy: paid provider '${p}' is disabled. Set ALLOW_PAID_AI=true to enable.`);
+  }
+  const key = keyFor(p);
+  const model = opts.model || spec.model();
+  const timeoutMs = opts.timeoutMs || DEFAULT_TIMEOUT_MS;
+  const headers = { 'Content-Type': 'application/json' };
+  if (key) headers.Authorization = `Bearer ${key}`;
+  if (p === 'sarvam' && key) headers['api-subscription-key'] = key;
+  if (p === 'openrouter') { headers['HTTP-Referer'] = process.env.OPENROUTER_APP_URL || 'https://skos.app'; headers['X-Title'] = 'Barbell'; }
+  const body = {
+    model, messages,
+    temperature: opts.temperature ?? 0.3,
+    ...(opts.maxTokens ? { max_tokens: Math.round(opts.maxTokens) } : {}),
+    ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
+    // Sarvam reasons by default; a phone turn needs an answer, not an essay.
+    ...(p === 'sarvam' ? { reasoning_effort: opts.reasoningEffort || 'low' } : {}),
+  };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(spec.url(), { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal });
+    if (!res.ok) throw new Error(`${p} ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    const data = await res.json();
+    const u = data.usage || {};
+    const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+    return {
+      content: data.choices?.[0]?.message?.content || '',
+      model: data.model || model,
+      usage: { input: n(u.prompt_tokens), output: n(u.completion_tokens) },
+    };
+  } catch (e) {
+    if (e?.name === 'AbortError') throw new Error(`${p} timed out after ${timeoutMs}ms`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function parseJSON(text) {
   try { return JSON.parse(text); } catch {}
   const m = String(text).match(/\{[\s\S]*\}/);
@@ -534,5 +599,5 @@ export async function writeText(system, user) {
 
 export default {
   providerName, isConfigured, isProviderConfigured, configSummary, ping,
-  interpret, visionLabel, estimateMeal, coach, callProviderRaw, parseJSON
+  interpret, visionLabel, estimateMeal, coach, callProviderRaw, chatRaw, parseJSON
 };

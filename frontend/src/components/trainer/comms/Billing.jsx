@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { api } from '../../../api.js';
 import { Card, ErrorState, Modal, PageSkeleton, Seg, Toast } from '../../UI.jsx';
 import PaymentCheckout from '../../PaymentCheckout.jsx';
-import { CHANNEL, PRODUCT_HUE, SectionHead, Stepper, Tag, Tile, inr, num, when, useApi } from './shared.jsx';
+import { CHANNEL, INTENT, PRODUCT_HUE, SectionHead, Stepper, Tag, Tile, inr, num, when, useApi } from './shared.jsx';
 
 const SHELVES = [
   { plan: 'voice', title: 'AI voice calls', icon: 'phone', hue: 'training', blurb: 'An AI voice reads your message to the member, who answers with the keypad. Billed per connected minute; unanswered calls cost nothing. Each quality has its own balance.' },
@@ -142,6 +142,58 @@ function BalanceStrip({ wallet, products }) {
 
 const colourOf = (key) => `var(--m-${PRODUCT_HUE[String(key).split(':')[0]] || 'training'})`;
 
+const CALL_KINDS = [
+  ['prerecorded', 'Prerecorded calls', 'phone', 'training'],
+  ['ai', 'AI conversations', 'robot', 'nutrition'],
+  ['followup', 'Agreed follow-ups', 'calendar', 'recovery'],
+];
+
+/** This month's calls by kind, what they were charged, and how the renewal calls went. */
+function ThisMonth() {
+  const s = useApi('/followups/usage/summary');
+  if (s.loading) return <PageSkeleton label="Loading this month" />;
+  if (s.error) return <ErrorState error={s.error} onRetry={s.reload} />;
+  const d = s.data;
+  const mins = (secs) => `${Math.floor((Number(secs) || 0) / 60)} min talked`;
+  const stage = (k) => (/^b\d+$/.test(k) ? `${k.slice(1)} days before` : /^a\d+$/.test(k) ? `${k.slice(1)} day${k.slice(1) === '1' ? '' : 's'} after` : k);
+  const intents = Object.entries(d.intents || {}).sort((a, b) => b[1] - a[1]);
+  return (
+    <section>
+      <SectionHead title="This month" action={<span className="text-[15px] font-bold" style={{ color: 'var(--ink)' }}>{inr(d.total_charged)} charged{d.spend_limit ? ` of your ${inr(d.spend_limit)} limit` : ''}</span>} />
+      <div className="grid sm:grid-cols-3 gap-3">
+        {CALL_KINDS.map(([k, label, icon, tone]) => {
+          const m = d.modes[k];
+          return (
+            <Card key={k} className="p-4 space-y-1">
+              <div className="flex items-center gap-2"><Tile icon={icon} tone={tone} size={30} /><span className="text-[14px] font-semibold" style={{ color: 'var(--ink)' }}>{label}</span></div>
+              <div className="text-[22px] font-bold tabular-nums" style={{ color: 'var(--ink)' }}>{num(m.calls)}</div>
+              <div className="text-[13px]" style={{ color: 'var(--mute)' }}>{num(m.connected)} answered · {num(m.unanswered)} not answered{m.failed ? ` · ${num(m.failed)} failed` : ''}</div>
+              <div className="text-[13px]" style={{ color: 'var(--faint)' }}>{mins(m.secs)} · {num(m.minutes)} min charged · {inr(m.charged)}</div>
+            </Card>
+          );
+        })}
+      </div>
+      {(d.stages.length > 0 || intents.length > 0) && (
+        <Card className="p-4 mt-3 space-y-2 text-[14px]">
+          {d.stages.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 items-center">
+              <span className="font-semibold mr-1" style={{ color: 'var(--ink)' }}>Renewal calls</span>
+              {d.stages.map((x) => <Tag key={x.step}>{stage(x.step)}: {num(x.connected)}/{num(x.calls)} answered</Tag>)}
+              {d.followups?.scheduled ? <Tag tone="good">{num(d.followups.scheduled)} follow-up{d.followups.scheduled === 1 ? '' : 's'} booked</Tag> : null}
+            </div>
+          )}
+          {intents.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 items-center">
+              <span className="font-semibold mr-1" style={{ color: 'var(--ink)' }}>What members said</span>
+              {intents.map(([k, v]) => <Tag key={k}>{INTENT[k] || k}: {num(v)}</Tag>)}
+            </div>
+          )}
+        </Card>
+      )}
+    </section>
+  );
+}
+
 function Usage() {
   const u = useApi('/followups/usage?days=30');
   const orders = useApi('/followups/orders');
@@ -157,6 +209,7 @@ function Usage() {
 
   return (
     <div className="space-y-6">
+      <ThisMonth />
       <section>
         <SectionHead title="Last 30 days" action={<span className="text-[15px] font-bold" style={{ color: 'var(--ink)' }}>{inr(spent)} used</span>} />
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">

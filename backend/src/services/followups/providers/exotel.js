@@ -176,7 +176,7 @@ function seconds(...values) {
 }
 
 /**
- * Normalise a call status callback into { ref, status, duration, customField }.
+ * Normalise a call status callback into { ref, status, duration, customField, price }.
  *
  * Exotel documents CallSid, Status (completed | failed | busy | no-answer),
  * DateUpdated and RecordingUrl as always sent; ConversationDuration, Legs and
@@ -194,7 +194,15 @@ export function parseCallStatus(payload) {
     status: mapStatus(pick(p, 'Status', 'CallStatus', 'DialCallStatus', 'status')),
     duration: seconds(pick(p, 'ConversationDuration'), pick(p, 'DialCallDuration'), pick(p, 'Duration', 'duration'), legDur),
     customField: pick(p, 'CustomField', 'customField') || null,
+    price: money(pick(p, 'Price', 'price')),
   };
+}
+
+/** A price Exotel reported (INR), or null when it did not say. Never 0 by default. */
+function money(v) {
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
 /**
@@ -202,7 +210,7 @@ export function parseCallStatus(payload) {
  * GET /v1/Accounts/{sid}/Calls/{CallSid}.json?details=true): the fallback
  * Exotel recommends when a status callback is late, missing or incomplete.
  * Duration is filled in asynchronously (~2 minutes after the call ends), so
- * it may still be null. Returns { status, duration } or null.
+ * it may still be null; so may Price. Returns { status, duration, price } or null.
  */
 export async function fetchCall(callSid) {
   if (!callSid) return null;
@@ -214,7 +222,7 @@ export async function fetchCall(callSid) {
   if (!res.ok) throw await readError(res, 'Reading the call');
   const j = await res.json().catch(() => ({}));
   const c = j?.Call || {};
-  return { status: mapStatus(c.Status), duration: seconds(c?.Details?.ConversationDuration, c.Duration) };
+  return { status: mapStatus(c.Status), duration: seconds(c?.Details?.ConversationDuration, c.Duration), price: money(c.Price) };
 }
 
 /**

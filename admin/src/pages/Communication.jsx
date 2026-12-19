@@ -127,6 +127,37 @@ export function UsageReport({ report, showGyms = true }) {
           Money is counted from the usage ledger once per call, so a provider retrying its webhook is never counted twice.
         </p>
       </div>
+      {(m.prerecorded.measured || m.interactive.measured) && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <h3 style={{ marginTop: 0 }}>What the calls used</h3>
+          <div className="table-scroll">
+            <table>
+              <thead><tr><th>Mode</th><th className="num">Talked</th><th className="num">Billed (pulse)</th><th className="num">Speech generated</th><th className="num">Provider-reported price</th><th className="num">Our estimate, same calls</th><th className="num">AI credits</th><th className="num">LLM tokens</th><th className="num">Speech-to-text</th></tr></thead>
+              <tbody>
+                {['prerecorded', 'interactive'].filter((k) => m[k].measured).map((k) => {
+                  const x = m[k].measured;
+                  return (
+                    <tr key={k}>
+                      <td>{MODE_NAMES[k]}</td>
+                      <td className="num">{Math.round(x.talk_secs / 60)} min</td>
+                      <td className="num">{Math.round(x.billed_secs / 60)} min</td>
+                      <td className="num">{x.tts_chars.toLocaleString('en-IN')} chars</td>
+                      <td className="num">{x.provider_reported.calls ? `${moneyExact(x.provider_reported.cost_inr)} (${x.provider_reported.calls} calls)` : 'Not reported'}</td>
+                      <td className="num">{x.provider_reported.calls ? moneyExact(x.provider_reported.our_estimate_inr) : '-'}</td>
+                      <td className="num">{x.credits.calls ? `${x.credits.total.toLocaleString('en-IN')} (${x.credits.calls} calls)` : '-'}</td>
+                      <td className="num">{x.llm_tokens.calls ? `${x.llm_tokens.total.toLocaleString('en-IN')} (${x.llm_tokens.calls} calls)` : '-'}</td>
+                      <td className="num">{x.stt_secs ? `${Math.round(x.stt_secs / 60)} min` : '-'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="faint" style={{ marginBottom: 0 }}>
+            Provider-reported figures are what Plivo, Exotel or ElevenLabs sent with the call, shown with how many calls carried them, beside our own estimate for those same calls. Neither is an invoice: reconcile against the provider's bill.
+          </p>
+        </div>
+      )}
       <div className="card" style={{ marginBottom: 16 }}>
         <h3 style={{ marginTop: 0 }}>Call backs</h3>
         <div className="kpi-grid" style={{ marginBottom: 0 }}>
@@ -475,13 +506,17 @@ function evaluatePack(pack, book) {
 }
 
 const COST_FIELDS = [
-  { key: 'telephony_per_min', label: 'Call minute (telephony)', hint: 'Exotel, per connected minute', unit: '₹ / min' },
+  { key: 'telephony_per_min', label: 'Call minute (telephony)', hint: 'Plivo (or Exotel), per connected minute', unit: '₹ / min' },
+  { key: 'stt_per_min', label: 'Speech-to-text minute', hint: 'Sarvam Saaras, per minute of call audio (AI calls only)', unit: '₹ / min' },
+  { key: 'llm_in_per_1m', label: 'LLM input tokens', hint: 'Per million, for the model the voice service uses', unit: '₹ / 1M' },
+  { key: 'llm_out_per_1m', label: 'LLM output tokens', hint: 'Per million', unit: '₹ / 1M' },
   { key: 'message_chars_per_min', label: 'Characters spoken per minute', hint: 'Turns the per-1,000-character voice price into a per-minute one', unit: 'chars' },
   { key: 'sms_per_segment', label: 'SMS segment', hint: 'DLT SMS, all-in', unit: '₹ / segment' },
   { key: 'whatsapp_per_msg', label: 'WhatsApp message (Meta)', hint: 'Marketing category, India', unit: '₹ / message' },
   { key: 'whatsapp_platform_fee', label: 'WhatsApp provider fee', hint: "The provider's own fee per message", unit: '₹ / message' },
   { key: 'line_per_month', label: 'Caller line rental', hint: 'One number, per month', unit: '₹ / month' },
   { key: 'infra_pct', label: 'Infrastructure share', hint: 'Servers, storage and support, on top of provider cost', unit: '%' },
+  { key: 'pulse_secs', label: 'Telephony billing pulse', hint: 'How the provider rounds a call (60 = per started minute, 15 = per 15 s). Used for per-call cost estimates', unit: 'seconds' },
 ];
 
 const PLAN_LABEL = { voice: 'Voice calls', agent: 'AI conversations', sms: 'SMS', whatsapp: 'WhatsApp', lines: 'Caller lines' };
@@ -672,6 +707,7 @@ function PriceBookTab() {
                         <select className="input" aria-label="Provider" value={t.provider} onChange={(e) => set((d) => { d.tiers[product][i].provider = e.target.value; })}>
                           <option value="elevenlabs">ElevenLabs</option>
                           {product === 'voice' && <option value="sarvam">Sarvam</option>}
+                          {product === 'agent' && <option value="voice">Barbell voice (Plivo + Sarvam)</option>}
                           <option value="http">Your own model (HTTP)</option>
                         </select>
                       </td>
@@ -841,6 +877,7 @@ const CHANNELS = [
 ];
 
 const WEBHOOKS = [
+  { key: 'voice_service_barbell_url', label: 'Voice service: BARBELL_API_URL', hint: 'Set this on the Railway voice service. Plivo calls need no webhook pasting: their URLs are sent with each call' },
   { key: 'exotel_gather', label: 'Exotel flow: Programmable Gather', hint: 'App Bazaar flow, first step' },
   { key: 'exotel_keypress', label: 'Exotel flow: Passthru', hint: 'App Bazaar flow, after the Gather' },
   { key: 'exotel_whatsapp', label: 'Exotel WhatsApp callbacks', hint: 'Delivery statuses and member replies. Signed: copy it whole.' },
@@ -885,10 +922,15 @@ function SetupTab({ setup }) {
           <h2>This server</h2>
           <dl className="kv">
             <dt>Mode</dt><dd><span className={`badge ${MODE_TONE[s.mode] || 'mute'}`}>{MODE_LABEL[s.mode] || s.mode}</span></dd>
-            <dt>Calls and messages</dt><dd>{cap.telephony === 'exotel' ? 'Exotel' : 'Simulated (test mode)'}</dd>
+            <dt>Calls</dt><dd>{cap.telephony === 'plivo' ? 'Plivo' : cap.telephony === 'exotel' ? 'Exotel' : 'Simulated (test mode)'}</dd>
+            <dt>SMS and WhatsApp</dt><dd>{cap.messaging === 'exotel' ? (s.whatsapp ? 'Exotel' : 'Exotel (not configured)') : 'Simulated (test mode)'}</dd>
             <dt>Speech engines</dt><dd>{cap.speech.length ? cap.speech.map((p) => p.label).join(', ') : 'None configured'}</dd>
-            <dt>AI conversations</dt><dd>{cap.conversation === 'test' ? 'Simulated (test mode)' : cap.conversation ? (cap.conversation === 'http' ? 'Your own agent server' : 'ElevenLabs Agents') : 'Not set up'}{s.mode === 'live' && !s.agentCalls && cap.conversation ? ' · needs its result webhook secret' : ''}</dd>
-            <dt>Platform caller line</dt><dd>{s.platformLine ? 'Set (EXOTEL_CALLER_ID)' : 'Not set: every gym needs its own number'}</dd>
+            <dt>AI conversations</dt><dd>{cap.conversation === 'test' ? 'Simulated (test mode)' : cap.conversation ? (cap.conversation === 'voice' ? 'Barbell voice service (Plivo + Sarvam)' : cap.conversation === 'http' ? 'Your own agent server' : 'ElevenLabs Agents') : 'Not set up'}{s.mode === 'live' && !s.agentCalls && cap.conversation ? ' · needs its result webhook secret' : ''}</dd>
+            <dt>Platform caller line</dt><dd>{s.platformLine ? `Set (${cap.telephony === 'plivo' ? 'PLIVO_CALLER_ID' : 'EXOTEL_CALLER_ID'})` : 'Not set: every gym needs its own number'}</dd>
+            {setup.data.voice_service && (
+              <><dt>Voice service</dt><dd>{!setup.data.voice_service.reachable ? <span className="badge bad">Not reachable</span>
+                : <><span className={`badge ${setup.data.voice_service.ready ? 'good' : 'warn'}`}>{setup.data.voice_service.draining ? 'Draining' : setup.data.voice_service.ready ? 'Ready' : 'Not ready'}</span> {setup.data.voice_service.sessions}/{setup.data.voice_service.max_sessions ?? '?'} calls{setup.data.voice_service.missing?.length ? ` · missing ${setup.data.voice_service.missing.join(', ')}` : ''}</>}</dd></>
+            )}
             <dt>“Hear it” previews</dt><dd>{s.voicePreviews ? 'Available' : 'Need a speech engine'}</dd>
           </dl>
           {s.missing.length > 0 && (

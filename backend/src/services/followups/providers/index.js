@@ -14,9 +14,11 @@
 //     designVoice?, saveDesignedVoice?, cloneVoice?, deleteVoice?
 //
 //   TELEPHONY     place a voice-message call into the keypad flow
-//     id, placeMessageCall({ to, callerId, token, statusUrl }) -> { ref, simulated? }
-//     parseCallStatus(payload) -> { ref, status, duration, customField }
+//     id, placeMessageCall({ to, callerId, token, statusUrl, publicBase }) -> { ref, simulated? }
+//     parseCallStatus(payload) -> { ref, status, duration, price? }
+//     fetchCall(ref) -> { status, duration, price? } | null   (reconciliation)
 //     parseDigits(raw) -> '0'..'9' | null
+//     Exotel (keypad flow in App Bazaar) or Plivo (XML from our answer hook)
 //
 //   CONVERSATION  two-way AI phone agents
 //     id, upsertAgent({ agentId, name, prompt, firstMessage, language, voiceId, maxSecs }) -> providerAgentId
@@ -38,16 +40,20 @@
 // (how voices were stored before this registry).
 //
 // Choosing providers (environment):
-//   FOLLOWUP_PROVIDER=exotel            telephony, SMS and WhatsApp on Exotel
+//   FOLLOWUP_TELEPHONY=plivo|exotel     who places calls (FOLLOWUP_PROVIDER=exotel still means Exotel)
+//   SMS and WhatsApp always go through Exotel (EXOTEL_*)
 //   ELEVENLABS_API_KEY                  enables ElevenLabs speech + agents
 //   SARVAM_API_KEY                      enables Sarvam speech (Indian languages)
 //   FOLLOWUP_SPEECH_HTTP_URL            enables your own speech server (see http.js)
-//   FOLLOWUP_AGENT_PROVIDER=elevenlabs|http   who runs NEW AI agents
+//   FOLLOWUP_AGENT_PROVIDER=voice|elevenlabs|http   who runs NEW AI agents
+//   FOLLOWUP_VOICE_WS_URL, FOLLOWUP_VOICE_TOKEN      the Barbell voice service (voice.js)
 //   FOLLOWUP_AGENT_HTTP_URL             your own agent server (see http.js)
 // ============================================================
-import { setupStatus, elevenEnv } from '../config.js';
+import { setupStatus, elevenEnv, telephonyId } from '../config.js';
 import * as elevenlabs from './elevenlabs.js';
 import * as exotel from './exotel.js';
+import * as plivo from './plivo.js';
+import * as voice from './voice.js';
 import * as sarvam from './sarvam.js';
 import * as http from './http.js';
 import * as mock from './mock.js';
@@ -97,13 +103,17 @@ export const speechWith = (feature) => speechProviders().find((p) => p.features?
 
 /* ---------------- conversation (AI agents) ---------------- */
 
-const CONVERSATION = { elevenlabs: elevenlabs.conversation, http: http.conversation, test: mock.conversation };
+const CONVERSATION = { voice: voice.conversation, elevenlabs: elevenlabs.conversation, http: http.conversation, test: mock.conversation };
 
-/** Who runs a NEW agent: the configured choice, or ElevenLabs. Test mode simulates. */
+/**
+ * Who runs a NEW agent: the configured choice; else the Barbell voice
+ * service when calls go through Plivo; else ElevenLabs. Test mode simulates.
+ */
 export function defaultConversationId() {
   if (setupStatus().mode === 'test') return 'test';
   const want = String(process.env.FOLLOWUP_AGENT_PROVIDER || '').toLowerCase();
   if (want && CONVERSATION[want]?.configured()) return want;
+  if (telephonyId() === 'plivo' && voice.conversation.configured()) return 'voice';
   return elevenEnv().apiKey ? 'elevenlabs' : null;
 }
 export function conversationProvider(id) {
@@ -114,7 +124,10 @@ export function conversationProvider(id) {
 
 /* ---------------- telephony, SMS, WhatsApp ---------------- */
 
-export function telephony() { return setupStatus().mode === 'test' ? mock.telephony : exotel.telephony; }
+export function telephony() {
+  if (setupStatus().mode === 'test') return mock.telephony;
+  return telephonyId() === 'plivo' ? plivo.telephony : exotel.telephony;
+}
 export function sms() { return setupStatus().mode === 'test' ? mock.sms : exotel.sms; }
 export function whatsapp() { return setupStatus().mode === 'test' ? mock.whatsapp : exotel.whatsapp; }
 
@@ -142,8 +155,9 @@ export function capabilities() {
     mode: s.mode,
     speech: speechProviders().map((p) => ({ id: p.id, label: p.label, languages: p.languages, features: p.features })),
     conversation: defaultConversationId(),
-    telephony: s.mode === 'test' ? 'test' : 'exotel',
+    telephony: s.mode === 'test' ? 'test' : (telephonyId() || 'exotel'),
+    messaging: s.mode === 'test' ? 'test' : 'exotel',
   };
 }
 
-export { exotel, elevenlabs, sarvam, http, mock };
+export { exotel, plivo, voice, elevenlabs, sarvam, http, mock };

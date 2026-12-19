@@ -44,23 +44,30 @@ export const DEFAULT_PRICE_BOOK = Object.freeze({
   margin_pct: 25,
   tax: { rate_pct: 18, inclusive: true, label: 'GST' },
   costs: {
-    telephony_per_min: 1.2,       // Exotel outbound, per connected minute (pulse)
+    telephony_per_min: 0.38,      // Plivo India outbound, per minute (official list price, Nov 2026)
     message_chars_per_min: 600,   // characters spoken in a minute of a voice message
     sms_per_segment: 0.25,        // DLT SMS, per segment, all-in
     whatsapp_per_msg: 0.87,       // Meta, per marketing message (India) -- the dearer category
     whatsapp_platform_fee: 0.25,  // the provider's WhatsApp fee, per message
-    line_per_month: 750,          // renting one caller number, per month
+    line_per_month: 200,          // renting one caller number, per month (Plivo India list price)
     infra_pct: 5,                 // SK OS servers, storage, support -- on top of provider cost
+    pulse_secs: 30,               // the telephony provider's billing pulse (Plivo India: 30 s; a 61 s call is three pulses)
+    stt_per_min: 0.49,            // speech-to-text per minute of audio (Sarvam real time, list price)
+    llm_in_per_1m: 15,            // LLM input tokens per million (Sarvam 105B list price; set to your model's)
+    llm_out_per_1m: 60,           // LLM output tokens per million
   },
   tiers: {
     voice: [
       { id: 'premium', name: 'Premium', tagline: 'Most natural, expressive voice. For renewals and important calls.', provider: 'elevenlabs', tts_per_1k_chars: 8.5 },
-      { id: 'standard', name: 'Standard', tagline: 'Natural Indian voices. Great for everyday reminders.', provider: 'sarvam', tts_per_1k_chars: 2.0 },
+      { id: 'standard', name: 'Standard', tagline: 'Natural Indian voices. Great for everyday reminders.', provider: 'sarvam', tts_per_1k_chars: 3.0 },
       { id: 'basic', name: 'Basic', tagline: 'Clear and low-cost. Good for routine, less important calls.', provider: 'http', tts_per_1k_chars: 0.5 },
     ],
     agent: [
       { id: 'advanced', name: 'Advanced', tagline: 'Most human-like. Handles questions and objections.', provider: 'elevenlabs', agent_per_min: 9.5 },
-      { id: 'standard', name: 'Standard', tagline: 'Capable conversations for simple check-ins.', provider: 'http', agent_per_min: 5 },
+      // Barbell's own voice service: Sarvam speech both ways and a configurable
+      // LLM, over Plivo. agent_per_min is the fallback estimate when a call's
+      // measured usage is not reported (about STT 0.49 + TTS 1.1 + LLM 0.1).
+      { id: 'standard', name: 'Standard', tagline: 'Natural Indian voices. Renewals, questions and call backs.', provider: 'voice', agent_per_min: 1.75 },
     ],
   },
   packs: [
@@ -117,6 +124,42 @@ export function unitCosts(book = DEFAULT_PRICE_BOOK) {
   for (const t of book.tiers?.voice || []) out[`voice:${t.id}`] = r2((num(c.telephony_per_min) + num(t.tts_per_1k_chars) * num(c.message_chars_per_min) / 1000) * infra);
   for (const t of book.tiers?.agent || []) out[`agent:${t.id}`] = r2((num(t.agent_per_min) + num(c.telephony_per_min)) * infra);
   return out;
+}
+
+/**
+ * What ONE call cost the platform, from what it actually used: connected
+ * seconds rounded up to the provider's billing pulse, plus the TTS
+ * characters newly synthesised for it (0 when every piece of audio was
+ * cached, as with a recording). An ESTIMATE from the price book, kept apart
+ * from any figure the provider itself reports (followup_jobs.provider_cost).
+ * The gym is charged per started minute regardless (its unit is the minute).
+ */
+export function jobCost(book, unit, { secs = 0, ttsChars = 0, sttSecs = null, llmIn = null, llmOut = null } = {}) {
+  const c = { ...DEFAULT_PRICE_BOOK.costs, ...(book?.costs || {}) };
+  const infra = 1 + num(c.infra_pct) / 100;
+  const pulse = Math.min(60, Math.max(1, Math.round(num(c.pulse_secs, 60))));
+  const s = Math.max(0, Math.round(num(secs)));
+  const billedSecs = s > 0 ? Math.ceil(s / pulse) * pulse : 0;
+  const [product, tierId] = String(unit || '').split(':');
+  if (product === 'voice') {
+    const t = (book?.tiers?.voice || []).find((x) => x.id === tierId);
+    return { billedSecs, cost: r2((billedSecs / 60 * num(c.telephony_per_min) + num(ttsChars) / 1000 * num(t?.tts_per_1k_chars)) * infra) };
+  }
+  if (product === 'agent') {
+    const t = (book?.tiers?.agent || []).find((x) => x.id === tierId);
+    const measured = [sttSecs, ttsChars, llmIn, llmOut].some((v) => v !== null && v !== undefined && Number(v) > 0);
+    if (t?.provider === 'voice' && measured && billedSecs > 0) {
+      // Barbell's voice service reports what each part used: price each one.
+      const tts = (book?.tiers?.voice || []).find((x) => x.provider === 'sarvam')?.tts_per_1k_chars ?? 3;
+      const parts = billedSecs / 60 * num(c.telephony_per_min)
+        + num(sttSecs) / 60 * num(c.stt_per_min)
+        + num(ttsChars) / 1000 * num(tts)
+        + num(llmIn) / 1e6 * num(c.llm_in_per_1m) + num(llmOut) / 1e6 * num(c.llm_out_per_1m);
+      return { billedSecs, cost: r2(parts * infra) };
+    }
+    return { billedSecs, cost: r2(billedSecs / 60 * (num(t?.agent_per_min) + num(c.telephony_per_min)) * infra) };
+  }
+  return { billedSecs, cost: 0 };
 }
 
 export function taxed(price, book = DEFAULT_PRICE_BOOK) {

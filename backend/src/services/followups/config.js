@@ -46,29 +46,57 @@ export function publicBase() {
 
 const isHttpsPublic = (u) => /^https:\/\//.test(u) && !/localhost|127\.0\.0\.1/.test(u);
 
+/**
+ * Who places calls: FOLLOWUP_TELEPHONY=plivo|exotel. Older deployments set
+ * FOLLOWUP_PROVIDER=exotel, which still selects Exotel. SMS and WhatsApp
+ * stay on Exotel whichever carries the calls.
+ */
+export function telephonyId() {
+  const t = env('FOLLOWUP_TELEPHONY').toLowerCase();
+  if (t === 'plivo' || t === 'exotel') return t;
+  return env('FOLLOWUP_PROVIDER').toLowerCase() === 'exotel' ? 'exotel' : null;
+}
+
+/** The real-time voice service (Railway) that runs Plivo AI calls. */
+export function voiceEnv() {
+  return {
+    wsUrl: env('FOLLOWUP_VOICE_WS_URL').replace(/\/+$/, ''),   // wss://voice.example.com
+    token: env('FOLLOWUP_VOICE_TOKEN'),                         // HMAC secret shared with that service
+    maxConcurrent: Math.max(1, Math.min(1000, Math.round(Number(env('FOLLOWUP_AI_MAX_CONCURRENT')) || 20))),
+  };
+}
+
+const plivoReady = () => !!(env('PLIVO_AUTH_ID') && env('PLIVO_AUTH_TOKEN'));
+
 /** What is configured, as booleans, plus the mode. Safe to show an owner. */
 export function setupStatus() {
   const ex = exotelEnv();
   const el = elevenEnv();
-  const wanted = env('FOLLOWUP_PROVIDER').toLowerCase();
-  const calls = !!(ex.sid && ex.apiKey && ex.apiToken && ex.flowAppId);
+  const ve = voiceEnv();
+  const tel = telephonyId();
+  const exotelCalls = !!(ex.sid && ex.apiKey && ex.apiToken && ex.flowAppId);
+  const calls = tel === 'plivo' ? plivoReady() : tel === 'exotel' ? exotelCalls : false;
   const voice = !!(el.apiKey || env('SARVAM_API_KEY') || env('FOLLOWUP_SPEECH_HTTP_URL'));
   const base = isHttpsPublic(publicBase());
-  const live = wanted === 'exotel' && calls && voice && base;
+  const live = !!tel && calls && voice && base;
   const production = config.nodeEnv === 'production';
   const mode = live ? 'live' : (production ? 'off' : 'test');
   const missing = [];
-  if (wanted !== 'exotel') missing.push('FOLLOWUP_PROVIDER=exotel');
-  if (!calls) missing.push('Exotel account and call flow');
-  if (!voice) missing.push('a speech provider (ElevenLabs, Sarvam or your own)');
+  if (!tel) missing.push('FOLLOWUP_TELEPHONY (plivo or exotel)');
+  if (tel && !calls) missing.push(tel === 'plivo' ? 'Plivo account (PLIVO_AUTH_ID, PLIVO_AUTH_TOKEN)' : 'Exotel account and call flow');
+  if (!voice) missing.push('a speech provider (Sarvam, ElevenLabs or your own)');
   if (!base) missing.push('PUBLIC_BASE_URL (https)');
+  const voiceService = tel === 'plivo' && !!(ve.wsUrl && ve.token && /^wss:\/\//.test(ve.wsUrl));
   return {
     mode,
+    telephony: tel,
     missing: live ? [] : missing,
-    voicePreviews: voice,                           // "Hear it" works whenever ElevenLabs is set
-    agentCalls: live && !!(el.webhookSecret || env('FOLLOWUP_AGENT_HTTP_URL')), // AI conversations also need their result webhook
-    whatsapp: live,                                 // the sender is per gym (or the platform's); checked when sending
-    platformLine: !!ex.callerId,
+    voicePreviews: voice,                           // "Hear it" works whenever a speech engine is set
+    // AI conversations also need whoever runs them, and their result webhook.
+    agentCalls: live && !!(voiceService || el.webhookSecret || env('FOLLOWUP_AGENT_HTTP_URL')),
+    voiceService,
+    whatsapp: live && !!(ex.sid && ex.apiKey && ex.apiToken), // messaging stays on Exotel
+    platformLine: tel === 'plivo' ? !!env('PLIVO_CALLER_ID') : !!ex.callerId,
   };
 }
 

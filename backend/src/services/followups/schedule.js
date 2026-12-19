@@ -50,12 +50,22 @@ export function normalizeConfig(kind, raw = {}) {
   if (kind === 'membership_ending') {
     const before = Array.isArray(r.before) ? r.before : d.before;
     const clean = [...new Set(before.map((x) => int(x, 0, 30, null)).filter((x) => x !== null))].sort((a, b) => b - a).slice(0, 8);
-    return {
+    const out = {
       before: clean,
       after_every: int(r.after_every, 0, 30, d.after_every),
       after_max: int(r.after_max, 0, 20, d.after_max),
       snooze_days: int(r.snooze_days, 1, 14, d.snooze_days),
     };
+    // The renewal workflow (one campaign, several stages): each step can fire
+    // only on its exact day, use its own calling mode and content, and cap
+    // the follow-ups a member may book. Absent, a campaign behaves as before.
+    if (r.exact_days) out.exact_days = true;
+    const stages = cleanStages(r.stages);
+    if (stages) out.stages = stages;
+    if (r.workflow === 'renewal') out.workflow = 'renewal';
+    if (r.followups === false) out.followups = false;
+    if (r.max_followups !== undefined) out.max_followups = int(r.max_followups, 0, 5, 2);
+    return out;
   }
   if (kind === 'announcement') {
     return {
@@ -78,6 +88,66 @@ export function normalizeConfig(kind, raw = {}) {
     every: int(r.every, 0, 30, d.every),
     max_contacts: int(r.max_contacts, 1, 20, d.max_contacts),
     snooze_days: int(r.snooze_days, 1, 14, d.snooze_days),
+  };
+}
+
+/**
+ * Per-step settings: { b7: { mode: 'call', recording_id }, a1: { mode: 'agent', agent_id } }.
+ * Keys are step keys (b<days before>, a<days after>); anything else is dropped.
+ */
+export function cleanStages(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  const ref = (v) => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(v) ? v : null);
+  for (const [k, s] of Object.entries(raw)) {
+    if (!/^[ab]\d{1,2}$/.test(k) || !s || typeof s !== 'object') continue;
+    if (!['call', 'agent'].includes(s.mode)) continue;
+    out[k] = s.mode === 'agent'
+      ? { mode: 'agent', agent_id: ref(s.agent_id) }
+      : { mode: 'call', recording_id: ref(s.recording_id), script_group_id: ref(s.script_group_id) };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * THE RENEWAL WORKFLOW as the owner sets it up, and the campaign config it
+ * becomes. It is one membership_ending campaign (planned, gated, dispatched
+ * and settled like every other), only firing on exact days:
+ *   first   N days before the end   -- a prerecorded call   (default 7)
+ *   second  M days before the end   -- a prerecorded call   (default 5)
+ *   after   K days after the end    -- an AI conversation    (default 1)
+ *   follow-ups the member agrees to on that conversation (capped)
+ */
+export const RENEWAL_DEFAULTS = Object.freeze({ first: 7, second: 5, after: 1, max_followups: 2 });
+
+export function renewalConfig({ first, second, after, followups = true, max_followups = RENEWAL_DEFAULTS.max_followups }) {
+  return {
+    workflow: 'renewal', exact_days: true,
+    before: [first.days_before, second.days_before],
+    after_every: after.days_after, after_max: 1, snooze_days: 2,
+    stages: {
+      [`b${first.days_before}`]: { mode: 'call', recording_id: first.recording_id },
+      [`b${second.days_before}`]: { mode: 'call', recording_id: second.recording_id },
+      [`a${after.days_after}`]: { mode: 'agent', agent_id: after.agent_id },
+    },
+    followups: followups !== false,
+    max_followups,
+  };
+}
+
+/** The owner's form back from a workflow campaign's config (null if it is not one). */
+export function renewalForm(rawCfg) {
+  const c = normalizeConfig('membership_ending', rawCfg || {});
+  if (c.workflow !== 'renewal') return null;
+  const [b1, b2] = c.before;
+  const a = c.after_every > 0 && c.after_max > 0 ? c.after_every : null;
+  const st = c.stages || {};
+  return {
+    first: b1 !== undefined ? { days_before: b1, recording_id: st[`b${b1}`]?.recording_id || null } : null,
+    second: b2 !== undefined ? { days_before: b2, recording_id: st[`b${b2}`]?.recording_id || null } : null,
+    after: a ? { days_after: a, agent_id: st[`a${a}`]?.agent_id || null } : null,
+    followups: c.followups !== false,
+    max_followups: c.max_followups ?? RENEWAL_DEFAULTS.max_followups,
   };
 }
 
@@ -125,6 +195,15 @@ export function dueStep(kind, rawCfg, facts, todayKey) {
     const dte = daysBetweenKeys(todayKey, m.endKey);
     if (dte === null) return null;
     const vars = { end_date: m.endKey, days_left: dte };
+    if (cfg.exact_days) {
+      // Exactly on the day, or not at all: a recording that says "in seven
+      // days" must never play on day six because day seven was missed.
+      if (dte >= 0) return cfg.before.includes(dte) ? { cycleKey: `s:${m.id}`, stepKey: `b${dte}`, index: cfg.before.indexOf(dte), variables: vars } : null;
+      if (cfg.after_every <= 0 || cfg.after_max <= 0 || -dte % cfg.after_every !== 0) return null;
+      const k = -dte / cfg.after_every;
+      if (k < 1 || k > cfg.after_max) return null;
+      return { cycleKey: `s:${m.id}`, stepKey: `a${-dte}`, index: cfg.before.length + k - 1, variables: vars };
+    }
     if (dte >= 0) {
       const crossed = cfg.before.filter((b) => b >= dte);
       if (!crossed.length) return null;
@@ -221,6 +300,13 @@ export function describeSchedule(kind, rawCfg) {
   if (kind === 'missed_visits') {
     const then = c.repeat_every > 0 && c.max_contacts > 1 ? `, then every ${days(c.repeat_every)} (up to ${c.max_contacts} times)` : '';
     return `After ${days(c.after_days)} without a visit${then}`;
+  }
+  if (kind === 'membership_ending' && c.workflow === 'renewal') {
+    const stage = (k, label) => (c.stages?.[k] ? `${label} (${c.stages[k].mode === 'agent' ? 'AI conversation' : 'prerecorded call'})` : null);
+    const parts = [...c.before.map((b) => stage(`b${b}`, b === 0 ? 'on the day it ends' : `${days(b)} before it ends`)),
+      ...(c.after_every > 0 ? Array.from({ length: c.after_max }, (_, i) => stage(`a${(i + 1) * c.after_every}`, `${days((i + 1) * c.after_every)} after it ends`)) : [])].filter(Boolean);
+    const follow = c.followups === false ? 'no follow-up calls' : `follow-up calls the member agrees to (up to ${c.max_followups ?? 2})`;
+    return parts.length ? `${parts.join(', ')}; ${follow}` : 'No stage switched on';
   }
   if (kind === 'membership_ending') {
     const nums = c.before.filter((b) => b > 0);

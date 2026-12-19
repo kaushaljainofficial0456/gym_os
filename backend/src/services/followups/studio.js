@@ -126,6 +126,7 @@ export async function translateScript({ body, from, to }) {
 const agentSnapshot = (a) => ({
   name: a.name, language: a.language, voice_id: a.voice_id, greeting: a.greeting, purpose: a.purpose, knowledge: a.knowledge, faqs: a.faqs,
   tone: a.tone, max_minutes: a.max_minutes, allow_callbacks: a.allow_callbacks, allow_handover: a.allow_handover, answer_plans: a.answer_plans,
+  switch_language: a.switch_language,
 });
 export const TONES = ['warm', 'professional', 'energetic'];
 const flag = (v, dflt = 1) => (v === undefined || v === null ? dflt : (v ? 1 : 0));
@@ -145,6 +146,7 @@ export async function saveAgent(db, orgId, userId, input) {
     allow_callbacks: flag(input.allow_callbacks),
     allow_handover: flag(input.allow_handover),
     answer_plans: flag(input.answer_plans),
+    switch_language: flag(input.switch_language, 0),
   };
   if (!a.name) throw err('Give the agent a name');
   if (a.purpose.length < 10) throw err('Describe what the agent should achieve on the call');
@@ -152,7 +154,7 @@ export async function saveAgent(db, orgId, userId, input) {
   // line says so; an owner's own line has to as well.
   if (a.greeting && !/\bAI\b/i.test(a.greeting)) throw err('The opening line must say that this is an AI assistant (for example "I\'m an AI assistant calling from {gym}").');
   const ts = now();
-  const cols = ['name', 'language', 'voice_id', 'greeting', 'purpose', 'knowledge', 'tone', 'max_minutes', 'allow_callbacks', 'allow_handover', 'answer_plans'];
+  const cols = ['name', 'language', 'voice_id', 'greeting', 'purpose', 'knowledge', 'tone', 'max_minutes', 'allow_callbacks', 'allow_handover', 'answer_plans', 'switch_language'];
   if (input.id) {
     const cur = await db.q1('SELECT * FROM followup_agents WHERE id = ? AND org_id = ?', [input.id, orgId]);
     if (!cur) throw err('Agent not found', 404);
@@ -214,12 +216,15 @@ export function agentPrompt(agent, kind, extra = {}) {
     '3. Say why you are calling, in one sentence. Then listen.',
     '4. Answer questions only from the facts, plans and approved answers above. If the answer is not there, say the gym team can tell them, and offer to have someone call (request_person).',
     callbacksOn
-      ? '5. If they are busy or want to talk later, ask when suits them and call schedule_callback with their own words. If it asks a question, ask the member exactly that. Only after it returns "scheduled", confirm the exact time it gives you. Never say a call back is booked otherwise.'
+      ? '5. If they are busy, want to talk later, or say they will renew on a later day, offer a reminder call then: call schedule_callback with their own words. Use confirmed=true only if they asked to be called at that time or said yes to your offer; if it returns "offer", read its question and wait for their answer. If it returns a question, ask exactly that. Only after it returns "scheduled", confirm the exact time it gives you. Never say a call back is booked otherwise.'
       : '5. If they are busy, thank them and say the gym will be in touch. You cannot book call backs on this call.',
-    '6. When the purpose is settled, or they want to stop, thank them and end the call. Do not repeat questions they already answered.',
+    '6. If they say they already renewed or paid, thank them, say the gym will check its records, and end the call. Do not argue.',
+    '7. When the purpose is settled, or they want to stop, thank them and end the call at once. Do not repeat questions they already answered.',
     '',
     'Rules you must always follow:',
-    `- Speak only in ${langName(agent.language)}. Keep replies to one or two short sentences: this is a phone call.`,
+    Number(agent.switch_language) && Array.isArray(extra.languages) && extra.languages.filter((l) => l !== agent.language).length
+      ? `- Start in ${langName(agent.language)}. If the member speaks ${extra.languages.filter((l) => l !== agent.language).map(langName).join(', ')}, switch to it. Keep replies to one or two short sentences: this is a phone call.`
+      : `- Speak only in ${langName(agent.language)}. Keep replies to one or two short sentences: this is a phone call.`,
     '- You are an AI assistant. Never claim or imply that you are a person.',
     '- Never invent or promise discounts, offers, price changes, refunds, free days, opening hours or facilities that are not written above.',
     '- Never say a payment was made or a renewal is done: you cannot see payments.',
@@ -235,7 +240,8 @@ export function agentPrompt(agent, kind, extra = {}) {
 // call (derived from the server secret): rotate the secret and every agent is
 // re-sent with the new key on its next call, instead of its tools being refused.
 export const agentHash = (agent, kind, extra = {}) => crypto.createHash('sha256').update(JSON.stringify({
-  p: agentPrompt(agent, kind, extra), g: agent.greeting, l: agent.language, v: agent.voice_id, m: agent.max_minutes, c: agent.allow_callbacks, h: agent.allow_handover, n: 3,
+  p: agentPrompt(agent, kind, extra), g: agent.greeting, l: agent.language, v: agent.voice_id, m: agent.max_minutes, c: agent.allow_callbacks, h: agent.allow_handover,
+  s: agent.switch_language, sl: extra.languages || [], llm: process.env.FOLLOWUP_AGENT_LLM || null, n: 4,
   k: crypto.createHash('sha256').update(toolKey()).digest('hex').slice(0, 8),
 })).digest('hex').slice(0, 24);
 

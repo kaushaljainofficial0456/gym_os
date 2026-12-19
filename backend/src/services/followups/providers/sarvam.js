@@ -9,7 +9,9 @@
 // ============================================================
 const KEY = () => String(process.env.SARVAM_API_KEY || '').trim();
 const MODEL = () => String(process.env.SARVAM_TTS_MODEL || 'bulbul:v3').trim();
-const LANG = { en: 'en-IN', hi: 'hi-IN', kn: 'kn-IN', ta: 'ta-IN', te: 'te-IN', mr: 'mr-IN', bn: 'bn-IN', gu: 'gu-IN', ml: 'ml-IN', pa: 'pa-IN' };
+// Overridable for tests and a regional endpoint; https://api.sarvam.ai by default.
+export const SARVAM_BASE = () => String(process.env.SARVAM_API_BASE || 'https://api.sarvam.ai').trim().replace(/\/+$/, '');
+export const LANG = { en: 'en-IN', hi: 'hi-IN', kn: 'kn-IN', ta: 'ta-IN', te: 'te-IN', mr: 'mr-IN', bn: 'bn-IN', gu: 'gu-IN', ml: 'ml-IN', pa: 'pa-IN' };
 
 // bulbul:v3 speakers (case-sensitive). Gender from Sarvam's voice guide.
 const V3 = {
@@ -30,7 +32,7 @@ export const speech = {
   },
   async synthesize({ voiceId, text, language }) {
     if (!KEY()) throw Object.assign(new Error('Sarvam is not configured'), { status: 503 });
-    const res = await fetch('https://api.sarvam.ai/text-to-speech', {
+    const res = await fetch(`${SARVAM_BASE()}/text-to-speech`, {
       method: 'POST',
       headers: { 'api-subscription-key': KEY(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: text.slice(0, 2500), language_code: LANG[language] || 'en-IN', model: MODEL(), speaker: voiceId, speech_sample_rate: 8000, output_audio_codec: 'wav' }),

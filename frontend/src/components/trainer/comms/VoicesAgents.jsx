@@ -230,6 +230,7 @@ function AgentEditor({ initial, onClose, onSaved }) {
     const body = {
       name: x.name, language: x.language, voice_id: x.voice_id || null, greeting: x.greeting || null, purpose: x.purpose, knowledge: x.knowledge || '', faqs: x.faqs.filter((f) => f.q && f.a),
       tone: x.tone || 'warm', max_minutes: Number(x.max_minutes) || 3, allow_callbacks: on(x.allow_callbacks), allow_handover: on(x.allow_handover), answer_plans: on(x.answer_plans),
+      switch_language: Number(x.switch_language ?? 0) === 1,
     };
     try {
       await api(initial.id ? `/followups/agents/${initial.id}` : '/followups/agents', { method: initial.id ? 'PUT' : 'POST', body: JSON.stringify(body) });
@@ -276,8 +277,9 @@ function AgentEditor({ initial, onClose, onSaved }) {
             ['allow_callbacks', 'Book call backs', 'When a member says "call me next Monday at 6", the AI books that time and calls back then.'],
             ['allow_handover', 'Hand over to your team', 'When a member asks for a person, it records a call back for your staff.'],
             ['answer_plans', 'Quote your plans', 'Uses the plans and prices set up in your gym (Packages). Off: it never names a price.'],
-          ].map(([k, l, hint]) => {
-            const v = Number(x[k] ?? 1) === 1;
+            ['switch_language', 'Switch language if the member does', 'Starts in the agent’s language and switches to another language your gym uses (Settings) if the member speaks it. Off by default: try it with a test call first.', 0],
+          ].map(([k, l, hint, dflt = 1]) => {
+            const v = Number(x[k] ?? dflt) === 1;
             return (
               <div key={k} className="flex items-start gap-3">
                 <button type="button" role="switch" aria-checked={v} aria-label={l} className="cm-switch mt-0.5" data-on={v} onClick={() => set({ [k]: v ? 0 : 1 })} />

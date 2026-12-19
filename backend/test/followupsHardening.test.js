@@ -524,7 +524,9 @@ test('scheduler: the longest-waiting gym is ticked first, and every gym reports 
 
 test('contract: Exotel status callback -- documented fields, hyphenated statuses, unknown duration is null', () => {
   const doc = { CallSid: 'b6cfaf0a', Status: 'completed', DateUpdated: '2026-11-10 10:00:00', RecordingUrl: null, EventType: 'terminal', ConversationDuration: 64, CustomField: 'fj_1.mac', Legs: [{ OnCallDuration: 70, Status: 'completed' }] };
-  assert.deepEqual(exotel.parseCallStatus(doc), { ref: 'b6cfaf0a', status: 'completed', duration: 64, customField: 'fj_1.mac' });
+  assert.deepEqual(exotel.parseCallStatus(doc), { ref: 'b6cfaf0a', status: 'completed', duration: 64, customField: 'fj_1.mac', price: null }, 'no price sent: null, never 0');
+  assert.equal(exotel.parseCallStatus({ ...doc, Price: '1.2500' }).price, 1.25, 'a reported price is kept as reported');
+  assert.equal(exotel.parseCallStatus({ ...doc, Price: 'n/a' }).price, null);
   assert.equal(exotel.parseCallStatus({ CallSid: 'x', Status: 'completed', Legs: [{ OnCallDuration: 33 }] }).duration, 33, 'legs when no conversation duration');
   assert.equal(exotel.parseCallStatus({ CallSid: 'x', Status: 'completed' }).duration, null, 'default payload: unknown, not 0');
   assert.equal(exotel.parseCallStatus({ CallSid: 'x', Status: 'no-answer' }).status, 'no_answer');
@@ -535,7 +537,7 @@ test('contract: Exotel status callback -- documented fields, hyphenated statuses
   assert.equal(exotel.parseCallStatus({ CallSid: 'x', Status: 'something-new' }).status, 'failed');
   assert.equal(exotel.parseCallStatus({ Sid: 'x', CallStatus: 'completed', DialCallDuration: '41' }).duration, 41, 'form-encoded variant');
   assert.equal(exotel.parseCallStatus({ CallSid: 'x', Status: 'completed', ConversationDuration: 'abc' }).duration, null);
-  assert.deepEqual(exotel.parseCallStatus(null), { ref: null, status: null, duration: null, customField: null });
+  assert.deepEqual(exotel.parseCallStatus(null), { ref: null, status: null, duration: null, customField: null, price: null });
 });
 
 test('contract: Exotel keypad digits and SMS delivery reports', () => {
@@ -584,11 +586,14 @@ test('contract: Exotel requests -- the call into the flow, and the Call Details 
 
     let detailsUrl = '';
     await withFetch(async (u) => { detailsUrl = String(u); return new Response(JSON.stringify({ Call: { Sid: 'CA_a', Status: 'completed', Duration: '75', Details: { ConversationDuration: 70 } } }), { status: 200 }); }, async () => {
-      assert.deepEqual(await exotel.fetchCall('CA_a'), { status: 'completed', duration: 70 });
+      assert.deepEqual(await exotel.fetchCall('CA_a'), { status: 'completed', duration: 70, price: null });
     });
     assert.match(detailsUrl, /\/Calls\/CA_a\.json\?details=true$/);
     await withFetch(async () => new Response(JSON.stringify({ Call: { Status: 'completed', Duration: '' } }), { status: 200 }), async () => {
-      assert.deepEqual(await exotel.fetchCall('CA_b'), { status: 'completed', duration: null }, 'duration not filled in yet');
+      assert.deepEqual(await exotel.fetchCall('CA_b'), { status: 'completed', duration: null, price: null }, 'duration not filled in yet');
+    });
+    await withFetch(async () => new Response(JSON.stringify({ Call: { Status: 'completed', Duration: '61', Price: '2.4' } }), { status: 200 }), async () => {
+      assert.deepEqual(await exotel.fetchCall('CA_p'), { status: 'completed', duration: 61, price: 2.4 }, 'the price Exotel reports');
     });
     await withFetch(async () => new Response('', { status: 404 }), async () => { assert.equal(await exotel.fetchCall('CA_gone'), null); });
     await withFetch(async () => new Response('down', { status: 503 }), async () => { await assert.rejects(exotel.fetchCall('CA_c'), /503/); });

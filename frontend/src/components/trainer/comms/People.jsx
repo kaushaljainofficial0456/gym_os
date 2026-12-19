@@ -11,7 +11,7 @@ import { api } from '../../../api.js';
 import { Card, ErrorState, Modal, PageSkeleton, Toast } from '../../UI.jsx';
 import Select from '../../Select.jsx';
 import Icon from '../../Icon.jsx';
-import { CHANNEL, OUTCOME, STATUS, Field, Pill, SectionHead, Tag, statusTone, when, useApi } from './shared.jsx';
+import { CHANNEL, INTENT, OUTCOME, STATUS, Field, Pill, SectionHead, Tag, statusTone, stageLabel, when, useApi } from './shared.jsx';
 
 export default function People() {
   return <Members />;
@@ -145,12 +145,23 @@ function MemberDetail({ member, languages, onClose, onChanged }) {
           {(h.data?.jobs || []).length === 0 ? <p className="text-[14px]" style={{ color: 'var(--mute)' }}>Not contacted yet.</p> : (
             <div className="space-y-1.5">
               {h.data.jobs.map((j) => (
-                <div key={j.id} className="flex items-center gap-2 text-[14px] flex-wrap">
-                  <span style={{ color: 'var(--faint)' }}>{when(j.created_at)}</span>
-                  <span style={{ color: 'var(--ink)' }}>{CHANNEL[j.channel]?.label}</span>
-                  <Tag tone={statusTone(j.status)}>{STATUS[j.status]}</Tag>
-                  {j.outcome && <Tag tone="good">{OUTCOME[j.outcome] || j.outcome}</Tag>}
-                  {j.campaign && <span style={{ color: 'var(--mute)' }}>· {j.campaign}</span>}
+                <div key={j.id} className="py-1.5 space-y-1" style={{ borderBottom: '1px solid var(--line)' }}>
+                  <div className="flex items-center gap-2 text-[14px] flex-wrap">
+                    <span style={{ color: 'var(--faint)' }}>{when(j.created_at)}</span>
+                    <span style={{ color: 'var(--ink)' }}>{CHANNEL[j.channel]?.label}</span>
+                    <Tag tone={statusTone(j.status)}>{STATUS[j.status]}</Tag>
+                    {Number(j.duration_secs) > 0 && <span style={{ color: 'var(--mute)' }}>{Math.floor(j.duration_secs / 60)}:{String(j.duration_secs % 60).padStart(2, '0')}</span>}
+                    {j.outcome && <Tag tone="good">{OUTCOME[j.outcome] || j.outcome}</Tag>}
+                    {j.intent && <Tag>{INTENT[j.intent] || j.intent}</Tag>}
+                    {(stageLabel(j.stage) || j.campaign) && <span style={{ color: 'var(--mute)' }}>· {[j.campaign, stageLabel(j.stage)].filter(Boolean).join(' · ')}</span>}
+                  </div>
+                  {j.summary && <div className="text-[13px]" style={{ color: 'var(--ink)' }}>{j.summary}</div>}
+                  {(j.followup_at || j.next_action) && (
+                    <div className="flex flex-wrap gap-1.5 text-[13px]">
+                      {j.followup_at && <Tag tone={j.followup_status === 'scheduled' ? 'good' : 'mute'}>Follow-up {j.followup_status === 'scheduled' ? 'booked for' : `(${j.followup_status})`} {j.followup_at}</Tag>}
+                      {j.next_action && <Tag tone="warn">To do: {j.next_action}</Tag>}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

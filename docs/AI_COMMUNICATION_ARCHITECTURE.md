@@ -182,3 +182,189 @@ The founder console's Usage tab (`usageReport.js`, `GET
 campaign and gym, counts call backs (booked, done, failed, missed, cancelled,
 for a person) and shows a six-month trend. Money comes only from ledger usage
 rows, so a provider retrying a webhook is never counted twice.
+
+## Provider stack 3.0: Plivo + Sarvam + a real-time voice service (proposed)
+
+**Status: built and tested with simulated providers (15 November 2026); not
+deployed, no real call placed.** What was built, file by file:
+[AI_COMMUNICATION_PLIVO_SARVAM_IMPLEMENTATION.md](AI_COMMUNICATION_PLIVO_SARVAM_IMPLEMENTATION.md);
+setup: [AI_COMMUNICATION_PROVIDER_SETUP.md](AI_COMMUNICATION_PROVIDER_SETUP.md). Decided on
+15 November 2026: calls move from Exotel to Plivo; the AI call's speech runs on
+Sarvam (Saaras speech-to-text, Bulbul text-to-speech) with a configurable LLM;
+the real-time audio loop runs as a separate long-running Node service on
+Railway; the Barbell application, database, scheduler and business logic stay
+on Vercel unchanged. The audit behind this is
+[AI_COMMUNICATION_PROVIDER_MIGRATION_AUDIT.md](AI_COMMUNICATION_PROVIDER_MIGRATION_AUDIT.md).
+
+### What runs where
+
+```mermaid
+flowchart LR
+  subgraph Vercel["Vercel (sin1): Barbell app, roles unchanged"]
+    T[tick: plan + dispatch] --> P[Plivo telephony adapter]
+    H1["/hooks/plivo/answer"]
+    H2["/hooks/plivo/hangup"]
+    S["/hooks/voice/session"]
+    TL["/hooks/tools/:tool (consent gate)"]
+    R["/hooks/agent/voice (result)"]
+  end
+  subgraph Railway["Railway (Singapore): voice service"]
+    W["WebSocket /stream: one session per call"]
+  end
+  P -- place call --> PL[("Plivo, India region, Mumbai media")]
+  PL -- answer --> H1
+  H1 -- "XML: Stream to wss" --> PL
+  PL <-- "μ-law 8 kHz, 20 ms frames" --> W
+  W -- "call config, once" --> S
+  W <-- "μ-law, VAD, transcripts" --> STT[("Sarvam Saaras, Mumbai")]
+  W <-- "turn JSON" --> LLM[("LLM, configurable")]
+  W <-- "8 kHz PCM, made μ-law locally" --> TTS[("Sarvam Bulbul, Mumbai")]
+  W -- "book / hand over / stop" --> TL
+  W -- "transcript, intent, usage" --> R
+  PL -- "hangup, billed duration" --> H2
+```
+
+| Stage | Who places the call | Who talks | Uses STT / LLM / TTS |
+|---|---|---|---|
+| 1, 2 (prerecorded) | Barbell on Vercel, Plivo adapter | Plivo plays cached audio served by Barbell; keypad through Plivo XML | No (the fixed notice and menu are TTS made once per gym and cached) |
+| 3, 4 (AI) | Barbell on Vercel, the same adapter | The Railway voice service over Plivo's audio stream | Yes |
+
+### Division of responsibility (no duplicated logic)
+
+| Concern | Barbell (Vercel) | Voice service (Railway) |
+|---|---|---|
+| Who to call, when, consent, hours, limits, retries, spending | yes (unchanged engine) | no |
+| Placing calls, Plivo REST, prerecorded XML | yes | no (it only hangs up its own call after the goodbye) |
+| Agent prompt, first message, tools, intents list | yes: built per call by `studio.agentPrompt`, served once per call by `POST /hooks/voice/session` | uses what it receives |
+| Booking a follow-up, hand-over, stop, wrong number | yes: the existing `/hooks/tools/:tool` (tool key + signed job token, `confirmed` required) | calls them; never books on its own |
+| Outcome, summary, owner action, billing | yes: the existing `applyAgentResult` / `closeConversation` through the signed result hook | sends the transcript, reported intent and usage |
+| Audio: μ-law in and out, voice activity, barge-in | no | yes |
+| Speech-to-text, LLM turns, text-to-speech | no | yes |
+| Database access | yes | **none** |
+
+The service keeps nothing between calls: everything a call needs is fetched
+when its stream opens, so any replica can take any call.
+
+### Contracts with the backend
+
+| Call | Authentication | Change |
+|---|---|---|
+| Plivo → `/api/followups/hooks/plivo/answer?j=<job token>` | Plivo `X-Plivo-Signature-V3` and the signed job token | New. Returns the prerecorded XML (stages 1-2), or `<Stream bidirectional="true" keepCallAlive="true" contentType="audio/x-mulaw;rate=8000" streamTimeout="limit+10">wss://…/stream?j=…</Stream>` followed by a short apology `<Speak>` (Plivo's own TTS, free on India routes) and `<Hangup/>`, reached only if the stream dies |
+| Plivo → `/hooks/plivo/digits`, `/hooks/plivo/hangup` | same | New. Key presses; billed duration and cost (`applyCallStatus`, reconciled by `fetchCall`) |
+| Voice → `POST /api/followups/hooks/voice/session` `{ followup_job }` | HMAC-SHA256 of the body with `FOLLOWUP_VOICE_TOKEN` | New. Returns `{ prompt, first_message, language, voice, max_seconds, tools, variables }`; refuses unknown, finished or foreign jobs |
+| Voice → `POST /api/followups/hooks/tools/:tool` | tool key + job token | Existing, unchanged |
+| Voice → `POST /api/followups/hooks/agent/voice` | HMAC as above | The existing result hook with a new provider id; adds `intent`, `stt_secs`, `tts_chars`, `llm_input_tokens`, `llm_output_tokens` and a per-turn latency summary |
+
+### Inside the voice service
+
+- **Entry:** `backend/src/voiceServer.js` (HTTP and WebSocket on `$PORT`), modules
+  in `backend/src/voice/`. It imports the existing pure modules it needs (the LLM
+  adapter `services/intelligence/aiProvider.js` and the audio helpers in
+  `services/followups/wav.js` have no imports of their own) and nothing that
+  touches the database. One new dependency: `ws` (the WebSocket server; Node 22
+  ships only a client).
+- **One session per call:** its own Plivo socket, Sarvam STT socket, TTS stream,
+  timers and abort controllers; no shared mutable state between calls; an error
+  in one session is caught and ends only that call.
+- **Turn loop:** Plivo `media` payloads (base64 μ-law) go to Sarvam unchanged (no
+  decoding); `vad.speech_end` → `transcript.final` → one LLM call returning a
+  small JSON (`say`, `intent`, `action`, `when_text`, `confirmed`) under a token
+  cap → any action goes through the backend tool → `say` is spoken sentence by
+  sentence through Bulbul (REST, 8 kHz WAV, converted to μ-law locally; the first
+  sentence plays while the next is made) → `playAudio` in chunks of at most 16 KB
+  with a `checkpoint`. If the member speaks while the AI is talking,
+  `clearAudio` (barge-in).
+- **Cost controls:** reply length capped in tokens and characters; the greeting
+  and fixed fallback lines synthesised once per language and voice and kept in
+  memory; the call ends at the agent's limit (1-5 minutes) and after 20 s of silence.
+
+### Deployment plan (Railway)
+
+| Item | Setting |
+|---|---|
+| Plan | Hobby ($5/month, includes $5 of usage) for the pilot; Pro ($20/month, includes $20) once gyms depend on it |
+| Region | **Singapore** (`asia-southeast1-eqsg3a`). Railway has no India region. Sarvam's API is in AWS Mumbai (`api.sarvam.ai` resolves into AWS `ap-south-1`), Plivo's India media is in Mumbai, published Singapore-Mumbai latency is about 63 ms, and Vercel `sin1` is in the same city |
+| Source | This repository; service root `backend`; start command `node src/voiceServer.js` (not `npm start`, which swallows SIGTERM); Node 22 |
+| Replicas | 1 to start; more only after measuring (sessions keep no state, so replicas can be added without code changes) |
+| Health checks | `/healthz` (process alive), used by Railway **at deploy time only**. `/readyz` (not draining, a free seat, configuration present; it returns counts and the names of missing settings, never values): the admin console's Setup tab asks it server-side. Railway does not monitor continuously, so add an external uptime check on `/readyz` |
+| Draining | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=360` (the default 0 would cut live calls on every deploy); overlap about 30 s. On SIGTERM the service stops taking new streams and lets calls finish; at 340 s it ends any remaining call politely and reports it |
+| Limits | `VOICE_MAX_SESSIONS` per replica (start at 50). The backend also caps AI calls in progress across all gyms (`FOLLOWUP_AI_MAX_CONCURRENT`), so a call is never answered by a service with no room |
+| Keepalive | On the Plivo-facing socket, any frame Plivo sends (audio arrives every 20 ms) proves it alive; a ping goes out every 20 s and the call is ended only if nothing at all arrived in between. The Sarvam socket carries audio continuously. Railway exempts WebSockets from its 15-minute and idle limits but guarantees no duration |
+| Logs and metrics | JSON lines with job id and timings, never phone numbers or transcripts; `/metrics` (token-protected): active sessions, turns, p50/p95 latency per step, errors per provider |
+| Environments | Railway `staging` (benchmarks and owner test calls) and `production` |
+
+**Variables on Railway:** `SARVAM_API_KEY`, `SARVAM_STT_MODEL`,
+`SARVAM_TTS_MODEL`, the LLM provider, model and key (`FOLLOWUP_LLM_PROVIDER`,
+`FOLLOWUP_LLM_MODEL`, and that provider's key), `PLIVO_AUTH_ID` and
+`PLIVO_AUTH_TOKEN` (to check Plivo's handshake signature and hang up its own
+call), `BARBELL_API_URL`, `FOLLOWUP_VOICE_TOKEN`, `VOICE_MAX_SESSIONS`.
+**Added on Vercel:** `FOLLOWUP_TELEPHONY=plivo`, `PLIVO_AUTH_ID`,
+`PLIVO_AUTH_TOKEN`, `PLIVO_CALLER_ID`, `FOLLOWUP_VOICE_WS_URL`,
+`FOLLOWUP_VOICE_TOKEN`, `FOLLOWUP_AI_MAX_CONCURRENT`. None reach a browser; the
+console shows only "set / not set".
+
+### Failure handling
+
+| Failure | Behaviour |
+|---|---|
+| Voice service down or full | The backend stops placing AI calls at its cap. If a stream cannot open, Plivo plays the apology and hangs up; the job is reported failed (or closed by the existing sweep) and retried by the normal rules |
+| Plivo stream drops mid-call | The call cannot be re-attached: apology, hang-up, result reported as incomplete |
+| Sarvam STT socket drops | Reconnect up to twice with backoff, replaying the last 2 s of audio; if it stays down, a staff call back is booked first, then the member hears the hand-over line |
+| LLM timeout (4 s) or invalid JSON | The member is asked to say it again; a second failure in a row books a staff call back (`request_person`) and ends politely, promising nothing else |
+| TTS failure | 8 s timeout and one retry per sentence; then a staff call back is booked (unless it was the goodbye) and the stream is closed so Plivo's own apology plays and ends the call |
+| Backend tool unreachable | Two retries; the member is never told something was booked unless the tool said `scheduled` |
+| Deploy during calls | Draining, above |
+
+### Latency (estimated; to be measured)
+
+From the member finishing a sentence to hearing the reply:
+
+| Step | Estimate | Singapore penalty vs Mumbai |
+|---|---|---|
+| Sarvam end-of-speech detection (`silence_duration_ms`) | 300-500 ms (tunable) | none |
+| Audio and transcript between Plivo, the service and Sarvam | 3 one-way legs | about +95 ms |
+| Final transcript after end of speech | 100-300 ms (not published) | none |
+| LLM to the first sentence | 300-800 ms (depends on the model) | about +60 ms if the LLM is in Mumbai |
+| Bulbul to the first audio | 150-400 ms (not published) | about +60 ms |
+| Service → Plivo → phone | about 100 ms | about +30 ms |
+| **Total** | **about 1.0-2.2 s** | **about +0.25 s** |
+
+Measured from this development machine (a home connection, so only indicative):
+a warm TLS connection to `api.sarvam.ai` and `api.plivo.com` takes about
+170-220 ms. **The real benchmark has to run from Railway Singapore with the
+Sarvam and LLM keys**; it is the first step after approval.
+
+### Hosting cost (Railway list prices, 15 November 2026)
+
+Railway bills used resources per second: $20 per vCPU-month, $10 per GB-month of
+memory, $0.05 per GB of egress. Assumptions, to be replaced by the benchmark:
+about 0.01 vCPU and 3 MB per active call; about 100 MB for the idle process;
+about 1 MB of egress per call-minute (audio to Sarvam STT, and to Plivo while the
+AI speaks).
+
+| Concurrent calls | Replicas (50 sessions each) | Upper bound: that many calls all day (12 h × 30 days) | Of which egress |
+|---|---|---|---|
+| 10 | 1 | about $13/month | $10.80 |
+| 50 | 1 | about $61/month | $54 |
+| 100 | 2 | about $121/month | $108 |
+
+The upper bound assumes the lines are never idle. A real month is set by
+call-minutes, not peak concurrency: 100 gyms with about 280 renewals each make
+about 15,000 AI call-minutes, about $2 of usage, inside the Hobby plan's
+included $5. Hosting comes to about $0.05 per 1,000 AI call-minutes, small next
+to Sarvam and Plivo (about ₹3.50 per answered AI call).
+
+### Before implementation (needs you)
+
+1. Approve this plan.
+2. Create the Railway project (Hobby to start) and the Plivo India account (India
+   data region, KYC, one rented number). Both cost money, so I will not create them.
+3. Put the Sarvam and LLM keys into Railway's staging variables (never into chat).
+4. The first build step is then the latency benchmark on Railway staging: about
+   20 recorded test phrases through Sarvam STT, the LLM and Bulbul. It uses a few
+   rupees of Sarvam's free credits and **places no phone call**.
+5. Ask Plivo in writing whether an Audio Streaming endpoint outside India
+   (Singapore) is accepted for India-domestic calls. Plivo documents the in-India
+   anchoring rule for SIP trunking (hangup code 4590), not for streams. The first
+   test call to the owner's phone also checks for 4590. If Plivo requires India,
+   the same service moves to a Mumbai host with no code change.

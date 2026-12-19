@@ -21,13 +21,13 @@ import { rateLimit } from '../rateLimit.js';
 import { id, now } from '../ids.js';
 import { cronAuthorized } from '../services/access/tick.js';
 import { dayKey, getOrgTzCached, shiftDayKey } from '../utils/time.js';
-import { setupStatus, verify, readJobToken, sign, publicBase } from '../services/followups/config.js';
+import { setupStatus, verify, readJobToken, sign, publicBase, voiceEnv } from '../services/followups/config.js';
 import { languageList, isLanguage, defaultLines, starterFor, LANGUAGE_CODES } from '../services/followups/languages.js';
-import { RULE_DEFAULTS, normalizeConfig, describeSchedule } from '../services/followups/schedule.js';
+import { RULE_DEFAULTS, normalizeConfig, describeSchedule, cleanStages, renewalConfig, renewalForm, RENEWAL_DEFAULTS } from '../services/followups/schedule.js';
 import { normalizePhone, unknownPlaceholders, PLACEHOLDERS, smsSegments } from '../services/followups/render.js';
 import { recordConsent, updatePreferences, getPrefs, reachableOn, REASONS } from '../services/followups/consent.js';
 import {
-  getPriceBook, catalogue, getWallet, pendingHolds, usageSince, lineCapacity, grantTrialOnce, unitCosts, unitsOf, tierOf,
+  getPriceBook, catalogue, getWallet, pendingHolds, usageSince, lineCapacity, grantTrialOnce, unitCosts, unitsOf, tierOf, spentSince,
 } from '../services/followups/wallet.js';
 import * as providers from '../services/followups/providers/index.js';
 import { createOrder, verifyOrder, cancelOrder, listOrders } from '../services/followups/orders.js';
@@ -114,13 +114,83 @@ export function followupPublicRoutes(db) {
     res.status(200).end();
   }));
 
+  /* ---- Plivo (calls) ----
+   * Every Plivo callback is a GET to a URL carrying our signed job token, and
+   * is signed by Plivo (X-Plivo-Signature-V3). Both must hold. */
+  const plivoSigned = (req) => {
+    const e = providers.plivo.plivoEnv();
+    if (!e.authToken) return setupStatus().mode !== 'live';   // development: our own job token still required
+    const ok = providers.plivo.verifyV3({
+      url: `${publicBase()}${req.originalUrl}`, nonce: req.get('x-plivo-signature-v3-nonce'), signature: req.get('x-plivo-signature-v3'),
+    });
+    if (!ok && e.signatureMode === 'log') { console.warn('[followups] Plivo signature did not verify (PLIVO_SIGNATURE_MODE=log): accepted on the job token'); return true; }
+    return ok;
+  };
+  const plivoParams = (req) => ({ ...req.query, ...(req.body && typeof req.body === 'object' ? req.body : {}) });
+  const xml = (res, body) => res.type('application/xml').send(body);
+
+  // Answered: what to play (prerecorded) or where to stream (AI call).
+  r.all('/hooks/plivo/answer', hookLimit, wrap(async (req, res) => {
+    if (!plivoSigned(req)) return res.status(403).end();
+    const job = await jobFromReq(req);
+    if (!job) return xml(res, providers.plivo.hangupXml());
+    const p = plivoParams(req);
+    if (p.CallUUID && p.CallUUID !== job.provider_ref) await db.run('UPDATE followup_jobs SET provider_ref = ?, updated_at = ? WHERE id = ?', [String(p.CallUUID).slice(0, 80), now(), job.id]);
+    await engine.applyCallStatus(db, job, { status: 'answered' });
+    const token = String(req.query.j || '');
+    if (job.channel === 'agent') {
+      const ve = voiceEnv();
+      if (!ve.wsUrl) return xml(res, providers.plivo.hangupXml());
+      return xml(res, providers.plivo.streamXml({
+        wsUrl: `${ve.wsUrl}/stream?j=${encodeURIComponent(token)}`, maxSecs: (Number(job.units_held) || 3) * 60, language: job.language || 'en',
+      }));
+    }
+    let audio = null;
+    try { audio = job.audio_json ? JSON.parse(job.audio_json) : null; } catch { audio = null; }
+    if (!audio?.main) return xml(res, providers.plivo.hangupXml());
+    const row = await db.q1('SELECT bytes FROM followup_audio WHERE id = ?', [audio.main]);
+    const mainSecs = row ? Math.max(1, (Number(row.bytes) - 44) / 16000) : 20;   // 8 kHz, 16-bit, mono
+    xml(res, providers.plivo.messageXml({
+      mainUrl: audioUrl(audio.main), menuUrl: audio.menu ? audioUrl(audio.menu) : null, mainSecs,
+      digitsUrl: `${publicBase()}/api/followups/hooks/plivo/digits?j=${encodeURIComponent(token)}`,
+    }));
+  }));
+
+  // The key the member pressed: record it, play its thank-you line.
+  r.all('/hooks/plivo/digits', hookLimit, wrap(async (req, res) => {
+    if (!plivoSigned(req)) return res.status(403).end();
+    const job = await jobFromReq(req);
+    if (!job) return xml(res, providers.plivo.hangupXml());
+    const digit = providers.plivo.parseDigits(plivoParams(req).Digits);
+    if (digit) await engine.applyKeypress(db, job, digit);
+    let audio = null;
+    try { audio = job.audio_json ? JSON.parse(job.audio_json) : null; } catch { audio = null; }
+    xml(res, providers.plivo.afterXml(digit && audio?.after?.[digit] ? audioUrl(audio.after[digit]) : null));
+  }));
+
+  // The call ended: status, seconds, Plivo's own price.
+  r.all('/hooks/plivo/hangup', hookLimit, wrap(async (req, res) => {
+    if (!plivoSigned(req)) return res.status(403).end();
+    const job = await jobFromReq(req);
+    if (!job) return res.status(200).json({ ok: false });
+    const s = providers.plivo.parseCallStatus(plivoParams(req));
+    if (job.provider_ref && s.ref && s.ref !== job.provider_ref && s.requestRef !== job.provider_ref) return res.status(200).json({ ok: false });
+    if (job.channel === 'agent') {
+      await engine.applyAgentHangup(db, job, s);
+    } else {
+      if (s.ref && s.ref !== job.provider_ref) await db.run('UPDATE followup_jobs SET provider_ref = ?, updated_at = ? WHERE id = ?', [String(s.ref).slice(0, 80), now(), job.id]);
+      await engine.applyCallStatus(db, job, { status: s.status, duration: s.duration, price: s.price });
+    }
+    res.json({ ok: true });
+  }));
+
   // Exotel call status (answered / terminal).
   r.post('/hooks/exotel/status', hookLimit, wrap(async (req, res) => {
     const job = await jobFromReq(req);
     if (!job) return res.status(200).json({ ok: false });
     const s = exotel.parseCallStatus({ ...req.query, ...(req.body || {}) });
     if (s.ref && job.provider_ref && s.ref !== job.provider_ref) return res.status(200).json({ ok: false });
-    await engine.applyCallStatus(db, job, { status: s.status, duration: s.duration });
+    await engine.applyCallStatus(db, job, { status: s.status, duration: s.duration, price: s.price });
     res.json({ ok: true });
   }));
 
@@ -165,7 +235,22 @@ export function followupPublicRoutes(db) {
     res.json({ ok: true });
   });
   r.post('/hooks/elevenlabs', hookLimit, agentHook('elevenlabs'));
-  r.post('/hooks/agent/:provider', hookLimit, (req, res, next) => (['http'].includes(req.params.provider) ? agentHook(req.params.provider)(req, res, next) : res.status(404).end()));
+  r.post('/hooks/agent/:provider', hookLimit, (req, res, next) => (['http', 'voice'].includes(req.params.provider) ? agentHook(req.params.provider)(req, res, next) : res.status(404).end()));
+
+  // The Barbell voice service asks, once per call, what to say and how (the
+  // prompt, greeting, voice and tools are built here; it keeps no copy).
+  // Signed with FOLLOWUP_VOICE_TOKEN; the job token must be an AI call in progress.
+  r.post('/hooks/agent/voice/session', hookLimit, wrap(async (req, res) => {
+    const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body || {});
+    if (!providers.voice.verifyBody(raw, req.get('x-followup-signature'))) return res.status(401).json({ error: 'bad signature' });
+    let body;
+    try { body = JSON.parse(raw); } catch { return res.status(400).json({ error: 'malformed' }); }
+    const jobId = readJobToken(body?.followup_job);
+    if (!jobId) return res.status(404).json({ error: 'unknown_call' });
+    const session = await engine.voiceSession(db, jobId);
+    if (session.error) return res.status(409).json({ error: session.error });
+    res.json(session);
+  }));
 
   // The AI agent's tools, DURING a call (conversations.js). Two locks: the
   // platform's tool key header, and the call's own signed job token in the
@@ -176,6 +261,8 @@ export function followupPublicRoutes(db) {
     const body = req.body && typeof req.body === 'object' ? (req.body.parameters && typeof req.body.parameters === 'object' ? req.body.parameters : req.body) : {};
     const args = {};
     for (const k of ['when_text', 'date', 'time', 'reason']) if (typeof body[k] === 'string') args[k] = body[k].slice(0, 300);
+    // The member's yes to a call back (schedule_callback books nothing without it).
+    if (body.confirmed === true || body.confirmed === 'true') args.confirmed = true;
     const out = await handleTool(db, { tool: req.params.tool, token: body.followup_job, args });
     res.status(out.status === 'error' ? 400 : 200).json(out);
   }));
@@ -410,6 +497,54 @@ export default function followupRoutes(db) {
     res.json({ days, totals: await usageSince(db, req.orgId, since, book), products: productList(book), daily, byCampaign, ledger, wallet: await getWallet(db, req.orgId, book), holds: await pendingHolds(db, req.orgId) });
   }));
 
+  // This month at a glance, for the owner: calls by kind, minutes, what was
+  // charged, and how the renewal stages went. Charges are what the gym paid
+  // (the ledger); the platform's own provider costs are not shown here.
+  o.get('/usage/summary', wrap(async (req, res) => {
+    const m = /^\d{4}-\d{2}$/.test(String(req.query.month || '')) ? String(req.query.month) : new Date().toISOString().slice(0, 7);
+    const from = `${m}-01T00:00:00.000Z`;
+    const next = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 1)).toISOString();
+    const MODE = `CASE WHEN j.callback_id IS NOT NULL THEN 'followup' WHEN j.channel = 'agent' THEN 'ai' ELSE 'prerecorded' END`;
+    const calls = await db.q(
+      `SELECT ${MODE} AS mode, COUNT(*) AS calls,
+              SUM(CASE WHEN j.status = 'completed' AND COALESCE(j.duration_secs, 0) > 0 THEN 1 ELSE 0 END) AS connected,
+              SUM(CASE WHEN j.status IN ('no_answer','busy') THEN 1 ELSE 0 END) AS unanswered,
+              SUM(CASE WHEN j.status = 'failed' THEN 1 ELSE 0 END) AS failed,
+              SUM(COALESCE(j.duration_secs, 0)) AS secs, SUM(COALESCE(j.units, 0)) AS minutes
+         FROM followup_jobs j
+        WHERE j.org_id = ? AND j.is_test = 0 AND j.channel IN ('call','agent') AND j.created_at >= ? AND j.created_at < ?
+        GROUP BY ${MODE}`, [req.orgId, from, next]);
+    const charged = await db.q(
+      `SELECT ${MODE} AS mode, SUM(l.charge_inr) AS charged
+         FROM followup_ledger l JOIN followup_jobs j ON j.id = l.job_id
+        WHERE l.org_id = ? AND l.reason = 'usage' AND l.created_at >= ? AND l.created_at < ?
+        GROUP BY ${MODE}`, [req.orgId, from, next]);
+    const modes = Object.fromEntries(['prerecorded', 'ai', 'followup'].map((k) => [k, { calls: 0, connected: 0, unanswered: 0, failed: 0, secs: 0, minutes: 0, charged: 0 }]));
+    for (const r of calls) Object.assign(modes[r.mode], { calls: Number(r.calls) || 0, connected: Number(r.connected) || 0, unanswered: Number(r.unanswered) || 0, failed: Number(r.failed) || 0, secs: Number(r.secs) || 0, minutes: Number(r.minutes) || 0 });
+    for (const r of charged) modes[r.mode].charged = Math.round((Number(r.charged) || 0) * 100) / 100;
+    const w = await findWorkflow(req.orgId);
+    const stages = w ? await db.q(
+      `SELECT j.step_key, COUNT(*) AS calls, SUM(CASE WHEN j.status = 'completed' AND COALESCE(j.duration_secs, 0) > 0 THEN 1 ELSE 0 END) AS connected
+         FROM followup_jobs j WHERE j.org_id = ? AND j.rule_id = ? AND j.callback_id IS NULL AND j.is_test = 0 AND j.created_at >= ? AND j.created_at < ?
+        GROUP BY j.step_key`, [req.orgId, w.id, from, next]) : [];
+    const intents = await db.q(
+      `SELECT intent, COUNT(*) AS n FROM followup_conversations WHERE org_id = ? AND intent IS NOT NULL AND created_at >= ? AND created_at < ? GROUP BY intent`,
+      [req.orgId, from, next]);
+    const followups = await db.q(
+      `SELECT status, COUNT(*) AS n FROM followup_callbacks WHERE org_id = ? AND mode != 'human' AND created_at >= ? AND created_at < ? GROUP BY status`,
+      [req.orgId, from, next]);
+    const settings = await engine.getSettings(db, req.orgId);
+    res.json({
+      month: m, modes,
+      total_charged: Math.round(Object.values(modes).reduce((t, x) => t + x.charged, 0) * 100) / 100,
+      spend_limit: settings.monthly_cap_inr ? Number(settings.monthly_cap_inr) : null,
+      spent_this_month: m === new Date().toISOString().slice(0, 7) ? await spentSince(db, req.orgId, from) : null,
+      stages: stages.map((x) => ({ step: x.step_key, calls: Number(x.calls) || 0, connected: Number(x.connected) || 0 })),
+      intents: Object.fromEntries(intents.map((x) => [x.intent, Number(x.n) || 0])),
+      followups: Object.fromEntries(followups.map((x) => [x.status, Number(x.n) || 0])),
+    });
+  }));
+
   // ---- campaigns ----
   const sequence = z.array(z.object({ channel: z.enum(CHANNELS), after_hours: z.number().int().min(0).max(12).optional() })).min(1).max(4);
   const campaign = z.object({
@@ -456,6 +591,29 @@ export default function followupRoutes(db) {
     if (!(await owns('followup_scripts', 'group_id', b.script_group_id)) || !(await owns('followup_sms_templates', 'group_id', b.sms_group_id))
       || !(await owns('followup_templates', 'group_id', b.template_group_id)) || !(await owns('followup_agents', 'id', b.agent_id))
       || !(await owns('branches', 'id', b.branch_id))) return 'Something you picked does not belong to this gym';
+    return checkStages(orgId, b, book);
+  };
+  // A staged campaign (the renewal workflow): every stage's own content must
+  // exist, be active and belong to this gym, and a workflow covers every step.
+  const checkStages = async (orgId, b, book) => {
+    const stages = b.kind === 'membership_ending' ? cleanStages(b.config?.stages) : null;
+    if (!stages) return null;
+    const cfg = normalizeConfig(b.kind, b.config || {});
+    if (cfg.workflow === 'renewal') {
+      const steps = [...cfg.before.map((d) => `b${d}`), ...(cfg.after_every > 0 ? Array.from({ length: cfg.after_max }, (_, i) => `a${(i + 1) * cfg.after_every}`) : [])];
+      if (steps.some((k) => !stages[k])) return 'Each renewal call needs its recording or AI agent';
+    }
+    for (const st of Object.values(stages)) {
+      if (st.mode === 'agent') {
+        if (!st.agent_id || !(await db.q1(`SELECT id FROM followup_agents WHERE id = ? AND org_id = ? AND status = 'active'`, [st.agent_id, orgId]))) return 'Pick one of your AI agents for the AI conversation';
+        if (!tierOf(book, 'agent', b.agent_tier || 'advanced')) return 'Pick a conversation quality';
+      } else {
+        if (!st.recording_id && !st.script_group_id) return 'Pick the recording each prerecorded call will play';
+        if (st.recording_id && !(await db.q1(`SELECT id FROM followup_recordings WHERE id = ? AND org_id = ? AND status = 'active'`, [st.recording_id, orgId]))) return 'Pick one of your recordings';
+        if (st.script_group_id && !(await db.q1('SELECT 1 AS ok FROM followup_scripts WHERE group_id = ? AND org_id = ? LIMIT 1', [st.script_group_id, orgId]))) return 'Something you picked does not belong to this gym';
+        if (!tierOf(book, 'voice', b.voice_tier || 'standard')) return 'Pick a call quality';
+      }
+    }
     return null;
   };
   const ruleCols = (b) => ({
@@ -497,6 +655,14 @@ export default function followupRoutes(db) {
     if (req.body.status === 'active') {
       const s = await engine.getSettings(db, req.orgId);
       if (!s.compliance?.accepted_terms) return res.status(409).json({ error: 'Confirm the compliance checklist in Settings before starting a campaign', code: 'compliance_required' });
+      // The renewal workflow and another renewal campaign would call the same
+      // members: only one may run. (Other campaigns behave as before.)
+      if (cur.kind === 'membership_ending') {
+        const isWorkflow = (r) => { try { return JSON.parse(r.config_json || '{}').workflow === 'renewal'; } catch { return false; } };
+        const others = await db.q(`SELECT name, config_json FROM followup_rules WHERE org_id = ? AND kind = 'membership_ending' AND status = 'active' AND id != ?`, [req.orgId, cur.id]);
+        const clash = others.find((o) => isWorkflow(cur) || isWorkflow(o));
+        if (clash) return res.status(409).json({ error: `Pause "${clash.name}" first: it calls the same members about their renewal`, code: 'renewal_clash' });
+      }
     }
     await db.tx(async (tx) => {
       await tx.run('UPDATE followup_rules SET status = ?, updated_at = ? WHERE id = ?', [req.body.status, now(), cur.id]);
@@ -517,6 +683,76 @@ export default function followupRoutes(db) {
     }, { orgId: req.orgId });
     res.json({ ok: true });
   }));
+  // ---- the renewal workflow (one staged campaign; see schedule.renewalConfig) ----
+  const findWorkflow = async (orgId) => (await engine.loadRules(db, orgId)).find((x) => x.kind === 'membership_ending' && x.config?.workflow === 'renewal') || null;
+  const workflowView = (w) => (w ? {
+    id: w.id, name: w.name, status: w.status, branch_id: w.branch_id || null, language: w.language, voice_tier: w.voice_tier, agent_tier: w.agent_tier,
+    ...renewalForm(w.config), schedule: describeSchedule(w.kind, w.config),
+  } : null);
+  o.get('/renewal-workflow', wrap(async (req, res) => {
+    const rules = await engine.loadRules(db, req.orgId);
+    const w = rules.find((x) => x.kind === 'membership_ending' && x.config?.workflow === 'renewal') || null;
+    res.json({
+      workflow: workflowView(w), defaults: RENEWAL_DEFAULTS,
+      // Other renewal campaigns would call the same members: the owner pauses them first.
+      other_renewal_campaigns: rules.filter((x) => x.kind === 'membership_ending' && x.id !== w?.id).map((x) => ({ id: x.id, name: x.name, status: x.status })),
+    });
+  }));
+  const renewalInput = z.object({
+    name: z.string().trim().min(2).max(60).optional(),
+    branch_id: z.string().max(40).nullable().optional(),
+    first: z.object({ days_before: z.number().int().min(1).max(30), recording_id: z.string().min(1).max(40) }),
+    second: z.object({ days_before: z.number().int().min(0).max(29), recording_id: z.string().min(1).max(40) }),
+    after: z.object({ days_after: z.number().int().min(1).max(30), agent_id: z.string().min(1).max(40) }),
+    followups: z.boolean().optional(),
+    max_followups: z.number().int().min(0).max(5).optional(),
+    language: lang.optional(),
+    voice_tier: z.string().max(30).optional(),
+    agent_tier: z.string().max(30).optional(),
+    active: z.boolean().optional(),
+  });
+  o.put('/renewal-workflow', validate(renewalInput), wrap(async (req, res) => {
+    const b = req.body;
+    if (b.second.days_before >= b.first.days_before) return res.status(422).json({ error: 'The second call must be closer to the end date than the first' });
+    const body = {
+      name: b.name || 'Renewal calls', kind: 'membership_ending', branch_id: b.branch_id || null,
+      config: renewalConfig({ first: b.first, second: b.second, after: b.after, followups: b.followups !== false, max_followups: b.max_followups ?? RENEWAL_DEFAULTS.max_followups }),
+      // The base content is the first call; each stage brings its own (engine.ruleForStep).
+      sequence: [{ channel: 'call', after_hours: 0 }], per_day: 1, gap_hours: 3, language: b.language || 'en',
+      voice_tier: b.voice_tier || 'standard', agent_tier: b.agent_tier || 'standard',
+      recording_id: b.first.recording_id, agent_id: b.after.agent_id, purpose: 'service',
+    };
+    const problem = await checkCampaign(req.orgId, body);
+    if (problem) return res.status(422).json({ error: problem });
+    const cur = await findWorkflow(req.orgId);
+    const status = b.active === undefined ? (cur?.status || 'paused') : b.active ? 'active' : 'paused';
+    if (status === 'active') {
+      const s = await engine.getSettings(db, req.orgId);
+      if (!s.compliance?.accepted_terms) return res.status(409).json({ error: 'Confirm the compliance checklist in Settings before starting renewal calls', code: 'compliance_required' });
+      const clash = await db.q1(`SELECT name FROM followup_rules WHERE org_id = ? AND kind = 'membership_ending' AND status = 'active' AND id != ?`, [req.orgId, cur?.id || '']);
+      if (clash) return res.status(409).json({ error: `Pause the campaign "${clash.name}" first: it calls the same members about their renewal`, code: 'renewal_clash' });
+    }
+    const c = ruleCols(body);
+    const ts = now();
+    const ruleId = cur?.id || id('fr');
+    await db.tx(async (tx) => {
+      if (cur) {
+        await tx.run(`UPDATE followup_rules SET ${Object.keys(c).map((k) => `${k} = ?`).join(', ')}, status = ?, updated_at = ? WHERE id = ? AND org_id = ?`, [...Object.values(c), status, ts, cur.id, req.orgId]);
+      } else {
+        await tx.run(`INSERT INTO followup_rules (id, org_id, ${Object.keys(c).join(', ')}, status, created_by, created_at, updated_at) VALUES (?, ?, ${Object.keys(c).map(() => '?').join(', ')}, ?, ?, ?, ?)`,
+          [ruleId, req.orgId, ...Object.values(c), status, req.user.sub, ts, ts]);
+      }
+      if (status === 'paused') {
+        await tx.run(`UPDATE followup_jobs SET status = 'skipped', error = 'Campaign paused', ended_at = ?, updated_at = ? WHERE rule_id = ? AND org_id = ? AND status = 'queued'`, [ts, ts, ruleId, req.orgId]);
+      }
+      await auditOwner(tx, req, {
+        action: cur ? 'renewal_workflow_updated' : 'renewal_workflow_created', entityType: 'followup_rules', entityId: ruleId,
+        before: cur ? { ...changedFrom(cur, c), status: cur.status } : undefined, after: { ...c, status },
+      });
+    }, { orgId: req.orgId });
+    res.json({ workflow: workflowView(await findWorkflow(req.orgId)) });
+  }));
+
   // Who it would reach today and what that would use -- before it is switched on.
   o.post('/rules/preview', validate(campaign.partial({ name: true })), wrap(async (req, res) => {
     const config = normalizeConfig(req.body.kind, req.body.config || {});
@@ -721,6 +957,7 @@ export default function followupRoutes(db) {
     purpose: z.string().trim().min(10).max(600), knowledge: z.string().max(4000).optional(), faqs: z.array(z.object({ q: z.string().max(200), a: z.string().max(500) })).max(30).optional(),
     tone: z.enum(TONES).optional(), max_minutes: z.number().int().min(1).max(5).optional(),
     allow_callbacks: z.boolean().optional(), allow_handover: z.boolean().optional(), answer_plans: z.boolean().optional(),
+    switch_language: z.boolean().optional(),
   });
   o.post('/agents', validate(agentInput), wrap(async (req, res) => { try { res.json({ agent: await saveAgent(db, req.orgId, req.user.sub, req.body) }); } catch (e) { fail(res, e); } }));
   o.put('/agents/:id', validate(agentInput), wrap(async (req, res) => { try { res.json({ agent: await saveAgent(db, req.orgId, req.user.sub, { ...req.body, id: req.params.id }) }); } catch (e) { fail(res, e); } }));
@@ -790,7 +1027,22 @@ export default function followupRoutes(db) {
     const c = await db.q1('SELECT id FROM clients WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
     if (!c) return res.status(404).json({ error: 'Member not found' });
     res.json({
-      jobs: await db.q(`SELECT j.id, j.channel, j.status, j.outcome, j.digits, j.summary, j.duration_secs, j.language, j.created_at, r.name AS campaign FROM followup_jobs j LEFT JOIN followup_rules r ON r.id = j.rule_id WHERE j.client_id = ? ORDER BY j.created_at DESC LIMIT 100`, [c.id]),
+      // Each contact with what it was (stage or follow-up), how long, what the
+      // member wanted, any follow-up they agreed to, and what is left to do.
+      jobs: (await db.q(
+        `SELECT j.id, j.channel, j.status, j.outcome, j.digits, j.summary, j.duration_secs, j.language, j.created_at, j.ended_at, j.step_key, j.callback_id, j.error,
+                r.name AS campaign, r.kind AS campaign_kind,
+                cv.id AS conversation_id, cv.intent, cv.owner_action, cv.owner_action_required, cv.owner_action_done_at,
+                cb.status AS followup_status, cb.scheduled_local AS followup_at
+           FROM followup_jobs j
+           LEFT JOIN followup_rules r ON r.id = j.rule_id
+           LEFT JOIN followup_conversations cv ON cv.job_id = j.id
+           LEFT JOIN followup_callbacks cb ON cb.id = cv.callback_id
+          WHERE j.client_id = ? AND j.org_id = ? ORDER BY j.created_at DESC LIMIT 100`, [c.id, req.orgId])).map((j) => ({
+        ...j,
+        stage: j.callback_id ? 'followup' : /^b\d+$/.test(j.step_key || '') ? `before_${j.step_key.slice(1)}` : /^a\d+$/.test(j.step_key || '') ? `after_${j.step_key.slice(1)}` : null,
+        next_action: j.owner_action_required && !j.owner_action_done_at ? j.owner_action : null,
+      })),
       consent: await db.q('SELECT channel, action, source, evidence, created_at FROM followup_consent_log WHERE client_id = ? ORDER BY created_at DESC LIMIT 50', [c.id]),
     });
   }));
@@ -1011,7 +1263,10 @@ export default function followupRoutes(db) {
     const me2 = await db.q1('SELECT phone FROM users WHERE id = ?', [req.user.sub]);
     const kind = b.kind || 'missed_visits';
     let body = null;
-    let rule = { kind, voice_id: b.voice_id || null, voice_tier: b.voice_tier || 'standard', agent_tier: b.agent_tier || 'advanced' };
+    // No tier named: the first AI tier this server can actually run.
+    const tbook = await getPriceBook(db);
+    const runnable = (tbook.tiers?.agent || []).find((t) => t.active !== false && providers.tierAvailable('agent', t));
+    let rule = { kind, voice_id: b.voice_id || null, voice_tier: b.voice_tier || 'standard', agent_tier: b.agent_tier || runnable?.id || 'advanced' };
     let agent = null;
     if (b.channel === 'call') {
       const s = b.script_id && await db.q1('SELECT body, language FROM followup_scripts WHERE id = ? AND org_id = ?', [b.script_id, req.orgId]);

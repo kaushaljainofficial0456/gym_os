@@ -80,7 +80,7 @@ export async function recordingInUse(db, orgId, recordingId) {
  * cached in followup_audio like any spoken message. `voiceId` speaks the
  * notice and the menu (the gym's default voice for the language).
  */
-export async function callAudio(db, orgId, { recordingId, voiceId, language, notice, menu }) {
+export async function callAudio(db, orgId, { recordingId, voiceId, language, notice, menu, onSynth = null }) {
   const rec = await db.q1('SELECT sha256, data_b64 FROM followup_recordings WHERE id = ? AND org_id = ?', [recordingId, orgId]);
   if (!rec) throw err('The recording for this call is missing', 409);
   const hash = sha(Buffer.from(`rec|${rec.sha256}|${voiceId}|${language}|${notice}|${menu}`));
@@ -91,6 +91,7 @@ export async function callAudio(db, orgId, { recordingId, voiceId, language, not
   }
   const n = await ensureAudio(db, orgId, { voiceId, language, text: notice });
   const m = await ensureAudio(db, orgId, { voiceId, language, text: menu });
+  if (typeof onSynth === 'function') onSynth((n.chars || 0) + (m.chars || 0));   // speech newly generated (cost tracking)
   const joined = joinPhoneWavs([await readAudio(db, n.id), Buffer.from(rec.data_b64, 'base64'), await readAudio(db, m.id)]);
   const audioId = id('fa');
   const ts = now();

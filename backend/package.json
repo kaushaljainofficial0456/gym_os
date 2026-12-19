@@ -20,7 +20,9 @@
     "pg:validate": "node scripts/pg-validate.js",
     "smoke:food-ai": "node scripts/food-ai-smoke.js",
     "bench": "node scripts/food-benchmark.js --engine v1",
-    "loadtest": "node scripts/loadtest.mjs"
+    "loadtest": "node scripts/loadtest.mjs",
+    "voice": "node --env-file-if-exists=.env src/voiceServer.js",
+    "voice:bench": "node --env-file-if-exists=.env scripts/voice-bench.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1127.0",
@@ -31,6 +33,7 @@
     "jsonwebtoken": "^9.0.2",
     "pdfkit": "^0.15.0",
     "pg": "^8.12.0",
+    "ws": "^8.23.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {

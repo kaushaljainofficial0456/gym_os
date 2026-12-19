@@ -23,6 +23,7 @@ import { dayKey, getOrgTzCached } from '../../utils/time.js';
 import { resolveWhen, localToUtc, whenLabel } from './when.js';
 import { getSettings, callingWindow, inCallingHours, localClock, unitFor } from './engine.js';
 import { normalizePhone } from './render.js';
+import { spentSince } from './wallet.js';
 
 const err = (msg, status = 422) => Object.assign(new Error(msg), { status });
 const parse = (s, d) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
@@ -111,6 +112,13 @@ export async function queueDueCallbacks(db, orgId, { at = new Date(), settings =
     `SELECT * FROM followup_callbacks WHERE org_id = ? AND status = 'scheduled' AND mode IN ('agent','call') AND scheduled_for <= ? ORDER BY scheduled_for LIMIT ?`,
     [orgId, at.toISOString(), max]);
   const todayKey = dayKey(at, zone);
+  // The owner's monthly spend limit applies to automated call backs too. A
+  // member who asked for a call is not left waiting: it goes to the staff
+  // list, so a person calls instead of the automation spending past the limit.
+  let overCap = false;
+  if (due.length && Number(s.monthly_cap_inr) > 0) {
+    overCap = (await spentSince(db, orgId, `${todayKey.slice(0, 8)}01T00:00:00.000Z`)) >= Number(s.monthly_cap_inr);
+  }
   for (const cb of due) {
     const claimed = await db.run(`UPDATE followup_callbacks SET status = 'processing', attempts = attempts + 1, updated_at = ? WHERE id = ? AND status = 'scheduled' AND scheduled_for <= ?`, [now(), cb.id, at.toISOString()]);
     if (claimed.changes !== 1) continue;                                   // another worker has it
@@ -129,6 +137,12 @@ export async function queueDueCallbacks(db, orgId, { at = new Date(), settings =
     if (Number(prefs.human_only)) {
       await move(db, cur, { mode: 'human', status: 'new', priority: 'high' }, 'handed_to_staff', { note: 'The member wants a person, not an automated call' });
       out.handed_to_staff += 1;
+      continue;
+    }
+    if (overCap) {
+      await move(db, cur, { mode: 'human', status: 'new', priority: 'high' }, 'handed_to_staff', { note: "This month's spending limit for automated calls is reached, so please call the member yourself" });
+      out.handed_to_staff += 1;
+      out.spend_cap = (out.spend_cap || 0) + 1;   // present only when it happened
       continue;
     }
 

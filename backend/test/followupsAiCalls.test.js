@@ -80,7 +80,7 @@ test('AI 1: the member agrees to renew -- outcome, renewal interest, owner actio
   const { job, conv: c, result } = await talk(db, g, 'renew_yes');
   assert.equal(c.status, 'completed');
   assert.equal(c.outcome, 'renewing');
-  assert.equal(c.intent, 'renew');
+  assert.equal(c.intent, 'will_renew_now');
   assert.equal(c.renewal_interest, 'yes');
   assert.equal(num(c.owner_action_required), 1);
   assert.match(c.owner_action, /Collect the payment/);
@@ -118,8 +118,8 @@ test('AI 3+5: busy -> "call me next Monday" -> the AI asks the time -> "6 PM" ->
   assert.equal(cb.conversation_id, c.id);
   assert.equal(cb.timezone, TZ);
   const transcript = JSON.parse(c.transcript_json);
-  assert.ok(transcript.some((t) => t.role === 'agent' && /What time on Monday/.test(t.text)), 'the AI asked for the time first');
-  assert.ok(transcript.some((t) => t.role === 'agent' && /I'll call you Monday .* at 6 PM/.test(t.text)), 'and confirmed the booked time');
+  assert.ok(transcript.some((t) => t.role === 'agent' && /What time on (tomorrow \()?Monday/.test(t.text)), 'the AI asked for the time first');
+  assert.ok(transcript.some((t) => t.role === 'agent' && /I'll call you (tomorrow \()?Monday .* at 6 PM/.test(t.text)), 'and confirmed the booked time');
   const tools = JSON.parse(c.tools_json);
   assert.deepEqual(tools.map((t) => t.result), ['need_more', 'scheduled'], 'the confirmation came only after the booking returned "scheduled"');
   assert.equal(c.outcome, 'callback_scheduled');
@@ -144,15 +144,19 @@ test('AI 6+7: "after five days" asks the time; "in the evening" means today; the
   const g = await aiGym(db, 'r6');
   const job = await aiJob(db, g);
   const token = jobToken(job.id);
-  const ask = await conv.handleTool(db, { tool: 'schedule_callback', token, args: { when_text: 'call me after five days' }, at: noon });
+  // The member asked to be called, so the agent passes confirmed=true.
+  const ask = await conv.handleTool(db, { tool: 'schedule_callback', token, args: { when_text: 'call me after five days', confirmed: true }, at: noon });
   assert.equal(ask.status, 'need_more');
   assert.equal(ask.need, 'time');
   assert.match(ask.ask, /What time on/);
-  const ok = await conv.handleTool(db, { tool: 'schedule_callback', token, args: { when_text: 'after five days at 11 am' }, at: noon });
+  const unconfirmed = await conv.handleTool(db, { tool: 'schedule_callback', token, args: { when_text: 'after five days at 11 am' }, at: noon });
+  assert.equal(unconfirmed.status, 'offer', "without the member's yes nothing is booked");
+  assert.equal((await autoCallbacks(db, g.m.cid)).length, 0);
+  const ok = await conv.handleTool(db, { tool: 'schedule_callback', token, args: { when_text: 'after five days at 11 am', confirmed: true }, at: noon });
   assert.equal(ok.status, 'scheduled');
   assert.equal((await autoCallbacks(db, g.m.cid))[0].scheduled_local, `${K(5)} 11:00`);
   // The same call booking again moves its own booking rather than adding one.
-  const evening = await conv.handleTool(db, { tool: 'schedule_callback', token, args: { when_text: 'actually, in the evening' }, at: noon });
+  const evening = await conv.handleTool(db, { tool: 'schedule_callback', token, args: { when_text: 'actually, in the evening', confirmed: true }, at: noon });
   assert.equal(evening.status, 'scheduled');
   assert.match(evening.when, /^today .* at around 6 PM$/);
   const rows = await autoCallbacks(db, g.m.cid);
@@ -306,7 +310,7 @@ test('call back: due -> queued once as an AI call with the same agent and the or
   assert.equal(jobs[0].channel, 'agent');
   assert.equal(jobs[0].dedupe_key, `cb:${cb.id}:1`);
   assert.equal(jobs[0].cycle_key, `s:s_${g.m.cid}`, 'carries the situation it was booked about');
-  assert.match(JSON.parse(jobs[0].variables_json).callback_context, /asked to be called back Monday/);
+  assert.match(JSON.parse(jobs[0].variables_json).callback_context, /asked to be called back (tomorrow \()?Monday/);
   assert.equal((await cbs.getCallback(db, 'cb1', cb.id)).status, 'processing');
   assert.equal((await cbs.queueDueCallbacks(db, 'cb1', { at })).queued, 0, 'a second tick finds nothing to do');
 

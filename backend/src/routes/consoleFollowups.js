@@ -22,7 +22,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../validate.js';
 import { id, now } from '../ids.js';
-import { setupStatus, sign, publicBase } from '../services/followups/config.js';
+import { setupStatus, sign, publicBase, voiceEnv } from '../services/followups/config.js';
 import { getPriceBook, savePriceBook, evaluatePack, unitCosts, getWallet, lineCapacity, creditUnits, usageSince, unitKeys, unearnedValue } from '../services/followups/wallet.js';
 import * as providers from '../services/followups/providers/index.js';
 import { normalizePhone } from '../services/followups/render.js';
@@ -36,10 +36,23 @@ export default function consoleFollowupRoutes(db, { writeAuditLog }) {
 
   r.get('/setup', wrap(async (req, res) => {
     const base = publicBase();
+    // The voice service's own readiness, asked server-side (it answers with
+    // counts and the NAMES of missing settings, never a value).
+    const ve = voiceEnv();
+    let voiceService = null;
+    if (ve.wsUrl) {
+      try {
+        const r2 = await fetch(`${ve.wsUrl.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:')}/readyz`, { signal: AbortSignal.timeout(3000) });
+        const j = await r2.json().catch(() => ({}));
+        voiceService = { reachable: true, ready: !!j.ready, draining: !!j.draining, sessions: Number(j.sessions) || 0, max_sessions: Number(j.max_sessions) || null, missing: Array.isArray(j.missing) ? j.missing.slice(0, 10) : [] };
+      } catch { voiceService = { reachable: false }; }
+    }
     res.json({
       status: setupStatus(),
       capabilities: providers.capabilities(),
+      voice_service: voiceService,
       webhooks: {
+        voice_service_barbell_url: base,
         exotel_gather: `${base}/api/followups/hooks/exotel/gather`,
         exotel_keypress: `${base}/api/followups/hooks/exotel/keypress`,
         exotel_whatsapp: `${base}/api/followups/hooks/exotel/whatsapp?k=${sign('whatsapp-inbound')}`,

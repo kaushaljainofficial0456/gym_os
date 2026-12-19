@@ -12,6 +12,7 @@ import { Card, ErrorState, Modal, PageSkeleton, Toast } from '../../UI.jsx';
 import Select from '../../Select.jsx';
 import Icon from '../../Icon.jsx';
 import { CHANNEL, KIND, REASON, CALL_MODES, Field, SectionHead, Stepper, Tag, Tile, Pill, TierPicker, num, productName, productShort, useApi } from './shared.jsx';
+import RenewalCalls from './RenewalCalls.jsx';
 
 const BEFORE_CHOICES = [14, 10, 7, 5, 4, 3, 2, 1, 0];
 const MISS_CHOICES = [2, 3, 5, 7, 10, 14, 21, 30];
@@ -33,7 +34,8 @@ export default function Campaigns({ go }) {
   const [toast, setToast] = useState({ msg: '', tone: 'success' });
   if (rules.loading) return <PageSkeleton label="Loading campaigns" />;
   if (rules.error) return <ErrorState error={rules.error} onRetry={rules.reload} />;
-  const list = rules.data.campaigns;
+  // The renewal workflow has its own card and editor (RenewalCalls).
+  const list = rules.data.campaigns.filter((c) => c.config?.workflow !== 'renewal');
   const defaults = rules.data.defaults;
 
   const toggle = async (c) => {
@@ -51,6 +53,7 @@ export default function Campaigns({ go }) {
 
   return (
     <div className="space-y-5">
+      <RenewalCalls go={go} onToast={(msg, tone) => { setToast({ msg, tone }); rules.reload(); }} />
       <SectionHead title="Campaigns" action={<button type="button" className="btn-primary" onClick={() => setEditing({ ...blank(), config: { ...defaults.missed_visits } })}>+ New campaign</button>} />
       {list.length === 0 ? (
         <div className="grid sm:grid-cols-2 gap-3">

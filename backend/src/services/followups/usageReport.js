@@ -15,6 +15,13 @@
 //                              minute price; the provider's own breakdown is
 //                              kept per conversation in cost_json when sent)
 //   sms, whatsapp
+//
+// MEASURED USAGE (per call, from followup_jobs) sits beside the money:
+// talk seconds, seconds billed at the provider's pulse, TTS characters newly
+// generated, and whatever the providers themselves reported (Exotel's price,
+// ElevenLabs credits and LLM tokens). Provider-reported figures are shown
+// with how many calls carried them, next to OUR estimate for those same
+// calls, so the two can be reconciled. Neither is an invoice.
 // ============================================================
 
 const MODE_OF_UNIT = (unit) => {
@@ -85,6 +92,32 @@ export async function usageReport(db, { orgId = null, period = null } = {}) {
     callbackAttempts += Number(row.callback_attempts) || 0;
   }
 
+  const measuredRows = await db.q(
+    `SELECT j.channel, SUM(COALESCE(j.duration_secs, 0)) AS talk_secs, SUM(COALESCE(j.billed_secs, 0)) AS billed_secs, SUM(COALESCE(j.tts_chars, 0)) AS tts_chars,
+            SUM(CASE WHEN j.provider_cost IS NOT NULL THEN 1 ELSE 0 END) AS priced_calls, SUM(COALESCE(j.provider_cost, 0)) AS provider_cost,
+            SUM(CASE WHEN j.provider_credits IS NOT NULL THEN 1 ELSE 0 END) AS credit_calls, SUM(COALESCE(j.provider_credits, 0)) AS credits,
+            SUM(CASE WHEN j.llm_tokens IS NOT NULL THEN 1 ELSE 0 END) AS token_calls, SUM(COALESCE(j.llm_tokens, 0)) AS llm_tokens,
+            SUM(COALESCE(j.stt_secs, 0)) AS stt_secs, SUM(COALESCE(j.llm_input_tokens, 0)) AS llm_in, SUM(COALESCE(j.llm_output_tokens, 0)) AS llm_out
+       FROM followup_jobs j WHERE j.is_test = 0 AND j.channel IN ('call','agent') AND j.created_at >= ? AND j.created_at < ?${jscope}
+      GROUP BY j.channel`, args(from, to));
+  const pricedEst = await db.q(
+    `SELECT j.channel, SUM(COALESCE(l.cost_estimate, 0)) AS est
+       FROM followup_ledger l JOIN followup_jobs j ON j.id = l.job_id
+      WHERE l.reason = 'usage' AND j.provider_cost IS NOT NULL AND j.is_test = 0 AND j.created_at >= ? AND j.created_at < ?${jscope}
+      GROUP BY j.channel`, args(from, to));
+  const measured = {};
+  for (const row of measuredRows) {
+    const est = pricedEst.find((x) => x.channel === row.channel);
+    measured[MODE_OF_CHANNEL[row.channel]] = {
+      talk_secs: Number(row.talk_secs) || 0, billed_secs: Number(row.billed_secs) || 0, tts_chars: Number(row.tts_chars) || 0,
+      provider_reported: { calls: Number(row.priced_calls) || 0, cost_inr: r2(row.provider_cost), our_estimate_inr: r2(est?.est) },
+      credits: { calls: Number(row.credit_calls) || 0, total: r2(row.credits) },
+      llm_tokens: { calls: Number(row.token_calls) || 0, total: Number(row.llm_tokens) || 0, input: Number(row.llm_in) || 0, output: Number(row.llm_out) || 0 },
+      stt_secs: Number(row.stt_secs) || 0,
+    };
+  }
+  const noMeasure = () => ({ talk_secs: 0, billed_secs: 0, tts_chars: 0, stt_secs: 0, provider_reported: { calls: 0, cost_inr: 0, our_estimate_inr: 0 }, credits: { calls: 0, total: 0 }, llm_tokens: { calls: 0, total: 0, input: 0, output: 0 } });
+
   const conv = await db.q(
     `SELECT c.org_id, COUNT(*) AS n, SUM(CASE WHEN c.status = 'completed' THEN 1 ELSE 0 END) AS completed,
             SUM(CASE WHEN c.callback_id IS NOT NULL THEN 1 ELSE 0 END) AS booked, SUM(c.human_escalation) AS escalated,
@@ -116,8 +149,11 @@ export async function usageReport(db, { orgId = null, period = null } = {}) {
   return {
     period: p, from, to,
     modes: {
-      prerecorded: finish(byMode.prerecorded),
-      interactive: { ...interactive, conversations: conv.reduce((s, c) => s + (Number(c.n) || 0), 0), completed: interactiveConv, cost_per_conversation: interactiveConv ? r2(interactive.cost / interactiveConv) : null },
+      prerecorded: { ...finish(byMode.prerecorded), measured: measured.prerecorded || noMeasure() },
+      interactive: {
+        ...interactive, conversations: conv.reduce((s, c) => s + (Number(c.n) || 0), 0), completed: interactiveConv, cost_per_conversation: interactiveConv ? r2(interactive.cost / interactiveConv) : null,
+        measured: measured.interactive || noMeasure(),
+      },
       sms: finish(byMode.sms), whatsapp: finish(byMode.whatsapp),
     },
     callbacks,

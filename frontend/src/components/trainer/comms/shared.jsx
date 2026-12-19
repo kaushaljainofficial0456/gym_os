@@ -45,6 +45,7 @@ export const STATUS = {
 export const OUTCOME = {
   callback: 'Wants a person', callback_scheduled: 'Call back booked', question: 'Question for you', on_it: 'Said they’re on it', opted_out: 'Asked to stop', coming_back: 'Coming back',
   renewing: 'Will renew', will_pay: 'Will pay', not_interested: 'Not interested', wrong_number: 'Wrong number', other: 'Other',
+  renewing_later: 'Will renew later', already_renewed: 'Says already renewed',
 };
 
 /** An AI conversation's result, as the owner reads it. */
@@ -53,7 +54,29 @@ export const CONV_OUTCOME = {
   callback_scheduled: ['Call back booked', 'good'], person_requested: ['Wants a person', 'warn'], question_open: ['Question for you', 'warn'],
   declined: ['Declined', 'mute'], opted_out: ['Asked to stop', 'bad'], wrong_number: ['Wrong number', 'bad'],
   not_understood: ['Not understood', 'warn'], incomplete: ['Ended early', 'warn'], other: ['No clear outcome', 'mute'],
+  renewing_later: ['Will renew later', 'good'], already_renewed: ['Says already renewed', 'warn'], time_limit: ['Hit the time limit', 'warn'],
 };
+
+/** What the member wanted, as the AI understood it. The first ten are the renewal call's. */
+export const INTENT = {
+  will_renew_now: 'Will renew now', will_renew_later: 'Will renew later', request_callback: 'Wants a call later', ask_about_pricing: 'Asked about prices',
+  ask_about_membership: 'Asked about the membership', request_owner_callback: 'Wants to talk to you', not_interested: 'Not interested',
+  already_renewed: 'Says already renewed', do_not_call: 'Asked not to be called', unclear_response: 'Unclear',
+  will_pay: 'Will pay', coming_back: 'Coming back', wrong_number: 'Wrong number', other: 'Other',
+  // Codes stored by conversations from before the renewal intents.
+  renew: 'Renew', pay: 'Pay', return: 'Come back', callback: 'Be called later', speak_to_person: 'Talk to a person', decline: 'Not continue',
+  ask_question: 'Ask a question', stop: 'Stop calls', wrong_person: 'Wrong person', unclear: 'Unclear',
+};
+
+/** Which renewal call a contact was: "before_7" -> "7 days before it ends". */
+export function stageLabel(stage) {
+  if (stage === 'followup') return 'Agreed follow-up call';
+  const m = /^(before|after)_(\d+)$/.exec(stage || '');
+  if (!m) return null;
+  const d = Number(m[2]);
+  if (m[1] === 'before') return d === 0 ? 'On the day it ends' : `${d} day${d === 1 ? '' : 's'} before it ends`;
+  return `${d} day${d === 1 ? '' : 's'} after it ended`;
+}
 export const CONV_STATUS = { in_progress: 'On the call', completed: 'Completed', incomplete: 'Incomplete', no_answer: 'No answer', busy: 'Busy', failed: 'Failed' };
 
 export const CALLBACK_STATUS = {

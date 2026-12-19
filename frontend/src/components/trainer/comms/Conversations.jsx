@@ -9,7 +9,7 @@
 import { useState } from 'react';
 import { api } from '../../../api.js';
 import { Card, ErrorState, Modal, PageSkeleton, Toast } from '../../UI.jsx';
-import { CONV_OUTCOME, CONV_STATUS, CALLBACK_STATUS, Pill, SectionHead, Tag, when, useApi } from './shared.jsx';
+import { CONV_OUTCOME, CONV_STATUS, CALLBACK_STATUS, INTENT as INTENTS, Pill, SectionHead, Tag, when, useApi } from './shared.jsx';
 
 const FILTERS = [['all', 'All'], ['action', 'Needs you'], ['callbacks', 'Call backs booked'], ['completed', 'Completed']];
 
@@ -69,12 +69,9 @@ export default function Conversations() {
 }
 
 const INTEREST = { yes: 'Wants to continue', maybe: 'Maybe', no: 'Does not want to continue', unknown: 'Not said' };
-const INTENT = {
-  renew: 'Renew', pay: 'Pay', return: 'Come back', callback: 'Be called later', speak_to_person: 'Talk to a person', decline: 'Not continue',
-  ask_question: 'Ask a question', stop: 'Stop calls', wrong_person: 'Wrong person', unclear: 'Unclear', other: 'Other',
-};
+const INTENT = INTENTS;   // shared.jsx: the renewal intents and the older codes
 const TOOL = { schedule_callback: 'Book a call back', request_person: 'Ask for a person', stop_calls: 'Stop calls', wrong_number: 'Wrong number' };
-const TOOL_RESULT = { scheduled: 'booked', need_more: 'asked for more detail', recorded: 'recorded', done: 'done', not_allowed: 'not allowed', not_offered: 'switched off', error: 'refused' };
+const TOOL_RESULT = { scheduled: 'booked', need_more: 'asked for more detail', offer: 'offered, waiting for a yes', limit: 'follow-up limit reached', recorded: 'recorded', done: 'done', not_allowed: 'not allowed', not_offered: 'switched off', error: 'refused' };
 
 function Detail({ id, onClose, onChanged }) {
   const d = useApi(`/followups/conversations/${id}`);

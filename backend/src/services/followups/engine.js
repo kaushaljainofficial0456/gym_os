@@ -30,13 +30,13 @@
 import { id, now } from '../../ids.js';
 import { config as appConfig } from '../../config.js';
 import { dayKey, getOrgTzCached, shiftDayKey } from '../../utils/time.js';
-import { setupStatus, jobToken, publicBase, exotelEnv } from './config.js';
+import { setupStatus, jobToken, publicBase, exotelEnv, telephonyId, voiceEnv, toolKey } from './config.js';
 import * as providers from './providers/index.js';
 import { dueStep, normalizeConfig, situationKey } from './schedule.js';
 import { quickRepliesFor, spokenLines, isLanguage, LANGUAGE_CODES } from './languages.js';
 import { normalizePhone, firstName, buildVoiceMessage, buildText, formatVariables, missingDetails, smsSegments, fill, toMetaBody } from './render.js';
 import { evaluate, recordConsent, consentKey, REASONS } from './consent.js';
-import { getWallet, holdUnits, settleJob, chargeMessage, refundJob, attachProviderRef, unitCosts, getPriceBook, spentSince, tierOf } from './wallet.js';
+import { getWallet, holdUnits, settleJob, chargeMessage, refundJob, attachProviderRef, unitCosts, jobCost, getPriceBook, spentSince, tierOf } from './wallet.js';
 import { lineFor } from './numbers.js';
 import { ensureAudio } from './audio.js';
 import { pickVariant, agentPrompt, agentHash, openCallback } from './studio.js';
@@ -50,7 +50,7 @@ const HARD_END = 21 * 60;
 export const AGENT_MAX_MIN = 3;                    // default AI call length limit (and its minute hold)
 /** An agent's own length limit, 1-5 minutes; the hold placed for its calls. */
 export const agentMinutes = (agent) => Math.min(5, Math.max(1, Math.round(Number(agent?.max_minutes) || AGENT_MAX_MIN)));
-const POSITIVE = new Set(['on_it', 'coming_back', 'renewing', 'will_pay']);
+const POSITIVE = new Set(['on_it', 'coming_back', 'renewing', 'will_pay', 'renewing_later', 'already_renewed']);
 const FINAL = new Set(['completed', 'no_answer', 'busy', 'failed', 'skipped', 'sent', 'delivered', 'read']);
 const CALLISH = new Set(['call', 'agent']);
 /** The balance a channel spends, for this campaign's tier. */
@@ -208,6 +208,20 @@ export function parseRule(r) {
 
 export const loadRules = async (db, orgId) => (await db.q('SELECT * FROM followup_rules WHERE org_id = ? ORDER BY created_at', [orgId])).map(parseRule);
 
+/**
+ * The campaign as it applies to one step. A renewal workflow gives each
+ * stage its own calling mode and content (config.stages): "7 days before"
+ * plays a recording, "1 day after" is an AI conversation. Other campaigns
+ * are returned unchanged.
+ */
+export function ruleForStep(rule, stepKey) {
+  const s = rule?.config?.stages?.[stepKey];
+  if (!s) return rule;
+  return s.mode === 'agent'
+    ? { ...rule, sequence: [{ channel: 'agent', after_hours: 0 }], agent_id: s.agent_id || rule.agent_id }
+    : { ...rule, sequence: [{ channel: 'call', after_hours: 0 }], recording_id: s.recording_id || null, script_group_id: s.recording_id ? null : (s.script_group_id || rule.script_group_id) };
+}
+
 /** Approved content the campaigns may use, grouped. */
 async function loadContent(db, orgId) {
   const scripts = await db.q('SELECT * FROM followup_scripts WHERE org_id = ?', [orgId]);
@@ -291,9 +305,10 @@ const responded = (j) => (CALLISH.has(j.channel) ? ['answered', 'completed'].inc
  * What to do now for one campaign and member. Pure over its inputs.
  * { skip: reason, step? } or { channel, seqIndex, attempt, step }.
  */
-export function decide({ rule, member, settings, todayKey, history, nowMs, localMinutes, inHours }) {
-  const step = dueStep(rule.kind, rule.config, member.facts, todayKey);
+export function decide({ rule: campaign, member, settings, todayKey, history, nowMs, localMinutes, inHours }) {
+  const step = dueStep(campaign.kind, campaign.config, member.facts, todayKey);
   if (!step) return { skip: 'not_due' };
+  const rule = ruleForStep(campaign, step.stepKey);
   if (rule.ends_on && todayKey > rule.ends_on) return { skip: 'campaign_ended', step };
   if (rule.purpose === 'promotional' && !promoAllowed(member.prefs)) return { skip: 'no_promo_permission', step };
   if (history.booked?.has(member.id)) return { skip: 'callback_scheduled', step };
@@ -383,10 +398,11 @@ export async function planOrg(db, orgId, { at = new Date() } = {}) {
   const bump = (k) => { out.skipped[k] = (out.skipped[k] || 0) + 1; };
 
   for (const member of members) {
-    for (const rule of rules) {
-      if (rule.branch_id && member.branchId !== rule.branch_id) continue;
-      const d = decide({ rule, member, settings, todayKey, history, nowMs, localMinutes, inHours });
+    for (const campaign of rules) {
+      if (campaign.branch_id && member.branchId !== campaign.branch_id) continue;
+      const d = decide({ rule: campaign, member, settings, todayKey, history, nowMs, localMinutes, inHours });
       if (d.skip) { if (d.skip !== 'not_due') bump(d.skip); continue; }
+      const rule = ruleForStep(campaign, d.step.stepKey);
       if (platform.channels.has(d.channel)) { bump('channel_paused'); continue; }
       const unit = unitFor(d.channel, rule);
       if (CALLISH.has(d.channel) && !providers.tierAvailable(productOf(unit), tierOf(book, productOf(unit), unit.split(':')[1]))) { bump('tier_unavailable'); continue; }
@@ -429,9 +445,23 @@ async function patchJob(db, jobId, patch) {
 }
 const skipJob = (db, jobId, reason) => patchJob(db, jobId, { status: 'skipped', error: reason, ended_at: now() });
 
+/** The values an AI call's prompt and greeting are filled with. */
+function agentCallVariables(vars, language, gymName, tz, jobId, clock = new Date()) {
+  const f = formatVariables(vars, language);
+  return {
+    member_name: f.name || '', gym_name: f.gym || gymName, days_absent: f.days_absent || '', end_date: f.end_date || '', amount_due: f.amount_due || '',
+    gym_phone: f.gym_phone || '', callback_context: vars.callback_context || '',
+    today: new Intl.DateTimeFormat('en-IN', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(clock),
+    time_now: new Intl.DateTimeFormat('en-IN', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true }).format(clock),
+    followup_job: jobToken(jobId),
+  };
+}
+
 /** Build (or rebuild, when the agent changed) the agent on its provider. */
 async function ensureProviderAgent(db, agent, kind, settings, gymName, conv, plans = []) {
-  const extra = { plans: Number(agent.answer_plans ?? 1) ? plans : [], gymName };
+  // The gym's AI-call languages: the agent may switch to them when the owner allows it.
+  const languages = Number(agent.switch_language) ? (settings.languages?.agent || []).filter((l) => isLanguage(l)) : [];
+  const extra = { plans: Number(agent.answer_plans ?? 1) ? plans : [], gymName, languages };
   const hash = agentHash(agent, kind, extra);
   if (agent.provider_agent_id && agent.provider === conv.id && agent.provider_hash === hash) return agent.provider_agent_id;
   const lines = spokenLines(agent.language, kind, settings.lines);
@@ -444,6 +474,7 @@ async function ensureProviderAgent(db, agent, kind, settings, gymName, conv, pla
     agentId: agent.provider === conv.id ? agent.provider_agent_id : null, name: `${gymName} · ${agent.name}`, prompt: agentPrompt(agent, kind, extra),
     firstMessage: greeting, language: agent.language, voiceId, maxSecs: agentMinutes(agent) * 60,
     tools: agentTools(agent), dataCollection: DATA_COLLECTION,
+    switchLanguages: languages.filter((l) => l !== agent.language), llm: process.env.FOLLOWUP_AGENT_LLM || null,
   });
   await db.run('UPDATE followup_agents SET provider = ?, provider_agent_id = ?, provider_hash = ?, updated_at = ? WHERE id = ?', [conv.id, providerId, hash, now(), agent.id]);
   return providerId;
@@ -456,7 +487,7 @@ async function ensureProviderAgent(db, agent, kind, settings, gymName, conv, pla
  */
 async function placeJob(db, job, ctx) {
   const { settings, rules, mode, book, gymInfo, content } = ctx;
-  const rule = job.rule_id ? rules.get(job.rule_id) : ctx.testRule;
+  const rule = job.rule_id ? ruleForStep(rules.get(job.rule_id), job.step_key) : ctx.testRule;
   const vars = parse(job.variables_json, {});
   const costs = unitCosts(book);
   const live = mode === 'live';
@@ -541,17 +572,10 @@ async function placeJob(db, job, ctx) {
       const conv = providers.conversationProvider(live ? tier.provider : 'test');
       const plans = Number(c.agent.answer_plans ?? 1) ? await gymPlans(db, job.org_id) : [];
       const agentId = await ensureProviderAgent(db, c.agent, kind, settings, gymInfo.gym, conv, plans);
-      const f = formatVariables(vars, c.language);
-      const clock = new Date();
       const r = await conv.startCall({
-        agentId, lineRef: line.agentPhoneId, to: job.to_number, seed: job.id, kind,
-        variables: {
-          member_name: f.name || '', gym_name: f.gym || gymInfo.gym, days_absent: f.days_absent || '', end_date: f.end_date || '', amount_due: f.amount_due || '',
-          gym_phone: f.gym_phone || '', callback_context: vars.callback_context || '',
-          today: new Intl.DateTimeFormat('en-IN', { timeZone: ctx.tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(clock),
-          time_now: new Intl.DateTimeFormat('en-IN', { timeZone: ctx.tz, hour: 'numeric', minute: '2-digit', hour12: true }).format(clock),
-          followup_job: jobToken(job.id),
-        },
+        agentId, lineRef: line.agentPhoneId, callerId: line.number, token: jobToken(job.id), maxSecs: agentMinutes(c.agent) * 60,
+        to: job.to_number, seed: job.id, kind,
+        variables: agentCallVariables(vars, c.language, gymInfo.gym, ctx.tz, job.id),
       });
       await patchJob(db, job.id, { provider: conv.id, provider_ref: r.ref, from_number: line.number });
       await ensureConversation(db, { ...job, provider: conv.id, provider_ref: r.ref }, { agentId: c.agent.id, provider: conv.id, providerRef: r.ref, simulated: !!r.simulate });
@@ -568,28 +592,31 @@ async function placeJob(db, job, ctx) {
     const tel = ctx.telephony;
     const msg = buildVoiceMessage({ script: c.body, language: c.language, kind: kind || 'missed_visits', overrides: settings.lines, vars });
     let audio = null;
+    let ttsChars = 0;                       // characters synthesised for THIS call (cached audio costs nothing)
     if (live) {
       // Exotel's flow waits only seconds for audio: make all of it first.
       // The voice must belong to this tier's speech engine.
       const voiceId = [rule?.voice_id, settings.voices?.[`${tier.id}:${c.language}`], settings.voices?.[c.language]]
         .find((ref) => ref && providers.parseVoiceRef(ref).providerId === tier.provider);
       if (!voiceId) throw err(`Pick a ${tier.name} voice for ${c.language} first`);
-      const say = (text) => ensureAudio(db, job.org_id, { voiceId, language: c.language, text }).then((a) => a.id);
+      const say = (text) => ensureAudio(db, job.org_id, { voiceId, language: c.language, text }).then((a) => { ttsChars += Number(a.chars) || 0; return a.id; });
       // A recording plays between the fixed notice and the keypad menu, as one file.
       const main = c.recording
-        ? await callAudio(db, job.org_id, { recordingId: c.recording.id, voiceId, language: c.language, notice: msg.notice, menu: msg.menu })
+        ? await callAudio(db, job.org_id, { recordingId: c.recording.id, voiceId, language: c.language, notice: msg.notice, menu: msg.menu, onSynth: (n) => { ttsChars += n; } })
         : await say(msg.full);
       audio = { main, menu: await say(msg.menu), after: {} };
       for (const k of ['1', '2', '9']) audio.after[k] = await say(msg.after[k]);
     }
+    const spoken = c.recording ? `${msg.notice} [Recording: ${c.recording.name}, ${Math.round(Number(c.recording.duration_secs) || 0)}s] ${msg.menu}` : msg.full;
+    // Stored before dialling: the carrier asks for the audio the moment the member answers.
+    await patchJob(db, job.id, { provider: tel.id, from_number: line.number, audio_json: audio ? JSON.stringify(audio) : null, message_text: spoken, tts_chars: ttsChars });
     const r = await tel.placeMessageCall({
-      to: job.to_number, callerId: line.number, token: jobToken(job.id), seed: job.id,
+      to: job.to_number, callerId: line.number, token: jobToken(job.id), seed: job.id, publicBase: publicBase(),
       statusUrl: `${publicBase()}/api/followups/hooks/exotel/status?j=${encodeURIComponent(jobToken(job.id))}`,
     });
-    const spoken = c.recording ? `${msg.notice} [Recording: ${c.recording.name}, ${Math.round(Number(c.recording.duration_secs) || 0)}s] ${msg.menu}` : msg.full;
-    await patchJob(db, job.id, { provider: tel.id, provider_ref: r.ref, from_number: line.number, audio_json: audio ? JSON.stringify(audio) : null, message_text: spoken });
+    await patchJob(db, job.id, { provider_ref: r.ref });
     if (r.simulated) {
-      await applyCallStatus(db, held, { status: r.simulated.status, duration: r.simulated.duration });
+      await applyCallStatus(db, held, { status: r.simulated.status, duration: r.simulated.duration, price: r.simulated.price ?? null });
       if (r.simulated.digits) await applyKeypress(db, held, r.simulated.digits);
     }
   } catch (e) {
@@ -698,8 +725,14 @@ export async function dispatchOrg(db, orgId, { max = 25, budgetMs = 20_000, at =
     members: new Map((await loadMembers(db, orgId, tz, { clientIds: queued.map((j) => j.client_id) })).map((m) => [m.id, m])),
   };
   let placed = 0;
+  // AI calls on Plivo run on the Barbell voice service, which has a fixed
+  // number of seats: across ALL gyms, never more in progress than that, so a
+  // member never answers a call nobody can talk on. The rest wait queued.
+  const aiCap = mode === 'live' && telephonyId() === 'plivo' ? voiceEnv().maxConcurrent : null;
+  let aiActive = aiCap ? await aiCallsInProgress(db) : 0;
   for (const job of queued) {
     if (Date.now() - started > budgetMs) break;
+    if (aiCap && job.channel === 'agent' && aiActive >= aiCap) continue;
     if (platform.channels.has(job.channel)) { await skipJob(db, job.id, 'This channel is paused by the platform'); continue; }
     const g = await sendGate(db, job, gate);
     if (g?.defer) continue;
@@ -708,8 +741,16 @@ export async function dispatchOrg(db, orgId, { max = 25, budgetMs = 20_000, at =
     if (claimed.changes !== 1) continue;
     await placeJob(db, { ...job, status: 'dialing' }, ctx);
     placed += 1;
+    if (job.channel === 'agent') aiActive += 1;
   }
   return { placed };
+}
+
+/** AI calls dialling or talking right now, across every gym (recent ones only: a stuck row must not block forever). */
+export async function aiCallsInProgress(db, at = Date.now()) {
+  const r = await db.q1(`SELECT COUNT(*) AS n FROM followup_jobs WHERE channel = 'agent' AND status IN ('dialing','answered') AND dialed_at > ?`,
+    [new Date(at - 15 * 60_000).toISOString()]);
+  return Number(r?.n) || 0;
 }
 
 /**
@@ -755,15 +796,16 @@ async function reconcileCall(db, j, telephony, at) {
     try { record = await telephony.fetchCall(j.provider_ref); } catch { record = null; }   // try again next tick
   }
   if (record?.status && FINAL.has(record.status) && (record.status !== 'completed' || record.duration !== null)) {
-    await applyCallStatus(db, j, { status: record.status, duration: record.duration });
+    await applyCallStatus(db, j, { status: record.status, duration: record.duration, price: record.price ?? null });
     return true;
   }
   const since = Date.parse(j.ended_at || j.dialed_at || j.created_at) || at;
   if (j.status === 'completed' || record?.status === 'completed') {
     if (at - since < 60 * 60_000) return false;                     // details arrive late; look again next tick
     const book = await getPriceBook(db);
-    await settleJob(db, j, { used: 1, cost: unitCosts(book)[j.unit] || 0, provider: j.provider, providerRef: j.provider_ref, pricingVersion: book.version });
-    await patchJob(db, j.id, { status: 'completed', error: UNKNOWN_DURATION_NOTE, ended_at: j.ended_at || now() });
+    const est = jobCost(book, j.unit, { secs: 60, ttsChars: j.tts_chars });
+    await settleJob(db, j, { used: 1, cost: est.cost, provider: j.provider, providerRef: j.provider_ref, pricingVersion: book.version });
+    await patchJob(db, j.id, { status: 'completed', error: UNKNOWN_DURATION_NOTE, ended_at: j.ended_at || now(), billed_secs: est.billedSecs, ...providerPrice(record?.price) });
     return true;
   }
   if (record?.status === 'answered' && at - since < 6 * 3600_000) return false;   // the provider says it is still on
@@ -849,25 +891,43 @@ async function stopChannel(db, job, channel, source, evidence) {
  * settled later from the provider's record (sweep/reconcileCall). Out of
  * order and duplicate statuses change nothing once the call is settled.
  */
-export async function applyCallStatus(db, job, { status, duration = null }) {
+export async function applyCallStatus(db, job, { status, duration = null, price = null }) {
   if (!status) return;
   const j = await fresh(db, job.id);
   if (!j) return;
   const awaitingDuration = j.status === 'completed' && Number(j.units_held) > 0;
-  if (FINAL.has(j.status) && !awaitingDuration) return;                     // duplicate or late
+  if (FINAL.has(j.status) && !awaitingDuration) {
+    // Exotel can report its price after the call is settled: keep it, never re-bill.
+    if (j.provider_cost == null && providerPrice(price).provider_cost != null) await patchJob(db, j.id, providerPrice(price));
+    return;                                                                 // duplicate or late
+  }
   if (awaitingDuration && status !== 'completed') return;                   // only its duration is still to come
   if (!FINAL.has(status)) { await patchJob(db, j.id, { status }); return; }
   const known = duration !== null && duration !== undefined && duration !== '' && Number.isFinite(Number(duration));
   if (status === 'completed' && !known) {
-    if (!awaitingDuration) await patchJob(db, j.id, { status: 'completed', ended_at: now() });
+    if (!awaitingDuration) await patchJob(db, j.id, { status: 'completed', ended_at: now(), ...providerPrice(price) });
     return;
   }
   const secs = known ? Math.max(0, Math.round(Number(duration))) : 0;
   const book = await getPriceBook(db);
   const connected = status === 'completed' && secs > 0;
   const minutes = connected ? Math.max(1, Math.ceil(secs / 60)) : 0;
-  await settleJob(db, j, { used: minutes, cost: minutes * (unitCosts(book)[j.unit] || 0), provider: j.provider, providerRef: j.provider_ref, pricingVersion: book.version });
-  await patchJob(db, j.id, { status, duration_secs: known ? secs : null, ended_at: j.ended_at || now() });
+  // The gym pays per started minute; our own cost is estimated from the
+  // provider's billing pulse and the speech generated for this call.
+  const est = jobCost(book, j.unit, { secs: connected ? secs : 0, ttsChars: j.tts_chars });
+  await settleJob(db, j, { used: minutes, cost: est.cost, provider: j.provider, providerRef: j.provider_ref, pricingVersion: book.version });
+  await patchJob(db, j.id, { status, duration_secs: known ? secs : null, ended_at: j.ended_at || now(), billed_secs: est.billedSecs, ...providerPrice(price) });
+}
+
+/**
+ * What the provider itself reported charging, in INR. Kept apart from our
+ * estimate (ledger cost_estimate): it is the figure to reconcile against
+ * the provider's invoice, and is null whenever the provider did not say.
+ */
+function providerPrice(price) {
+  if (price === null || price === undefined || price === '') return {};
+  const n = Number(price);
+  return Number.isFinite(n) && n >= 0 ? { provider_cost: Math.round(n * 10000) / 10000 } : {};
 }
 
 /** The key a member pressed: 1 = a person, 2 = I'm on it, 9 = stop calls. */
@@ -884,7 +944,8 @@ export async function applyKeypress(db, job, digit) {
 const JOB_OUTCOME = {
   callback_scheduled: 'callback_scheduled', person_requested: 'callback', declined: 'not_interested', question_open: 'question',
   opted_out: 'opted_out', wrong_number: 'wrong_number', renewing: 'renewing', will_pay: 'will_pay', coming_back: 'coming_back', other: 'other',
-  not_understood: null, incomplete: null,
+  renewing_later: 'renewing_later', already_renewed: 'already_renewed',
+  not_understood: null, incomplete: null, time_limit: null,
 };
 
 /**
@@ -905,13 +966,98 @@ export async function applyAgentResult(db, job, result) {
   const duration = Math.max(0, Math.round(Number(result?.duration) || 0));
   const minutes = status === 'completed' && duration > 0 ? Math.ceil(duration / 60) : 0;
   const book = await getPriceBook(db);
-  await settleJob(db, j, { used: minutes, cost: minutes * (unitCosts(book)[j.unit] || 0), provider: j.provider, providerRef: j.provider_ref, pricingVersion: book.version });
-  await patchJob(db, j.id, { status, duration_secs: duration || null, ended_at: now() });
+  const est = jobCost(book, j.unit, {
+    secs: minutes ? duration : 0, sttSecs: result?.stt_secs, ttsChars: result?.tts_chars,
+    llmIn: result?.llm_input_tokens, llmOut: result?.llm_output_tokens,
+  });
+  await settleJob(db, j, { used: minutes, cost: est.cost, provider: j.provider, providerRef: j.provider_ref, pricingVersion: book.version });
+  // Provider-reported usage, when the webhook carried it (ElevenLabs: credits
+  // and LLM tokens). Stored as reported; never turned into a bill.
+  const credits = Number(result?.cost?.credits);
+  const tokens = Number(result?.llm_tokens);
+  const measured = (k) => { const n = Number(result?.[k]); return result?.[k] !== null && result?.[k] !== undefined && Number.isFinite(n) && n >= 0 ? Math.round(n) : null; };
+  const usage = Object.fromEntries([['stt_secs', measured('stt_secs')], ['tts_chars', measured('tts_chars')],
+    ['llm_input_tokens', measured('llm_input_tokens')], ['llm_output_tokens', measured('llm_output_tokens')]].filter(([, v]) => v !== null));
+  await patchJob(db, j.id, {
+    status, duration_secs: duration || null, ended_at: now(), billed_secs: est.billedSecs,
+    ...(Number.isFinite(credits) && credits >= 0 ? { provider_credits: credits } : {}),
+    ...(Number.isFinite(tokens) && tokens >= 0 ? { llm_tokens: Math.round(tokens) } : {}),
+    ...usage,
+  });
   const rule = j.rule_id ? await db.q1('SELECT kind FROM followup_rules WHERE id = ?', [j.rule_id]) : null;
   const conv = await closeConversation(db, j, { ...result, status, duration }, { kind: rule?.kind || null });
   const outcome = conv?.outcome ? JOB_OUTCOME[conv.outcome] ?? null : null;
   await db.run('UPDATE followup_jobs SET outcome = COALESCE(outcome, ?), summary = ?, updated_at = ? WHERE id = ?', [outcome, conv?.summary || null, now(), j.id]);
   if (conv?.outcome === 'opted_out') await stopChannel(db, j, 'call', 'agent', `Asked the AI to stop calls (${j.id})`);
+}
+
+/**
+ * Everything the Barbell voice service needs to run ONE AI call, built here
+ * from the database so the voice service keeps no copy of any gym's data:
+ * the same prompt, greeting, tools and call details an AI provider would
+ * be given. Refuses a job that is not an AI call in progress.
+ */
+export async function voiceSession(db, jobId) {
+  const job = jobId ? await db.q1('SELECT * FROM followup_jobs WHERE id = ?', [jobId]) : null;
+  if (!job || job.channel !== 'agent') return { error: 'not_an_ai_call' };
+  if (!['dialing', 'answered'].includes(job.status)) return { error: 'call_not_in_progress' };
+  if (Date.parse(job.created_at) < Date.now() - 6 * 3600_000) return { error: 'call_expired' };
+  const settings = await getSettings(db, job.org_id);
+  const tz = await getOrgTzCached(db, job.org_id);
+  const rows = job.rule_id ? await db.q1('SELECT * FROM followup_rules WHERE id = ? AND org_id = ?', [job.rule_id, job.org_id]) : null;
+  const rule = rows ? ruleForStep(parseRule(rows), job.step_key) : null;
+  const cb = job.callback_id ? await db.q1('SELECT agent_id FROM followup_callbacks WHERE id = ? AND org_id = ?', [job.callback_id, job.org_id]) : null;
+  // An owner's test call has no campaign: its agent is on the call's conversation.
+  const convRow = !cb?.agent_id && !rule?.agent_id ? await db.q1('SELECT agent_id FROM followup_conversations WHERE job_id = ? AND org_id = ?', [job.id, job.org_id]) : null;
+  const agentId = cb?.agent_id || rule?.agent_id || convRow?.agent_id;
+  const agent = agentId ? await db.q1(`SELECT * FROM followup_agents WHERE id = ? AND org_id = ?`, [agentId, job.org_id]) : null;
+  if (!agent) return { error: 'no_agent' };
+  const gymInfo = await gymDetails(db, job.org_id, settings);
+  const kind = rule?.kind || parse(job.variables_json, {}).test_kind || null;
+  const plans = Number(agent.answer_plans ?? 1) ? await gymPlans(db, job.org_id) : [];
+  const languages = Number(agent.switch_language) ? (settings.languages?.agent || []).filter((l) => isLanguage(l)) : [];
+  const extra = { plans, gymName: gymInfo.gym, languages };
+  const vars = agentCallVariables(parse(job.variables_json, {}), agent.language, gymInfo.gym, tz, job.id);
+  const fill = (t) => String(t || '').replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? '');
+  const lines = spokenLines(agent.language, kind, settings.lines);
+  const greeting = (agent.greeting || lines.agentIntro).replace(/\{name\}/g, '{{member_name}}').replace(/\{gym\}/g, '{{gym_name}}');
+  // The voice: a Sarvam speaker. Another engine's voice cannot be used here.
+  const ref = agent.voice_id || settings.voices?.[agent.language] || null;
+  const v = ref ? providers.parseVoiceRef(ref) : null;
+  const voice = v && v.providerId === 'sarvam' ? v.voiceId : null;
+  await ensureConversation(db, job, { agentId: agent.id, provider: 'voice', providerRef: job.provider_ref });
+  return {
+    job_id: job.id,
+    followup_job: vars.followup_job,
+    language: agent.language,
+    switch_languages: languages.filter((l) => l !== agent.language),
+    voice,
+    max_seconds: agentMinutes(agent) * 60,
+    first_message: fill(greeting),
+    prompt: fill(agentPrompt(agent, kind, extra)),
+    tools: agentTools(agent).map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })),
+    data_collection: DATA_COLLECTION,
+    tool_key: toolKey(),
+    call_ref: job.provider_ref || null,
+  };
+}
+
+/**
+ * Plivo's hangup for an AI call. A call nobody answered never opened its
+ * audio stream, so nothing else will report it: settle it here. An answered
+ * call is settled by the voice service's result; only the carrier's own
+ * figures are kept from this callback.
+ */
+export async function applyAgentHangup(db, job, s) {
+  const j = await fresh(db, job.id);
+  if (!j) return;
+  const patch = {};
+  if (s.ref && j.provider_ref !== s.ref) patch.provider_ref = s.ref;
+  if (s.price !== null && s.price !== undefined && Number.isFinite(Number(s.price))) patch.provider_cost = Math.round(Number(s.price) * 10000) / 10000;
+  if (Object.keys(patch).length) await patchJob(db, j.id, patch);
+  if (!s.answered && s.status && s.status !== 'completed' && s.status !== 'answered') {
+    await applyAgentResult(db, j, { provider: 'voice', status: s.status, duration: 0, error: s.cause ? `Not answered (${String(s.cause).slice(0, 80)})` : null });
+  }
 }
 
 /** Delivery reports for SMS and WhatsApp. Failures are refunded once. */
@@ -999,7 +1145,7 @@ export async function testContact(db, orgId, { phone, channel, rule, body, agent
   const todayKey = dayKey(new Date(), tz);
   const gymInfo = await gymDetails(db, orgId, settings);
   const lang = isLanguage(language) ? language : settings.language;
-  const vars = { name: 'Rahul', gym: gymInfo.gym, branch: 'Main', plan: 'Quarterly', trainer: 'Asha', owner: gymInfo.owner || 'Owner', gym_phone: gymInfo.primaryNumber || '+91 98765 43210', app_link: `${appConfig.frontendUrl}/app/client`, days_absent: 7, days_since_joining: 3, end_date: shiftDayKey(todayKey, 3), days_left: 3, amount_due: 1500 };
+  const vars = { name: 'Rahul', gym: gymInfo.gym, branch: 'Main', plan: 'Quarterly', trainer: 'Asha', owner: gymInfo.owner || 'Owner', gym_phone: gymInfo.primaryNumber || '+91 98765 43210', app_link: `${appConfig.frontendUrl}/app/client`, days_absent: 7, days_since_joining: 3, end_date: shiftDayKey(todayKey, 3), days_left: 3, amount_due: 1500, test_kind: rule?.kind || null };
   const jobId = id('fj');
   const ts = now();
   await db.run(

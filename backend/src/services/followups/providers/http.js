@@ -87,7 +87,8 @@ export const conversation = {
     const transcript = (Array.isArray(e.transcript) ? e.transcript : []).filter((t) => t && typeof t.text === 'string')
       .map((t) => ({ role: t.role === 'agent' ? 'agent' : 'member', text: t.text, ...(Number.isFinite(Number(t.secs)) ? { secs: Number(t.secs) } : {}) }));
     return {
-      provider: 'http', token: e.followup_job, ref: e.call_id || null, status: e.status, duration: Number(e.duration_secs) || 0, outcome: e.outcome || null, summary: e.summary || null,
+      provider: 'http', token: e.followup_job, ref: e.call_id || null, status: e.status, duration: Number(e.duration_secs) || 0, outcome: e.outcome || null, intent: e.intent || null, summary: e.summary || null,
+      llm_tokens: Number.isFinite(Number(e.llm_tokens)) && e.llm_tokens !== null && e.llm_tokens !== '' ? Math.round(Number(e.llm_tokens)) : null,
       renewal_interest: e.renewal_interest || null, unanswered_question: e.unanswered_question || null, objection: e.objection || null,
       understood: typeof e.understood === 'boolean' ? e.understood : null, transcript,
     };
