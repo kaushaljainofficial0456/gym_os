@@ -176,13 +176,13 @@ async function membershipsExpiring(db, ctx, args) {
   const until = shiftDayKey(ctx.today, days);
   const [rows, pulse] = await Promise.all([
     db.q(`SELECT s.id AS subscription_id, s.client_id, s.plan_name, s.amount, s.end_date,
-                 s.payment_status, s.lifecycle_status, c.user_id, u.name, u.phone
+                 s.payment_status, s.lifecycle_status, c.user_id, COALESCE(u.name, c.display_name) AS name, COALESCE(u.phone, c.phone) AS phone
             FROM subscriptions s
             JOIN clients c ON c.id = s.client_id AND c.org_id = s.org_id
             LEFT JOIN users u ON u.id = c.user_id
            WHERE s.org_id = ? AND s.status = 'active'
              AND s.end_date IS NOT NULL AND s.end_date >= ? AND s.end_date <= ?
-           ORDER BY s.end_date, u.name`, [ctx.orgId, ctx.today, until]),
+           ORDER BY s.end_date, COALESCE(u.name, c.display_name)`, [ctx.orgId, ctx.today, until]),
     db.q1(`SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS total FROM subscriptions
             WHERE org_id = ? AND payment_status IN ('pending', 'overdue', 'failed')`, [ctx.orgId]),
   ]);
@@ -212,7 +212,7 @@ async function membershipsExpiring(db, ctx, args) {
 async function duesPending(db, ctx) {
   const rows = await db.q(
     `SELECT s.id AS subscription_id, s.client_id, s.plan_name, s.amount, s.end_date, s.start_date,
-            s.payment_status, s.lifecycle_status, c.user_id, u.name, u.phone
+            s.payment_status, s.lifecycle_status, c.user_id, COALESCE(u.name, c.display_name) AS name, COALESCE(u.phone, c.phone) AS phone
        FROM subscriptions s
        LEFT JOIN clients c ON c.id = s.client_id
        LEFT JOIN users u ON u.id = c.user_id
@@ -247,7 +247,7 @@ async function lapsedMembers(db, ctx, args) {
   // somebody decided those, they are not a renewal that slipped.
   const rows = await db.q(
     `SELECT s.id AS subscription_id, s.client_id, s.plan_name, s.amount, s.end_date,
-            c.user_id, u.name, u.phone
+            c.user_id, COALESCE(u.name, c.display_name) AS name, COALESCE(u.phone, c.phone) AS phone
        FROM subscriptions s
        JOIN clients c ON c.id = s.client_id AND c.org_id = s.org_id
        LEFT JOIN users u ON u.id = c.user_id
@@ -280,7 +280,7 @@ async function collections(db, ctx, args) {
   // JS -- a string compare against the UTC timestamp would move every
   // payment taken before 05:30 IST into the previous day.
   const rows = await db.q(
-    `SELECT p.amount, p.method, p.paid_at, p.client_id, u.name
+    `SELECT p.amount, p.method, p.paid_at, p.client_id, COALESCE(u.name, c.display_name) AS name
        FROM payments p
        LEFT JOIN clients c ON c.id = p.client_id
        LEFT JOIN users u ON u.id = c.user_id
@@ -333,7 +333,7 @@ async function inactiveMembers(db, ctx, args) {
     };
   }
   const [members, visits] = await Promise.all([
-    db.q(`SELECT c.id AS client_id, c.user_id, c.created_at, u.name, u.phone,
+    db.q(`SELECT c.id AS client_id, c.user_id, c.created_at, COALESCE(u.name, c.display_name) AS name, COALESCE(u.phone, c.phone) AS phone,
                  s.plan_name, s.start_date, s.end_date, s.lifecycle_status
             FROM clients c
             JOIN subscriptions s ON s.client_id = c.id AND s.org_id = c.org_id
@@ -381,15 +381,15 @@ async function findMember(db, ctx, args) {
   const digits = q.replace(/\D/g, '');
   const rows = ids?.length
     ? await db.q(
-      `SELECT c.id AS client_id, c.user_id, c.trainer_id, c.status, c.created_at, u.name, u.phone, u.email
-         FROM clients c JOIN users u ON u.id = c.user_id
-        WHERE c.org_id = ? AND c.id IN (${ids.map(() => '?').join(',')}) ORDER BY u.name`, [ctx.orgId, ...ids])
+      `SELECT c.id AS client_id, c.user_id, c.trainer_id, c.status, c.created_at, COALESCE(u.name, c.display_name) AS name, COALESCE(u.phone, c.phone) AS phone, COALESCE(u.email, c.email) AS email
+         FROM clients c LEFT JOIN users u ON u.id = c.user_id
+        WHERE c.org_id = ? AND c.id IN (${ids.map(() => '?').join(',')}) ORDER BY COALESCE(u.name, c.display_name)`, [ctx.orgId, ...ids])
     : await db.q(
-      `SELECT c.id AS client_id, c.user_id, c.trainer_id, c.status, c.created_at, u.name, u.phone, u.email
-         FROM clients c JOIN users u ON u.id = c.user_id
-        WHERE c.org_id = ? AND (LOWER(u.name) LIKE ? OR LOWER(u.email) LIKE ?
-              OR (? <> '' AND REPLACE(REPLACE(COALESCE(u.phone, ''), ' ', ''), '-', '') LIKE ?))
-        ORDER BY u.name LIMIT 6`, [ctx.orgId, `%${q}%`, `%${q}%`, digits.length >= 4 ? digits : '', `%${digits}%`]);
+      `SELECT c.id AS client_id, c.user_id, c.trainer_id, c.status, c.created_at, COALESCE(u.name, c.display_name) AS name, COALESCE(u.phone, c.phone) AS phone, COALESCE(u.email, c.email) AS email
+         FROM clients c LEFT JOIN users u ON u.id = c.user_id
+        WHERE c.org_id = ? AND (LOWER(COALESCE(u.name, c.display_name, '')) LIKE ? OR LOWER(COALESCE(u.email, c.email, '')) LIKE ?
+              OR (? <> '' AND REPLACE(REPLACE(COALESCE(u.phone, c.phone, ''), ' ', ''), '-', '') LIKE ?))
+        ORDER BY COALESCE(u.name, c.display_name) LIMIT 6`, [ctx.orgId, `%${q}%`, `%${q}%`, digits.length >= 4 ? digits : '', `%${digits}%`]);
   if (!rows.length) {
     return { tool: 'find_member', args: { query: q }, title: 'Find a member', headline: `I couldn't find a member matching "${q}".`, stats: [], items: [], more: 0, raw: [] };
   }
@@ -467,7 +467,7 @@ async function newJoins(db, ctx, args) {
   const period = PERIODS.includes(args.period) ? args.period : 'this_month';
   const r = periodRange(period, ctx.today);
   const rows = await db.q(
-    `SELECT c.id AS client_id, c.user_id, c.created_at, u.name
+    `SELECT c.id AS client_id, c.user_id, c.created_at, COALESCE(u.name, c.display_name) AS name
        FROM clients c LEFT JOIN users u ON u.id = c.user_id
       WHERE c.org_id = ? AND c.created_at >= ?
       ORDER BY c.created_at DESC`, [ctx.orgId, shiftDayKey(r.prev.from < r.from ? r.prev.from : r.from, -1)]);

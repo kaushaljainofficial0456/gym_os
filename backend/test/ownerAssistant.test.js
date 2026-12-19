@@ -255,6 +255,23 @@ test('find_member: by name or phone, and never another gym\'s member', async () 
   assert.equal(byPhone.items[0]?.name, 'Sanjay Kumar');
 });
 
+test('imported members (no Barbell account yet) are found and listed by the gym\'s own record', async () => {
+  const db = await memDb();
+  const o1 = await gym(db, 'o1');
+  // Added from the gym's sheet: a clients row with no login (user_id NULL).
+  const c = uid('c');
+  await db.run(`INSERT INTO clients (id, user_id, org_id, display_name, phone, email, created_at)
+                VALUES (?, NULL, ?, 'Priya Imported', '+91 90000 11122', 'priya@x.in', ?)`, [c, o1, ts]);
+  await sub(db, o1, c, { end: shift(3) });
+
+  const byName = await runOwnerTool(db, ctxFor(o1), 'find_member', { query: 'priya' });
+  assert.deepEqual(byName.items.map((i) => i.name), ['Priya Imported']);
+  const byPhone = await runOwnerTool(db, ctxFor(o1), 'find_member', { query: '90000 11122' });
+  assert.equal(byPhone.items[0]?.name, 'Priya Imported');
+  const expiring = await runOwnerTool(db, ctxFor(o1), 'memberships_expiring', { days: 7 });
+  assert.ok(expiring.items.some((i) => i.name === 'Priya Imported'), 'an imported member whose membership ends soon is listed by name');
+});
+
 // ---------------------------------------------------------------- orchestration
 
 test('answerOwner: instant answers with no AI provider, and "remind them" drafts — never sends', async () => {

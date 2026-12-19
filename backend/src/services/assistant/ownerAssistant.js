@@ -65,7 +65,7 @@ async function membersNamedIn(db, orgId, text) {
   const t = text.toLowerCase();
   const words = new Set((t.match(/[a-z]{3,}/g) || []).filter((w) => !STOP_WORDS.has(w)));
   if (!words.size) return [];
-  const rows = await db.q(`SELECT c.id AS client_id, u.name FROM clients c JOIN users u ON u.id = c.user_id WHERE c.org_id = ?`, [orgId]);
+  const rows = await db.q(`SELECT c.id AS client_id, COALESCE(u.name, c.display_name) AS name FROM clients c LEFT JOIN users u ON u.id = c.user_id WHERE c.org_id = ?`, [orgId]);
   const full = rows.filter((r) => r.name && r.name.trim().includes(' ') && t.includes(r.name.toLowerCase()));
   if (full.length) return full.slice(0, 6).map((r) => r.client_id);
   const first = rows.filter((r) => words.has(String(r.name || '').toLowerCase().split(/\s+/)[0]));

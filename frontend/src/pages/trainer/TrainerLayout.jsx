@@ -206,6 +206,13 @@ export default function TrainerLayout() {
         </nav>
         )}
 
+        {isOwner && (
+          <button type="button" className="ws-nav-item ws-ask-side" onClick={() => setAskOpen(true)} aria-haspopup="dialog">
+            <Icon name="sparkle" size={19} strokeWidth={1.8} />
+            <span className="flex-1 truncate text-left">Ask Barbell</span>
+          </button>
+        )}
+
         <div className="ws-side-foot">
           <ThemeSwitch compact />
           <div className="flex items-center gap-2.5 mt-2.5">
