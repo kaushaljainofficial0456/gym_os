@@ -810,8 +810,7 @@ BEGIN
   END LOOP;
 END $$;
 
--- =====================================================END $$;
-
+-- ============================================================
 -- EXISTING-MEMBER ONBOARDING (backend/src/routes/memberOnboarding.js).
 -- Staff routes run inside db.tx() with the caller's org, so these policies
 -- are a real second line under every query's own org_id filter. A member
@@ -840,7 +839,8 @@ BEGIN
       OR org_id = current_setting(''app.org_id'', true)
     )', t);
   END LOOP;
-=======
+END $$;
+
 -- Health declarations hold medical answers, so their policy is STRICT:
 -- with no gym context (unset, empty or another gym) a query sees and
 -- writes nothing -- unlike the tables above, a missing context is never

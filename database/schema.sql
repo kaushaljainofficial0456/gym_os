@@ -3741,7 +3741,7 @@ CREATE TABLE IF NOT EXISTS gym_leads (
 );
 CREATE INDEX IF NOT EXISTS idx_gym_leads_org ON gym_leads(org_id, status, next_follow_up);
 
--- =====================================================
+-- ============================================================
 -- EXISTING-MEMBER ONBOARDING (backend/src/routes/memberOnboarding.js).
 -- A gym that already has hundreds of members brings them onto Barbell
 -- without registering each person again: upload a sheet (or type rows),
@@ -3837,7 +3837,7 @@ CREATE TABLE IF NOT EXISTS gym_setup_progress (
   updated_at  TEXT NOT NULL,
   PRIMARY KEY (org_id, step)
 );
-=======
+
 -- Health declaration and liability waiver, signed by the member (in the app)
 -- or at the front desk on the gym's device. Append-only: signing again adds
 -- a row, and the newest row is the one that counts. The waiver wording is
