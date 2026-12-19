@@ -185,10 +185,10 @@ function HelpInline() {
   const [expanded, setExpanded] = useState(null);
   const HELP_SECTIONS = [
     { id: 'overview', icon: 'home', title: 'How Barbell Works', content: 'Workouts, nutrition and progress in one place, connected to your coach.', items: ['Your coach designs personalized plans', 'Track daily activities — workouts, meals, sleep', 'Barbell analyzes your data and provides insights', 'Your coach gets real-time updates'] },
-    { id: 'workouts', icon: 'strength', title: 'How Workouts Work', content: 'Your coach assigns structured workout plans with exercises, sets, reps, and weights.', items: ['Open a workout to see all exercises', 'Log your actual weights and reps', 'Rest timer helps track between sets', 'Complete all exercises to finish the session'] },
-    { id: 'nutrition', icon: 'food', title: 'How Nutrition Works', content: 'Your nutrition plan is designed by your coach based on your goals.', items: ['View your daily meal plan', 'Mark meals as eaten when complete', 'Use Ask Barbell to quickly log foods', 'Take a meal photo for calorie estimates'] },
+    { id: 'workouts', icon: 'strength', title: 'How Workouts Work', content: 'Your coach assigns structured workout plans with exercises, sets, reps, and weights.', items: ['Open a workout to see all exercises', 'Log your actual weights and reps', 'Complete all exercises to finish the session'] },
+    { id: 'nutrition', icon: 'food', title: 'How Nutrition Works', content: 'Your nutrition plan is designed by your coach based on your goals.', items: ['View your daily meal plan', 'Mark meals as eaten when complete', 'Type what you ate to log it', 'Scan barcodes on packaged foods'] },
     { id: 'progress', icon: 'trending', title: 'Progress Tracking', content: 'Track your body transformation over time with weight, measurements, and photos.', items: ['Log weight regularly on Progress page', 'View weight trends with charts', 'Track body measurements', 'See your adherence score'] },
-    { id: 'coach', icon: 'robot', title: 'Coach & Intelligence', content: 'Daily priorities and weekly reviews from your data.', items: ['Coach Brief shows daily priorities', 'Weekly reviews summarize performance', 'Ask Barbell natural language questions', 'Message your coach from Profile'] },
+    { id: 'coach', icon: 'robot', title: 'Coach & Intelligence', content: 'Daily priorities and weekly reviews from your data.', items: ['Coach Brief shows daily priorities', 'Weekly reviews summarize performance', 'Message your coach from Profile'] },
   ];
   return (
     <div className="space-y-3">
