@@ -59,6 +59,8 @@ const ClientProfile = lazy(() => import('./pages/trainer/ClientProfile.jsx'));
 const WorkoutBuilder = lazy(() => import('./pages/trainer/WorkoutBuilder.jsx'));
 const NutritionBuilder = lazy(() => import('./pages/trainer/NutritionBuilder.jsx'));
 const Alerts = lazy(() => import('./pages/trainer/Alerts.jsx'));
+const Concerns = lazy(() => import('./pages/trainer/Concerns.jsx'));
+const GymConcerns = lazy(() => import('./pages/trainer/GymConcerns.jsx'));
 const Reports = lazy(() => import('./pages/trainer/Reports.jsx'));
 const Communication = lazy(() => import('./pages/trainer/Communication.jsx'));
 const Messages = lazy(() => import('./pages/trainer/Messages.jsx'));
@@ -354,6 +356,9 @@ export default function App() {
         <Route path="workouts" element={page(WorkoutBuilder)} />
         <Route path="nutrition" element={page(NutritionBuilder)} />
         <Route path="alerts" element={page(Alerts)} />
+        {/* Private concerns: the owner's inbox, or a trainer's read-only
+            equipment/hygiene list. The API decides what each may see. */}
+        <Route path="concerns" element={isOwner ? page(Concerns) : page(GymConcerns)} />
         <Route path="reports" element={page(Reports)} />
         <Route path="communication" element={<OwnerOnly ok={isOwner} ready={ready}>{page(Communication)}</OwnerOnly>} />
         <Route path="messages" element={page(Messages)} />

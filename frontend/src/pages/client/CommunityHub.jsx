@@ -23,6 +23,9 @@ import { ErrorState, Toast, PageSkeleton } from '../../components/UI.jsx';
 import { IdentityMark, MemberStack, TypeChip, themeOf, GYM_THEME } from '../../components/community/identity.jsx';
 import CreateCommunitySheet from '../../components/community/friend/CreateCommunitySheet.jsx';
 import JoinWithCodeSheet from '../../components/community/friend/JoinWithCodeSheet.jsx';
+import RaiseConcernSheet from '../../components/concerns/RaiseConcernSheet.jsx';
+import Icon from '../../components/Icon.jsx';
+import { useAuth } from '../../auth.jsx';
 
 // Loaded after the page, with its height held so the list below never jumps.
 const TournamentPulse = lazy(() => import('../../components/TournamentPulse.jsx').catch(() => ({ default: () => null })));
@@ -37,6 +40,10 @@ export default function CommunityHub() {
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
   const [busyInvite, setBusyInvite] = useState(null);
+  const [raising, setRaising] = useState(false);
+  // Private concerns are for members of a gym; an independent client has none.
+  const { isClient, isIndependent } = useAuth();
+  const canRaise = isClient && !isIndependent;
 
   const hub = useFetch(() => api('/communities'));
   const highlightInvite = params.get('invite');
@@ -139,6 +146,23 @@ export default function CommunityHub() {
         </button>
       </div>
 
+      {/* ── private concerns: lives here so members find it, but it is
+          NOT a community post -- it goes to its own table and only to the
+          people the server allows (see RaiseConcernSheet). ── */}
+      {canRaise && (
+        <button type="button" onClick={() => setRaising(true)}
+          className="w-full mt-4 rounded-2xl px-3.5 py-3 flex items-center gap-3 text-left transition-transform active:scale-[.99]"
+          style={{ minHeight: 60, background: 'var(--panel)', border: '1px solid var(--line)' }}>
+          <span className="shrink-0 w-9 h-9 rounded-full grid place-items-center" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
+            <Icon name="lock" size={17} />
+          </span>
+          <span className="flex-1 min-w-0">
+            <span className="block font-semibold text-[13px]" style={{ color: 'var(--ink)' }}>Raise a concern</span>
+            <span className="block text-[11.5px] mt-0.5" style={{ color: 'var(--mute)' }}>Something wrong at the gym? Tell the owner privately. Never posted here.</span>
+          </span>
+        </button>
+      )}
+
       {nothingYet && (gym.available || invites.length > 0) && (
         <p className="text-[11.5px] mt-3 leading-relaxed px-1" style={{ color: 'var(--faint)' }}>
           A private community lets you train with friends from other gyms — or no gym at all.
@@ -160,6 +184,7 @@ export default function CommunityHub() {
           toast={setToast}
         />
       )}
+      {raising && <RaiseConcernSheet onClose={() => setRaising(false)} />}
       {toast && <Toast message={toast} onDone={() => setToast('')} />}
     </div>
   );
