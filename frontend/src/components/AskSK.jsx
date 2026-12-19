@@ -102,7 +102,7 @@ export default function AskSK({ onLogged }) {
       recRef.current = rec;
       rec.start();
       setListening(true);
-      showToast('Listening… speak naturally — “220g paneer” or “bench press 60 kilo 8 reps”.');
+      showToast('Listening…');
     } catch {
       setListening(false);
       showToast('Couldn\'t start voice input in this browser.');
@@ -252,7 +252,7 @@ export default function AskSK({ onLogged }) {
         <span className="w-9 h-9 rounded-xl grid place-items-center text-base border transition-shadow group-hover:shadow-glow" style={{ background: 'rgb(var(--accent-rgb) / .16)', borderColor: 'rgb(var(--accent-rgb) / .3)', color: 'var(--accent)' }}><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'inline-block', verticalAlign: '-0.125em' }}><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z" /></svg></span>
         <span className="flex-1 min-w-0">
           <span className="block font-grotesk text-sm font-semibold">Ask Barbell</span>
-          <span className="text-[11px] text-mute truncate">Type food, workouts or questions — “220g paneer” · “Bench press 60x8” · “4 day hypertrophy”</span>
+          <span className="text-[11px] text-mute truncate">Log food or sets, or ask for a plan</span>
         </span>
         <span className="chip border-gold/40 text-gold shrink-0">Try it</span>
       </button>
@@ -265,10 +265,8 @@ export default function AskSK({ onLogged }) {
             <div className="p-4 border-b border-line/60 flex items-center justify-between">
               <div>
                 <div className="font-grotesk font-bold flex items-center gap-2"><span className="inline-flex items-center gap-1.5"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'inline-block', verticalAlign: '-0.125em' }}><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z" /></svg> Ask Barbell</span>
-                  <span className="chip border-line !px-1.5 !py-0 text-[8px] text-mute">intelligence</span>
                   <InfoDot label="Ask Barbell" title="How this works" size={30}>
-                    Type a food, a set you hit, or a plan you want — or scan a nutrition
-                    label. Everything comes back as a draft you review: nothing is saved
+                    Type a food, a set or a plan, or scan a label. Nothing is saved
                     until you confirm it.
                   </InfoDot>
                 </div>
@@ -305,7 +303,7 @@ export default function AskSK({ onLogged }) {
                   {listening && (
                     <div className="flex items-center gap-2 text-[10px] text-gold anim-fadeUp">
                       <span className="w-1.5 h-1.5 rounded-full bg-gold anim-pulse-soft" />
-                      Listening — tap ◉ when you're done, then review before adding.
+                      Listening… tap ◉ when done.
                     </div>
                   )}
                   <div className="flex flex-wrap gap-1.5">
@@ -341,11 +339,11 @@ export default function AskSK({ onLogged }) {
                       </div>
                       {!!view.data.unresolved?.length && (
                         <div className="rounded-xl border border-warn/30 bg-warn/5 px-3 py-2 text-[11px] text-warn">
-                          Couldn't confidently resolve: {view.data.unresolved.map((u) => u.name || u.raw).join(', ')} — those were skipped.
+                          Skipped: {view.data.unresolved.map((u) => u.name || u.raw).join(', ')}
                         </div>
                       )}
-                      {view.data.needsConfirmation && <div className="text-[10px] text-faint">Some values are estimated or approximate — check before adding.</div>}
-                      <button className="btn-primary btn-sm btn-block" onClick={addFoods}>+ ADD TO TODAY</button>
+                      {view.data.needsConfirmation && <div className="text-[10px] text-faint">Some values are estimates. Check before adding.</div>}
+                      <button className="btn-primary btn-sm btn-block" onClick={addFoods}>Add to today</button>
                     </div>
                   )}
 
@@ -353,7 +351,7 @@ export default function AskSK({ onLogged }) {
                   {view?.kind === 'context' && (
                     <div className="space-y-2.5 rounded-2xl border border-violetx/30 bg-violetx/5 p-3.5 anim-fadeUp">
                       <div className="flex items-center justify-between">
-                        <div className="text-[10px] text-violetx font-grotesk uppercase tracking-wider">SK Coach · {view.data.topic}</div>
+                        <div className="text-[10px] text-violetx font-grotesk uppercase tracking-wider">Barbell Coach · {view.data.topic}</div>
                         <span className="chip border-line !px-1.5 !py-0 text-[8px] text-mute">{view.data.provenance}</span>
                       </div>
                       <div className="font-grotesk text-sm leading-relaxed">{view.data.summary}</div>
@@ -418,7 +416,7 @@ export default function AskSK({ onLogged }) {
                           </div>
                         ))}
                       </div>
-                      <div className="text-[9px] text-faint">Built only from exercises in the Barbell database matching your equipment — it's a starting structure, not a prescription.</div>
+                      <div className="text-[9px] text-faint">Built from exercises that match your equipment.</div>
                     </div>
                   )}
 
@@ -443,7 +441,7 @@ export default function AskSK({ onLogged }) {
                   {view?.kind === 'error' && (
                     <div className="rounded-2xl border border-bad/30 bg-bad/5 p-4 text-[12px] text-ink/80 anim-fadeUp">
                       {view.data.message}
-                      <div className="text-[10px] text-faint mt-1.5">Tips: foods like “220g paneer” · workouts like “Bench press 60x8, 65x6” · plans like “4 day hypertrophy, no barbell squats”.</div>
+                      <div className="text-[10px] text-faint mt-1.5">Try “220g paneer”, “Bench press 60x8” or “4 day hypertrophy”.</div>
                     </div>
                   )}
                 </>
@@ -452,8 +450,7 @@ export default function AskSK({ onLogged }) {
                 <div className="space-y-3">
                   <div className="rounded-2xl border border-dashed border-line p-6 text-center">
                     <div className="mb-2 grid place-items-center" style={{ color: 'var(--faint)' }}><Icon name="plate" size={28} /></div>
-                    <div className="text-xs text-mute mb-3">Upload a photo of a meal. Photos only give ESTIMATED calories in a range — never exact values.
-                      {!mealBusy && !meal && <span className="block mt-1 text-faint">(Requires an AI vision provider — without one, you can still log it manually.)</span>}
+                    <div className="text-xs text-mute mb-3">Upload a meal photo for an estimated calorie range.
                     </div>
                     <input ref={mealRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden"
                       onChange={(e) => estimateMeal(e.target.files?.[0])} />
@@ -484,7 +481,7 @@ export default function AskSK({ onLogged }) {
                           <div className="text-[9px] text-mute uppercase tracking-wide">estimated range</div>
                         </div>
                       )}
-                      <div className="text-[9px] text-faint">Photo-based nutrition is always a range — log your actual foods for precise tracking.</div>
+                      <div className="text-[9px] text-faint">Estimate only. Log foods for exact numbers.</div>
                     </div>
                   )}
                 </div>
@@ -496,9 +493,7 @@ export default function AskSK({ onLogged }) {
                     <div className="flex items-center justify-center gap-1 mb-3">
                       <div className="text-xs text-mute">Upload a photo of a nutrition label</div>
                       <InfoDot label="label scanning" title="What happens to the photo" size={30}>
-                        We read the numbers off the label and put them in a form for you.
-                        You review and confirm every value before it is stored — nothing is
-                        trusted blindly, and the photo itself is not kept.
+                        We read the label into a form for you to check. The photo is not kept.
                       </InfoDot>
                     </div>
                     <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden"
@@ -531,11 +526,9 @@ export default function AskSK({ onLogged }) {
                         <input className="input" type="number" placeholder="Sodium (mg)" value={scan.fields.sodium} onChange={(e) => setF('sodium', e.target.value)} />
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <button className="btn-primary btn-sm flex-1" onClick={saveLabel}>SAVE TO MY FOODS</button>
+                        <button className="btn-primary btn-sm flex-1" onClick={saveLabel}>Save to my foods</button>
                         <InfoDot label="saving this food" title="Where this is stored" size={30} align="end">
-                          Saved to your own foods, marked as read from a label. When you log
-                          it later, quantities scale from the serving size above — so
-                          &ldquo;I ate 75g&rdquo; is worked out from these numbers.
+                          Saved to your foods. Amounts you log later scale from this serving size.
                         </InfoDot>
                       </div>
                     </div>

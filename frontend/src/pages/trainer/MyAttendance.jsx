@@ -275,8 +275,7 @@ export default function MyAttendance() {
       >
         <div className="space-y-4">
           <p className="text-[11.5px] leading-snug" style={{ color: 'var(--mute)' }}>
-            This does not change your hours. Your gym owner sees the request and either
-            approves it or turns it down.
+            Your gym owner will approve or decline it.
           </p>
 
           <div className="grid grid-cols-2 gap-2">

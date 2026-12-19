@@ -3,7 +3,7 @@ import { useDialog } from './UI.jsx';
 
 // Cookie categories that the app actually uses:
 //   Essential  — auth tokens (pos_token, sk_token, pos_user). Cannot reject.
-//   Preferences — FeaturePopup tracking, App Tour completion (localStorage UX state).
+//   Preferences — App Tour completion (localStorage UX state).
 //   Analytics   — None currently loaded. Reserved for future.
 //   Marketing   — None currently loaded. Reserved for future.
 const COOKIE_POLICY_VERSION = '1.0';
@@ -199,25 +199,25 @@ function CookiePreferencesModal({ onClose, onSave, current }) {
           <CategoryCard
             title="Essential"
             required
-            description="Required for the service to function. These include authentication tokens and session data. Cannot be disabled."
+            description="Keeps you signed in and the app working. Always on."
             enabled
             locked
           />
           <CategoryCard
             title="Preferences"
-            description="Remember your choices such as feature popups seen, app tour completion, and other UX state. Disabling may cause repeated prompts."
+            description="Remembers choices like whether you've seen the app tour."
             enabled={prefs.preferences}
             onToggle={() => toggle('preferences')}
           />
           <CategoryCard
             title="Analytics"
-            description="Help us understand how the platform is used to improve the experience. No analytics technologies are currently loaded."
+            description="Helps us improve Barbell. None are in use today."
             enabled={prefs.analytics}
             onToggle={() => toggle('analytics')}
           />
           <CategoryCard
             title="Marketing"
-            description="Used for advertising and marketing communications. No marketing technologies are currently loaded."
+            description="For marketing. None are in use today."
             enabled={prefs.marketing}
             onToggle={() => toggle('marketing')}
           />

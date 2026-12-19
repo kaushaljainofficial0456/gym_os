@@ -228,8 +228,7 @@ export function CreateChallengeSheet({ communityId, today, onClose, onCreated, t
       </div>
 
       <p className="text-[11px] mt-4 leading-relaxed" style={{ color: 'var(--faint)' }}>
-        Progress is counted from sessions members log, for everyone who shares their stats with this
-        community. Nothing is counted twice and nothing is estimated.
+        Counted from logged sessions of members who share stats.
       </p>
 
       {err && <div className="text-[12px] mt-3" style={{ color: 'var(--bad)' }}>{err}</div>}

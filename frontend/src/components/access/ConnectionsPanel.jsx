@@ -231,8 +231,7 @@ function ConnectSheet({ catalogue, branches, onClose, onConnected }) {
                   Coming soon
                 </div>
                 <InfoDot label="upcoming providers" title="Connect one of these today" size={26}>
-                  A dedicated connector for each of these brands is on the way. Most of these panels can already
-                  send webhooks or expose an HTTP endpoint &mdash; choose Webhook or REST above to connect one now.
+                  Coming soon. Most can connect today with Webhook or REST above.
                 </InfoDot>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -372,9 +371,7 @@ function ConfigureSheet({ provider, onClose, onSaved }) {
         <div>
           <Label right={
             <InfoDot label="field mapping" title="What this does" size={26} align="end">
-              Tell Barbell where each piece of information lives in your system&rsquo;s JSON. A dotted path reaches
-              into nested objects. Leave a field blank and Barbell tries common names. Nothing here can run code —
-              it is a list of field names.
+              Field names in your system&rsquo;s JSON (dotted paths for nested values). Leave blank to use common names.
             </InfoDot>
           }>Field mapping</Label>
           <div className="space-y-2">
@@ -443,8 +440,7 @@ function StagesSheet({ title, result, onClose }) {
           </div>
         ))}
         <p className="text-[11px]" style={{ color: 'var(--faint)' }}>
-          A test event is signed with this connection&rsquo;s own secret and run through the same checks as a real
-          one, then discarded. It never counts toward occupancy.
+          Test events run the real checks and are then discarded.
         </p>
         <button className="btn w-full" onClick={onClose}>Close</button>
       </div>
@@ -752,7 +748,7 @@ export default function ConnectionsPanel({ onToast, onJob }) {
       {providers.length === 0 ? (
         <Empty
           title="No access system connected"
-          hint="Connect your door controller, turnstile or attendance software and Barbell starts tracking who is inside. Try the Demo connection first to see how it behaves."
+          hint="Connect a door controller, turnstile or attendance system. Try the Demo connection first."
           action={<button className="btn btn-primary" onClick={() => setSheet({ kind: 'connect' })}>Connect one</button>}
         />
       ) : (

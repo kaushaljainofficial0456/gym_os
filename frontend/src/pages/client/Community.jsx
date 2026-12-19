@@ -341,8 +341,7 @@ export default function Community() {
             This gym has no community
           </div>
           <div className="text-[12px] mt-1.5 leading-relaxed" style={{ color: 'var(--mute)' }}>
-            You are training independently, so there is no gym community to join. You can still
-            create a private community and train with friends wherever they train.
+            You train independently. Create a private community to train with friends.
           </div>
           <button
             type="button"
@@ -365,9 +364,8 @@ export default function Community() {
         <div className="rounded-2xl p-5 mt-4" style={{ background: 'var(--panel)', border: '1px solid var(--line)' }}>
           <div className="text-[14px] font-bold" style={{ color: 'var(--ink)' }}>Join your gym community</div>
           <div className="text-[12.5px] mt-2 leading-relaxed" style={{ color: 'var(--mute)' }}>
-            See what your gym is training, where you stand, and celebrate other members'
-            personal records. Your workouts stay private unless you choose to share them,
-            and you can leave at any time.
+            See the leaderboard and celebrate members' records. Your workouts stay
+            private unless you share them.
           </div>
           <button
             type="button"

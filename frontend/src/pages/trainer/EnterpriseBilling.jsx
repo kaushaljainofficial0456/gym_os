@@ -364,8 +364,7 @@ export default function EnterpriseBilling() {
               </div>
               <div className="empty-state-title">No receipts yet</div>
               <p className="empty-state-body">
-                Every payment for your Barbell subscription is receipted here automatically —
-                downloadable as a PDF and emailable to your accountant.
+                Receipts for your Barbell plan appear here.
               </p>
             </div>
           </Card>

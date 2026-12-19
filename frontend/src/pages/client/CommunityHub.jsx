@@ -165,8 +165,7 @@ export default function CommunityHub() {
 
       {nothingYet && (gym.available || invites.length > 0) && (
         <p className="text-[11.5px] mt-3 leading-relaxed px-1" style={{ color: 'var(--faint)' }}>
-          A private community lets you train with friends from other gyms — or no gym at all.
-          Only invited members can see it.
+          Train with friends from any gym. Invite only.
         </p>
       )}
 
@@ -299,9 +298,7 @@ function InviteCard({ invite, highlighted, busy, onAccept, onDecline }) {
       )}
       {/* What accepting actually shares, said before it is accepted. */}
       <p className="text-[10.5px] mt-2.5 leading-relaxed" style={{ color: 'var(--faint)' }}>
-        Members will see your workout count, active days, training volume, streak and number of
-        personal records. Individual workouts and records are shared only when you choose to.
-        Sleep, recovery, body weight and nutrition are never shared.
+        Members see your workout stats, streak and record count. Health data is never shared.
       </p>
       <div className="grid grid-cols-2 gap-2 mt-3">
         <button
@@ -340,8 +337,7 @@ function FirstCommunityHero({ onCreate }) {
       </div>
       <div className="font-black text-[17px]" style={{ color: 'var(--ink)' }}>Create your first community</div>
       <p className="text-[12.5px] mt-1.5 leading-relaxed" style={{ color: 'var(--mute)' }}>
-        Train with friends wherever they train. Share the sessions you want to share,
-        keep score together, and set challenges.
+        Train with friends, keep score and set challenges.
       </p>
       <button
         type="button"

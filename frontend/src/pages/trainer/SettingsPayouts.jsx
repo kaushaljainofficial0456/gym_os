@@ -12,7 +12,7 @@ export default function SettingsPayouts() {
       <div>
         <SettingsBack />
         <h1 className="t-title">Getting paid</h1>
-        <p className="t-sub mt-1.5">Members pay online and the money goes straight to your bank.</p>
+        <p className="t-sub mt-1.5">Online payments, straight to your bank.</p>
       </div>
       <PayoutSetup />
     </div>

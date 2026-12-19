@@ -181,8 +181,8 @@ export default function BrandStudio({ initial, gymName, onSaved, onSkip, saveLab
       <p className="bs-caption" aria-live="polite">
         {theme
           ? adjusted
-            ? 'Your main colour is kept exactly on buttons. Where it is used as text, it is deepened or lifted just enough to stay readable.'
-            : 'This is how your members, trainers and you will see the app.'
+            ? 'Text colours are adjusted slightly to stay readable.'
+            : 'How everyone at your gym sees the app.'
           : 'Barbell’s own look. Pick colours to make it your gym’s.'}
       </p>
     </div>

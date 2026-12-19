@@ -16,8 +16,8 @@ export const SAVED_SESSIONS = ['client', 'owner', 'trainer'];
 export const storageFor = (who) => fileURLToPath(new URL(`./.auth/${who}.json`, import.meta.url));
 
 /**
- * Marks the first-run overlays (cookie banner, per-tab feature popups, the
- * notification prompt) as already seen. Runs as an init script, so it is in
+ * Marks the first-run overlays (cookie banner, the notification prompt) as
+ * already seen. Runs as an init script, so it is in
  * place before the app reads storage. Specs about first-run behaviour start
  * from a fresh context without it.
  */
@@ -28,7 +28,6 @@ export function markFirstRunSeen() {
       categories: { essential: true, preferences: true, analytics: false, marketing: false },
       acceptedAt: new Date().toISOString(),
     }));
-    localStorage.setItem('sk-os-seen-features', JSON.stringify({ home: true, workout: true, nutrition: true, progress: true }));
     localStorage.setItem('notif_prompt_seen', String(Date.now()));
   } catch { /* storage unavailable */ }
 }
