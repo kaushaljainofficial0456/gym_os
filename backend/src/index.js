@@ -40,6 +40,7 @@ import notificationRoutes from './routes/notifications.js';
 import accessRoutes, { accessWebhookRoutes } from './routes/access.js';
 import admsRoutes from './routes/adms.js';
 import communityRoutes from './routes/community.js';
+import concernRoutes from './routes/concerns.js';
 import communitiesRoutes from './routes/communities.js';
 import appShareRoutes from './routes/appShares.js';
 import communityInviteRoutes from './routes/communityInvite.js';
@@ -207,6 +208,9 @@ export async function buildApp() {
   // SMALLER effective ceiling than the route intends, and the client sees
   // a generic "body too large" instead of the route's specific message.
   app.use(['/api/intel', '/api/clients', '/api/me'], express.json({ limit: '8mb' }));
+  // A private concern may carry one photo (max 5 MB, sent base64 as every
+  // upload here is, so ~6.7 MB on the wire) -- see routes/concerns.js.
+  app.use('/api/concerns', express.json({ limit: '8mb' }));
   // A member photo set at the front desk (Manager Portal): a <=1 MB image as
   // a base64 data URL, which is ~1.37 MB of JSON -- over the 1 MB default.
   app.use('/api/manager/members/:id/photo', express.json({ limit: '2mb' }));
@@ -303,6 +307,7 @@ app.use('/iclock', admsRoutes(db)); // PUBLIC: eSSL / ZKTeco terminals push punc
 app.use('/api/notifications', notificationRoutes(db)); // client/trainer notification center: list, read, preferences -- see notifications.js
 app.use('/api/community', communityRoutes(db)); // gym community: leaderboards, workout sharing, membership
 app.use('/api/communities', communitiesRoutes(db)); // friend communities: private, invite-only, cross-gym -- see routes/communities.js
+app.use('/api/concerns', concernRoutes(db)); // private concerns: member/trainer -> owner, never part of community feeds -- see routes/concerns.js
 app.use('/api/app-shares', appShareRoutes(db)); // in-app sharing: a workout or meal sent to a person -- see routes/appShares.js
 app.use('/api/receipts', receiptRoutes(db)); // the PDF receipt for a payment: the member who paid, or that gym's owner
 app.use('/api/member-invite', memberClaimRoutes(db)); // PUBLIC: a member claims the membership their gym imported (single-use link + emailed code) -- see memberClaim.js
@@ -350,6 +355,9 @@ app.use('/uploads', requireAuth, async (req, res) => {
   // the requesting user must be authorized for this image
   // paths: tmp/<client_id>/... (label scans) | photos/<client_id>/... (progress photos)
   const seg = rel.split('/');
+  // Private concern photos are served ONLY by GET /api/concerns/:id/photo,
+  // which runs the concern's own access check. Never through here.
+  if (seg[0] === 'concerns') return res.status(404).json({ error: 'Not found' });
   const owner = seg[0] === 'tmp' || seg[0] === 'photos' ? seg[1] : seg[0];
   const client = await db.q1('SELECT id, org_id, user_id, trainer_id FROM clients WHERE id = ?', [owner]);
   if (!client) return res.status(404).json({ error: 'Not found' });

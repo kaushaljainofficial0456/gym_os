@@ -26,7 +26,7 @@ describe('where the terms screen continues to', () => {
 });
 
 describe('RoleSwitch', () => {
-  const ROLES = [{ id: 'CLIENT', label: 'Client' }, { id: 'TRAINER', label: 'Trainer' }, { id: 'GYM_OWNER', label: 'Owner' }];
+  const ROLES = [{ id: 'CLIENT', label: 'Client' }, { id: 'TRAINER', label: 'Trainer' }, { id: 'MANAGER', label: 'Manager' }, { id: 'GYM_OWNER', label: 'Owner' }];
   function Harness() {
     const [role, setRole] = useState('CLIENT');
     return <RoleSwitch label="I'm signing in as" options={ROLES} value={role} onChange={setRole} />;
@@ -41,6 +41,11 @@ describe('RoleSwitch', () => {
     expect(screen.getByRole('radio', { name: 'Owner' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('radio', { name: 'Client' }).getAttribute('aria-checked')).toBe('false');
 
+    expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual(['Client', 'Trainer', 'Manager', 'Owner']);
+    fireEvent.click(screen.getByRole('radio', { name: 'Manager' }));
+    expect(screen.getByRole('radio', { name: 'Manager' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.keyDown(group, { key: 'ArrowRight' });       // Manager -> Owner
+    expect(screen.getByRole('radio', { name: 'Owner' }).getAttribute('aria-checked')).toBe('true');
     fireEvent.keyDown(group, { key: 'ArrowRight' });       // wraps to the first
     expect(screen.getByRole('radio', { name: 'Client' }).getAttribute('aria-checked')).toBe('true');
     fireEvent.keyDown(group, { key: 'ArrowLeft' });

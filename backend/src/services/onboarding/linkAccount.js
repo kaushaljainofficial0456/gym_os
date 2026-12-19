@@ -34,6 +34,7 @@ import { syncPrimaryMembership } from '../enterprise/gymMemberships.js';
 import { isIndependentOrg } from '../orgKind.js';
 import { audit } from '../manager/audit.js';
 import { lockMemberWrites } from './importEngine.js';
+import { runWithOrg } from '../../db.js';
 
 /** One-row-per-member tables whose row for the gym's copy is a default
  *  that the person's own row supersedes (import creates an empty profile). */
@@ -123,7 +124,11 @@ async function moveRows(tx, fromId, intoId) {
 export async function linkExistingAccount(db, { userId, orgId, clientId, invite = null, via, ip }) {
   const ts = now();
   try {
-    const out = await db.tx(async (tx) => {
+    // No inherited context: requireAuth runs the request under the CALLER's
+    // gym (often the independent org), and on Postgres that context would
+    // hide this gym's record and the caller's own user row from each other.
+    // Every query below names its rows by id and org itself.
+    const out = await runWithOrg(null, () => db.tx(async (tx) => {
       // One link at a time per person and per gym (in that order, always),
       // so two taps, two devices or two gyms cannot both win.
       if (tx.driver === 'postgres') await tx.q1('SELECT pg_advisory_xact_lock(hashtext(?))', [`account-link:${userId}`]);
@@ -166,7 +171,16 @@ export async function linkExistingAccount(db, { userId, orgId, clientId, invite 
         await tx.run(
           `UPDATE clients SET ${[...sets.map((f) => `${f} = ?`), 'import_row_id = COALESCE(import_row_id, ?)', 'onboarding_declined_at = NULL'].join(', ')} WHERE id = ?`,
           [...sets.map((f) => rec[f]), rec.import_row_id || null, mine.id]);
-        moved = await moveRows(tx, rec.id, mine.id);
+        // Postgres: the gym's rows are moved with THIS gym's context set.
+        // Tables with a strict policy (health_declarations) are invisible
+        // without it, so their rows would be neither moved nor counted as
+        // left behind, and the DELETE below would cascade them away.
+        if (tx.driver === 'postgres') await tx.q1("SELECT set_config('app.org_id', ?, true)", [orgId]);
+        try {
+          moved = await moveRows(tx, rec.id, mine.id);
+        } finally {
+          if (tx.driver === 'postgres') await tx.q1("SELECT set_config('app.org_id', '', true)");
+        }
         const gone = await tx.run('DELETE FROM clients WHERE id = ? AND user_id IS NULL', [rec.id]);
         if (gone.changes !== 1) throw Object.assign(new Error('used'), { reason: 'used' });
         if (mine.org_id !== orgId) {
@@ -185,7 +199,7 @@ export async function linkExistingAccount(db, { userId, orgId, clientId, invite 
       await audit(tx, { orgId, actor: { id: userId, role: 'CLIENT' }, action: 'member.account_linked', entityType: 'member', entityId: finalId, ip,
         after: { via, inviteId: invite?.id || null, gymRecord: rec.id, memberRecord: finalId, merged: !!mine, movedFromIndependent: !!mine && mine.org_id !== orgId, moved } });
       return { clientId: finalId, merged: !!mine };
-    });
+    }));
     return { ok: true, ...out };
   } catch (e) {
     if (e?.reason) return { ok: false, reason: e.reason, blocked: e.blocked };

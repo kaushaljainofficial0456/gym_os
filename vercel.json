@@ -3,11 +3,19 @@
   "buildCommand": "npm run db:check && npm run build",
   "outputDirectory": "frontend/dist",
   "regions": ["sin1"],
+  "redirects": [
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "app.barbell.co.in" }],
+      "destination": "/login",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     { "source": "/api/:path*", "destination": "/api" },
     { "source": "/uploads/:path*", "destination": "/api" },
     { "source": "/iclock/:path*", "destination": "/api" },
-    { "source": "/((?!assets/).*)", "destination": "/index.html" }
+    { "source": "/((?!assets/).*)", "destination": "/app.html" }
   ],
   "functions": {
     "api/index.js": {

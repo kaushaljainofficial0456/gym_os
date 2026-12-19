@@ -12,11 +12,16 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../src/config.js';
-import { memDb, pgPoolDb, PG_URL } from './helpers/followupsDb.js';
+import { memDb, pgPoolDb, restrictedPgDb, PG_URL } from './helpers/followupsDb.js';
 import { applyManagerPortalSqlite, applyManagerPortalPg, widenUsersRoleSqlite } from '../scripts/lib/managerPortalSchema.js';
 import { applyMemberOnboardingSqlite, applyMemberOnboardingPg } from '../scripts/lib/memberOnboardingSchema.js';
 import managerRoutes from '../src/routes/manager.js';
 import authRoutes from '../src/routes/auth.js';
+import meRoutes from '../src/routes/me.js';
+import messageRoutes from '../src/routes/messages.js';
+import communityRoutes from '../src/routes/community.js';
+import { endGymMembership } from '../src/services/enterprise/gymExit.js';
+import { checkSubmission, declarationStatus, QUESTIONS, WAIVER_VERSION, VALID_DAYS } from '../src/services/manager/healthDeclaration.js';
 import { hashPassword, JWT_ALGORITHM } from '../src/auth.js';
 import { dayKey, shiftDayKey } from '../src/utils/time.js';
 import {
@@ -104,8 +109,13 @@ test('sqlite: a database made before the portal is upgraded to allow MANAGER (de
   raw.exec(`INSERT INTO users VALUES ('u2', 'MANAGER')`);
   assert.throws(() => raw.exec(`INSERT INTO users VALUES ('u3', 'NOBODY')`));
   assert.equal(widenUsersRoleSqlite(raw), false); // idempotent
-  // Defensive mode is back on afterwards.
-  assert.throws(() => { raw.exec('PRAGMA writable_schema = ON'); raw.exec(`UPDATE sqlite_schema SET sql = sql WHERE name = 'users'`); });
+  // Defensive mode is back on afterwards -- where this Node's node:sqlite has
+  // it at all. Node 22.23 has no enableDefensive() and opens databases with
+  // it off, so there is nothing to restore (the helper only toggles it when
+  // the API exists); asserting it unconditionally failed CI on main.
+  if (typeof raw.enableDefensive === 'function') {
+    assert.throws(() => { raw.exec('PRAGMA writable_schema = ON'); raw.exec(`UPDATE sqlite_schema SET sql = sql WHERE name = 'users'`); });
+  }
 });
 
 /* ─────────────── harness ─────────────── */
@@ -155,6 +165,9 @@ async function world(t, { dbOverride } = {}) {
   app.use(express.json());
   app.use('/api/auth', authRoutes(db));
   app.use('/api/manager', managerRoutes(db));
+  app.use('/api/me', meRoutes(db));
+  app.use('/api/messages', messageRoutes(db));
+  app.use('/api/community', communityRoutes(db));
   app.use((err, _req, res, _next) => { res.status(500).json({ error: String(err?.message || err) }); });
   const server = app.listen(0);
   await new Promise((r) => server.on('listening', r));
@@ -259,6 +272,23 @@ test('managers: permissions are enforced on the server, and revocation is immedi
   assert.equal((await w.call('POST', `/manager/staff/${m.membershipId}/reactivate`, { token: owner('B') })).status, 404);
   assert.equal((await w.call('POST', `/manager/staff/${m.membershipId}/reactivate`, { token: owner('A') })).status, 200);
   assert.equal((await w.call('GET', '/manager/session', { token: m.token })).status, 200);
+
+  // ANOTHER SERVER INSTANCE: its account-active cache (30 s, per process)
+  // was never invalidated, so requireAuth still lets the token through.
+  // Simulated by switching the manager off directly in the database, which
+  // skips invalidateUserActive(). The portal gate re-reads the membership
+  // on every request, uncached, so every portal route still refuses at once:
+  // no member data, no writes, no money.
+  assert.equal((await w.call('GET', '/manager/members', { token: m.token })).status, 200, 'cache warm: the manager is in');
+  await w.db.run(`UPDATE gym_memberships SET status = 'SUSPENDED' WHERE id = ?`, [m.membershipId]);
+  await w.db.run(`UPDATE users SET active = 0 WHERE email = ?`, [m.email]);
+  for (const [method, path, body] of [
+    ['GET', '/manager/members'], ['GET', '/manager/today'], ['GET', '/manager/dashboard'],
+    ['GET', '/manager/payments'], ['POST', '/manager/members', registration()],
+  ]) {
+    const res = await w.call(method, path, { token: m.token, body });
+    assert.equal(res.status, 403, `${method} ${path} refused while the account cache is stale`);
+  }
 });
 
 test('managers: a token for another gym is useless without a membership there', async (t) => {
@@ -267,6 +297,94 @@ test('managers: a token for another gym is useless without a membership there', 
   const sub = jwt.decode(m.token).sub;
   const forged = tokenFor({ sub, role: 'MANAGER', org: 'B' }); // what a mis-minted or switch-gym token would carry
   assert.equal((await w.call('GET', '/manager/members', { token: forged })).status, 403);
+});
+
+test('managers: no back door into members\' private coaching messages or the community', async (t) => {
+  const w = await world(t);
+  // Narrowest possible manager: dashboard only. The refusal must not depend
+  // on which portal permissions the owner granted.
+  const m = await managerOf(w, 'A', { permissions: ['dashboard.view'] });
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
+  assert.equal(reg.status, 201, JSON.stringify(reg.body));
+  const clientId = reg.body.memberId || reg.body.id || reg.body.member?.id;
+  assert.ok(clientId, `registration returns the member id: ${JSON.stringify(reg.body)}`);
+  await w.db.run(`INSERT INTO messages (id, org_id, from_user, to_user, client_id, type, body, channel, read, created_at)
+                  VALUES ('msg_private', 'A', 'trainer_A', NULL, ?, 'message', 'private coaching note', 'inapp', 0, '2026-01-02T00:00:00Z')`, [clientId]);
+
+  const thread = await w.call('GET', `/messages?client_id=${clientId}`, { token: m.token });
+  assert.equal(thread.status, 403, 'a manager cannot read a coaching thread');
+  assert.ok(!JSON.stringify(thread.body).includes('private coaching note'));
+  assert.equal((await w.call('POST', '/messages', { token: m.token, body: { client_id: clientId, type: 'message', body: 'hi' } })).status, 403, 'nor write into one');
+  assert.equal((await w.call('POST', '/messages/read', { token: m.token, body: { client_id: clientId } })).status, 403);
+  assert.equal((await w.call('GET', '/messages/unread', { token: m.token })).status, 403);
+  assert.equal((await w.call('GET', '/community/feed', { token: m.token })).status, 403, 'nor the trainer/owner view of the community');
+
+  // Today opens with dashboard.view, but its member lists (names, phones,
+  // birthdays, dues) follow members.view and the money permissions.
+  const narrow = await w.call('GET', '/manager/today', { token: m.token });
+  assert.equal(narrow.status, 200);
+  assert.equal(narrow.body.renewals, null);
+  assert.equal(narrow.body.dues, null);
+  assert.equal(narrow.body.birthdays, null);
+  assert.equal(typeof narrow.body.checkinsToday, 'number', 'the aggregate count is still shown');
+  await w.call('PATCH', `/manager/staff/${m.membershipId}`, { token: owner('A'), body: { permissions: ['dashboard.view', 'members.view'] } });
+  const viewer = await w.call('GET', '/manager/today', { token: m.token });
+  assert.ok(Array.isArray(viewer.body.renewals) && Array.isArray(viewer.body.birthdays), 'members.view shows the lists');
+  assert.equal(viewer.body.dues, null, 'but not dues without a money permission');
+  assert.ok(viewer.body.renewals.every((r) => r.outstanding === null), 'nor amounts owed inside other lists');
+
+  // Unchanged for the roles that own these threads: the gym's owner and trainer.
+  assert.equal((await w.call('GET', `/messages?client_id=${clientId}`, { token: owner('A') })).status, 200);
+  assert.equal((await w.call('GET', `/messages?client_id=${clientId}`, { token: tokenFor({ sub: 'trainer_A', role: 'TRAINER', org: 'A' }) })).status, 403, 'a trainer still sees only their own clients');
+});
+
+test('manager invites: switching an account off kills its open set-up link, and no new link is sent', async (t) => {
+  const w = await world(t);
+  const email = `pending${++keySeq}@a.in`;
+  const created = await w.call('POST', '/manager/staff', { token: owner('A'), body: { name: 'Pending Manager', email } });
+  assert.equal(created.status, 201);
+  const mail = outbox().filter((x) => x.to === email).pop();
+  const link = decodeURIComponent(/token=([^\s"<]+)/.exec(mail.text)[1]);
+  assert.equal((await w.call('GET', `/manager/invites/preview?token=${encodeURIComponent(link)}`)).status, 200, 'the link works before deactivation');
+
+  assert.equal((await w.call('POST', `/manager/staff/${created.body.id}/deactivate`, { token: owner('A') })).status, 200);
+  const preview = await w.call('GET', `/manager/invites/preview?token=${encodeURIComponent(link)}`);
+  assert.equal(preview.status, 422);
+  assert.equal(preview.body.reason, 'revoked');
+  const accept = await w.call('POST', '/manager/invites/accept', { body: { token: link, password: 'correct horse 42' } });
+  assert.equal(accept.status, 422, 'a deactivated manager cannot claim the account');
+  const row = await w.db.q1('SELECT email_verified FROM users WHERE email = ?', [email]);
+  assert.equal(Number(row.email_verified), 0, 'nothing about the account changed');
+  assert.equal((await w.call('POST', `/manager/staff/${created.body.id}/invite`, { token: owner('A') })).status, 409, 'no fresh link for a deactivated manager');
+
+  // Reactivated, the owner can send a new link and it works.
+  assert.equal((await w.call('POST', `/manager/staff/${created.body.id}/reactivate`, { token: owner('A') })).status, 200);
+  assert.equal((await w.call('POST', `/manager/staff/${created.body.id}/invite`, { token: owner('A') })).status, 200);
+  const fresh = outbox().filter((x) => x.to === email).pop();
+  const freshLink = decodeURIComponent(/token=([^\s"<]+)/.exec(fresh.text)[1]);
+  assert.notEqual(freshLink, link);
+  assert.equal((await w.call('POST', '/manager/invites/accept', { body: { token: freshLink, password: 'correct horse 42' } })).status, 200);
+});
+
+test('member invites: a link issued before the account was switched off cannot claim it', async (t) => {
+  const w = await world(t);
+  const body = registration({ sendInvite: true });
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body });
+  assert.equal(reg.status, 201, JSON.stringify(reg.body));
+  const clientId = reg.body.memberId || reg.body.id || reg.body.member?.id;
+  const mail = outbox().filter((x) => x.to === body.email).pop();
+  const link = decodeURIComponent(/token=([^\s"<]+)/.exec(mail.text)[1]);
+  // Simulate an account switched off by some other path (not the portal's
+  // deactivate, which also revokes the link): the link must still refuse.
+  await w.db.run('UPDATE users SET active = 0 WHERE email = ?', [body.email]);
+  const accept = await w.call('POST', '/manager/invites/accept', { body: { token: link, password: 'correct horse 42' } });
+  assert.equal(accept.status, 422);
+  assert.equal(accept.body.reason, 'inactive');
+  await w.db.run('UPDATE users SET active = 1 WHERE email = ?', [body.email]);
+  // The portal's own deactivate revokes the open link outright.
+  assert.equal((await w.call('POST', `/manager/members/${clientId}/deactivate`, { token: owner('A'), body: { reason: 'left the gym' } })).status, 200);
+  assert.equal((await w.call('GET', `/manager/invites/preview?token=${encodeURIComponent(link)}`)).body.reason, 'revoked');
+  assert.equal((await w.call('POST', `/manager/members/${clientId}/invite`, { token: owner('A') })).status, 409);
 });
 
 /* ─────────────── members ─────────────── */
@@ -686,10 +804,19 @@ test('dashboard and reports come from the database; financials need permission',
 /* ─────────────── PostgreSQL row-level security ─────────────── */
 
 test('RLS: inside a gym-scoped transaction the database itself hides other gyms\' rows', { skip: !PG_URL && 'set TEST_DATABASE_URL to run against PostgreSQL' }, async (t) => {
-  const { db, admin } = await pgPoolDb({ t });
+  // Every statement below runs as a NOSUPERUSER, NOBYPASSRLS role (the
+  // server's test user is usually a superuser, which skips RLS and would
+  // make this test pass whatever the policies say).
+  const { db, admin, grant, whoami, role } = await restrictedPgDb({ t });
   await applyManagerPortalPg((s) => admin.query(s));
   await admin.query(`ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS address TEXT, ADD COLUMN IF NOT EXISTS city TEXT, ADD COLUMN IF NOT EXISTS contact_phone TEXT`);
   await admin.query(`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS is_demo INTEGER NOT NULL DEFAULT 0`);
+  await grant(); // the tables the portal migration just added
+  const me = await whoami();
+  assert.equal(me.name, role, 'statements run as the restricted role');
+  assert.equal(me.super, false, 'not a superuser');
+  assert.equal(me.bypass, false, 'not BYPASSRLS');
+
   // RLS applies to the table owner too (FORCE), so seed with it unset.
   await seedGym(db, 'A');
   await seedGym(db, 'B');
@@ -700,8 +827,11 @@ test('RLS: inside a gym-scoped transaction the database itself hides other gyms\
     await db.run(`INSERT INTO gym_audit_logs (id, org_id, action, created_at) VALUES (?, ?, 'x', ?)`, [`g_${org}`, org, ts]);
     await db.run(`INSERT INTO member_notes (id, org_id, client_id, body, created_at) VALUES (?, ?, ?, 'n', ?)`, [`n_${org}`, org, `c_${org}`, ts]);
     await db.run(`INSERT INTO payment_adjustments (id, org_id, client_id, kind, amount, reason, created_by, created_at) VALUES (?, ?, ?, 'CORRECTION', 1, 'r', ?, ?)`, [`a_${org}`, org, `c_${org}`, `owner_${org}`, ts]);
+    // Health declarations can only be written inside their own gym's context.
+    await db.tx((tx) => tx.run(`INSERT INTO health_declarations (id, org_id, client_id, answers_json, details, flagged, waiver_version, waiver_text, signed_name, source, created_at)
+      VALUES (?, ?, ?, '{}', 'secret ${org}', 1, 'v1', 'w', 'Signed ${org}', 'MEMBER', ?)`, [`h_${org}`, org, `c_${org}`, ts]), { orgId: org });
   }
-  for (const table of ['gym_audit_logs', 'member_notes', 'payment_adjustments', 'clients', 'packages']) {
+  for (const table of ['gym_audit_logs', 'member_notes', 'payment_adjustments', 'clients', 'packages', 'health_declarations']) {
     // A query with NO org filter at all -- the miswritten query RLS exists for.
     const seen = await db.tx((tx) => tx.q(`SELECT org_id FROM ${table}`), { orgId: 'A' });
     assert.ok(seen.length > 0, `${table}: gym A sees its own rows`);
@@ -710,11 +840,127 @@ test('RLS: inside a gym-scoped transaction the database itself hides other gyms\
   await assert.rejects(
     db.tx((tx) => tx.run(`INSERT INTO member_notes (id, org_id, client_id, body, created_at) VALUES ('evil', 'B', 'c_B', 'x', ?)`, [ts]), { orgId: 'A' }),
     /row-level security/i, 'cannot write into another gym from gym A\'s transaction');
-  // And the real routes run on this database too.
+
+  // HEALTH DECLARATIONS ARE STRICT (audit F2): a missing, empty or unknown
+  // gym context sees nothing and writes nothing -- never "every gym".
+  const count = (orgId) => db.tx((tx) => tx.q1('SELECT COUNT(*) AS n FROM health_declarations'), { orgId }).then((r) => Number(r.n));
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM health_declarations')).n), 0, 'no context at all: nothing');
+  assert.equal(await count(''), 0, 'empty context: nothing');
+  assert.equal(await count('no_such_gym'), 0, 'a gym that does not exist: nothing');
+  assert.equal(await count('A'), 1, 'gym A: exactly its own');
+  assert.equal(await count('B'), 1, 'gym B: exactly its own');
+  const insert = (org, ctx, idv) => db.tx((tx) => tx.run(`INSERT INTO health_declarations (id, org_id, client_id, answers_json, details, flagged, waiver_version, waiver_text, signed_name, source, created_at)
+      VALUES (?, ?, ?, '{}', '', 0, 'v1', 'w', 'x', 'MEMBER', ?)`, [idv, org, `c_${org}`, ts]), ctx === undefined ? {} : { orgId: ctx });
+  await assert.rejects(insert('A', undefined, 'h_noctx'), /row-level security/i, 'no context: cannot write');
+  await assert.rejects(insert('A', '', 'h_empty'), /row-level security/i, 'empty context: cannot write');
+  await assert.rejects(insert('B', 'A', 'h_cross'), /row-level security/i, 'gym A cannot write a declaration for gym B');
+  const crossUpd = await db.tx((tx) => tx.run(`UPDATE health_declarations SET details = 'tampered' WHERE org_id = 'B'`), { orgId: 'A' });
+  assert.equal(crossUpd.changes, 0, 'gym A cannot alter gym B\'s');
+  const crossDel = await db.tx((tx) => tx.run(`DELETE FROM health_declarations WHERE org_id = 'B'`), { orgId: 'A' });
+  assert.equal(crossDel.changes, 0, 'gym A cannot delete gym B\'s');
+  const noCtxDel = await db.run('DELETE FROM health_declarations');
+  assert.equal(noCtxDel.changes, 0, 'a delete with no context removes nothing');
+  await assert.rejects(
+    db.tx((tx) => tx.run(`UPDATE health_declarations SET org_id = 'B' WHERE id = 'h_A'`), { orgId: 'A' }),
+    /row-level security/i, 'a declaration cannot be moved to another gym');
+  assert.equal(await count('B'), 1);
+  assert.equal((await db.tx((tx) => tx.q1(`SELECT details FROM health_declarations WHERE id = 'h_B'`), { orgId: 'B' })).details, 'secret B', 'gym B\'s row unchanged');
+
+  // The member-self exception (audit N1): only that member's own rows, only
+  // for reading and deleting -- never another member's, never a write.
+  const selfSees = await db.tx((tx) => tx.q('SELECT client_id FROM health_declarations'), { selfClientId: 'c_A' });
+  assert.deepEqual(selfSees.map((r) => r.client_id), ['c_A'], 'self context: exactly their own row, from no gym context');
+  assert.equal((await db.tx((tx) => tx.run(`DELETE FROM health_declarations WHERE client_id = 'c_B'`), { selfClientId: 'c_A' })).changes, 0,
+    'self context cannot delete another member\'s');
+  await assert.rejects(
+    db.tx((tx) => tx.run(`INSERT INTO health_declarations (id, org_id, client_id, answers_json, details, flagged, waiver_version, waiver_text, signed_name, source, created_at)
+      VALUES ('h_self', 'A', 'c_A', '{}', '', 0, 'v1', 'w', 'x', 'MEMBER', ?)`, [ts]), { selfClientId: 'c_A' }),
+    /row-level security/i, 'nothing is written through the self exception');
+  // Nor moved into another gym through it. The exception lives only in the
+  // SELECT and DELETE policies, so an UPDATE never sees the member's rows
+  // from another gym: it matches nothing (no error -- there is no row for
+  // WITH CHECK to reject). This once succeeded when the exception sat in
+  // the FOR ALL policy, and moved gym A's medical answers into gym B.
+  const crossMove = await db.tx((tx) => tx.run(`UPDATE health_declarations SET org_id = 'B' WHERE id = 'h_A'`), { selfClientId: 'c_A', orgId: 'B' });
+  assert.equal(crossMove.changes, 0, 'nor moved into another gym through it');
+  const selfEdit = await db.tx((tx) => tx.run(`UPDATE health_declarations SET details = 'edited' WHERE client_id = 'c_A'`), { selfClientId: 'c_A' });
+  assert.equal(selfEdit.changes, 0, 'the self exception is read and delete only: no UPDATE through it');
+  const stillA = await db.tx((tx) => tx.q1(`SELECT org_id, details FROM health_declarations WHERE id = 'h_A'`), { orgId: 'A' });
+  assert.deepEqual({ ...stillA }, { org_id: 'A', details: 'secret A' }, 'gym A\'s declaration is where it was, untouched');
+  assert.equal(await count('A'), 1);
+
+  // And the real routes run on this database too, with legitimate access intact.
   const w = await world(t, { dbOverride: db });
   const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
   assert.equal((await w.call('GET', '/manager/members', { token: owner('B') })).body.total, 1, 'gym B sees only its own seeded member');
+  const mid = reg.body.memberId;
+  const desk = await w.call('POST', `/manager/members/${mid}/health`, { token: owner('A'), body: declaration() });
+  assert.equal(desk.status, 201, JSON.stringify(desk.body));
+  assert.equal(desk.body.health.recordedBy, 'Owner A');
+  const read = await w.call('GET', `/manager/members/${mid}/health`, { token: owner('A') });
+  assert.equal(read.status, 200);
+  assert.equal(read.body.current.status, 'CURRENT', 'the gym reads its own declaration through the portal');
+  assert.equal((await w.call('GET', `/manager/members/${mid}/health`, { token: owner('B') })).status, 404, 'another gym cannot');
+  assert.equal((await w.call('GET', '/manager/members?waiver=missing', { token: owner('A') })).body.members.some((m) => m.id === mid), false);
+
+  // The member's own app, export and account deletion -- each runs inside the gym's context.
+  const uid = (await db.q1('SELECT user_id FROM clients WHERE id = ?', [mid])).user_id;
+  const email = (await db.q1('SELECT email FROM users WHERE id = ?', [uid])).email;
+  const member = tokenFor({ sub: uid, role: 'CLIENT', org: 'A' });
+  assert.equal((await w.call('PUT', '/manager/settings', { token: owner('A'), body: { healthFormInApp: true } })).status, 200);
+  const mine = await w.call('GET', '/me/health-declaration', { token: member });
+  assert.equal(mine.body.current.status, 'CURRENT', JSON.stringify(mine.body));
+  assert.equal((await w.call('POST', '/me/health-declaration', { token: member, body: declaration() })).status, 201);
+  const exp = await w.call('GET', '/me/export', { token: member });
+  assert.equal(exp.status, 200);
+  const exported = Buffer.isBuffer(exp.body) ? JSON.parse(exp.body.toString('utf8')) : exp.body;
+  assert.equal(exported.data.health_declarations.length, 2, 'the export includes their declarations');
+  assert.equal(await count('A'), 3);
+
+  // Deletion that cannot remove them fails honestly (audit F1): revoke the
+  // app role's DELETE on the table, as a broken grant would.
+  await admin.query(`REVOKE DELETE ON health_declarations FROM ${role}`);
+  const failed = await w.call('POST', '/me/delete-account', { token: member, body: { confirm: email } });
+  assert.equal(failed.status, 500, JSON.stringify(failed.body));
+  assert.equal((await db.q1('SELECT name, active FROM users WHERE id = ?', [uid])).active, 1, 'not closed');
+  assert.notEqual((await db.q1('SELECT name FROM users WHERE id = ?', [uid])).name, 'Deleted member', 'not anonymised');
+  assert.equal(await count('A'), 3, 'their declarations are still there, and the account says so');
+  await admin.query(`GRANT DELETE ON health_declarations TO ${role}`);
+  const done = await w.call('POST', '/me/delete-account', { token: member, body: { confirm: email } });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(await count('A'), 1, 'both of their declarations are gone; the other member\'s stays');
+  const left = await admin.query(`SELECT COUNT(*)::int AS n FROM health_declarations WHERE client_id = $1`, [mid]);
+  assert.equal(left.rows[0].n, 0, 'checked as the superuser too: nothing left behind');
+  assert.equal((await db.q1('SELECT name FROM users WHERE id = ?', [uid])).name, 'Deleted member');
+
+  // AUDIT N1/N2: a member who signed at gym A, then LEFT the gym (their row
+  // moves to the independent org; the declaration stays gym A's), still
+  // gets it in their export, and deleting their account removes it.
+  const mover = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
+  assert.equal(mover.status, 201);
+  const moverEmail = (await db.q1('SELECT u.email, u.id FROM clients c JOIN users u ON u.id = c.user_id WHERE c.id = ?', [mover.body.memberId]));
+  assert.equal((await w.call('POST', `/manager/members/${mover.body.memberId}/health`, { token: owner('A'), body: declaration({ details: '' }) })).status, 201);
+  const moved = await endGymMembership(db, { clientId: mover.body.memberId, reason: 'left', endedBy: moverEmail.id });
+  assert.equal(moved.ok, true, JSON.stringify(moved));
+  const nowOrg = (await db.q1('SELECT org_id FROM clients WHERE id = ?', [mover.body.memberId])).org_id;
+  assert.notEqual(nowOrg, 'A', 'the member left gym A');
+  const moverToken = tokenFor({ sub: moverEmail.id, role: 'CLIENT', org: nowOrg });
+  const moverExport = await w.call('GET', '/me/export', { token: moverToken });
+  assert.equal(moverExport.status, 200, JSON.stringify(moverExport.body));
+  assert.equal(moverExport.body.data.health_declarations.length, 1, 'their declaration from the gym they left is in their export');
+  const moverDel = await w.call('POST', '/me/delete-account', { token: moverToken, body: { confirm: moverEmail.email } });
+  assert.equal(moverDel.status, 200, JSON.stringify(moverDel.body));
+  const moverLeft = await admin.query('SELECT COUNT(*)::int AS n FROM health_declarations WHERE client_id = $1', [mover.body.memberId]);
+  assert.equal(moverLeft.rows[0].n, 0, 'checked as the superuser: nothing left at the gym they left');
+
+  // Removing a gym's member (cascade) still removes their declarations.
+  await db.tx(async (tx) => {
+    await tx.run("DELETE FROM member_notes WHERE client_id = 'c_B'");
+    await tx.run("DELETE FROM payment_adjustments WHERE client_id = 'c_B'");
+    await tx.run("DELETE FROM clients WHERE id = 'c_B'");
+  }, { orgId: 'B' });
+  assert.equal(await count('B'), 0, 'ON DELETE CASCADE removes them beneath row-level security');
 });
 
 test('member photo: set and removed at the desk, shared with the member’s own profile photo', async (t) => {
@@ -837,4 +1083,239 @@ test('search: finds members and enquiries in this gym only', async (t) => {
   assert.deepEqual(r.body.leads.map((l) => l.name), ['Zoya Enquiry']);
   const byPhone = await w.call('GET', '/manager/search?q=11122', { token: owner('A') });
   assert.equal(byPhone.body.members.length, 1);
+});
+
+/* ─────────────── health declaration and waiver ─────────────── */
+const allNo = () => Object.fromEntries(QUESTIONS.map((q) => [q.id, false]));
+const declaration = (over = {}) => ({ answers: allNo(), details: '', agree: true, signedName: 'Riya Sharma', version: WAIVER_VERSION, ...over });
+
+test('health declaration rules: every question answered, a yes explained, the waiver agreed and signed', () => {
+  assert.ok(checkSubmission(declaration()).value);
+  const { [QUESTIONS[0].id]: _, ...missingOne } = allNo();
+  assert.match(checkSubmission(declaration({ answers: missingOne })).error, /every question/);
+  assert.match(checkSubmission(declaration({ answers: { ...allNo(), heart: 'no' } })).error, /yes or no/, 'a string is not an answer');
+  assert.match(checkSubmission(declaration({ answers: { ...allNo(), joints: true } })).error, /Tell us/, 'a yes needs detail');
+  const flagged = checkSubmission(declaration({ answers: { ...allNo(), joints: true }, details: 'Old knee injury, 2024' }));
+  assert.equal(flagged.value.flagged, true);
+  assert.match(checkSubmission(declaration({ agree: false })).error, /agree/);
+  assert.match(checkSubmission(declaration({ signedName: ' ' })).error, /full name/);
+  assert.match(checkSubmission(declaration({ version: 'v0' })).error, /changed/);
+  const nowMs = Date.parse('2026-06-01T00:00:00Z');
+  assert.equal(declarationStatus(null, nowMs), 'NONE');
+  assert.equal(declarationStatus({ waiver_version: WAIVER_VERSION, created_at: '2026-05-01T00:00:00Z' }, nowMs), 'CURRENT');
+  assert.equal(declarationStatus({ waiver_version: WAIVER_VERSION, created_at: new Date(nowMs - (VALID_DAYS + 1) * 86_400_000).toISOString() }, nowMs), 'EXPIRED');
+  assert.equal(declarationStatus({ waiver_version: 'v0', created_at: '2026-05-01T00:00:00Z' }, nowMs), 'EXPIRED', 'an older waiver must be signed again');
+});
+
+test('health declaration: taken at the desk, signed in the app, private to the gym', async (t) => {
+  const w = await world(t);
+  const reg = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
+  const id = reg.body.memberId;
+
+  // Before signing: the desk sees it is missing, everywhere it matters.
+  const form = await w.call('GET', `/manager/members/${id}/health`, { token: owner('A') });
+  assert.equal(form.status, 200, JSON.stringify(form.body));
+  assert.equal(form.body.current.status, 'NONE');
+  assert.equal(form.body.form.questions.length, QUESTIONS.length);
+  assert.match(form.body.form.waiver, /Gym A/, 'the waiver names the gym');
+  const listed = await w.call('GET', '/manager/members?waiver=missing', { token: owner('A') });
+  assert.ok(listed.body.members.some((m) => m.id === id && m.waiver === 'NONE'));
+  const missingBefore = listed.body.counts.NO_WAIVER;
+  assert.ok(missingBefore >= 1);
+  assert.equal((await w.call('GET', '/manager/dashboard', { token: owner('A') })).body.membership.noWaiver, missingBefore);
+
+  // Bad submissions are refused; a manager who can only view cannot record one.
+  assert.equal((await w.call('POST', `/manager/members/${id}/health`, { token: owner('A'), body: declaration({ answers: { ...allNo(), heart: true } }) })).status, 400);
+  const viewer = await managerOf(w, 'A', { permissions: ['members.view'] });
+  assert.equal((await w.call('POST', `/manager/members/${id}/health`, { token: viewer.token, body: declaration() })).status, 403);
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: viewer.token })).status, 403, 'members.view alone never opens the medical answers');
+
+  // Signed at the desk, with a flag.
+  const signed = await w.call('POST', `/manager/members/${id}/health`, { token: owner('A'),
+    body: declaration({ answers: { ...allNo(), joints: true }, details: 'Lower back pain when deadlifting' }) });
+  assert.equal(signed.status, 201, JSON.stringify(signed.body));
+  assert.equal(signed.body.health.recordedBy, 'Owner A', 'the save names who took it at the desk, as the GET does');
+  const detail = await w.call('GET', `/manager/members/${id}`, { token: owner('A') });
+  assert.equal(detail.body.health.status, 'CURRENT');
+  assert.equal(detail.body.health.flagged, true);
+  assert.equal(detail.body.health.source, 'DESK');
+  const full = (await w.call('GET', `/manager/members/${id}/health`, { token: owner('A') })).body.current;
+  assert.equal(full.answers.find((a) => a.id === 'joints').yes, true);
+  assert.equal(full.details, 'Lower back pain when deadlifting');
+  assert.match(full.waiverText, /Gym A/, 'the exact words signed are kept');
+  const after = await w.call('GET', '/manager/members', { token: owner('A') });
+  assert.equal(after.body.counts.NO_WAIVER, missingBefore - 1);
+  const log = await w.db.q1(`SELECT after_json FROM gym_audit_logs WHERE action = 'member.health_declared' AND entity_id = ?`, [id]);
+  assert.ok(log, 'audited');
+  assert.doesNotMatch(log.after_json, /back pain|joints/, 'health answers never go into the audit log');
+
+  // Another gym cannot read or write it.
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: owner('B') })).status, 404);
+  assert.equal((await w.call('POST', `/manager/members/${id}/health`, { token: owner('B'), body: declaration() })).status, 404);
+
+  // The member signs again in their own app.
+  const userId = (await w.db.q1('SELECT user_id FROM clients WHERE id = ?', [id])).user_id;
+  const member = tokenFor({ sub: userId, role: 'CLIENT', org: 'A' });
+  assert.equal((await w.call('GET', '/me/health-declaration', { token: member })).body.required, false, 'off until the owner turns it on');
+  assert.equal((await w.call('PUT', '/manager/settings', { token: viewer.token, body: { healthFormInApp: true } })).status, 403, 'owner only');
+  const turnedOn = await w.call('PUT', '/manager/settings', { token: owner('A'), body: { healthFormInApp: true } });
+  assert.equal(turnedOn.status, 200, JSON.stringify(turnedOn.body));
+  const settings = (await w.call('GET', '/manager/settings', { token: owner('A') })).body;
+  assert.deepEqual(settings, { activationPolicy: 'ON_CREATE', healthFormInApp: true }, 'the activation policy is untouched');
+  const mine = await w.call('GET', '/me/health-declaration', { token: member });
+  assert.equal(mine.status, 200, JSON.stringify(mine.body));
+  assert.equal(mine.body.required, true);
+  assert.equal(mine.body.current.status, 'CURRENT');
+  assert.equal((await w.call('POST', '/me/health-declaration', { token: member, body: declaration({ agree: false }) })).status, 400);
+  const resigned = await w.call('POST', '/me/health-declaration', { token: member, body: declaration() });
+  assert.equal(resigned.status, 201, JSON.stringify(resigned.body));
+  const latest = (await w.call('GET', `/manager/members/${id}`, { token: owner('A') })).body.health;
+  assert.equal(latest.source, 'MEMBER');
+  assert.equal(latest.flagged, false, 'the newest declaration is the one that counts');
+  const rows = await w.db.q('SELECT org_id FROM health_declarations WHERE client_id = ?', [id]);
+  assert.equal(rows.length, 2, 'signing again adds a row; history is kept');
+
+  // A member the gym switched off can still sign at the desk; a member who
+  // DELETED their account cannot be signed back in (audit N3).
+  const other = await w.call('POST', '/manager/members', { token: owner('A'), body: registration() });
+  const otherUser = (await w.db.q1('SELECT user_id FROM clients WHERE id = ?', [other.body.memberId])).user_id;
+  await w.db.run('UPDATE users SET active = 0 WHERE id = ?', [otherUser]);
+  assert.equal((await w.call('POST', `/manager/members/${other.body.memberId}/health`, { token: owner('A'), body: declaration() })).status, 201,
+    'switched off by the gym: still their account');
+  const email = (await w.db.q1('SELECT email FROM users WHERE id = ?', [userId])).email;
+  assert.equal((await w.call('POST', '/me/delete-account', { token: member, body: { confirm: email } })).status, 200);
+  assert.equal((await w.db.q('SELECT id FROM health_declarations WHERE client_id = ?', [id])).length, 0);
+  const afterDelete = await w.call('POST', `/manager/members/${id}/health`, { token: owner('A'), body: declaration() });
+  assert.equal(afterDelete.status, 409, JSON.stringify(afterDelete.body));
+  assert.equal((await w.db.q('SELECT id FROM health_declarations WHERE client_id = ?', [id])).length, 0, 'nothing saved for a deleted account');
+  assert.ok(rows.every((r) => r.org_id === 'A'));
+});
+
+test('health.view is separate from members.view: medical answers only for those the owner allowed', async (t) => {
+  const w = await world(t);
+  const id = (await w.call('POST', '/manager/members', { token: owner('A'), body: registration() })).body.memberId;
+  const signed = await w.call('POST', `/manager/members/${id}/health`, { token: owner('A'),
+    body: declaration({ answers: { ...allNo(), heart: true }, details: 'Arrhythmia, on medication' }) });
+  assert.equal(signed.status, 201, JSON.stringify(signed.body));
+  const leaks = (body) => /Arrhythmia|"flagged"|"answers"|"details"/.test(JSON.stringify(body));
+
+  // Defaults: a new manager gets neither health permission.
+  const deflt = await managerOf(w, 'A');
+  const session = (await w.call('GET', '/manager/session', { token: deflt.token })).body;
+  assert.ok(!session.permissions.includes('health.view') && !session.permissions.includes('health.record'), 'not a default');
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: deflt.token })).status, 403);
+
+  // 1. members.view only: the profile yes, the answers and the flag no -- on every path.
+  const viewer = await managerOf(w, 'A', { permissions: ['members.view'] });
+  const profile = await w.call('GET', `/manager/members/${id}`, { token: viewer.token });
+  assert.equal(profile.status, 200);
+  assert.equal(profile.body.health.status, 'CURRENT', 'they may know the waiver is signed');
+  assert.ok(!leaks(profile.body.health), 'no flag, answers or words in the profile');
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: viewer.token })).status, 403);
+  const list = await w.call('GET', '/manager/members', { token: viewer.token });
+  assert.ok(!/Arrhythmia/.test(JSON.stringify(list.body)) && !list.body.members.some((m) => 'flagged' in m), 'the list never carries medical data');
+  const search = await w.call('GET', '/manager/search?q=' + encodeURIComponent('Arrhythmia'), { token: viewer.token });
+  assert.ok(!/Arrhythmia/.test(JSON.stringify(search.body)), 'search does not reach the answers');
+
+  // 2. health.view: the full answers, and the opening is audit-logged without content.
+  const nurse = await managerOf(w, 'A', { permissions: ['members.view', 'health.view'] });
+  const full = await w.call('GET', `/manager/members/${id}/health`, { token: nurse.token });
+  assert.equal(full.status, 200, JSON.stringify(full.body));
+  assert.equal(full.body.canRead, true);
+  assert.equal(full.body.current.details, 'Arrhythmia, on medication');
+  assert.equal(full.body.current.answers.find((a) => a.id === 'heart').yes, true);
+  assert.equal((await w.call('GET', `/manager/members/${id}`, { token: nurse.token })).body.health.flagged, true);
+  const viewed = await w.db.q('SELECT actor_id, after_json, before_json FROM gym_audit_logs WHERE action = ? AND entity_id = ?', ['member.health_viewed', id]);
+  assert.equal(viewed.length, 1, 'who read it is recorded');
+  assert.ok(viewed.every((v) => !/Arrhythmia|heart/.test(`${v.after_json}${v.before_json}`)), 'never what it said');
+
+  // health.record without health.view: may take a new one at the desk, still cannot read answers.
+  const desk = await managerOf(w, 'A', { permissions: ['health.record'] });
+  const form = await w.call('GET', `/manager/members/${id}/health`, { token: desk.token });
+  assert.equal(form.status, 200);
+  assert.equal(form.body.canRead, false);
+  assert.ok(!leaks(form.body.current) && form.body.history.length === 0, 'status only');
+  const taken = await w.call('POST', `/manager/members/${id}/health`, { token: desk.token, body: declaration({ answers: { ...allNo(), heart: true }, details: 'Arrhythmia, on medication' }) });
+  assert.equal(taken.status, 201, JSON.stringify(taken.body));
+  assert.ok(!leaks(taken.body.health), 'the save does not echo the answers back to someone who cannot read them');
+  assert.equal((await w.call('POST', `/manager/members/${id}/health`, { token: nurse.token, body: declaration() })).status, 403, 'health.view alone cannot record');
+
+  // 3. neither: no profile, no answers.
+  const none = await managerOf(w, 'A', { permissions: ['dashboard.view'] });
+  assert.equal((await w.call('GET', `/manager/members/${id}`, { token: none.token })).status, 403);
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: none.token })).status, 403);
+
+  // 4. another gym, even with health.view there: not found.
+  const otherNurse = await managerOf(w, 'B', { permissions: ['members.view', 'health.view'] });
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: otherNurse.token })).status, 404);
+  assert.equal((await w.call('GET', `/manager/members/${id}`, { token: otherNurse.token })).status, 404);
+
+  // 5. revoked: the very next request is refused (permissions are read from the DB per request).
+  const revoke = await w.call('PATCH', `/manager/staff/${nurse.membershipId}`, { token: owner('A'), body: { permissions: ['members.view'] } });
+  assert.equal(revoke.status, 200, JSON.stringify(revoke.body));
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: nurse.token })).status, 403);
+  assert.ok(!leaks((await w.call('GET', `/manager/members/${id}`, { token: nurse.token })).body.health));
+
+  // A manager cannot grant themselves health.view.
+  assert.equal((await w.call('PATCH', `/manager/staff/${viewer.membershipId}`, { token: viewer.token, body: { permissions: ['members.view', 'health.view'] } })).status, 403);
+
+  // 8. the owner keeps full access.
+  assert.equal((await w.call('GET', `/manager/members/${id}/health`, { token: owner('A') })).body.current.details, 'Arrhythmia, on medication');
+});
+
+test('manager invites: owner-only, one live link at a time, single use, expiry, and a status the owner can see', async (t) => {
+  const w = await world(t);
+  const email = `inv${++keySeq}@a.in`;
+  // Only the owner creates or resends; bad input is refused.
+  const mgr = await managerOf(w, 'A', { permissions: [...DEFAULT_MANAGER_PERMISSIONS] });
+  assert.equal((await w.call('POST', '/manager/staff', { token: mgr.token, body: { name: 'Sneaky', email } })).status, 403, 'a manager cannot create managers');
+  assert.equal((await w.call('POST', '/manager/staff', { token: owner('A'), body: { name: 'Bad', email: 'not-an-email' } })).status, 422, 'invalid email refused');
+  const created = await w.call('POST', '/manager/staff', { token: owner('A'), body: { name: 'Asha', email } });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.invite.delivered, false, 'the mock outbox is honestly not a delivery');
+  assert.equal((await w.call('POST', '/manager/staff', { token: owner('A'), body: { name: 'Asha again', email } })).status, 409, 'no duplicate manager for one email');
+  const staffId = created.body.id;
+  assert.equal((await w.call('POST', `/manager/staff/${staffId}/invite`, { token: mgr.token })).status, 403, 'a manager cannot resend');
+  assert.equal((await w.call('POST', `/manager/staff/${staffId}/invite`, { token: owner('B') })).status, 404, 'another gym cannot resend');
+
+  const stateOf = async () => (await w.call('GET', '/manager/staff', { token: owner('A') })).body.staff.find((s) => s.id === staffId).invite;
+  assert.equal((await stateOf()).state, 'NOT_DELIVERED', 'the owner sees the email did not go out');
+  const linkOf = () => decodeURIComponent(/token=([^\s"<]+)/.exec(outbox().filter((m) => m.to === email).pop().text)[1]);
+  const first = linkOf();
+
+  // Resending replaces the link: the old one stops working.
+  assert.equal((await w.call('POST', `/manager/staff/${staffId}/invite`, { token: owner('A') })).status, 200);
+  const second = linkOf();
+  assert.notEqual(first, second);
+  assert.equal((await w.call('GET', `/manager/invites/preview?token=${encodeURIComponent(first)}`)).body.reason, 'revoked');
+  assert.equal((await w.call('POST', '/manager/invites/accept', { body: { token: first, password: 'correct horse 42' } })).status, 422);
+  const live = await w.db.q(`SELECT status FROM account_invites WHERE user_id = (SELECT user_id FROM gym_memberships WHERE id = ?) AND status = 'AVAILABLE'`, [staffId]);
+  assert.equal(live.length, 1, 'exactly one live link');
+  // Only a hash is stored.
+  const stored = await w.db.q('SELECT token_hash FROM account_invites');
+  assert.ok(stored.every((r) => !second.includes(r.token_hash) && /^[0-9a-f]{64}$/.test(r.token_hash)));
+  // A forged secret for a real invite id is refused the same way as garbage.
+  const forged = `${second.split('.')[0]}.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`;
+  assert.equal((await w.call('GET', `/manager/invites/preview?token=${encodeURIComponent(forged)}`)).body.reason, 'invalid');
+
+  // Expired links are refused and shown as expired.
+  await w.db.run(`UPDATE account_invites SET expires_at = '2000-01-01T00:00:00.000Z' WHERE status = 'AVAILABLE' AND user_id = (SELECT user_id FROM gym_memberships WHERE id = ?)`, [staffId]);
+  assert.equal((await stateOf()).state, 'EXPIRED');
+  assert.equal((await w.call('GET', `/manager/invites/preview?token=${encodeURIComponent(second)}`)).body.reason, 'expired');
+  assert.equal((await w.call('POST', '/manager/invites/accept', { body: { token: second, password: 'correct horse 42' } })).status, 422);
+
+  // A fresh link works once; the second use is refused; the owner sees it accepted.
+  await w.call('POST', `/manager/staff/${staffId}/invite`, { token: owner('A') });
+  const third = linkOf();
+  assert.equal((await w.call('POST', '/manager/invites/accept', { body: { token: third, password: 'correct horse 42' } })).status, 200);
+  assert.equal((await w.call('POST', '/manager/invites/accept', { body: { token: third, password: 'another pass 99' } })).status, 422, 'single use');
+  assert.equal((await stateOf()).state, 'ACCEPTED');
+  assert.equal((await w.call('POST', `/manager/staff/${staffId}/invite`, { token: owner('A') })).status, 409, 'nothing to resend once set up');
+  const login = await w.call('POST', '/auth/login', { body: { email, password: 'correct horse 42' } });
+  assert.equal(login.status, 200, 'the password from the first use is the one that works');
+
+  // Every send is in the owner's activity log, with the outcome and never the link.
+  const sends = await w.db.q(`SELECT after_json FROM gym_audit_logs WHERE action = 'manager.invite_sent' AND entity_id = ?`, [staffId]);
+  assert.equal(sends.length, 3);
+  assert.ok(sends.every((s) => /"delivered":false/.test(s.after_json) && !/token|secret|account\/setup/.test(s.after_json)));
 });

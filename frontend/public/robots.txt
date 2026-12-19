@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Disallow: /app/
+Disallow: /manager/
+Disallow: /api/
+Disallow: /uploads/
+Disallow: /iclock/
+Disallow: /legal
+Disallow: /account/
+Disallow: /reset-password
+Disallow: /forgot-password
+
+Sitemap: https://www.barbell.co.in/sitemap.xml
