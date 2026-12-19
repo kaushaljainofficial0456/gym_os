@@ -8,6 +8,18 @@ One release, one database update, one deploy. It contains:
 | #47 | Existing-member import, invite, claim, link an existing account | `clients` identity columns, `member_import_batches`, `member_import_rows`, `member_invites`, `gym_setup_progress` + RLS |
 | #49 | Security hardening | `users.password_changed_at` |
 
+**Optional add-ons**, opened against this release branch. Merge any you want
+into `release/2026-12-19` *before* step 4, so they share the same database
+update and deploy:
+
+| PR | What | Schema change | Needs |
+|---|---|---|---|
+| #51 | Ask Barbell, the owner's assistant | none | nothing |
+| #52 | Two-step sign-in for owners and admins (optional per owner) | `users.mfa_*`, `mfa_recovery_codes` | `MFA_SECRET_KEY` (step 0) |
+| #53 | AI calls: recorded-voice prompts play | none | one test call after deploy |
+
+After merging any of them, run `git pull` in this checkout before step 2.
+
 Every change is additive: `db:init` never drops, truncates or rewrites data. The
 unique indexes are skipped with a warning (nothing deleted) if old duplicate
 rows exist. The site running today keeps working on the migrated database, so
@@ -24,6 +36,10 @@ In Vercel → gym-os → Settings → Environment Variables, **Production**:
   generated password). Without it, saving NEW door-access credentials returns
   503; existing ones keep working.
 - Remove `ALLOW_MOCK_PAYMENTS_IN_PRODUCTION` (no longer needed).
+- Only if #52 is merged in: `MFA_SECRET_KEY`, 32+ random characters, a
+  different value from `ACCESS_SECRET_KEY`. **Never change it once set**:
+  owners who turned two-step on would be locked out. Without it, two-step
+  sign-in shows as unavailable and sign-in works as today.
 
 In the Razorpay dashboard → Webhooks: subscribe the existing webhook to
 `refund.created`, `refund.processed` and `refund.failed` too.
