@@ -10,6 +10,7 @@ import {
   upgradeCouponRedemptionsSqlite, upgradeCouponRedemptionsPg, COUPON_REDEMPTION_INDEXES,
 } from './lib/couponRedemptionsUpgrade.js';
 import { applyManagerPortalSqlite, applyManagerPortalPg } from './lib/managerPortalSchema.js';
+import { applyPaymentIntegritySqlite, applyPaymentIntegrityPg } from './lib/paymentIntegritySchema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..', '..');
@@ -832,6 +833,8 @@ async function applySqliteMigrations(db) {
   await applyDemoSystemSchema((s) => db.exec(s));
   // --- Manager Portal: its columns, indexes, and the MANAGER role (see the module) ---
   applyManagerPortalSqlite(db);
+  // --- Payment integrity: one invoice / history row / refund record each (see the module) ---
+  await applyPaymentIntegritySqlite(db);
 }
 
 async function applyPgMigrations(pool) {
@@ -921,6 +924,8 @@ async function applyPgMigrations(pool) {
   await applyDemoSystemSchema((s) => pool.query(s));
   // --- Manager Portal: its columns, indexes, and the MANAGER role (see the module) ---
   await applyManagerPortalPg((s) => pool.query(s));
+  // --- Payment integrity: one invoice / history row / refund record each (see the module) ---
+  await applyPaymentIntegrityPg((s) => pool.query(s));
 }
 
 if (config.databaseUrl) {
