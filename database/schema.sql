@@ -2795,6 +2795,14 @@ CREATE TABLE IF NOT EXISTS access_events (
   processing_status  TEXT NOT NULL DEFAULT 'PENDING'
                      CHECK (processing_status IN ('PENDING','PROCESSED','IGNORED_DUPLICATE','UNMATCHED','REJECTED','ERROR')),
   error_reason       TEXT,
+  -- Retrying an event whose processing failed (services/access/ingest.js).
+  -- processing_started_at: when the latest RETRY began (NULL: only the
+  -- first attempt has run, at received_at). retry_count: retries so far.
+  -- A row is retried when it is ERROR, or PENDING with no attempt for the
+  -- lease period (its processor crashed). Also a guarded migration in
+  -- scripts/init-db.js, for databases created before these existed.
+  processing_started_at TEXT,
+  retry_count        INTEGER NOT NULL DEFAULT 0,
   -- Whether this event moved occupancy. A duplicate scan is recorded and
   -- deliberately does not.
   affected_occupancy INTEGER NOT NULL DEFAULT 0,

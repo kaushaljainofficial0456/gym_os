@@ -356,6 +356,11 @@ const MIGRATIONS = [
   ['access_member_mappings', 'override_at', `override_at TEXT`],
   ['access_sync_jobs', 'cursor_json', `cursor_json TEXT`],
   ['access_sync_jobs', 'result_json', `result_json TEXT`],
+  // Retrying access events whose processing failed (see schema.sql and
+  // services/access/ingest.js). Nullable / constant default: metadata-only
+  // on PostgreSQL 11+, instant on SQLite; no existing row is rewritten.
+  ['access_events', 'processing_started_at', `processing_started_at TEXT`],
+  ['access_events', 'retry_count', `retry_count INTEGER NOT NULL DEFAULT 0`],
   // --- Coupons (founder-issued discount codes; see services/coupons/) ---
   // The coupons/coupon_redemptions TABLES are new, so schema.sql's own
   // CREATE TABLE IF NOT EXISTS (re-applied by this script before these

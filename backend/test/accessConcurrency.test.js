@@ -21,12 +21,13 @@
 //     cover it (same NULL rule); idx_presence_one_open_no_branch does,
 //     created by scripts/lib/accessIntegritySchema.js as db:init does.
 //   - N simultaneous exits close the visit once and record one -1.
+//   - an event whose processing failed (ERROR) is processed by the next
+//     redelivery; N simultaneous redeliveries, racing the maintenance
+//     sweep, process it exactly once (one atomic claim; see
+//     services/access/ingest.js retryStoredEvent).
 //
-// What does not hold yet, recorded as a `todo` test: it runs, and shows
-// in the output as TODO, but cannot fail the build:
-//   - the event row is stored before it is processed. If processing
-//     fails in between, the row stays PENDING and every retry is
-//     answered "duplicate": the visit is never recorded.
+// The crash, lease, partial-effect and replay cases are in
+// accessRetry.test.js.
 // ============================================================
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -240,25 +241,60 @@ test('one member at a branch and at no branch is still two visits (existing beha
   assert.equal(await openVisits(db), 2);
 });
 
-test('known gap: an event whose processing failed is processed when it is retried', {
-  todo: 'the row is stored PENDING before processing; nothing re-processes a PENDING row, and a retry is a duplicate',
-}, async (t) => {
-  const db = await concurrentDb(t);
-  // Processing fails once, after the event row is written: a crash, a
-  // serverless timeout, a dropped connection.
+/* ── retrying an event whose processing failed ─────────────────────── */
+
+/** db, with `run` throwing once on the statement that writes the visit. */
+function failingOnce(db, match = /INSERT INTO gym_presence_sessions/i) {
   let failOnce = true;
-  const flaky = {
+  return {
     ...db,
     run: async (sql, p) => {
-      if (failOnce && /INSERT INTO gym_presence_sessions/i.test(sql)) { failOnce = false; throw new Error('connection lost'); }
+      if (failOnce && match.test(sql)) { failOnce = false; throw new Error('connection lost'); }
       return db.run(sql, p);
     },
   };
-  flaky.tx = db.tx ? (fn) => db.tx(() => fn(flaky)) : undefined;
+}
+
+test('an event whose processing failed is processed when it is retried', async (t) => {
+  const db = await concurrentDb(t);
+  // Processing fails once, after the event row is written: a crash, a
+  // serverless timeout, a dropped connection.
   const event = { orgId: 'o1', providerId: 'p1', externalUserId: 'ext0', externalEventId: 'crash-1', eventType: 'ENTRY', occurredAt: tenMinutesAgo() };
-  await assert.rejects(ingestAccessEvent(flaky, event));
+  await assert.rejects(ingestAccessEvent(failingOnce(db), event));
 
   const retry = await ingestAccessEvent(db, event);
   assert.equal(retry.status, 'accepted');
   assert.equal(await openVisits(db), 1);
+});
+
+test(`${N} simultaneous redeliveries of a failed event process it exactly once`, async (t) => {
+  const db = await concurrentDb(t);
+  const event = { orgId: 'o1', providerId: 'p1', externalUserId: 'ext0', externalEventId: 'crash-2', eventType: 'ENTRY', occurredAt: tenMinutesAgo() };
+  await assert.rejects(ingestAccessEvent(failingOnce(db), event));
+
+  const results = await atOnce(() => ingestAccessEvent(db, event));
+  const retried = results.filter((r) => r.retried);
+  assert.equal(retried.length, 1, JSON.stringify(results.map((r) => r.status)));
+  assert.equal(results.filter((r) => r.status === 'duplicate').length, N - 1);
+  assert.ok(results.every((r) => r.eventId === retried[0].eventId));
+  assert.equal(await openVisits(db), 1);
+  const row = await db.q1("SELECT processing_status, retry_count FROM access_events WHERE external_event_id = 'crash-2'");
+  assert.equal(row.processing_status, 'PROCESSED');
+  assert.equal(Number(row.retry_count), 1, 'claimed once');
+});
+
+test('redeliveries racing the maintenance sweep process a failed event exactly once', async (t) => {
+  const db = await concurrentDb(t);
+  const { retryStuckEvents } = await import('../src/services/access/ingest.js');
+  const event = { orgId: 'o1', providerId: 'p1', externalUserId: 'ext0', externalEventId: 'crash-3', eventType: 'ENTRY', occurredAt: tenMinutesAgo() };
+  await assert.rejects(ingestAccessEvent(failingOnce(db), event));
+
+  const [sweeps, deliveries] = await Promise.all([
+    Promise.all([retryStuckEvents(db, 'o1'), retryStuckEvents(db, 'o1')]),
+    atOnce(() => ingestAccessEvent(db, event)),
+  ]);
+  const processed = sweeps.reduce((n, s) => n + s.retried, 0) + deliveries.filter((r) => r.retried).length;
+  assert.equal(processed, 1);
+  assert.equal(await openVisits(db), 1);
+  assert.equal(Number((await db.q1("SELECT retry_count AS n FROM access_events WHERE external_event_id = 'crash-3'")).n), 1);
 });

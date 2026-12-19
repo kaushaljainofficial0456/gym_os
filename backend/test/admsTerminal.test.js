@@ -103,7 +103,7 @@ async function memDb() {
   return mk();
 }
 
-async function startTerminalApi({ config = {}, providerStatus = 'ACTIVE' } = {}) {
+async function startTerminalApi({ config = {}, providerStatus = 'ACTIVE', wrapDb = null } = {}) {
   const express = (await import('express')).default;
   const { resetRateLimits } = await import('../src/rateLimit.js');
   const admsRoutes = (await import('../src/routes/adms.js')).default;
@@ -127,7 +127,8 @@ async function startTerminalApi({ config = {}, providerStatus = 'ACTIVE' } = {})
   const app = express();
   app.use('/iclock', express.text({ type: () => true, limit: '1mb' }));
   app.use(express.json());
-  app.use('/iclock', admsRoutes(db));
+  // wrapDb: what the route sees, e.g. a database that fails mid-batch.
+  app.use('/iclock', admsRoutes(wrapDb ? wrapDb(db) : db));
   const server = app.listen(0);
   await new Promise((r) => server.on('listening', r));
   const base = `http://127.0.0.1:${server.address().port}/iclock`;
@@ -187,6 +188,36 @@ test('one terminal, in and out: the second punch is the way out, and a resend ch
   const again = await call('POST', `/cdata?SN=${SN}&table=ATTLOG`, batch);
   assert.equal(again.text, 'OK: 2');
   assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM access_events')).n), 2);
+});
+
+test('a batch that fails mid-way is resent by the terminal, and the failed punch is then recorded once', async (t) => {
+  // The database drops while the second punch's visit is being written.
+  let writes = 0;
+  const wrapDb = (db) => ({
+    ...db,
+    run: async (sql, p) => {
+      if (/INSERT INTO gym_presence_sessions/i.test(sql) && ++writes === 1) throw new Error('connection lost');
+      return db.run(sql, p);
+    },
+  });
+  const { db, call, close } = await startTerminalApi({ config: { punch_mode: 'toggle' }, wrapDb });
+  t.after(close);
+  const batch = `101\t${istWall(40)}\t0\t1\t0\t0\n`;
+  const first = await call('POST', `/cdata?SN=${SN}&table=ATTLOG&Stamp=1`, batch);
+  assert.equal(first.status, 500, 'a non-OK reply, so the firmware resends');
+  assert.equal(first.text, 'ERROR');
+  assert.equal((await db.q1('SELECT processing_status FROM access_events')).processing_status, 'ERROR');
+
+  const again = await call('POST', `/cdata?SN=${SN}&table=ATTLOG&Stamp=1`, batch);
+  assert.equal(again.status, 200);
+  assert.equal(again.text, 'OK: 1');
+  const events = await db.q('SELECT event_type, processing_status FROM access_events');
+  assert.deepEqual(events.map((e) => [e.event_type, e.processing_status]), [['ENTRY', 'PROCESSED']]);
+  assert.equal(Number((await db.q1("SELECT COUNT(*) AS n FROM gym_presence_sessions WHERE status = 'OPEN'")).n), 1);
+
+  // And the resend-after-success the firmware also does changes nothing.
+  assert.equal((await call('POST', `/cdata?SN=${SN}&table=ATTLOG`, batch)).text, 'OK: 1');
+  assert.equal(Number((await db.q1('SELECT COUNT(*) AS n FROM gym_presence_sessions')).n), 1);
 });
 
 test('a double scan at the door is one arrival, not an arrival and a departure', async (t) => {

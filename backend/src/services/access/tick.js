@@ -14,8 +14,9 @@
 //
 // Without any of them the feature still works -- events are processed
 // the moment they arrive, and occupancy is read live. What waits for a
-// tick is housekeeping: polling REST providers, closing sessions left
-// open, snapshots for history, membership re-evaluation, and alerts.
+// tick is housekeeping: retrying events whose processing failed, polling
+// REST providers, closing sessions left open, snapshots for history,
+// membership re-evaluation, and alerts.
 //
 // EACH STEP IS INDEPENDENT. A failing poll must not stop stale sessions
 // closing, so every step is caught and reported separately.
@@ -30,6 +31,7 @@ import { maybeSnapshot } from './analytics.js';
 import { liveCrowd } from './liveCrowd.js';
 import { getProvider, effectiveCapabilities } from './providers/index.js';
 import { writeAudit } from './audit.js';
+import { retryStuckEvents } from './ingest.js';
 import { getOrgTz } from '../../utils/time.js';
 
 const safeParse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
@@ -90,6 +92,10 @@ export async function runOrgMaintenance(db, orgId, { now = new Date(), tz: tzIn 
   const settings = (await db.q1('SELECT * FROM gym_settings WHERE org_id = ?', [orgId])) || {};
   const summary = { orgId, at: now.toISOString() };
 
+  // Before the stale-visit sweep: a retried entry that is already past the
+  // gym's auto-close hours is then closed in this same tick, rather than
+  // counting as "inside" until the next one.
+  await step(summary, 'stuckEvents', () => retryStuckEvents(db, orgId, { now }));
   await step(summary, 'staleSessions', () => reconcileStaleSessions(db, orgId, {
     maxHours: Math.min(72, Math.max(1, Number(settings.access_auto_close_hours) || 12)), now,
   }));

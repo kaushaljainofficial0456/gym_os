@@ -277,10 +277,20 @@ export async function ingestAccessEvent(db, {
   /* IDEMPOTENCY. Providers retry, and a retry must never move the count.
      Checked before insert so the common case is a cheap read, and backed
      by a unique index so a genuinely concurrent redelivery still cannot
-     get through. */
+     get through.
+
+     A stored copy whose processing FAILED (ERROR) or was abandoned (PENDING
+     past the lease: its processor crashed) is not a reason to drop the
+     redelivery -- it is the retry the failure asked for. retryStoredEvent
+     claims it atomically, so of N simultaneous redeliveries one processes
+     it and the rest are duplicates. */
   if (eventKey) {
     const existing = await findStoredEvent(db, { orgId, providerId, externalEventId: eventKey });
     if (existing) {
+      if (RETRYABLE.has(existing.processing_status)) {
+        const retried = await retryStoredEvent(db, existing.id, { now: receivedAt });
+        if (retried) return retried;
+      }
       return { status: 'duplicate', eventId: existing.id, outcome: 'duplicate_event', duplicate: true, occupancyDelta: 0 };
     }
   }
@@ -316,26 +326,29 @@ export async function ingestAccessEvent(db, {
     throw e;
   }
 
-  const result = await applyAccessEvent(db, {
-    id: eventId, orgId, branchId: resolvedBranchId, userId, clientId,
-    eventType: type, occurredAt: at,
-    // Tagged on the SESSION, not just the event: occupancy counts sessions.
-    isDemo: source === 'demo',
-  });
-
-  const processing = {
-    entered: 'PROCESSED',
-    exited: 'PROCESSED',
-    duplicate_entry: 'IGNORED_DUPLICATE',
-    duplicate_exit: 'IGNORED_DUPLICATE',
-    denied: 'PROCESSED',
-    unmatched: 'UNMATCHED',
-    invalid: 'REJECTED',
-  }[result.outcome] || 'ERROR';
-
-  await db.run(
-    `UPDATE access_events SET processing_status = ?, error_reason = ?, affected_occupancy = ? WHERE id = ?`,
-    [processing, result.reason || null, result.affectedOccupancy || 0, eventId]);
+  /* PROCESSING CAN FAIL after the row is stored: a dropped connection, a
+     timeout, a crash. The row then records the failure (ERROR) instead of
+     sitting PENDING forever, and the error still propagates, so the
+     provider -- which saw no success -- delivers the event again, and that
+     redelivery retries it (above). If even the ERROR mark cannot be
+     written, the row stays PENDING and is retried once its lease lapses. */
+  let result;
+  let processing;
+  try {
+    result = await applyAccessEvent(db, {
+      id: eventId, orgId, branchId: resolvedBranchId, userId, clientId,
+      eventType: type, occurredAt: at,
+      // Tagged on the SESSION, not just the event: occupancy counts sessions.
+      isDemo: source === 'demo',
+    });
+    processing = processingStatusFor(result.outcome);
+    await db.run(
+      `UPDATE access_events SET processing_status = ?, error_reason = ?, affected_occupancy = ? WHERE id = ?`,
+      [processing, result.reason || null, result.affectedOccupancy || 0, eventId]);
+  } catch (e) {
+    await markFailed(db, eventId, e);
+    throw e;
+  }
 
   // Devices are considered alive because they spoke, not because they
   // were configured.
@@ -369,6 +382,210 @@ export async function ingestAccessEvent(db, {
   };
 }
 
+/* ── retries ───────────────────────────────────────────────────────────
+   The event row is written before it is processed (see above), so a
+   failure in between leaves a stored event whose effect never happened.
+   Without a retry, every redelivery of it is answered "duplicate" and the
+   visit is never recorded. These functions retry it -- once at a time,
+   and idempotently. */
+
+/* How long a PENDING row is presumed to be still in progress. Processing
+   is a handful of short statements (a pool connection is given up after
+   8 s), so two minutes without an outcome means its processor died. A
+   processor that did overrun is harmless too: presence changes are
+   guarded by the open-visit indexes and conditional updates, and a retry
+   first checks whether the event's effect already exists. */
+export const PROCESSING_LEASE_MS = 2 * 60 * 1000;
+/* A poison event (one that fails every time) stops being retried after
+   this many retries, and stays ERROR in the owner's queue. */
+export const MAX_PROCESSING_RETRIES = 5;
+const RETRYABLE = new Set(['PENDING', 'ERROR']);
+
+const PROCESSING_STATUS = {
+  entered: 'PROCESSED',
+  exited: 'PROCESSED',
+  denied: 'PROCESSED',
+  duplicate_entry: 'IGNORED_DUPLICATE',
+  duplicate_exit: 'IGNORED_DUPLICATE',
+  superseded: 'IGNORED_DUPLICATE',
+  unmatched: 'UNMATCHED',
+  invalid: 'REJECTED',
+};
+const processingStatusFor = (outcome) => PROCESSING_STATUS[outcome] || 'ERROR';
+
+// The retry columns arrive with db:init. Until it has run, a retry is
+// simply not attempted -- the behaviour before they existed.
+const isMissingColumn = (e) => e?.code === '42703' || /no such column/i.test(String(e?.message || ''));
+
+/** Record that processing failed. Best effort: the database may be what failed. */
+async function markFailed(db, eventId, err) {
+  console.error(`[access] processing failed for event ${eventId}; kept for retry:`, err?.message || err);
+  try {
+    await db.run(
+      `UPDATE access_events SET processing_status = 'ERROR', error_reason = ?
+        WHERE id = ? AND processing_status = 'PENDING'`,
+      ['processing failed; retried when the event is delivered again, or by maintenance', eventId]);
+  } catch { /* the row stays PENDING, and is retried once its lease lapses */ }
+}
+
+/**
+ * Take the right to retry one stored event. A single conditional UPDATE,
+ * so it is atomic on both engines: of several simultaneous callers exactly
+ * one gets changes = 1 (on PostgreSQL the others wait on the row lock, then
+ * re-check the WHERE against the claimed row, which no longer matches).
+ */
+async function claimForRetry(db, eventId, now) {
+  const staleBefore = new Date(Date.parse(now) - PROCESSING_LEASE_MS).toISOString();
+  try {
+    const r = await db.run(
+      `UPDATE access_events
+          SET processing_status = 'PENDING', processing_started_at = ?, retry_count = retry_count + 1, error_reason = NULL
+        WHERE id = ? AND retry_count < ?
+          AND (processing_status = 'ERROR'
+               OR (processing_status = 'PENDING' AND COALESCE(processing_started_at, received_at) < ?))`,
+      [now, eventId, MAX_PROCESSING_RETRIES, staleBefore]);
+    return Number(r?.changes) === 1;
+  } catch (e) {
+    if (isMissingColumn(e)) return false;
+    throw e;
+  }
+}
+
+const storedEventInput = (e) => ({
+  id: e.id, orgId: e.org_id, branchId: e.branch_id, userId: e.user_id, clientId: e.client_id,
+  eventType: e.event_type, occurredAt: e.occurred_at, isDemo: e.source === 'demo',
+});
+
+/* Did the failed attempt get further than its status says? A crash after
+   the visit was written but before the status was leaves exactly this:
+   a visit that names the event. Re-applying would answer "duplicate" and
+   mislabel the event that actually opened (or closed) it. */
+async function effectAlreadyApplied(db, e) {
+  const s = await db.q1(
+    `SELECT id, entry_event_id FROM gym_presence_sessions
+      WHERE org_id = ? AND (entry_event_id = ? OR exit_event_id = ?) LIMIT 1`, [e.org_id, e.id, e.id]);
+  if (!s) return null;
+  return s.entry_event_id === e.id
+    ? { outcome: 'entered', sessionId: s.id, affectedOccupancy: 1 }
+    : { outcome: 'exited', sessionId: s.id, affectedOccupancy: -1 };
+}
+
+/* AN ENTRY RETRIED AFTER THE MEMBER HAS MOVED ON must not open a visit.
+   If a later entry or exit of theirs has already been processed, opening
+   a visit at this entry's time would leave them "inside" from a moment
+   they have demonstrably passed -- inflating the live count until the
+   stale-visit sweep. The entry stays on record, with that reason. */
+async function laterActivityProcessed(db, e) {
+  return db.q1(
+    `SELECT id FROM access_events
+      WHERE org_id = ? AND user_id = ? AND occurred_at > ? AND id <> ?
+        AND processing_status = 'PROCESSED' AND event_type IN ('ENTRY','EXIT')
+      LIMIT 1`, [e.org_id, e.user_id, e.occurred_at, e.id]);
+}
+
+/* THE EVENTS THAT WERE ONLY DUPLICATES BECAUSE THIS ONE WAS MISSING.
+   A failed entry leaves the member "outside", so their exit an hour later
+   was answered duplicate_exit; a failed exit leaves them "inside", so
+   their next entry was answered duplicate_entry. Once the failed event is
+   applied, those later events of the same member are applied again, in
+   order -- a genuine duplicate is still a duplicate, and the visit the
+   member actually made is recorded. */
+async function replayLaterDuplicates(db, e) {
+  const later = await db.q(
+    `SELECT * FROM access_events
+      WHERE org_id = ? AND user_id = ? AND occurred_at > ?
+        AND processing_status = 'IGNORED_DUPLICATE' AND event_type IN ('ENTRY','EXIT')
+      ORDER BY occurred_at LIMIT 50`, [e.org_id, e.user_id, e.occurred_at]);
+  let replayed = 0;
+  for (const l of later) {
+    const r = await applyAccessEvent(db, storedEventInput(l));
+    const status = processingStatusFor(r.outcome);
+    if (status === 'IGNORED_DUPLICATE') continue;
+    await db.run(
+      `UPDATE access_events SET processing_status = ?, error_reason = ?, affected_occupancy = ?
+        WHERE id = ? AND processing_status = 'IGNORED_DUPLICATE'`,
+      [status, r.reason || null, r.affectedOccupancy || 0, l.id]);
+    replayed += 1;
+  }
+  return replayed;
+}
+
+/**
+ * Retry one stored event whose processing failed (ERROR) or was abandoned
+ * (PENDING past the lease). Returns null when it is not retryable now --
+ * being processed by someone else, already done, or out of retries.
+ */
+export async function retryStoredEvent(db, eventId, { now = nowIso() } = {}) {
+  if (!(await claimForRetry(db, eventId, now))) return null;
+  const e = await db.q1('SELECT * FROM access_events WHERE id = ?', [eventId]);
+  let result;
+  try {
+    result = await effectAlreadyApplied(db, e);
+    if (!result && e.event_type === 'ENTRY' && e.user_id && await laterActivityProcessed(db, e)) {
+      result = { outcome: 'superseded', affectedOccupancy: 0, reason: 'superseded: a later entry or exit of this member was already processed' };
+    }
+    if (!result) result = await applyAccessEvent(db, storedEventInput(e));
+    await db.run(
+      `UPDATE access_events SET processing_status = ?, error_reason = ?, affected_occupancy = ? WHERE id = ?`,
+      [processingStatusFor(result.outcome), result.reason || null, result.affectedOccupancy || 0, eventId]);
+  } catch (err) {
+    await markFailed(db, eventId, err);
+    throw err;
+  }
+  // Best effort: the retried event itself is done and recorded either way.
+  let replayed = 0;
+  if ((result.outcome === 'entered' || result.outcome === 'exited') && e.user_id) {
+    try { replayed = await replayLaterDuplicates(db, e); } catch (err) {
+      console.error(`[access] replay after retrying event ${eventId} stopped:`, err?.message || err);
+    }
+  }
+  return {
+    status: 'accepted',
+    eventId,
+    outcome: result.outcome,
+    duplicate: result.outcome.startsWith('duplicate'),
+    occupancyDelta: result.affectedOccupancy || 0,
+    processingStatus: processingStatusFor(result.outcome),
+    retried: true,
+    replayed,
+  };
+}
+
+/**
+ * Maintenance: retry stored events left ERROR, or PENDING past the lease,
+ * for events received in the last `windowHours`. The provider's own
+ * redelivery is the first retry; this is the one for a crash it never
+ * hears about. Older stuck rows stay in the owner's queue for review
+ * rather than being replayed into today's occupancy.
+ */
+export async function retryStuckEvents(db, orgId, { now = new Date(), limit = 50, windowHours = 24 } = {}) {
+  const nowStr = now.toISOString();
+  const since = new Date(now.getTime() - windowHours * 3600 * 1000).toISOString();
+  const staleBefore = new Date(now.getTime() - PROCESSING_LEASE_MS).toISOString();
+  let rows;
+  try {
+    rows = await db.q(
+      `SELECT id FROM access_events
+        WHERE org_id = ? AND received_at >= ? AND retry_count < ?
+          AND (processing_status = 'ERROR'
+               OR (processing_status = 'PENDING' AND COALESCE(processing_started_at, received_at) < ?))
+        ORDER BY occurred_at LIMIT ?`,
+      [orgId, since, MAX_PROCESSING_RETRIES, staleBefore, limit]);
+  } catch (e) {
+    if (isMissingColumn(e)) return { examined: 0, retried: 0, failed: 0, skipped: 'retry columns missing: run db:init' };
+    throw e;
+  }
+  const summary = { examined: rows.length, retried: 0, failed: 0 };
+  for (const { id } of rows) {
+    try {
+      if (await retryStoredEvent(db, id, { now: nowStr })) summary.retried += 1;
+    } catch {
+      summary.failed += 1; // recorded on the row (ERROR) by retryStoredEvent
+    }
+  }
+  return summary;
+}
+
 /**
  * Give unmatched scans a second chance, once their person is mapped.
  *
@@ -396,11 +613,7 @@ export async function reprocessUnmatched(db, orgId, { limit = 500, externalUserI
       id: e.id, orgId, branchId: e.branch_id, userId, clientId,
       eventType: e.event_type, occurredAt: e.occurred_at, isDemo: e.source === 'demo',
     });
-    const processing = {
-      entered: 'PROCESSED', exited: 'PROCESSED', denied: 'PROCESSED',
-      duplicate_entry: 'IGNORED_DUPLICATE', duplicate_exit: 'IGNORED_DUPLICATE',
-      unmatched: 'UNMATCHED', invalid: 'REJECTED',
-    }[result.outcome] || 'ERROR';
+    const processing = processingStatusFor(result.outcome);
     await db.run(
       `UPDATE access_events SET user_id = ?, client_id = ?, processing_status = ?, error_reason = ?, affected_occupancy = ?
         WHERE id = ?`,
@@ -410,4 +623,7 @@ export async function reprocessUnmatched(db, orgId, { limit = 500, externalUserI
   return summary;
 }
 
-export default { ingestAccessEvent, resolveMember, resolveEventType, redactPayload, retainPayload, reprocessUnmatched };
+export default {
+  ingestAccessEvent, resolveMember, resolveEventType, redactPayload, retainPayload, reprocessUnmatched,
+  retryStoredEvent, retryStuckEvents,
+};
