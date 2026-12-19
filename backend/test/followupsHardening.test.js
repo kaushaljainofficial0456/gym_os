@@ -159,9 +159,46 @@ test('webhooks: forged or mismatched Exotel callbacks change nothing; WhatsApp n
   } finally { await api.close(); }
 });
 
+test('call audio: the Gather hook hands Exotel a plain .wav link that plays; bad signatures get nothing', async () => {
+  /* 2026-12-18 live test: a link ending ".wav?t=<mac>" was never played
+     (the call hung up in 1 s). The link now ends in ".wav" with the
+     signature in the path; the old form still works for links in flight. */
+  const api = await startApi();
+  try {
+    const { db } = api;
+    await seedGym(db, 'ga');
+    const wav = Buffer.from('RIFF0000WAVEfmt test-audio');
+    const ts = new Date().toISOString();
+    for (const id of ['fa_main', 'fa_menu']) {
+      await db.run(`INSERT INTO followup_audio (id, org_id, hash, voice_id, chars, data_b64, bytes, created_at, last_used_at)
+                    VALUES (?, 'ga', ?, 'v', 1, ?, ?, ?, ?)`, [id, id, wav.toString('base64'), wav.length, ts, ts]);
+    }
+    await job(db, { id: 'jg', org: 'ga' });
+    await db.run(`UPDATE followup_jobs SET audio_json = ? WHERE id = 'jg'`, [JSON.stringify({ main: 'fa_main', menu: 'fa_menu', after: {} })]);
+
+    const g = await api.call('GET', `/api/followups/hooks/exotel/gather?CustomField=${encodeURIComponent(jobToken('jg'))}`);
+    assert.equal(g.status, 200);
+    const link = g.json.gather_prompt.audio_url;
+    assert.match(link, /\/api\/followups\/audio\/[A-Za-z0-9_-]{22}\/fa_main\.wav$/, 'ends in .wav, no query string');
+    assert.match(g.json.repeat_gather_prompt.audio_url, /\/fa_menu\.wav$/);
+
+    const path = new URL(link).pathname;
+    const got = await fetch(`http://127.0.0.1:${api.port}${path}`);
+    assert.equal(got.status, 200);
+    assert.equal(got.headers.get('content-type'), 'audio/wav');
+    assert.deepEqual(Buffer.from(await got.arrayBuffer()), wav);
+
+    assert.equal((await api.call('GET', `/api/followups/audio/${'A'.repeat(22)}/fa_main.wav`)).status, 403, 'forged signature');
+    assert.equal((await api.call('GET', `/api/followups/audio/${sign('fa_menu')}/fa_main.wav`)).status, 403, 'another file\'s signature');
+    assert.equal((await api.call('GET', `/api/followups/audio/fa_main.wav?t=${sign('fa_main')}`)).status, 200, 'old links keep working');
+    assert.equal((await api.call('GET', '/api/followups/audio/fa_main.wav')).status, 403, 'no signature at all');
+  } finally { await api.close(); }
+});
+
 test('logs: credentials in callback URLs are masked before the access log is written', () => {
   assert.equal(redactUrl('/api/followups/hooks/exotel/whatsapp?k=SECRETKEY'), '/api/followups/hooks/exotel/whatsapp?k=***');
   assert.equal(redactUrl('/api/followups/audio/fa1.wav?t=abc'), '/api/followups/audio/fa1.wav?t=***');
+  assert.equal(redactUrl('/api/followups/audio/Ab-c_9/fa1.wav'), '/api/followups/audio/***/fa1.wav', 'the audio signature is in the path now');
   assert.equal(redactUrl('/api/followups/hooks/exotel/status?j=fj_1.mac&x=1'), '/api/followups/hooks/exotel/status?j=***&x=1');
   assert.equal(redactUrl('/api/reset?token=t1&signature=s'), '/api/reset?token=***&signature=***');
   assert.equal(redactUrl('/api/followups/overview'), '/api/followups/overview');
