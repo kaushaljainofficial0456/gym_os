@@ -7,7 +7,9 @@
 //     SKIPPED and reported -- and not one row is changed;
 //   - once those rows are resolved, the next run creates it;
 //   - db:init itself survives a database with duplicates (exit 0, a
-//     warning), on both engines, rather than aborting the schema step;
+//     warning), on both engines, rather than aborting the schema step,
+//     and adds the retry columns to a database from before them, keeping
+//     its stored events as they were;
 //   - the check script reports what it finds and writes nothing.
 // ============================================================
 import test from 'node:test';
@@ -42,6 +44,9 @@ async function seed(db) {
   }
   await db.run("INSERT INTO branches (id, org_id, name, created_at, updated_at) VALUES ('b1','o1','North',?,?)", [ts, ts]);
 }
+const storedEvent = (db) => db.run(
+  `INSERT INTO access_events (id, org_id, event_type, occurred_at, received_at, verification_status, source, processing_status, created_at)
+   VALUES ('e-old','o1','ENTRY',?,?,'unverified','webhook','PROCESSED',?)`, [ts, ts, ts]);
 const visit = (db, id, { user = 'u1', branch = null, status = 'OPEN' } = {}) => db.run(
   `INSERT INTO gym_presence_sessions (id, org_id, branch_id, user_id, entered_at, status, confidence, created_at, updated_at)
    VALUES (?,?,?,?,?,?,'exact',?,?)`, [id, 'o1', branch, user, ts, status, ts, ts]);
@@ -117,13 +122,19 @@ test('db:init on SQLite survives duplicate open visits, warns, and changes no ro
   // Simulate a database from before the index: drop it, then write the
   // duplicates the old code could produce.
   const { DatabaseSync } = await import('node:sqlite');
+  // Simulate a database from before this change: no index, no retry
+  // columns, and an access event already stored.
   let raw = new DatabaseSync(env.SQLITE_PATH);
   raw.exec(`DROP INDEX ${INDEX}`);
+  raw.exec('ALTER TABLE access_events DROP COLUMN processing_started_at');
+  raw.exec('ALTER TABLE access_events DROP COLUMN retry_count');
   const db = { driver: 'sqlite', run: async (s, p = []) => raw.prepare(s).run(...p), q: async (s, p = []) => raw.prepare(s).all(...p) };
   await seed(db);
   await visit(db, 's1');
   await visit(db, 's2');
+  await storedEvent(db);
   const before = await snapshot(db);
+  const eventBefore = await db.q('SELECT id, processing_status, received_at FROM access_events');
   raw.close();
 
   const check = await runScript('access-integrity-check.js', env);
@@ -139,6 +150,9 @@ test('db:init on SQLite survives duplicate open visits, warns, and changes no ro
   raw = new DatabaseSync(env.SQLITE_PATH);
   const after = await snapshot({ q: async (s) => raw.prepare(s).all() });
   assert.deepEqual(after, before, 'db:init changed no row');
+  // The retry columns were added, and the stored event kept as it was.
+  assert.deepEqual(raw.prepare('SELECT id, processing_status, received_at FROM access_events').all().map((r) => ({ ...r })), eventBefore.map((r) => ({ ...r })));
+  assert.deepEqual({ ...raw.prepare('SELECT retry_count, processing_started_at FROM access_events').get() }, { retry_count: 0, processing_started_at: null });
   raw.prepare("UPDATE gym_presence_sessions SET status = 'CLOSED' WHERE id = 's2'").run();
   raw.close();
 
@@ -190,10 +204,13 @@ test('db:init on PostgreSQL survives duplicate open visits, warns, and changes n
     q: async (s, p = []) => (await client.query(translateSql(s), p)).rows,
   };
   await client.query(`DROP INDEX ${INDEX}`);
+  await client.query('ALTER TABLE access_events DROP COLUMN processing_started_at, DROP COLUMN retry_count');
   await seed(db);
   await visit(db, 's1');
   await visit(db, 's2');
+  await storedEvent(db);
   const before = await snapshot(db);
+  const eventBefore = await db.q('SELECT id, processing_status, received_at FROM access_events');
 
   const check = await runScript('access-integrity-check.js', { DATABASE_URL: url });
   assert.equal(check.code, 2, check.stderr);
@@ -205,6 +222,8 @@ test('db:init on PostgreSQL survives duplicate open visits, warns, and changes n
   assert.match(second.stdout, /WARNING: idx_presence_one_open_no_branch NOT created/);
   assert.match(second.stdout, /Schema applied to PostgreSQL/, 'the rest of db:init still ran');
   assert.deepEqual(await snapshot(db), before, 'db:init changed no row');
+  assert.deepEqual(await db.q('SELECT id, processing_status, received_at FROM access_events'), eventBefore);
+  assert.deepEqual(await db.q('SELECT retry_count, processing_started_at FROM access_events'), [{ retry_count: 0, processing_started_at: null }]);
 
   await db.run("UPDATE gym_presence_sessions SET status = 'CLOSED' WHERE id = 's2'");
   const third = await runScript('init-db.js', { DATABASE_URL: url });
