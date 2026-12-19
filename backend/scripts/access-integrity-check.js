@@ -7,7 +7,9 @@
 // access unique indexes (scripts/lib/accessIntegritySchema.js) can be
 // created there, and afterwards to see that they were. It also counts the
 // rows those indexes and the ingest fixes exist to prevent, so an operator
-// can see what an existing database already holds.
+// can see what an existing database already holds -- including events
+// stuck ERROR or PENDING, which the retry (services/access/ingest.js)
+// picks up once db:init has run.
 //
 // IT NEVER WRITES. On PostgreSQL every statement runs in a READ ONLY
 // transaction (the server refuses any write); on SQLite the file is opened
@@ -27,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { config } from '../src/config.js';
 import { ACCESS_INTEGRITY_INDEXES } from './lib/accessIntegritySchema.js';
 import { readIdentity, describe } from './lib/dbTarget.js';
+import { PROCESSING_LEASE_MS } from '../src/services/access/ingest.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -42,10 +45,20 @@ export const ACCESS_INTEGRITY_FINDINGS = [
              GROUP BY org_id, external_event_id HAVING COUNT(*) > 1) d
            GROUP BY org_id`,
   },
+  {
+    key: 'stuck_events',
+    label: 'events whose processing failed (ERROR) or never finished (PENDING past the lease)',
+    note: 'once db:init has added the retry columns, redelivery and the maintenance tick retry those received in the last 24 h; older ones are for review in the access queue',
+    // Existing columns only, so this also runs before db:init.
+    sql: (now) => `SELECT org_id, COUNT(*) AS n FROM access_events
+                    WHERE processing_status = 'ERROR'
+                       OR (processing_status = 'PENDING' AND received_at < '${new Date(now.getTime() - PROCESSING_LEASE_MS).toISOString()}')
+                    GROUP BY org_id`,
+  },
 ];
 
 /** Run every check through `query(sql) -> rows`. Pure: no output, no writes. */
-export async function runAccessIntegrityCheck(query, { indexExists }) {
+export async function runAccessIntegrityCheck(query, { indexExists, now = new Date() }) {
   const indexes = [];
   for (const ix of ACCESS_INTEGRITY_INDEXES) {
     const present = await indexExists(ix.name);
@@ -56,7 +69,7 @@ export async function runAccessIntegrityCheck(query, { indexExists }) {
   }
   const findings = [];
   for (const f of ACCESS_INTEGRITY_FINDINGS) {
-    const rows = await query(f.sql);
+    const rows = await query(typeof f.sql === 'function' ? f.sql(now) : f.sql);
     const byOrg = Object.fromEntries(rows.map((r) => [r.org_id, Number(r.n)]));
     findings.push({ key: f.key, label: f.label, note: f.note, total: Object.values(byOrg).reduce((a, b) => a + b, 0), byOrg });
   }

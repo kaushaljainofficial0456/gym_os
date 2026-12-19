@@ -207,6 +207,26 @@ test('db:init on PostgreSQL survives duplicate open visits, warns, and changes n
   assert.equal((await db.q(`SELECT to_regclass('${INDEX}') IS NOT NULL AS p`))[0].p, true);
 });
 
+test('the check counts stuck events, using only columns that predate db:init', async () => {
+  const { runAccessIntegrityCheck } = await import('../scripts/access-integrity-check.js');
+  const db = await memDb();
+  await seed(db);
+  const ev = (id, status, receivedAt) => db.run(
+    `INSERT INTO access_events (id, org_id, event_type, occurred_at, received_at, verification_status, source, processing_status, created_at)
+     VALUES (?,?,?,?,?,?,?,?,?)`, [id, 'o1', 'ENTRY', ts, receivedAt, 'unverified', 'webhook', status, ts]);
+  const now = new Date();
+  await ev('e1', 'ERROR', now.toISOString());
+  await ev('e2', 'PENDING', new Date(now.getTime() - 10 * 60 * 1000).toISOString()); // abandoned
+  await ev('e3', 'PENDING', now.toISOString()); // in flight: not counted
+  await ev('e4', 'PROCESSED', ts);
+  const report = await runAccessIntegrityCheck((sql) => db.q(sql), { indexExists: () => indexPresent(db), now });
+  const stuck = report.findings.find((f) => f.key === 'stuck_events');
+  assert.equal(stuck.total, 2);
+  assert.deepEqual(stuck.byOrg, { o1: 2 });
+  assert.equal(report.clean, false);
+  assert.doesNotMatch(JSON.stringify(stuck.byOrg), /e1|e2/, 'counts per gym, not event rows');
+});
+
 test('the check script cannot write, even if asked to', async (t) => {
   // The guard is the database's, not the script's good behaviour: on
   // SQLite the file is opened read-only.
