@@ -100,6 +100,7 @@ const form=d.getElementById('bookform'),note=d.getElementById('formnote');
 const rules={
   fName:v=>v.trim().length>=2,
   fGym:v=>v.trim().length>=2,
+  fEmail:v=>/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()),
   fCity:v=>v.trim().length>=2,
   fPhone:v=>/^(\+?91)?[6-9]\d{9}$/.test(v.replace(/[\s-]/g,''))
 };
@@ -116,13 +117,30 @@ form.addEventListener('submit',e=>{
   const bad=Object.keys(rules).filter(id=>!check(id));
   if(bad.length){bad.forEach(id=>d.getElementById(id).closest('.field').classList.add('bad'));d.getElementById(bad[0]).focus();return}
   const v=id=>d.getElementById(id).value.trim();
-  send.classList.add('is-sending');send.setAttribute('aria-busy','true');
-  const body='Name: '+v('fName')+'\nGym: '+v('fGym')+'\nCity: '+v('fCity')+'\nMobile: '+v('fPhone')+'\nCover in the demo: '+(picked.size?[...picked].join(', '):'Everything');
-  setTimeout(()=>{
-    send.classList.remove('is-sending');send.classList.add('is-sent');send.removeAttribute('aria-busy');
-    send.querySelector('.lbl').innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Sent';
-    note.textContent='Your request is ready in your email app. Press send there and we will set up your demo link.';
-    location.href='mailto:skventures1111@gmail.com?subject='+encodeURIComponent('Demo request: '+v('fGym'))+'&body='+encodeURIComponent(body);
-  },rm?0:1100);
+  send.classList.add('is-sending');send.setAttribute('aria-busy','true');note.textContent='';
+  const payload={
+    ownerName:v('fName'),gymName:v('fGym'),email:v('fEmail'),phone:v('fPhone'),city:v('fCity'),
+    ...(picked.size?{message:'Wants to see in the demo: '+[...picked].join(', ')+'.'}:{})
+  };
+  const t0=performance.now();
+  fetch('/api/demo/request',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(payload)})
+    .then(res=>{if(!res.ok)throw res.status;})
+    .then(()=>{
+      // Keep the spinner up for a beat so Sent never flashes past.
+      setTimeout(()=>{
+        send.classList.remove('is-sending');send.classList.add('is-sent');send.removeAttribute('aria-busy');
+        send.querySelector('.lbl').innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Sent';
+        note.textContent='Thanks, your request is with the Barbell team. You will get your demo link shortly.';
+        form.querySelectorAll('input').forEach(i=>{i.readOnly=true});
+      },rm?0:Math.max(0,700-(performance.now()-t0)));
+    })
+    .catch(code=>{
+      send.classList.remove('is-sending');send.removeAttribute('aria-busy');
+      note.textContent=code===429
+        ?'Too many requests from this network. Please try again in an hour, or email us.'
+        :code===400
+          ?'Please check your details and try again.'
+          :'Could not send your request. Please try again, or email us.';
+    });
 });
 })();
