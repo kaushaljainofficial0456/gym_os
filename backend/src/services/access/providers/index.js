@@ -35,6 +35,13 @@ export const DEFAULT_CAPABILITIES = Object.freeze({
   supportsBranchMapping: false,
   supportsEntryExitEvents: false,
   supportsTestConnection: false,
+  // eSSL integration (docs/integrations/ESSL_API_CAPABILITIES.md):
+  //   ValidityRead   the provider can REPORT a member's validity window
+  //   ValidityWrite  Barbell can WRITE a member's validity window to it
+  //   CommandAck     the provider can confirm a device applied a command
+  supportsValidityRead: false,
+  supportsValidityWrite: false,
+  supportsCommandAck: false,
 });
 
 /**
@@ -76,8 +83,12 @@ export function registerProvider(adapter) {
 export function effectiveCapabilities(adapter, config = {}) {
   if (!adapter) return { ...DEFAULT_CAPABILITIES };
   const caps = { ...adapter.capabilities };
-  for (const [cap, key] of Object.entries(adapter.requiresConfig || {})) {
-    if (!config || !config[key]) caps[cap] = false;
+  // A requirement is a config key that must be set, or -- where one key
+  // is not enough (eSSL access control needs an address AND the owner's
+  // explicit opt-in) -- a predicate over the whole config.
+  for (const [cap, need] of Object.entries(adapter.requiresConfig || {})) {
+    const met = typeof need === 'function' ? !!need(config || {}) : !!(config && config[need]);
+    if (!met) caps[cap] = false;
   }
   return caps;
 }

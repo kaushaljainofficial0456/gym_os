@@ -22,8 +22,45 @@
 import { randomUUID } from 'node:crypto';
 import { applyAccessEvent, parseInstant } from './presence.js';
 import { writeAudit } from './audit.js';
+import { dayKey, getOrgTzCached } from '../../utils/time.js';
+import { doorAttendanceEnabledFor } from './essl/feature.js';
+
+/** Does this event's connection write daily attendance? (essl/feature.js) */
+async function bridgeOn(db, providerId) {
+  if (!providerId) return doorAttendanceEnabledFor(null);
+  const p = await db.q1('SELECT provider_key FROM access_providers WHERE id = ?', [providerId]);
+  return doorAttendanceEnabledFor(p?.provider_key || null);
+}
 
 const nowIso = () => new Date().toISOString();
+
+/**
+ * A processed door ENTRY is a visit, so it is also written to the gym's
+ * daily `attendance` register -- the table the owner dashboard, the gym
+ * pulse, member history and the renewal / follow-up workflow already read
+ * "came in today" from. Without this, a gym on biometric terminals showed
+ * zero attendance everywhere but the access screens.
+ *
+ * One row per member per GYM-LOCAL day, never two: the id is derived from
+ * the member and the day, and a day that already has a row -- including
+ * one staff marked by hand, present or absent -- is left exactly as it is.
+ * Demo traffic never reaches it.
+ */
+export async function markDailyAttendance(db, { orgId, clientId, occurredAt }) {
+  if (!orgId || !clientId || !occurredAt) return false;
+  const tz = await getOrgTzCached(db, orgId);
+  const date = dayKey(new Date(occurredAt), tz);
+  const existing = await db.q1('SELECT id FROM attendance WHERE org_id = ? AND client_id = ? AND date = ?', [orgId, clientId, date]);
+  if (existing) return false;
+  try {
+    await db.run('INSERT INTO attendance (id, org_id, client_id, date, present) VALUES (?, ?, ?, ?, 1)',
+      [`att-door:${clientId}:${date}`, orgId, clientId, date]);
+    return true;
+  } catch (e) {
+    if (/UNIQUE|duplicate key/i.test(String(e?.message || ''))) return false;   // a concurrent entry won
+    throw e;
+  }
+}
 
 /* Field names we refuse to persist even if a vendor sends them. Matched
    loosely on purpose -- the cost of dropping a field we could have kept
@@ -104,23 +141,51 @@ export async function ingestAccessEvent(db, {
   source = 'webhook',
   payload = null,
   actorUserId = null,
+  // Set by a caller that has already decided the event cannot count (an
+  // unregistered terminal, a clock running fast). Recorded as REJECTED
+  // with this reason rather than dropped, so the owner can see -- and,
+  // for an unregistered terminal, replay -- it.
+  rejectReason = null,
+  // Canonical-event fields (canonical.js). Stored as given; null when the
+  // provider did not say -- never inferred.
+  providerDeviceId = null,
+  authMethod = null,
 }) {
   const receivedAt = nowIso();
   const at = parseInstant(occurredAt);
 
   /* An event with no usable timestamp cannot be ordered, and ordering is
      the whole basis of the state machine. Recorded as REJECTED so it
-     shows up in the owner's queue rather than vanishing. */
-  if (!at) {
+     shows up in the owner's queue rather than vanishing.
+
+     A rejected event with a vendor id is deduplicated like any other: a
+     device resending a batch it was never told was accepted would
+     otherwise trip the unique index and turn into a server error. */
+  if (!at || rejectReason) {
+    if (externalEventId) {
+      const existing = await db.q1(
+        `SELECT id FROM access_events
+          WHERE org_id = ? AND external_event_id = ? AND (provider_id = ? OR (provider_id IS NULL AND CAST(? AS TEXT) IS NULL))`,
+        [orgId, String(externalEventId), providerId, providerId]);
+      if (existing) return { status: 'duplicate', eventId: existing.id, outcome: 'duplicate_event', duplicate: true, occupancyDelta: 0 };
+    }
     const id = randomUUID();
-    await db.run(
-      `INSERT INTO access_events (id, org_id, branch_id, provider_id, device_id, external_user_id, external_event_id,
-         event_type, occurred_at, received_at, verification_status, source, processing_status, error_reason,
-         affected_occupancy, payload_json, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'REJECTED',?,0,?,?)`,
-      [id, orgId, branchId, providerId, deviceId, externalUserId, externalEventId,
-        'UNKNOWN', receivedAt, receivedAt, verificationStatus, source,
-        'unparseable timestamp', JSON.stringify(redactPayload(payload)), receivedAt]);
+    try {
+      await db.run(
+        `INSERT INTO access_events (id, org_id, branch_id, provider_id, device_id, external_user_id, external_event_id,
+           event_type, occurred_at, received_at, verification_status, source, processing_status, error_reason,
+           affected_occupancy, payload_json, provider_device_id, auth_method, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'REJECTED',?,0,?,?,?,?)`,
+        [id, orgId, branchId, providerId, deviceId, externalUserId, externalEventId,
+          rejectReason ? resolveEventType(eventType, null) : 'UNKNOWN', at || receivedAt, receivedAt, verificationStatus, source,
+          rejectReason ? String(rejectReason).slice(0, 200) : 'unparseable timestamp', JSON.stringify(redactPayload(payload)),
+          providerDeviceId, authMethod, receivedAt]);
+    } catch (e) {
+      if (/UNIQUE|duplicate key/i.test(String(e?.message || ''))) {
+        return { status: 'duplicate', eventId: null, outcome: 'duplicate_event', duplicate: true, occupancyDelta: 0 };
+      }
+      throw e;
+    }
     return { status: 'rejected', eventId: id, outcome: 'invalid', duplicate: false, occupancyDelta: 0 };
   }
 
@@ -149,7 +214,7 @@ export async function ingestAccessEvent(db, {
   if (externalEventId) {
     const existing = await db.q1(
       `SELECT id, processing_status FROM access_events
-        WHERE org_id = ? AND external_event_id = ? AND (provider_id = ? OR (provider_id IS NULL AND ? IS NULL))`,
+        WHERE org_id = ? AND external_event_id = ? AND (provider_id = ? OR (provider_id IS NULL AND CAST(? AS TEXT) IS NULL))`,
       [orgId, String(externalEventId), providerId, providerId]);
     if (existing) {
       return { status: 'duplicate', eventId: existing.id, outcome: 'duplicate_event', duplicate: true, occupancyDelta: 0 };
@@ -170,11 +235,11 @@ export async function ingestAccessEvent(db, {
     await db.run(
       `INSERT INTO access_events (id, org_id, branch_id, provider_id, device_id, external_user_id, external_event_id,
          user_id, client_id, event_type, occurred_at, received_at, verification_status, source,
-         processing_status, affected_occupancy, payload_json, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING',0,?,?)`,
+         processing_status, affected_occupancy, payload_json, provider_device_id, auth_method, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING',0,?,?,?,?)`,
       [eventId, orgId, resolvedBranchId, providerId, resolvedDeviceId, externalUserId, externalEventId,
         userId, clientId, type, at, receivedAt, verificationStatus, source,
-        JSON.stringify(redactPayload(payload)), receivedAt]);
+        JSON.stringify(redactPayload(payload)), providerDeviceId ?? device?.device_identifier ?? null, authMethod, receivedAt]);
   } catch (e) {
     if (/UNIQUE|duplicate key/i.test(String(e?.message || ''))) {
       const existing = await db.q1(
@@ -205,6 +270,10 @@ export async function ingestAccessEvent(db, {
   await db.run(
     `UPDATE access_events SET processing_status = ?, error_reason = ?, affected_occupancy = ? WHERE id = ?`,
     [processing, result.reason || null, result.affectedOccupancy || 0, eventId]);
+
+  if (result.outcome === 'entered' && source !== 'demo' && await bridgeOn(db, providerId)) {
+    await markDailyAttendance(db, { orgId, clientId, occurredAt: at });
+  }
 
   // Devices are considered alive because they spoke, not because they
   // were configured.
@@ -258,12 +327,42 @@ export async function reprocessUnmatched(db, orgId, { limit = 500, externalUserI
     : await db.q(`SELECT * FROM access_events WHERE org_id = ? AND processing_status = 'UNMATCHED'
                     ORDER BY occurred_at LIMIT ?`, [orgId, limit]);
   const summary = { examined: rows.length, matched: 0, stillUnmatched: 0 };
+  /* A CANONICAL event (canonical.js) keeps what the device said -- granted
+     or denied, in, out or neither -- in its payload. Stored while the person
+     was unknown, its direction could only be guessed as an arrival; now that
+     they are known it is decided again, in time order, exactly as a live
+     punch would be: in one-terminal (toggle) mode the second punch of a visit
+     is the departure, not a second arrival. Other providers' events keep the
+     type they were stored with. */
+  const punchModes = new Map();
+  const modeFor = async (providerId) => {
+    if (!punchModes.has(providerId)) {
+      const p = providerId ? await db.q1('SELECT config_json FROM access_providers WHERE id = ? AND org_id = ?', [providerId, orgId]) : null;
+      let mode = 'toggle';
+      try { if (JSON.parse(p?.config_json || '{}').punch_mode === 'status') mode = 'status'; } catch { /* default */ }
+      punchModes.set(providerId, mode);
+    }
+    return punchModes.get(providerId);
+  };
+  let decide = null;
   for (const e of rows) {
     const { userId, clientId } = await resolveMember(db, { orgId, providerId: e.provider_id, externalUserId: e.external_user_id });
     if (!userId) { summary.stillUnmatched += 1; continue; }
+    let eventType = e.event_type;
+    let canonical = null;
+    try { canonical = JSON.parse(e.payload_json || 'null'); } catch { canonical = null; }
+    if (canonical && typeof canonical.kind === 'string') {
+      decide = decide || (await import('./direction.js')).decideEventType;
+      const device = e.device_id ? await db.q1('SELECT * FROM access_devices WHERE id = ? AND org_id = ?', [e.device_id, orgId]) : null;
+      eventType = await decide(db, {
+        orgId, providerId: e.provider_id, branchId: e.branch_id, deviceUserId: e.external_user_id, occurredAt: e.occurred_at,
+        device, kind: canonical.kind, direction: canonical.direction ?? null, punchMode: await modeFor(e.provider_id),
+      });
+      if (eventType !== e.event_type) await db.run('UPDATE access_events SET event_type = ? WHERE id = ?', [eventType, e.id]);
+    }
     const result = await applyAccessEvent(db, {
       id: e.id, orgId, branchId: e.branch_id, userId, clientId,
-      eventType: e.event_type, occurredAt: e.occurred_at, isDemo: e.source === 'demo',
+      eventType, occurredAt: e.occurred_at, isDemo: e.source === 'demo',
     });
     const processing = {
       entered: 'PROCESSED', exited: 'PROCESSED', denied: 'PROCESSED',
@@ -274,9 +373,71 @@ export async function reprocessUnmatched(db, orgId, { limit = 500, externalUserI
       `UPDATE access_events SET user_id = ?, client_id = ?, processing_status = ?, error_reason = ?, affected_occupancy = ?
         WHERE id = ?`,
       [userId, clientId, processing, result.reason || null, result.affectedOccupancy || 0, e.id]);
+    if (result.outcome === 'entered' && e.source !== 'demo' && await bridgeOn(db, e.provider_id)) {
+      await markDailyAttendance(db, { orgId, clientId, occurredAt: e.occurred_at });
+    }
     summary.matched += 1;
   }
   return summary;
 }
 
-export default { ingestAccessEvent, resolveMember, resolveEventType, redactPayload, reprocessUnmatched };
+/**
+ * Punches refused because they named a terminal nobody had registered yet
+ * -- replayed once the owner registers it. The other half of "record the
+ * rejection rather than drop it": nothing a terminal sent before its
+ * owner finished setup is lost. Only that one reason is replayed; a punch
+ * refused for a fast clock stays refused.
+ */
+export async function replayUnregisteredTerminal(db, orgId, device, { limit = 2000 } = {}) {
+  if (!device?.provider_id || !device?.device_identifier) return { examined: 0, replayed: 0 };
+  const reason = `terminal ${device.device_identifier} is not registered under Devices`;
+  const rows = await db.q(
+    `SELECT * FROM access_events WHERE org_id = ? AND provider_id = ? AND processing_status = 'REJECTED' AND error_reason = ?
+      ORDER BY occurred_at LIMIT ?`, [orgId, device.provider_id, reason, limit]);
+  const summary = { examined: rows.length, replayed: 0, unmatched: 0 };
+  const provider = await db.q1('SELECT config_json FROM access_providers WHERE id = ? AND org_id = ?', [device.provider_id, orgId]);
+  let punchMode = 'toggle';
+  try { if (JSON.parse(provider?.config_json || '{}').punch_mode === 'status') punchMode = 'status'; } catch { /* default */ }
+  const { decideEventType } = await import('./direction.js');
+  for (const e of rows) {
+    const { userId, clientId } = await resolveMember(db, { orgId, providerId: e.provider_id, externalUserId: e.external_user_id });
+    const branchId = device.branch_id ?? e.branch_id ?? null;
+    let canonical = null;
+    try { canonical = JSON.parse(e.payload_json || '{}'); } catch { canonical = null; }
+    const type = canonical && typeof canonical.kind === 'string'
+      ? await decideEventType(db, {
+        orgId, providerId: e.provider_id, branchId, deviceUserId: e.external_user_id, occurredAt: e.occurred_at,
+        device, kind: canonical.kind, direction: canonical.direction ?? null, punchMode,
+      })
+      : resolveEventType(e.event_type, device);
+    const result = await applyAccessEvent(db, {
+      id: e.id, orgId, branchId, userId, clientId, eventType: type, occurredAt: e.occurred_at, isDemo: false,
+    });
+    const processing = {
+      entered: 'PROCESSED', exited: 'PROCESSED', denied: 'PROCESSED',
+      duplicate_entry: 'IGNORED_DUPLICATE', duplicate_exit: 'IGNORED_DUPLICATE',
+      unmatched: 'UNMATCHED', invalid: 'REJECTED',
+    }[result.outcome] || 'ERROR';
+    await db.run(
+      `UPDATE access_events SET device_id = ?, branch_id = ?, user_id = ?, client_id = ?, event_type = ?, processing_status = ?,
+         error_reason = ?, affected_occupancy = ? WHERE id = ?`,
+      [device.id, branchId, userId, clientId, type, processing, result.reason || null, result.affectedOccupancy || 0, e.id]);
+    if (result.outcome === 'entered' && await bridgeOn(db, device.provider_id)) {
+      await markDailyAttendance(db, { orgId, clientId, occurredAt: e.occurred_at });
+    }
+    if (processing === 'UNMATCHED') summary.unmatched += 1;
+    summary.replayed += 1;
+  }
+  if (rows.length) {
+    // The terminal and its connection did speak; say so, as a live punch would.
+    const newest = rows[rows.length - 1].occurred_at;
+    const ts = nowIso();
+    await db.run('UPDATE access_devices SET last_event_at = ?, updated_at = ? WHERE id = ? AND (last_event_at IS NULL OR last_event_at < ?)',
+      [newest, ts, device.id, newest]);
+    await db.run('UPDATE access_providers SET last_event_at = ?, updated_at = ? WHERE id = ? AND (last_event_at IS NULL OR last_event_at < ?)',
+      [newest, ts, device.provider_id, newest]);
+  }
+  return summary;
+}
+
+export default { ingestAccessEvent, resolveMember, resolveEventType, redactPayload, reprocessUnmatched, replayUnregisteredTerminal, markDailyAttendance };

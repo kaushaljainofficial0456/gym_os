@@ -19,6 +19,15 @@ import { Modal, Empty, useConfirm } from '../UI.jsx';
 import { localDateKey } from '../../utils.js';
 import InfoDot from '../InfoDot.jsx';
 import { Pill, Label, Field, ErrorLine, Loading, When, PROVIDER_STATE } from './shared.jsx';
+import { EsslWebhookOnce, EsslSetupSheet, RosterSheet } from './EsslPanel.jsx';
+import { ConnectorOnce, ConnectorSetupSheet, ModelsFor } from './ConnectorPanel.jsx';
+
+const EBIO = 'essl_ebioserver';
+const HIK = 'hikvision_isapi';
+const isEssl = (k) => k === 'essl' || k === EBIO;
+// Connections with their own setup screen instead of the generic webhook tools.
+const ownSetup = (k) => k === EBIO || k === HIK;
+const MAKER_LABEL = { essl: 'eSSL', hikvision: 'Hikvision' };
 
 const STATUS = {
   ACTIVE: { tone: 'good', label: 'Active' },
@@ -179,6 +188,11 @@ function ConnectSheet({ catalogue, branches, onClose, onConnected }) {
 
   const usable = catalogue.filter((p) => p.implemented);
   const unbuilt = catalogue.filter((p) => !p.implemented);
+  // Grouped by manufacturer, then everything that works with any vendor.
+  const groups = [
+    ...['essl', 'hikvision'].map((m) => [MAKER_LABEL[m], usable.filter((p) => p.manufacturer === m)]),
+    ['Any system (webhook, REST, file, demo)', usable.filter((p) => !p.manufacturer)],
+  ].filter(([, list]) => list.length);
 
   const connect = async () => {
     setSaving(true); setError('');
@@ -213,16 +227,19 @@ function ConnectSheet({ catalogue, branches, onClose, onConnected }) {
     <Modal open onClose={onClose} title={picked ? `Connect ${picked.name}` : 'Connect an access system'} wide>
       {!picked ? (
         <div className="space-y-4">
-          <div className="space-y-2">
-            {usable.map((p) => (
-              <button key={p.key} onClick={() => { setPicked(p); setName(p.name); }}
-                      className="w-full text-left rounded-xl p-3"
-                      style={{ border: '1px solid var(--line)', background: 'var(--bg2)', minHeight: 44 }}>
-                <div className="font-grotesk font-bold text-[13px]" style={{ color: 'var(--ink)' }}>{p.name}</div>
-                <div className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--mute)' }}>{p.description}</div>
-              </button>
-            ))}
-          </div>
+          {groups.map(([label, list]) => (
+            <div key={label} className="space-y-2">
+              <div className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>{label}</div>
+              {list.map((p) => (
+                <button key={p.key} onClick={() => { setPicked(p); setName(p.name); }}
+                        className="w-full text-left rounded-xl p-3"
+                        style={{ border: '1px solid var(--line)', background: 'var(--bg2)', minHeight: 44 }}>
+                  <div className="font-grotesk font-bold text-[13px]" style={{ color: 'var(--ink)' }}>{p.name}</div>
+                  <div className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--mute)' }}>{p.description}</div>
+                </button>
+              ))}
+            </div>
+          ))}
           {unbuilt.length > 0 && (
             <div>
               <div className="flex items-center gap-1 mb-2">
@@ -271,7 +288,23 @@ function ConnectSheet({ catalogue, branches, onClose, onConnected }) {
               )}
             </Field>
           ))}
-          {picked.capabilities?.supportsWebhooks && (
+          {picked.manufacturer && <ModelsFor providerKey={picked.key} />}
+          {picked.key === HIK ? (
+            <div className="rounded-xl p-3 text-[11px] leading-snug"
+                 style={{ background: 'var(--bg2)', border: '1px solid var(--line)', color: 'var(--mute)' }}>
+              Barbell generates a connector secret, shown once, and the steps to run the connector on a computer at
+              your gym. The terminal's password is never entered here. This connection is in pilot: confirm it on
+              your own terminal before relying on it.
+            </div>
+          ) : picked.key === EBIO ? (
+            <div className="rounded-xl p-3 text-[11px] leading-snug"
+                 style={{ background: 'var(--bg2)', border: '1px solid var(--line)', color: 'var(--mute)' }}>
+              Barbell generates a private web hook address and a 32-character key for eBioServerNew, shown once.
+              Leave the web service fields blank to use the web hook only. Blocking members and sending expiry dates
+              stay off until you turn them on in eBioServer setup. This connection is in pilot: confirm it on your
+              own terminals before relying on it.
+            </div>
+          ) : picked.capabilities?.supportsWebhooks && (
             <div className="rounded-xl p-3 text-[11px] leading-snug"
                  style={{ background: 'var(--bg2)', border: '1px solid var(--line)', color: 'var(--mute)' }}>
               A signing secret is generated for you and shown once. Barbell rejects anything unsigned, wrongly
@@ -649,14 +682,20 @@ function ProviderCard({ p, health, busy, onAction }) {
       {live && (
         <div className="flex flex-wrap gap-1.5 mt-3">
           {caps.supportsTestConnection && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('test', p)}>Test connection</button>}
-          {caps.supportsWebhooks && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('test-event', p)}>Send test event</button>}
-          {caps.supportsWebhooks && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('webhook', p)}>Webhook</button>}
+          {/* The signed-webhook tools are for the generic webhook; eBioServer's
+              web hook has its own address, key and setup sheet. */}
+          {caps.supportsWebhooks && !ownSetup(p.providerKey) && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('test-event', p)}>Send test event</button>}
+          {caps.supportsWebhooks && !ownSetup(p.providerKey) && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('webhook', p)}>Webhook</button>}
+          {p.providerKey === HIK && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('connector', p)}>Connector setup</button>}
           {p.providerKey === 'essl' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('terminal', p)}>Terminal setup</button>}
-          {p.providerKey !== 'demo' && p.providerKey !== 'essl' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('configure', p)}>Configure</button>}
+          {p.providerKey === EBIO && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('ebio', p)}>eBioServer setup</button>}
+          {p.providerKey !== 'demo' && !isEssl(p.providerKey) && p.providerKey !== HIK && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('configure', p)}>Configure</button>}
           {caps.supportsPolling && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('sync', p)}>Sync now</button>}
+          {caps.supportsMemberSync && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('member-sync', p)}>Import members</button>}
+          {isEssl(p.providerKey) && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('roster', p)}>Upload member list</button>}
           {caps.supportsHistoricalImport && p.providerKey === 'generic_rest' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('import', p)}>Import history</button>}
           {p.providerKey === 'csv_import' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('csv', p)}>Upload CSV</button>}
-          {caps.supportsWebhooks && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('rotate', p)}>Rotate secret</button>}
+          {caps.supportsWebhooks && !ownSetup(p.providerKey) && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('rotate', p)}>Rotate secret</button>}
           <button className="btn btn-sm" disabled={busy} onClick={() => onAction('disconnect', p)}>Disconnect</button>
         </div>
       )}
@@ -695,10 +734,17 @@ export default function ConnectionsPanel({ onToast, onJob }) {
 
   const act = async (kind, p) => {
     if (kind === 'refresh') return load();
-    if (['configure', 'import', 'csv', 'webhook', 'terminal'].includes(kind)) return setSheet({ kind, provider: p });
+    if (['configure', 'import', 'csv', 'webhook', 'terminal', 'ebio', 'roster', 'connector'].includes(kind)) return setSheet({ kind, provider: p });
     setBusy(true);
     try {
-      if (kind === 'test') {
+      if (kind === 'member-sync') {
+        const r = await api(`/admin/access/providers/${p.id}/member-sync`, { method: 'POST' });
+        const j = r.job;
+        onToast(j.status === 'FAILED' ? `Import failed: ${j.error}`
+          : j.status === 'PENDING' ? `eBioServer did not answer; Barbell will retry. ${j.error || ''}`
+            : `Member import ${j.status === 'SUCCEEDED' ? 'finished' : 'started'}: ${j.processed}${j.total != null ? ` of ${j.total}` : ''} read. Review them under eSSL → Member mapping.`);
+        onJob?.(j);
+      } else if (kind === 'test') {
         const r = await api(`/admin/access/providers/${p.id}/test`, { method: 'POST' });
         onToast(r.message);
       } else if (kind === 'test-event') {
@@ -753,7 +799,11 @@ export default function ConnectionsPanel({ onToast, onJob }) {
       {sheet?.kind === 'connect' && (
         <ConnectSheet catalogue={catalogue} branches={branches} onClose={() => setSheet(null)}
           onConnected={(res) => {
-            if (res.signingSecretShownOnce) {
+            if (res.connectorShownOnce) {
+              setSheet({ kind: 'connector-once', data: res.connectorShownOnce });
+            } else if (res.esslWebhookShownOnce) {
+              setSheet({ kind: 'essl-once', data: { path: res.esslWebhookShownOnce.path, key: res.esslWebhookShownOnce.key } });
+            } else if (res.signingSecretShownOnce) {
               setSheet({ kind: 'secret', data: { value: res.signingSecretShownOnce, webhookUrl: res.webhookUrl } });
             } else if (res.provider?.providerKey === 'essl') {
               // The connection is only half of it: the terminal needs setting up.
@@ -784,6 +834,30 @@ export default function ConnectionsPanel({ onToast, onJob }) {
       {sheet?.kind === 'terminal' && (
         <TerminalSetup provider={sheet.provider} fresh={!!sheet.fresh} onClose={() => setSheet(null)}
           onSaved={() => { setSheet(null); onToast('Terminal settings saved.'); load(); }} />
+      )}
+      {sheet?.kind === 'connector-once' && (
+        <ConnectorOnce connectionId={sheet.data.connectionId} secret={sheet.data.secret} onDone={() => { setSheet(null); load(); }} />
+      )}
+      {sheet?.kind === 'connector' && (
+        <ConnectorSetupSheet provider={sheet.provider} onClose={() => setSheet(null)}
+          onSaved={() => { setSheet(null); onToast('Connector settings saved.'); load(); }}
+          onShowOnce={(d) => setSheet({ kind: 'connector-once', data: d })} />
+      )}
+      {sheet?.kind === 'essl-once' && (
+        <EsslWebhookOnce path={sheet.data.path} webhookKey={sheet.data.key} onDone={() => { setSheet(null); load(); }} />
+      )}
+      {sheet?.kind === 'ebio' && (
+        <EsslSetupSheet provider={sheet.provider} onClose={() => setSheet(null)}
+          onSaved={() => { setSheet(null); onToast('eBioServer settings saved. Test the connection.'); load(); }}
+          onShowOnce={(d) => setSheet({ kind: 'essl-once', data: d })} />
+      )}
+      {sheet?.kind === 'roster' && (
+        <RosterSheet provider={sheet.provider} onClose={() => setSheet(null)}
+          onStarted={(job, rejectedRows) => {
+            setSheet(null);
+            onToast(`Member list ${job.status === 'SUCCEEDED' ? 'imported' : 'import started'}${rejectedRows ? ` — ${rejectedRows} row${rejectedRows === 1 ? '' : 's'} refused` : ''}. Review it under eSSL.`);
+            onJob?.(job);
+          }} />
       )}
       {confirmDialog}
     </div>

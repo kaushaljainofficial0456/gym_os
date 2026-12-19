@@ -300,6 +300,15 @@ ALTER TABLE access_audit_logs        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE access_audit_logs        FORCE ROW LEVEL SECURITY;
 ALTER TABLE access_alerts            ENABLE ROW LEVEL SECURITY;
 ALTER TABLE access_alerts            FORCE ROW LEVEL SECURITY;
+-- eSSL integration (docs/integrations/ESSL_SECURITY.md): the member
+-- directory, the membership-change queue and the device command queue are
+-- as gym-private as the rest of this block.
+ALTER TABLE access_external_members   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE access_external_members   FORCE ROW LEVEL SECURITY;
+ALTER TABLE access_membership_changes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE access_membership_changes FORCE ROW LEVEL SECURITY;
+ALTER TABLE access_device_commands    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE access_device_commands    FORCE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE t text;
@@ -314,7 +323,10 @@ BEGIN
     'occupancy_snapshots',
     'access_sync_jobs',
     'access_audit_logs',
-    'access_alerts'
+    'access_alerts',
+    'access_external_members',
+    'access_membership_changes',
+    'access_device_commands'
   ] LOOP
     EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
     EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (

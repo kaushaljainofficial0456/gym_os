@@ -8,8 +8,17 @@
 // ============================================================
 const SECRET_QUERY = /^(k|j|t|token|sig|signature|secret|code|key|access_token)$/i;
 
+// Paths that carry a credential IN the path itself, because the caller can
+// only be given a URL: eSSL eBioServerNew's web hook has no header or
+// signature, so its token is the last path segment
+// (routes/access.js, POST /api/access/essl/hook/:providerId/:token).
+const SECRET_PATHS = [
+  /^(\/api\/access\/essl\/hook\/[^/?#]+\/)[^/?#]+/,
+];
+
 export function redactUrl(url) {
-  const u = String(url ?? '');
+  let u = String(url ?? '');
+  for (const re of SECRET_PATHS) u = u.replace(re, '$1***');
   const q = u.indexOf('?');
   if (q < 0) return u;
   const params = new URLSearchParams(u.slice(q + 1));

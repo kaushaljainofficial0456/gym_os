@@ -228,6 +228,14 @@ export async function buildApp() {
   app.use(['/api/followups/hooks/elevenlabs', '/api/followups/hooks/agent'], express.raw({ type: 'application/json', limit: '2mb' }));
   app.use('/api/followups/hooks', express.urlencoded({ extended: false, limit: '256kb' }));
   app.use('/api/followups/voices/clone', express.json({ limit: '9mb' }));
+  // eSSL eBioServerNew's web hook: read as text and parsed leniently by
+  // services/access/essl/webhook.js -- eSSL's own published samples are
+  // not always strict JSON, and a body express.json() rejected would be a
+  // 400 the gym's server retries forever.
+  app.use('/api/access/essl/hook', express.text({ type: () => true, limit: '1mb' }));
+  // LAN connectors (services/access/connector.js) sign the exact bytes they
+  // send, so this path also keeps its raw body.
+  app.use('/api/access/connector', express.raw({ type: 'application/json', limit: '1mb' }));
   // eSSL / ZKTeco terminals post tab-separated attendance lines, labelled
   // text/plain or not labelled at all -- read every body there as text.
   app.use('/iclock', express.text({ type: () => true, limit: '1mb' }));
@@ -417,7 +425,7 @@ app.use('/uploads', requireAuth, async (req, res) => {
       type: 'server_error',
       orgId: req.user?.org || null,
       userId: req.user?.sub || null,
-      data: { path: req.originalUrl, method: req.method, status: code, message: String(err?.message || err).slice(0, 500), reqId: req.id || null },
+      data: { path: redactUrl(req.originalUrl), method: req.method, status: code, message: String(err?.message || err).slice(0, 500), reqId: req.id || null },
     }).catch(() => {});
     res.status(500).json({ error: 'Internal server error', message: config.nodeEnv === 'production' ? undefined : err.message });
   });

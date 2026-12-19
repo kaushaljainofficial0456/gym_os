@@ -22,11 +22,16 @@ import ConnectionsPanel from '../../components/access/ConnectionsPanel.jsx';
 import DevicesPanel from '../../components/access/DevicesPanel.jsx';
 import MembersPanel from '../../components/access/MembersPanel.jsx';
 import { EventsPanel, SyncPanel, HealthPanel, SettingsPanel, AuditPanel } from '../../components/access/OpsPanels.jsx';
+import EsslPanel from '../../components/access/EsslPanel.jsx';
 
 const TABS = [
   ['connections', 'Connections'],
   ['devices', 'Devices'],
   ['members', 'Members'],
+  // The gym's biometric devices (eSSL, Hikvision ...): status, member
+  // mapping, expiry dates and device commands. Key kept as 'essl' so
+  // existing links (?tab=essl) still land here.
+  ['essl', 'Biometric'],
   ['events', 'Events'],
   ['sync', 'Sync'],
   ['health', 'Health'],
@@ -68,6 +73,7 @@ export default function AccessControl() {
         {tab === 'connections' && <ConnectionsPanel onToast={showToast} onJob={onJob} />}
         {tab === 'devices' && <DevicesPanel onToast={showToast} canManage />}
         {tab === 'members' && <MembersPanel onToast={showToast} canManage />}
+        {tab === 'essl' && <EsslPanel onToast={showToast} />}
         {tab === 'events' && <EventsPanel />}
         {tab === 'sync' && <SyncPanel onToast={showToast} canManage refreshKey={syncKey} />}
         {tab === 'health' && <HealthPanel onToast={showToast} />}

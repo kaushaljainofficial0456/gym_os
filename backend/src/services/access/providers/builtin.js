@@ -434,7 +434,9 @@ for (const [key, name] of [
   // (BioTime, ZKAccess), which still has no adapter.
   ['zkteco', 'ZKTeco BioTime / ZKAccess'],
   ['matrix', 'Matrix COSEC'],
-  ['hikvision', 'Hikvision'],
+  // Hikvision terminals now have their own adapter (hikvision/adapter.js,
+  // via the LAN connector); HikCentral and ISUP remain unbuilt and are listed
+  // in the compatibility registry (compatibility.js), not here.
   ['suprema', 'Suprema BioStar'],
 ]) {
   registerProvider({
@@ -451,5 +453,35 @@ for (const [key, name] of [
     capabilities: {},
   });
 }
+
+/* eSSL eTimeTrackLite: RECOGNISED, NOT BUILT. Its web service
+   (WebAPIService.asmx) is real -- eSSL's demo server publishes the WSDL:
+   AddEmployee, BlockUnblockUser + GetCommandStatus, GetTransactionsLog,
+   DeleteUser ... -- but the parts an adapter would stand on are not
+   documented: where the APIKey comes from (a licence eSSL issues), the
+   date format GetTransactionsLog expects, and the shape of the
+   strDataList it returns. It exposes no employee read and no validity
+   dates at all. Built against a guess, it would import attendance wrong
+   in a way nobody would notice for weeks; see ESSL_API_CAPABILITIES.md.
+   eTimeTrackLite gyms connect their terminals directly instead (the eSSL
+   / ZKTeco terminal adapter above). */
+registerProvider({
+  key: 'essl_etimetracklite',
+  name: 'eSSL eTimeTrackLite',
+  kind: 'vendor',
+  authType: 'api_key',
+  implemented: false,
+  docsUrl: 'https://esslsecurity.com/etimetracklite-web-integration',
+  description:
+    'eTimeTrackLite\'s web API needs an API key issued by eSSL and its attendance format is not published, so Barbell '
+    + 'does not connect to it yet. Connect your terminals directly with "eSSL / ZKTeco terminal" -- they keep working with '
+    + 'eTimeTrackLite at the same time.',
+  requiredFields: [],
+  capabilities: {},
+});
+
+// Vendor adapters register themselves (rollout-gated; essl/feature.js).
+await import('../essl/ebioserver.js');
+await import('../hikvision/adapter.js');
 
 export default { WEBHOOK_MAX_SKEW_SEC, normalizeWithFieldMap };

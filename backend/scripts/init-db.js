@@ -349,6 +349,11 @@ const MIGRATIONS = [
   ['access_member_mappings', 'override_at', `override_at TEXT`],
   ['access_sync_jobs', 'cursor_json', `cursor_json TEXT`],
   ['access_sync_jobs', 'result_json', `result_json TEXT`],
+  // eSSL integration: fair rotation of the per-tick access re-evaluation.
+  ['access_member_mappings', 'last_evaluated_at', `last_evaluated_at TEXT`],
+  // Universal device platform: two canonical-event fields every provider can fill.
+  ['access_events', 'provider_device_id', `provider_device_id TEXT`],
+  ['access_events', 'auth_method', `auth_method TEXT CHECK (auth_method IS NULL OR auth_method IN ('face','fingerprint','card','pin','password','qr','palm','vein','combined','other'))`],
   // --- Coupons (founder-issued discount codes; see services/coupons/) ---
   // The coupons/coupon_redemptions TABLES are new, so schema.sql's own
   // CREATE TABLE IF NOT EXISTS (re-applied by this script before these

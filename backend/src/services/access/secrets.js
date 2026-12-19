@@ -29,20 +29,41 @@
 // ============================================================
 import { randomUUID, randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import { config } from '../../config.js';
+import { isDeployed } from './essl/feature.js';
 
 const ALGO = 'aes-256-gcm';
 
-function encryptionKey() {
+/* THE GUARD THAT NEVER FIRED. This used to test `config.isProd`, which
+   config.js has never exported -- so in production a missing
+   ACCESS_SECRET_KEY silently fell through to the development key derived
+   from JWT_SECRET. Fixed without stranding anything already stored:
+
+     * WRITING a credential in a deployed environment (production or a
+       preview, which share the production database) now requires
+       ACCESS_SECRET_KEY, as this header always promised;
+     * READING tries ACCESS_SECRET_KEY first and then the derived key, so
+       a credential written under the old behaviour still decrypts, and
+       setting ACCESS_SECRET_KEY later does not break existing connections
+       (re-saving a credential re-encrypts it under the dedicated key). */
+function explicitKey() {
   const explicit = process.env.ACCESS_SECRET_KEY;
-  if (explicit && explicit.length >= 32) return createHash('sha256').update(explicit).digest();
-  if (config.isProd) {
-    throw new Error(
-      'ACCESS_SECRET_KEY is not set. Access-provider credentials cannot be stored '
-      + 'without a dedicated encryption key in production.');
-  }
-  // Development only, and deliberately derived from something that is
-  // already a secret rather than a constant in the repository.
+  return explicit && explicit.length >= 32 ? createHash('sha256').update(explicit).digest() : null;
+}
+function derivedKey() {
+  // Deliberately derived from something that is already a secret rather
+  // than a constant in the repository.
   return createHash('sha256').update(`access-dev:${config.jwtSecret}`).digest();
+}
+
+function encryptionKey() {
+  const k = explicitKey();
+  if (k) return k;
+  if (isDeployed()) {
+    throw Object.assign(new Error(
+      'ACCESS_SECRET_KEY is not set. Access-provider credentials cannot be stored '
+      + 'without a dedicated encryption key in a deployed environment.'), { status: 503, code: 'access_secret_key_missing' });
+  }
+  return derivedKey();
 }
 
 /** iv:tag:ciphertext, all base64. Self-describing so rotation can tell formats apart. */
@@ -58,9 +79,18 @@ export function decryptSecret(stored) {
   const parts = String(stored || '').split(':');
   if (parts.length !== 4 || parts[0] !== 'v1') throw new Error('unreadable secret format');
   const [, iv, tag, data] = parts;
-  const decipher = createDecipheriv(ALGO, encryptionKey(), Buffer.from(iv, 'base64'));
-  decipher.setAuthTag(Buffer.from(tag, 'base64'));
-  return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()]).toString('utf8');
+  // GCM is authenticated: the wrong key fails loudly, never decrypts to
+  // garbage -- which is what makes trying the keys in turn safe.
+  const keys = [explicitKey(), derivedKey()].filter(Boolean);
+  let lastError = null;
+  for (const key of keys) {
+    try {
+      const decipher = createDecipheriv(ALGO, key, Buffer.from(iv, 'base64'));
+      decipher.setAuthTag(Buffer.from(tag, 'base64'));
+      return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()]).toString('utf8');
+    } catch (e) { lastError = e; }
+  }
+  throw lastError || new Error('unreadable secret');
 }
 
 /** What the owner sees. Four characters is enough to tell two keys apart. */

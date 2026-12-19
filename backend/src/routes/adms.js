@@ -163,8 +163,18 @@ export default function admsRoutes(db) {
     }
   };
 
-  // Handshake: which tables to send, and how often.
-  r.get(['/cdata', '/cdata.aspx'], handle((req, res, t) => plain(res, 200, handshakeResponse(t.sn))));
+  // Handshake: which tables to send, and how often. The push-protocol
+  // version the firmware announces is kept on the device row -- it is
+  // what the hardware compatibility record (ESSL_HARDWARE_COMPATIBILITY.md)
+  // is built from.
+  r.get(['/cdata', '/cdata.aspx'], handle(async (req, res, t) => {
+    const ver = String(req.query.pushver ?? '').trim();
+    if (/^[A-Za-z0-9._ -]{1,40}$/.test(ver)) {
+      await db.run('UPDATE access_devices SET firmware = ?, updated_at = ? WHERE id = ? AND (firmware IS NULL OR firmware != ?)',
+        [`pushver ${ver}`, new Date().toISOString(), t.row.id, `pushver ${ver}`]);
+    }
+    return plain(res, 200, handshakeResponse(t.sn));
+  }));
 
   r.post(['/cdata', '/cdata.aspx'], handle(async (req, res, t) => {
     const table = String(req.query.table || '').toUpperCase();

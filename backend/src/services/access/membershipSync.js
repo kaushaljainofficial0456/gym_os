@@ -40,6 +40,87 @@
 import { getProvider, effectiveCapabilities } from './providers/index.js';
 import { writeAudit } from './audit.js';
 import { dayKey, DEFAULT_TZ } from '../../utils/time.js';
+import { ensureCommand, processDueCommands, accessStateFrom } from './essl/commands.js';
+import { providerTrafficAllowed } from './essl/feature.js';
+import { membershipSourceOf, currentSubscription } from './essl/validity.js';
+import { isIsoDate } from './essl/formats.js';
+
+/**
+ * For providers that route changes through the device command queue
+ * (eBioServerNew): make the queue say what this person's access should be
+ * on every terminal of the connection, send what is due, and report what
+ * is KNOWN -- which for eBioServer is at best "sent", never "applied".
+ *
+ * Restoring access is only ever a reply to a block Barbell itself sent.
+ * Every member starts unblocked at the terminal, so an UNBLOCK for
+ * someone Barbell never blocked would be hundreds of pointless commands
+ * on the first evaluation of a gym.
+ */
+async function syncThroughQueue(db, { mapping, provider, config, caps, desired, actorUserId, now }) {
+  const devices = caps.supportsAccessPermissionSync
+    ? await db.q(
+      "SELECT id FROM access_devices WHERE org_id = ? AND provider_id = ? AND status = 'ACTIVE' ORDER BY created_at",
+      [mapping.org_id, provider.id])
+    : [];
+  if (caps.supportsAccessPermissionSync && !devices.length) {
+    return { accessStatus: 'NOT_SUPPORTED', syncStatus: 'NEVER', syncError: null, sentNow: false,
+      message: 'Register this connection\'s terminals under Devices so Barbell knows where to send access changes.' };
+  }
+  const op = desired === 'DENIED' ? 'BLOCK' : 'UNBLOCK';
+  const latest = [];
+  for (const d of devices) {
+    if (op === 'UNBLOCK') {
+      const prior = await db.q1(
+        `SELECT operation, status FROM access_device_commands
+          WHERE org_id = ? AND provider_id = ? AND mapping_id = ? AND device_id = ? AND operation IN ('BLOCK','UNBLOCK')
+          ORDER BY created_at DESC, id DESC LIMIT 1`, [mapping.org_id, provider.id, mapping.id, d.id]);
+      if (!prior || (prior.operation === 'BLOCK' && ['SUPERSEDED', 'CANCELLED', 'EXPIRED'].includes(prior.status))) continue;
+      if (prior.operation === 'BLOCK' && prior.status === 'FAILED') continue;   // never reached the terminal
+    }
+    const { command } = await ensureCommand(db, {
+      orgId: mapping.org_id, providerId: provider.id, deviceId: d.id, mappingId: mapping.id,
+      externalUserId: mapping.external_user_id, operation: op, actorUserId, now: now.getTime(),
+    });
+    latest.push(command);
+  }
+
+  // Barbell-owned expiry, pushed as the terminal's own validity window --
+  // which the terminal enforces itself, even with the internet down.
+  if (caps.supportsValidityWrite && mapping.client_id && membershipSourceOf(config) === 'barbell') {
+    const sub = await currentSubscription(db, mapping.org_id, mapping.client_id);
+    const from = String(sub?.start_date || '').slice(0, 10);
+    const to = String(sub?.end_date || '').slice(0, 10);
+    if (sub && isIsoDate(from) && isIsoDate(to) && from <= to) {
+      const user = await db.q1('SELECT name FROM users WHERE id = ?', [mapping.user_id]);
+      await ensureCommand(db, {
+        orgId: mapping.org_id, providerId: provider.id, deviceId: null, mappingId: mapping.id,
+        externalUserId: mapping.external_user_id, operation: 'SET_VALIDITY',
+        payload: { from, to, name: user?.name || null }, actorUserId, now: now.getTime(),
+      });
+    }
+  }
+
+  const before = await db.q('SELECT id FROM access_device_commands WHERE org_id = ? AND mapping_id = ? AND status = ?',
+    [mapping.org_id, mapping.id, 'REQUESTED']);
+  await processDueCommands(db, mapping.org_id, { mappingId: mapping.id, limit: devices.length + 1, now: now.getTime() });
+  const fresh = [];
+  for (const c of latest) fresh.push(await db.q1('SELECT * FROM access_device_commands WHERE id = ?', [c.id]));
+  const wasWaiting = new Set(before.map((b) => b.id));
+  const sentNow = fresh.some((c) => c && wasWaiting.has(c.id) && ['SENT', 'ACKNOWLEDGED'].includes(c.status));
+
+  if (!caps.supportsAccessPermissionSync) {
+    // Validity push only: door access itself is not changed from Barbell.
+    return { accessStatus: 'NOT_SUPPORTED', syncStatus: 'NEVER', syncError: null, sentNow: false,
+      message: desired === 'DENIED' ? 'Block / unblock is off for this connection. Remove this person at the device, or rely on the expiry date sent to eBioServer.' : null };
+  }
+  if (!fresh.length) {
+    // Allowed, and Barbell never restricted them: nothing was sent, and
+    // the row says so rather than claiming a confirmed "allowed".
+    return { accessStatus: 'ALLOWED', syncStatus: 'NEVER', syncError: null, sentNow: false, message: null };
+  }
+  const state = accessStateFrom(fresh.filter(Boolean), desired);
+  return { ...state, sentNow };
+}
 
 const nowIso = () => new Date().toISOString();
 const safeParse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
@@ -106,6 +187,10 @@ export async function syncMapping(db, mapping, { settings = {}, actorUserId = nu
   const adapter = provider ? getProvider(provider.provider_key) : null;
   const caps = effectiveCapabilities(adapter, config);
   const pushable = !!adapter && provider.status !== 'DISABLED' && caps.supportsAccessPermissionSync;
+  // Queue-based providers may carry block/unblock, a validity window, or
+  // both -- each switched on separately by the owner.
+  const queueable = !!adapter?.commandQueue && provider.status !== 'DISABLED'
+    && (caps.supportsAccessPermissionSync || caps.supportsValidityWrite);
 
   let accessStatus = mapping.access_status;
   let syncStatus = mapping.sync_status;
@@ -116,7 +201,15 @@ export async function syncMapping(db, mapping, { settings = {}, actorUserId = nu
   // The device already has what it should: nothing to push unless forced.
   const deviceHasDesired = mapping.access_status === desired && mapping.sync_status === 'OK';
 
-  if (!pushable) {
+  if (queueable && !providerTrafficAllowed(provider)) {
+    // Rollout gate off for this gym: say so; change nothing at the door.
+    accessStatus = 'MANUAL_REVIEW';
+    message = 'eBioServer access control is not switched on for this gym yet.';
+  } else if (queueable && syncEnabled) {
+    const q = await syncThroughQueue(db, { mapping, provider, config, caps, desired, actorUserId, now });
+    accessStatus = q.accessStatus; syncStatus = q.syncStatus; syncError = q.syncError;
+    message = q.message; pushed = q.sentNow;
+  } else if (!pushable) {
     accessStatus = 'NOT_SUPPORTED';
     syncStatus = 'NEVER';
     message = desired === 'DENIED'
@@ -185,15 +278,30 @@ export async function syncMapping(db, mapping, { settings = {}, actorUserId = nu
 }
 
 /**
- * Re-evaluate every mapping in a gym. Bounded, so it fits in a request;
- * members whose push failed are retried first.
+ * Re-evaluate the mappings in a gym. Bounded, so it fits in a request.
+ *
+ * ROTATED, NOT FIXED. This used to take the first `limit` rows ordered by
+ * status and updated_at -- but a row that does not change is not written,
+ * so its updated_at never moves and the SAME rows came first every tick.
+ * A gym with more mappings than the limit had members who were never
+ * re-evaluated at all: a lapse past row 200 never ended door access, a
+ * renewal never restored it. With eBioServer (whose blocks stay
+ * PENDING_SYNC, unconfirmed, by design) the starvation was certain.
+ *
+ * Now: failed pushes still go first, but capped to a quarter of the
+ * batch; the rest is the least-recently-evaluated rows; and every row
+ * evaluated is stamped, so the next tick continues where this one ended.
  */
 export async function evaluateOrgAccess(db, orgId, { settings = null, limit = 300, now = new Date(), actorUserId = null, tz = DEFAULT_TZ } = {}) {
   const s = settings || (await db.q1('SELECT * FROM gym_settings WHERE org_id = ?', [orgId])) || {};
-  const mappings = await db.q(
-    `SELECT * FROM access_member_mappings WHERE org_id = ?
-      ORDER BY CASE access_status WHEN 'SYNC_FAILED' THEN 0 WHEN 'PENDING_SYNC' THEN 1 ELSE 2 END, updated_at
-      LIMIT ?`, [orgId, limit]);
+  const failedCap = Math.max(1, Math.floor(limit / 4));
+  const failed = await db.q(
+    `SELECT * FROM access_member_mappings WHERE org_id = ? AND access_status = 'SYNC_FAILED'
+      ORDER BY COALESCE(last_evaluated_at, ''), id LIMIT ?`, [orgId, failedCap]);
+  const rest = await db.q(
+    `SELECT * FROM access_member_mappings WHERE org_id = ? AND access_status != 'SYNC_FAILED'
+      ORDER BY COALESCE(last_evaluated_at, ''), id LIMIT ?`, [orgId, Math.max(0, limit - failed.length)]);
+  const mappings = [...failed, ...rest];
   const summary = { evaluated: 0, pushed: 0, failed: 0, notSupported: 0, denied: 0, changed: 0 };
   for (const m of mappings) {
     const r = await syncMapping(db, m, { settings: s, now, actorUserId, tz });
@@ -203,6 +311,13 @@ export async function evaluateOrgAccess(db, orgId, { settings = null, limit = 30
     if (r.accessStatus === 'NOT_SUPPORTED') summary.notSupported += 1;
     if (r.desired === 'DENIED') summary.denied += 1;
     if (r.changed) summary.changed += 1;
+  }
+  // One statement per 200 rows, not one per row: stamp what was evaluated.
+  const stamp = now.toISOString();
+  for (let i = 0; i < mappings.length; i += 200) {
+    const ids = mappings.slice(i, i + 200).map((m) => m.id);
+    await db.run(`UPDATE access_member_mappings SET last_evaluated_at = ? WHERE org_id = ? AND id IN (${ids.map(() => '?').join(',')})`,
+      [stamp, orgId, ...ids]);
   }
   return summary;
 }

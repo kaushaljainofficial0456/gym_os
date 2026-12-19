@@ -31,6 +31,8 @@ import { liveCrowd } from './liveCrowd.js';
 import { getProvider, effectiveCapabilities } from './providers/index.js';
 import { writeAudit } from './audit.js';
 import { getOrgTz } from '../../utils/time.js';
+import { processDueCommands } from './essl/commands.js';
+import { providerTrafficAllowed } from './essl/feature.js';
 
 const safeParse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
 
@@ -70,6 +72,7 @@ async function pollDue(db, orgId, now) {
     const config = safeParse(p.config_json) || {};
     const caps = effectiveCapabilities(getProvider(p.provider_key), config);
     if (!caps.supportsPolling) continue;
+    if (!providerTrafficAllowed(p)) continue;   // rollout gate (essl/feature.js)
     // Never more often than once a minute, whatever the config says --
     // a vendor rate-limiting us would take the feed down entirely.
     const interval = Math.max(60, Number(config.pollIntervalSec) || 300) * 1000;
@@ -106,6 +109,9 @@ export async function runOrgMaintenance(db, orgId, { now = new Date(), tz: tzIn 
   if (settings.access_sync_enabled !== 0) {
     await step(summary, 'access', () => evaluateOrgAccess(db, orgId, { settings, now, limit: 200, tz }));
   }
+  // Device commands whose backoff has elapsed (eSSL eBioServer). Its own
+  // step: a gym's unreachable eBioServer must not stop anything above.
+  await step(summary, 'commands', () => processDueCommands(db, orgId, { limit: 20, now: now.getTime() }));
   await step(summary, 'snapshot', () => maybeSnapshot(db, orgId, tz, settings, { now }));
   await step(summary, 'alerts', async () => {
     const crowd = await liveCrowd(db, orgId, tz, settings, { showExactCount: true });
@@ -134,7 +140,9 @@ export async function runAllOrgs(db, { budgetMs = 50_000 } = {}) {
   const orgs = await db.q(
     `SELECT DISTINCT org_id FROM access_providers WHERE status != 'DISABLED'
      UNION
-     SELECT DISTINCT org_id FROM gym_presence_sessions WHERE status = 'OPEN'`);
+     SELECT DISTINCT org_id FROM gym_presence_sessions WHERE status = 'OPEN'
+     UNION
+     SELECT DISTINCT org_id FROM access_device_commands WHERE status = 'REQUESTED'`);
   const deadline = Date.now() + budgetMs;
   const results = [];
   for (const { org_id: orgId } of orgs) {

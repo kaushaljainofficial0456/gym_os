@@ -28,7 +28,7 @@ import { Router } from 'express';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { requireAuth, requireRole, orgScope } from '../auth.js';
-import { requirePermission } from '../permissions.js';
+import { requirePermission, hasPermission } from '../permissions.js';
 import { rateLimit } from '../rateLimit.js';
 import { getCrowdStatus, getFreshness } from '../services/crowdStatus.js';
 import {
@@ -50,6 +50,54 @@ import { readSecret } from '../services/access/secrets.js';
 import { createHmac } from 'node:crypto';
 import { assertSafeUrl as checkUrl } from '../services/access/safeUrl.js';
 import '../services/access/providers/builtin.js';   // registers the adapters
+import { replayUnregisteredTerminal } from '../services/access/ingest.js';
+import { clientIp } from '../services/access/adms.js';
+import {
+  EBIOSERVER_KEY, HIKVISION_KEY, ebioserverEnabledFor, providerTrafficAllowed, providerEnabledFor, isGated,
+} from '../services/access/essl/feature.js';
+import { listCompatibility, manufacturerOf } from '../services/access/compatibility.js';
+import { ingestConnectorBatch, verifyConnectorSignature } from '../services/access/connector.js';
+import { assertSoapUrl } from '../services/access/essl/soap.js';
+import { DATE_FORMATS } from '../services/access/essl/formats.js';
+import { ingestEbioserverDelivery, encryptionRequired } from '../services/access/essl/ingestWebhook.js';
+import { confirmMatch, setIgnored } from '../services/access/essl/directory.js';
+import { decideChange, reconcileValidity, membershipSourceOf } from '../services/access/essl/validity.js';
+import { retryCommand, cancelCommand, publicCommand } from '../services/access/essl/commands.js';
+import { parseRoster } from '../services/access/essl/roster.js';
+import { esslOverview, ESSL_KEYS } from '../services/access/essl/overview.js';
+
+/* eSSL eBioServerNew connection settings: every key an owner may set,
+   each with the only values it may take. A free-form config is how a
+   typo becomes "access control on". */
+const onOff = z.enum(['on', 'off']);
+const esslConfigSchema = z.object({
+  baseUrl: z.string().max(500).nullish(),
+  username: z.string().max(120).regex(/^[^\s<>&]*$/, 'The user name cannot contain spaces or < > &').nullish(),
+  location_code: z.string().max(40).regex(/^[A-Za-z0-9 _.-]*$/, 'Letters, digits, space, _ . - only').nullish(),
+  membership_source: z.enum(['barbell', 'essl', 'off']).nullish(),
+  access_control: onOff.nullish(),
+  validity_push: onOff.nullish(),
+  polling: onOff.nullish(),
+  pollIntervalSec: z.number().int().min(60).max(86400).nullish(),
+  expiry_date_format: z.enum(DATE_FORMATS).nullish(),
+  log_date_format: z.enum(DATE_FORMATS).nullish(),
+  webhook_encryption: z.enum(['required', 'optional']).nullish(),
+  allowed_ips: z.string().max(300).regex(/^[0-9a-fA-F:.,\s]*$/, 'IP addresses only').nullish(),
+}).strict();
+
+const ESSL_DEFAULTS = Object.freeze({
+  membership_source: 'barbell', access_control: 'off', validity_push: 'off', polling: 'off',
+  webhook_encryption: 'required', log_date_format: DATE_FORMATS[0],
+});
+
+/* A LAN-connector connection's settings (Hikvision today). */
+const connectorConfigSchema = z.object({
+  punch_mode: z.enum(['toggle', 'status']).nullish(),
+  allowed_ips: z.string().max(300).regex(/^[0-9a-fA-F:.,\s]*$/, 'IP addresses only').nullish(),
+}).strict();
+
+/** The public web hook path for an eBioServerNew connection. The token is only ever shown whole once. */
+const esslHookPath = (providerId, token) => `/api/access/essl/hook/${providerId}/${token}`;
 
 const nowIso = () => new Date().toISOString();
 const safeParse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
@@ -140,8 +188,23 @@ export default function accessRoutes(db) {
   // What can be connected, and honestly what each one can do. The five
   // vendor entries come back with implemented:false so the UI can show
   // them as recognised-but-not-built rather than offering a dead button.
-  r.get('/providers/catalogue', readable, (_req, res) => {
-    res.json({ providers: listProviders() });
+  r.get('/providers/catalogue', readable, (req, res) => {
+    // Unverified vendor adapters are in a staged rollout: a gym outside it
+    // sees them listed as not yet available, never a Connect button that
+    // would then refuse. Each entry also says which manufacturer it is for.
+    res.json({
+      providers: listProviders().map((p) => {
+        const withMaker = { ...p, manufacturer: manufacturerOf(p.key) };
+        return isGated(p.key) && !providerEnabledFor(p.key, req.orgId)
+          ? { ...withMaker, implemented: false, pilotLocked: true }
+          : withMaker;
+      }),
+    });
+  });
+
+  /** Manufacturer x model x method, with how far each is proven (compatibility.js). */
+  r.get('/compatibility', readable, (_req, res) => {
+    res.json(listCompatibility());
   });
 
   /* ── connections ───────────────────────────────────────────────── */
@@ -180,7 +243,36 @@ export default function accessRoutes(db) {
         const b = await db.q1('SELECT id FROM branches WHERE id = ? AND org_id = ?', [body.branchId, req.orgId]);
         if (!b) return res.status(400).json({ error: 'That branch does not belong to this gym.' });
       }
-      const config = { ...(body.config || {}) };
+      let config = { ...(body.config || {}) };
+      if (isGated(body.providerKey) && !providerEnabledFor(body.providerKey, req.orgId)) {
+        return res.status(403).json({
+          error: `${adapter.name} is in a staged pilot and is not switched on for your gym yet.`,
+          code: 'pilot_not_enabled',
+        });
+      }
+      if (body.providerKey === HIKVISION_KEY) {
+        // A connector connection has two settings and no credentials of
+        // its own on our side beyond the signing secret generated below.
+        const parsed = connectorConfigSchema.safeParse(Object.fromEntries(Object.entries(config).filter(([, v]) => v !== '' && v != null)));
+        if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid settings.' });
+        if (Object.keys(body.secrets || {}).length) return res.status(400).json({ error: 'Unexpected credential.' });
+        config = { punch_mode: 'toggle', ...parsed.data };
+      }
+      const isEbio = body.providerKey === EBIOSERVER_KEY;
+      if (isEbio) {
+        const parsed = esslConfigSchema.safeParse(Object.fromEntries(Object.entries(config).filter(([, v]) => v !== '' && v != null)));
+        if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid settings.' });
+        config = { ...ESSL_DEFAULTS, ...parsed.data };
+        if (config.baseUrl) config.baseUrl = assertSoapUrl(config.baseUrl);
+        // Half an API login is no login: say so now, not at the first sync.
+        const hasPassword = !!body.secrets?.password;
+        if (config.baseUrl && (!config.username || !hasPassword)) {
+          return res.status(400).json({ error: 'With an eBioServer address, give its user name and password too -- or leave all three blank to use the web hook only.' });
+        }
+        for (const kind of Object.keys(body.secrets || {})) {
+          if (kind !== 'password') return res.status(400).json({ error: 'Unexpected credential.' });
+        }
+      }
       for (const k of ['baseUrl', 'permissionUrl']) if (config[k]) config[k] = checkUrl(config[k]);
 
       const id = randomUUID();
@@ -198,7 +290,22 @@ export default function accessRoutes(db) {
          own would type a weak one. Returned EXACTLY ONCE, in this
          response, and never again from any endpoint. */
       let generatedSecret = null;
-      if (adapter.capabilities.supportsWebhooks) {
+      let esslWebhook = null;
+      let connectorShownOnce = null;
+      if (typeof adapter.generatedSecrets === 'function') {
+        // An adapter with its own secret shapes (eBioServerNew: a URL token
+        // and a 32-character key; a LAN connector: its signing secret).
+        // Shown once, below, and never again.
+        const gen = adapter.generatedSecrets();
+        for (const [kind, value] of Object.entries(gen)) {
+          await storeSecret(db, { orgId: req.orgId, providerId: id, kind, value });
+        }
+        if (adapter.key === EBIOSERVER_KEY) {
+          esslWebhook = { path: esslHookPath(id, gen.bearer), key: gen.webhook_secret, encryptionRequired: true };
+        } else if (adapter.connectionMethod === 'lan_connector') {
+          connectorShownOnce = { connectionId: id, secret: gen.webhook_secret, ingestPath: `/api/access/connector/${id}/events` };
+        }
+      } else if (adapter.capabilities.supportsWebhooks) {
         generatedSecret = randomBytes(32).toString('hex');
         await storeSecret(db, { orgId: req.orgId, providerId: id, kind: 'webhook_secret', value: generatedSecret });
       }
@@ -215,9 +322,11 @@ export default function accessRoutes(db) {
       const row = await db.q1('SELECT * FROM access_providers WHERE id = ?', [id]);
       res.status(201).json({
         provider: publicProvider(row, await describeSecrets(db, id), adapter),
-        webhookUrl: adapter.capabilities.supportsWebhooks ? `/api/access/hook/${id}` : null,
+        webhookUrl: esslWebhook || connectorShownOnce ? null : (adapter.capabilities.supportsWebhooks ? `/api/access/hook/${id}` : null),
         // Shown once, with that fact stated plainly in the UI.
         signingSecretShownOnce: generatedSecret,
+        esslWebhookShownOnce: esslWebhook,
+        connectorShownOnce,
       });
     } catch (e) { next(e); }
   });
@@ -259,18 +368,33 @@ export default function accessRoutes(db) {
     try {
       const row = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
       if (!row) return res.status(404).json({ error: 'Connection not found.' });
-      const kind = z.enum(['webhook_secret', 'api_key', 'bearer', 'client_secret', 'hmac_secret'])
+      const kind = z.enum(['webhook_secret', 'api_key', 'bearer', 'client_secret', 'hmac_secret', 'password'])
         .parse(req.body?.kind || 'webhook_secret');
-      const value = kind === 'webhook_secret'
-        ? randomBytes(32).toString('hex')
-        : z.string().min(8).max(4096).parse(req.body?.value);
+      const adapter = getProvider(row.provider_key);
+      // Adapters with their own secret shapes generate their own (eSSL's
+      // web hook key must be exactly 32 characters, not 64 hex).
+      const generated = typeof adapter?.generatedSecrets === 'function' ? adapter.generatedSecrets() : null;
+      let value;
+      let shownOnce = null;
+      if (generated && generated[kind]) {
+        value = generated[kind];
+        shownOnce = kind === 'bearer' ? esslHookPath(row.id, value) : value;
+      } else if (kind === 'webhook_secret' && !generated) {
+        value = randomBytes(32).toString('hex');
+        shownOnce = value;
+      } else {
+        value = z.string().min(4).max(4096).parse(req.body?.value);
+      }
+      if (generated && kind === 'password' && !safeParse(row.config_json)?.username) {
+        return res.status(400).json({ error: 'Set the eBioServer user name first.' });
+      }
       await storeSecret(db, { orgId: req.orgId, providerId: row.id, kind, value });
       await writeAudit(db, {
         orgId: req.orgId, ...actor(req), action: 'access.provider.secret_rotated',
         entityType: 'access_provider', entityId: row.id, after: { kind },
       });
-      // The generated value is returned once; a supplied one never is.
-      res.json({ ok: true, shownOnce: kind === 'webhook_secret' ? value : null });
+      // A generated value is returned once; a supplied one never is.
+      res.json({ ok: true, shownOnce });
     } catch (e) { next(e); }
   });
 
@@ -349,7 +473,12 @@ export default function accessRoutes(db) {
         entityType: 'access_device', entityId: id, branchId: b.branchId || null, after: b,
       });
       const row = await db.q1('SELECT * FROM access_devices WHERE id = ?', [id]);
-      res.status(201).json({ device: publicDevice(row) });
+      /* Punches this terminal sent before it was registered were kept as
+         REJECTED ("not registered under Devices"); registering it is the
+         moment they become countable, so they are replayed now. */
+      let replayed = null;
+      if (row.provider_id) replayed = await replayUnregisteredTerminal(db, req.orgId, row, { limit: 2000 });
+      res.status(201).json({ device: publicDevice(row), replayed });
     } catch (e) { next(e); }
   });
 
@@ -444,6 +573,11 @@ export default function accessRoutes(db) {
 
       const user = await db.q1('SELECT id FROM users WHERE id = ? AND org_id = ?', [b.userId, req.orgId]);
       if (!user) return res.status(404).json({ error: 'That member is not at this gym.' });
+      // A mapping may only name one of THIS gym's connections.
+      if (b.providerId) {
+        const own = await db.q1('SELECT id FROM access_providers WHERE id = ? AND org_id = ?', [b.providerId, req.orgId]);
+        if (!own) return res.status(400).json({ error: 'That connection does not belong to this gym.' });
+      }
       const client = await db.q1('SELECT id FROM clients WHERE user_id = ? AND org_id = ?', [b.userId, req.orgId]);
 
       /* ONE IDENTIFIER, ONE PERSON — checked here rather than left to the
@@ -510,12 +644,39 @@ export default function accessRoutes(db) {
     try {
       const row = await db.q1('SELECT * FROM access_member_mappings WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
       if (!row) return res.status(404).json({ error: 'Mapping not found.' });
+      /* A mapping is often removed because it was WRONG. Anything still
+         queued for it must not go out: a block queued for "code 101 is
+         Rahul" would land on whoever code 101 really is. */
+      const cancelled = await db.run(
+        `UPDATE access_device_commands SET status = 'CANCELLED', last_error = 'The member mapping was removed.', updated_at = ?
+          WHERE org_id = ? AND mapping_id = ? AND status = 'REQUESTED'`, [nowIso(), req.orgId, row.id]);
+      // Blocks Barbell already sent are not undone automatically -- the
+      // owner is told, because only they know whether that is right.
+      const stillBlocked = await db.q1(
+        `SELECT COUNT(*) AS n FROM access_device_commands c
+          WHERE c.org_id = ? AND c.mapping_id = ? AND c.operation = 'BLOCK' AND c.status IN ('SENT','ACKNOWLEDGED')
+            AND NOT EXISTS (SELECT 1 FROM access_device_commands u WHERE u.org_id = c.org_id AND u.mapping_id = c.mapping_id
+                              AND (u.device_id = c.device_id OR (u.device_id IS NULL AND c.device_id IS NULL))
+                              AND u.operation = 'UNBLOCK' AND u.created_at > c.created_at)`, [req.orgId, row.id]);
       await db.run('DELETE FROM access_member_mappings WHERE id = ?', [row.id]);
+      // The eSSL directory no longer has a match for this code.
+      await db.run(
+        `UPDATE access_external_members SET match_status = 'UNMATCHED', match_method = NULL, matched_user_id = NULL,
+           match_note = 'The mapping was removed.', updated_at = ?
+          WHERE org_id = ? AND external_user_id = ? AND matched_user_id = ?
+            AND (provider_id = ? OR CAST(? AS TEXT) IS NULL)`,
+        [nowIso(), req.orgId, row.external_user_id, row.user_id, row.provider_id, row.provider_id]);
       await writeAudit(db, {
         orgId: req.orgId, ...actor(req), action: 'access.member.unmapped',
         entityType: 'user', entityId: row.user_id, before: { externalUserId: row.external_user_id },
+        after: { queuedCommandsCancelled: cancelled.changes || 0 },
       });
-      res.json({ ok: true });
+      const blocked = Number(stillBlocked?.n) || 0;
+      res.json({
+        ok: true,
+        cancelledCommands: cancelled.changes || 0,
+        ...(blocked ? { warning: `Barbell had sent a block for this code to ${blocked} terminal${blocked === 1 ? '' : 's'}. It stays blocked there until you unblock it at the device or in eBioServer.` } : {}),
+      });
     } catch (e) { next(e); }
   });
 
@@ -771,20 +932,53 @@ export default function accessRoutes(db) {
       }
       const before = safeParse(row.config_json) || {};
       const config = { ...before };
+      // eBioServerNew settings are validated against their own schema; the
+      // generic one below would silently drop them.
+      if (row.provider_key === EBIOSERVER_KEY) {
+        const parsed = esslConfigSchema.safeParse(req.body?.config || {});
+        if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid settings.' });
+        body.config = parsed.data;
+      } else if (row.provider_key === HIKVISION_KEY) {
+        const parsed = connectorConfigSchema.safeParse(req.body?.config || {});
+        if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid settings.' });
+        body.config = parsed.data;
+      } else if (row.provider_key === 'essl') {
+        // The terminal (ADMS) connection's two settings, editable after connecting.
+        const parsed = z.object({
+          allowed_ips: z.string().max(300).regex(/^[0-9a-fA-F:.,\s]*$/, 'IP addresses only').nullish(),
+          punch_mode: z.enum(['toggle', 'status']).nullish(),
+        }).strict().safeParse(req.body?.config || {});
+        if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid settings.' });
+        body.config = parsed.data;
+      }
       for (const [k, v] of Object.entries(body.config || {})) {
         if (v === null || v === '') delete config[k]; else config[k] = v;
       }
+      if (row.provider_key === EBIOSERVER_KEY && config.baseUrl) config.baseUrl = assertSoapUrl(config.baseUrl);
       for (const k of ['baseUrl', 'permissionUrl']) if (config[k]) config[k] = checkUrl(config[k]);
+      /* A saved eBioServer password never follows the connection to a
+         different server. Changing the address deletes it, so the next
+         call goes nowhere until the owner types it again -- otherwise one
+         edit of a URL field would send the gym's eBioServer login to
+         whatever host that field now names. */
+      let passwordCleared = false;
+      if (row.provider_key === EBIOSERVER_KEY && before.baseUrl && config.baseUrl !== before.baseUrl) {
+        const del = await db.run("DELETE FROM access_provider_secrets WHERE provider_id = ? AND kind = 'password'", [row.id]);
+        passwordCleared = del.changes > 0;
+      }
       await db.run(
         'UPDATE access_providers SET display_name = ?, branch_id = ?, config_json = ?, updated_at = ? WHERE id = ?',
         [body.displayName ?? row.display_name, body.branchId === undefined ? row.branch_id : body.branchId,
           JSON.stringify(config), nowIso(), row.id]);
       await writeAudit(db, {
         orgId: req.orgId, ...actor(req), action: 'access.provider.configured',
-        entityType: 'access_provider', entityId: row.id, before, after: config,
+        entityType: 'access_provider', entityId: row.id, before, after: { ...config, ...(passwordCleared ? { passwordCleared } : {}) },
       });
       const fresh = await db.q1('SELECT * FROM access_providers WHERE id = ?', [row.id]);
-      res.json({ provider: publicProvider(fresh, await describeSecrets(db, row.id), getProvider(fresh.provider_key)) });
+      res.json({
+        provider: publicProvider(fresh, await describeSecrets(db, row.id), getProvider(fresh.provider_key)),
+        ...(passwordCleared ? { note: 'The eBioServer address changed, so the saved password was deleted. Enter it again.' } : {}),
+      });
     } catch (e) { next(e); }
   });
 
@@ -1009,6 +1203,17 @@ export default function accessRoutes(db) {
       }).parse(req.body);
       if (b.access && (!b.reason || b.reason.trim().length < 3)) {
         return res.status(400).json({ error: 'Say why. An override without a reason cannot be reviewed later.' });
+      }
+      /* On a connection that physically blocks members at the terminals
+         (eBioServer with access control on), an override is a door
+         command -- the owner's call, like switching blocking on at all. */
+      const target = await db.q1('SELECT provider_id FROM access_member_mappings WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
+      if (target?.provider_id && !hasPermission(req.accessRole, 'access.connect')) {
+        const p = await db.q1('SELECT provider_key, config_json FROM access_providers WHERE id = ? AND org_id = ?', [target.provider_id, req.orgId]);
+        const adapter = p ? getProvider(p.provider_key) : null;
+        if (adapter?.commandQueue && effectiveCapabilities(adapter, safeParse(p.config_json) || {}).supportsAccessPermissionSync) {
+          return res.status(403).json({ error: 'Only the owner can override door access on a connection that blocks members at the terminals.', code: 'owner_only' });
+        }
       }
       const out = await setOverride(db, {
         orgId: req.orgId, mappingId: req.params.id, access: b.access, reason: b.reason?.trim() || null,
@@ -1242,6 +1447,271 @@ export default function accessRoutes(db) {
     });
   });
 
+  /* ══ eSSL INTEGRATION (docs/integrations/ESSL_ARCHITECTURE.md) ═══════
+     Everything below is scoped to req.orgId in its WHERE clause -- an id
+     from another gym is a 404, exactly like an id that does not exist. */
+
+  r.get('/essl/overview', readable, async (req, res, next) => {
+    try { res.json(await esslOverview(db, req.orgId)); } catch (e) { next(e); }
+  });
+
+  /** The eBioServerNew web hook: where it is and what has arrived. The token is never re-shown. */
+  r.get('/essl/providers/:id/webhook', readable, async (req, res, next) => {
+    try {
+      const row = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ? AND provider_key = ?',
+        [req.params.id, req.orgId, EBIOSERVER_KEY]);
+      if (!row) return res.status(404).json({ error: 'Connection not found.' });
+      const since = new Date(Date.now() - 86400000).toISOString();
+      const counts = await db.q1(
+        `SELECT COUNT(*) AS total,
+                SUM(CASE WHEN processing_status IN ('PROCESSED','IGNORED_DUPLICATE','UNMATCHED') THEN 1 ELSE 0 END) AS ok,
+                SUM(CASE WHEN processing_status = 'REJECTED' THEN 1 ELSE 0 END) AS rejected, MAX(received_at) AS last
+           FROM access_events WHERE org_id = ? AND provider_id = ? AND source = 'webhook' AND received_at >= ?`,
+        [req.orgId, row.id, since]);
+      const problems = await db.q(
+        `SELECT action, reason, created_at FROM access_audit_logs
+          WHERE org_id = ? AND entity_id = ? AND action IN ('access.essl.webhook_rejected','access.essl.webhook_unreadable','access.essl.unknown_terminal')
+            AND created_at >= ? ORDER BY created_at DESC LIMIT 10`, [req.orgId, row.id, since]);
+      const secrets = await describeSecrets(db, row.id);
+      res.json({
+        path: `/api/access/essl/hook/${row.id}/••••••••`,
+        tokenSet: secrets.some((s) => s.kind === 'bearer'),
+        key: secrets.find((s) => s.kind === 'webhook_secret') || null,
+        encryptionRequired: encryptionRequired(safeParse(row.config_json)),
+        last24h: {
+          received: Number(counts?.total) || 0, processed: Number(counts?.ok) || 0,
+          rejected: Number(counts?.rejected) || 0, lastReceivedAt: counts?.last || null,
+        },
+        recentProblems: problems.map((p) => ({ kind: p.action.replace('access.essl.', ''), reason: p.reason, at: p.created_at })),
+      });
+    } catch (e) { next(e); }
+  });
+
+  /* ── the member directory ─────────────────────────────────────────── */
+
+  r.get('/essl/directory', readable, async (req, res, next) => {
+    try {
+      const where = ['x.org_id = ?'];
+      const params = [req.orgId];
+      if (req.query.status) {
+        const s = z.enum(['MATCHED', 'SUGGESTED', 'UNMATCHED', 'CONFLICT', 'IGNORED']).safeParse(String(req.query.status));
+        if (!s.success) return res.status(400).json({ error: 'Unknown status.' });
+        where.push('x.match_status = ?'); params.push(s.data);
+      }
+      if (req.query.providerId) { where.push('x.provider_id = ?'); params.push(String(req.query.providerId)); }
+      if (req.query.q) {
+        where.push('(LOWER(x.display_name) LIKE ? OR x.external_user_id LIKE ?)');
+        const q = `%${String(req.query.q).toLowerCase().slice(0, 60)}%`;
+        params.push(q, q);
+      }
+      const limit = Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 200));
+      params.push(limit);
+      const rows = await db.q(
+        `SELECT x.*, mu.name AS matched_name, su.name AS suggested_name, p.display_name AS provider_name
+           FROM access_external_members x
+           LEFT JOIN users mu ON mu.id = x.matched_user_id AND mu.org_id = x.org_id
+           LEFT JOIN users su ON su.id = x.suggested_user_id AND su.org_id = x.org_id
+           LEFT JOIN access_providers p ON p.id = x.provider_id
+          WHERE ${where.join(' AND ')}
+          ORDER BY CASE x.match_status WHEN 'CONFLICT' THEN 0 WHEN 'SUGGESTED' THEN 1 WHEN 'UNMATCHED' THEN 2 WHEN 'MATCHED' THEN 3 ELSE 4 END,
+                   x.display_name, x.external_user_id
+          LIMIT ?`, params);
+      res.json({
+        members: rows.map((x) => ({
+          id: x.id,
+          providerId: x.provider_id,
+          providerName: x.provider_name,
+          externalUserId: x.external_user_id,
+          name: x.display_name,
+          // Whether eSSL gave a phone -- never the number itself.
+          hasPhone: !!x.phone_last10,
+          branchCode: x.branch_code,
+          validFrom: x.valid_from,
+          validTo: x.valid_to,
+          status: x.match_status === 'MATCHED' && !x.matched_user_id ? 'UNMATCHED' : x.match_status,
+          method: x.match_status === 'MATCHED' && !x.matched_user_id ? null : x.match_method,
+          matchedUserId: x.matched_user_id,
+          matchedName: x.matched_name || null,
+          suggestedUserId: x.suggested_user_id,
+          suggestedName: x.suggested_name || null,
+          note: x.match_note,
+          source: x.source,
+          lastSeenAt: x.last_seen_at,
+        })),
+      });
+    } catch (e) { next(e); }
+  });
+
+  r.post('/essl/directory/:id/map', manageable, async (req, res, next) => {
+    try {
+      const { userId } = z.object({ userId: z.string().min(1).max(40) }).parse(req.body);
+      const out = await confirmMatch(db, { orgId: req.orgId, externalMemberId: req.params.id, userId, actorUserId: req.user?.sub });
+      if (out.error) return res.status(out.status).json({ error: out.error });
+      // Now attributable: earlier scans from this code count, and its
+      // validity is compared under the connection's ownership mode.
+      const replay = await reprocessUnmatched(db, req.orgId, { externalUserId: out.row.external_user_id, limit: 500 });
+      let validity = null;
+      if (out.row.valid_to) {
+        const p = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [out.row.provider_id, req.orgId]);
+        if (p) {
+          /* Mapping decides WHOSE membership an eSSL expiry date lands on.
+             By a manager, an extension is only proposed and the owner
+             applies it -- otherwise mapping a long-dated eSSL code onto a
+             friend would extend the friend's membership. */
+          validity = await reconcileValidity(db, {
+            provider: { ...p, config: safeParse(p.config_json) || {} }, extMember: out.row, actorUserId: req.user?.sub,
+            autoApply: hasPermission(req.accessRole, 'access.connect'),
+          });
+        }
+      }
+      res.json({ ok: true, reprocessed: replay, validity });
+    } catch (e) { next(e); }
+  });
+
+  r.post('/essl/directory/:id/ignore', manageable, async (req, res, next) => {
+    try {
+      const { ignored } = z.object({ ignored: z.boolean() }).parse(req.body);
+      const out = await setIgnored(db, { orgId: req.orgId, externalMemberId: req.params.id, ignored, actorUserId: req.user?.sub });
+      if (!out) return res.status(404).json({ error: 'Not found.' });
+      if (out.error) return res.status(409).json({ error: out.error });
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  /** eBioServer member import (API). Runs as a resumable job. */
+  r.post('/providers/:id/member-sync', manageable, jobLimit, async (req, res, next) => {
+    try {
+      const { row, error } = await connectionFor(req, 'supportsMemberSync');
+      if (error) return res.status(error[0]).json({ error: error[1] });
+      if (!providerTrafficAllowed(row)) return res.status(403).json({ error: 'This integration is not switched on for your gym yet.' });
+      const running = await db.q1(
+        "SELECT id FROM access_sync_jobs WHERE org_id = ? AND provider_id = ? AND job_type = 'member_sync' AND status IN ('PENDING','RUNNING')",
+        [req.orgId, row.id]);
+      if (running) return res.status(409).json({ error: 'A member import is already running for this connection.', jobId: running.id });
+      const job = await createJob(db, { orgId: req.orgId, providerId: row.id, jobType: 'member_sync' });
+      await writeAudit(db, { orgId: req.orgId, ...actor(req), action: 'access.members.import_started', entityType: 'access_provider', entityId: row.id });
+      res.status(202).json({ job: await runChunk(db, req.orgId, job.id) });
+    } catch (e) { next(e); }
+  });
+
+  /** A member roster file exported from the gym's eSSL software (the documented way to import expiry dates). */
+  r.post('/providers/:id/import-roster', manageable, jobLimit, async (req, res, next) => {
+    try {
+      const row = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
+      if (!row) return res.status(404).json({ error: 'Connection not found.' });
+      if (!ESSL_KEYS.includes(row.provider_key)) return res.status(400).json({ error: 'Member rosters are imported into an eSSL connection.' });
+      if (row.status === 'DISABLED') return res.status(400).json({ error: 'This connection is disconnected.' });
+      if (!providerTrafficAllowed(row)) return res.status(403).json({ error: 'This integration is not switched on for your gym yet.' });
+      /* When eSSL owns membership dates, a roster file WRITES them: later
+         expiry dates are applied to Barbell memberships. That changes what
+         members have paid for, so it is the owner's alone -- a manager
+         uploading a file must not be able to extend anyone. */
+      if (membershipSourceOf(safeParse(row.config_json)) === 'essl' && !hasPermission(req.accessRole, 'access.connect')) {
+        return res.status(403).json({
+          error: 'Only the owner can import a member list while eSSL owns membership dates, because it changes membership end dates.',
+          code: 'owner_only',
+        });
+      }
+      const { csv, dateFormat } = z.object({ csv: z.string().min(1).max(3_000_000), dateFormat: z.enum(DATE_FORMATS) }).parse(req.body);
+      let parsed;
+      try { parsed = parseRoster(csv, { dateFormat }); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+      if (!parsed.rows.length) {
+        return res.status(400).json({ error: 'No usable rows in the file.', errors: parsed.errors.slice(0, 50) });
+      }
+      const job = await createJob(db, {
+        orgId: req.orgId, providerId: row.id, jobType: 'member_sync',
+        cursor: { mode: 'roster', rows: parsed.rows, offset: 0 }, total: parsed.rows.length,
+      });
+      await writeAudit(db, {
+        orgId: req.orgId, ...actor(req), action: 'access.members.roster_imported', entityType: 'access_provider', entityId: row.id,
+        after: { rows: parsed.rows.length, rejectedRows: parsed.errors.length, columns: parsed.columns, dateFormat },
+      });
+      res.status(202).json({
+        job: await runChunk(db, req.orgId, job.id),
+        columns: parsed.columns,
+        rejectedRows: parsed.errors.slice(0, 100),
+        truncated: parsed.truncated,
+      });
+    } catch (e) { next(e); }
+  });
+
+  /* ── membership changes from eSSL ─────────────────────────────────── */
+
+  r.get('/essl/membership-changes', readable, async (req, res, next) => {
+    try {
+      const status = req.query.status ? z.enum(['PROPOSED', 'APPLIED', 'REJECTED', 'SUPERSEDED', 'INFO']).parse(String(req.query.status)) : null;
+      const rows = await db.q(
+        `SELECT ch.*, x.external_user_id, x.display_name AS essl_name, u.name AS member_name
+           FROM access_membership_changes ch
+           LEFT JOIN access_external_members x ON x.id = ch.external_member_id
+           LEFT JOIN clients c ON c.id = ch.client_id AND c.org_id = ch.org_id
+           LEFT JOIN users u ON u.id = c.user_id
+          WHERE ch.org_id = ? ${status ? 'AND ch.status = ?' : ''}
+          ORDER BY ch.created_at DESC LIMIT 200`, status ? [req.orgId, status] : [req.orgId]);
+      res.json({
+        changes: rows.map((c) => ({
+          id: c.id, kind: c.kind, status: c.status, member: c.member_name || null, esslName: c.essl_name || null,
+          externalUserId: c.external_user_id || null, clientId: c.client_id,
+          before: { start: c.before_start, end: c.before_end }, after: { start: c.after_start, end: c.after_end },
+          reason: c.reason, decidedAt: c.decided_at, createdAt: c.created_at,
+        })),
+      });
+    } catch (e) { next(e); }
+  });
+
+  // Owner-level: this writes membership dates.
+  r.post('/essl/membership-changes/:id/decide', connectable, async (req, res, next) => {
+    try {
+      const b = z.object({ decision: z.enum(['apply', 'reject']), reason: z.string().max(200).optional() }).parse(req.body);
+      const out = await decideChange(db, { orgId: req.orgId, changeId: req.params.id, decision: b.decision, actorUserId: req.user?.sub, reason: b.reason || null });
+      if (out.error) return res.status(out.status).json({ error: out.error });
+      // A new end date can restore -- or end -- door access: re-evaluate now.
+      if (out.clientId) {
+        const settings = (await db.q1('SELECT * FROM gym_settings WHERE org_id = ?', [req.orgId])) || {};
+        for (const m of await db.q('SELECT * FROM access_member_mappings WHERE org_id = ? AND client_id = ?', [req.orgId, out.clientId])) {
+          await syncMapping(db, m, { settings, actorUserId: req.user?.sub, tz: req.tz });
+        }
+      }
+      res.json({ ok: true, change: out.change });
+    } catch (e) { next(e); }
+  });
+
+  /* ── device commands ──────────────────────────────────────────────── */
+
+  r.get('/essl/commands', readable, async (req, res, next) => {
+    try {
+      const status = req.query.status
+        ? z.enum(['REQUESTED', 'SENT', 'ACKNOWLEDGED', 'FAILED', 'EXPIRED', 'SUPERSEDED', 'CANCELLED']).parse(String(req.query.status))
+        : null;
+      const rows = await db.q(
+        `SELECT c.*, d.device_name, u.name AS user_name FROM access_device_commands c
+           LEFT JOIN access_devices d ON d.id = c.device_id
+           LEFT JOIN access_member_mappings m ON m.id = c.mapping_id
+           LEFT JOIN users u ON u.id = m.user_id
+          WHERE c.org_id = ? ${status ? 'AND c.status = ?' : ''}
+          ORDER BY c.created_at DESC LIMIT 200`, status ? [req.orgId, status] : [req.orgId]);
+      res.json({ commands: rows.map(publicCommand) });
+    } catch (e) { next(e); }
+  });
+
+  r.post('/essl/commands/:id/retry', manageable, jobLimit, async (req, res, next) => {
+    try {
+      const out = await retryCommand(db, { orgId: req.orgId, commandId: req.params.id, actorUserId: req.user?.sub });
+      if (!out) return res.status(404).json({ error: 'Command not found.' });
+      if (out.error) return res.status(409).json({ error: out.error });
+      res.json({ command: publicCommand(out.command) });
+    } catch (e) { next(e); }
+  });
+
+  r.post('/essl/commands/:id/cancel', manageable, async (req, res, next) => {
+    try {
+      const out = await cancelCommand(db, { orgId: req.orgId, commandId: req.params.id, actorUserId: req.user?.sub });
+      if (!out) return res.status(404).json({ error: 'Command not found.' });
+      if (out.error) return res.status(409).json({ error: out.error });
+      res.json({ command: publicCommand(out.command) });
+    } catch (e) { next(e); }
+  });
+
   return r;
 }
 
@@ -1294,6 +1764,94 @@ export function accessWebhookRoutes(db) {
   };
   r.get('/cron/tick', cron);
   r.post('/cron/tick', cron);
+
+  /* ── eSSL eBioServerNew web hook ──────────────────────────────────────
+     Public, because the caller is the gym's eBioServer. What stands in for
+     a signature, since eSSL's web hook has none (essl/webhook.js):
+       * the connection must exist, be eBioServerNew, not be disconnected,
+         and be inside the rollout gate;
+       * the URL token -- 256 random bits, stored encrypted, compared in
+         constant time -- must match;
+       * optional public-IP pin; encryption required unless the owner
+         relaxed it; terminal serials must belong to this connection.
+     Every refusal before the token check is the same 404, so the endpoint
+     cannot be used to discover connection ids. The body arrives as text
+     (index.js) because eSSL's own examples are not always strict JSON. */
+  /* ── LAN connectors (services/access/connector.js) ──────────────────
+     Public, because the caller is a program on the gym's network. What
+     authenticates it: an enabled connector connection inside its rollout
+     gate, and an HMAC over the exact bytes with a 5-minute window. Unknown,
+     disabled, gated-off and badly signed all answer alike so the endpoint
+     cannot be used to discover connections. */
+  r.post('/connector/:providerId/events',
+    rateLimit({ windowMs: 60_000, max: 300, keyFn: (req) => `connector:${req.params.providerId}` }),
+    async (req, res, next) => {
+      try {
+        const p = await db.q1("SELECT * FROM access_providers WHERE id = ? AND status != 'DISABLED'",
+          [String(req.params.providerId).slice(0, 64)]);
+        const adapter = p ? getProvider(p.provider_key) : null;
+        if (!p || adapter?.connectionMethod !== 'lan_connector' || !providerTrafficAllowed(p)) {
+          return res.status(404).json({ error: 'Unknown endpoint.' });
+        }
+        const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
+        const secret = await readSecret(db, { providerId: p.id, kind: 'webhook_secret' });
+        const verified = verifyConnectorSignature(secret, req.headers, rawBody);
+        if (!verified.ok) {
+          const recent = await db.q1(
+            `SELECT id FROM access_audit_logs WHERE org_id = ? AND entity_type = 'access_provider' AND entity_id = ?
+                AND action = 'access.connector.rejected' AND created_at >= ? LIMIT 1`,
+            [p.org_id, p.id, new Date(Date.now() - 60_000).toISOString()]);
+          if (!recent) {
+            await writeAudit(db, {
+              orgId: p.org_id, action: 'access.connector.rejected', entityType: 'access_provider', entityId: p.id,
+              reason: verified.reason, result: 'FAILED',
+            });
+          }
+          return res.status(401).json({ error: 'Signature verification failed.' });
+        }
+        let body;
+        try { body = JSON.parse(rawBody || '{}'); } catch { return res.status(400).json({ error: 'Body is not valid JSON.' }); }
+        const out = await ingestConnectorBatch(db, p, body, { ip: clientIp(req) });
+        return res.status(out.status).json(out.body);
+      } catch (e) { next(e); }
+    });
+
+  r.post('/essl/hook/:providerId/:token',
+    rateLimit({ windowMs: 60_000, max: 600, keyFn: (req) => `essl:${req.params.providerId}` }),
+    async (req, res, next) => {
+      const plainText = (status, text) => res.status(status).type('text/plain').send(text);
+      try {
+        const p = await db.q1(
+          "SELECT * FROM access_providers WHERE id = ? AND provider_key = ? AND status != 'DISABLED'",
+          [String(req.params.providerId).slice(0, 64), EBIOSERVER_KEY]);
+        if (!p || !providerTrafficAllowed(p)) return plainText(404, 'Unknown endpoint');
+        const adapter = getProvider(EBIOSERVER_KEY);
+        const tokenOk = await adapter.verifyHookToken({ db, provider: p }, String(req.params.token || '').slice(0, 128));
+        if (!tokenOk) {
+          // Recorded, but at most once a minute per connection: someone
+          // hammering a guessed address must not be able to fill the audit log.
+          const recent = await db.q1(
+            `SELECT id FROM access_audit_logs WHERE org_id = ? AND entity_type = 'access_provider' AND entity_id = ?
+                AND action = 'access.essl.webhook_rejected' AND created_at >= ? LIMIT 1`,
+            [p.org_id, p.id, new Date(Date.now() - 60_000).toISOString()]);
+          if (!recent) {
+            await writeAudit(db, {
+              orgId: p.org_id, action: 'access.essl.webhook_rejected', entityType: 'access_provider', entityId: p.id,
+              reason: 'wrong web hook token', result: 'FAILED',
+            });
+          }
+          return plainText(404, 'Unknown endpoint');
+        }
+        const raw = typeof req.body === 'string' ? req.body
+          : Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body ?? {});
+        const out = await ingestEbioserverDelivery(db, p, raw, { ip: clientIp(req) });
+        return plainText(out.status, out.text);
+      } catch (e) {
+        // Not "Success": eBioServer should keep the logs and try again.
+        console.error('[access] eSSL web hook failed', e?.message);
+        return plainText(500, 'Error');
+      }
+    });
 
   r.post('/hook/:providerId',
     rateLimit({ windowMs: 60_000, max: 600, keyFn: (req) => req.params.providerId }),

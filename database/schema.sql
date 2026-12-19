@@ -2743,6 +2743,10 @@ CREATE TABLE IF NOT EXISTS access_member_mappings (
   override_reason  TEXT,
   override_by      TEXT REFERENCES users(id) ON DELETE SET NULL,
   override_at      TEXT,
+  -- When membershipSync last evaluated this row. Rotates the bounded
+  -- per-tick evaluation fairly: ordered by this, every mapping is reached
+  -- in turn however many there are (see evaluateOrgAccess).
+  last_evaluated_at TEXT,
   created_at       TEXT NOT NULL,
   updated_at       TEXT NOT NULL,
   -- One vendor identity maps to one person per provider. A second mapping
@@ -2784,6 +2788,13 @@ CREATE TABLE IF NOT EXISTS access_events (
   -- deliberately does not.
   affected_occupancy INTEGER NOT NULL DEFAULT 0,
   payload_json       TEXT,
+  -- Universal device platform (docs/integrations/UNIVERSAL_DEVICE_ARCHITECTURE.md):
+  -- the device's own identifier as it reported it (kept even when the
+  -- device is not registered yet), and how the person authenticated --
+  -- only ever what the device itself stated, never inferred.
+  provider_device_id TEXT,
+  auth_method        TEXT CHECK (auth_method IS NULL OR auth_method IN
+                     ('face','fingerprint','card','pin','password','qr','palm','vein','combined','other')),
   created_at         TEXT NOT NULL
 );
 -- The dedup key the whole integration rests on. Partial so that events
@@ -2934,6 +2945,124 @@ CREATE TABLE IF NOT EXISTS access_alerts (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_access_alerts_live
   ON access_alerts(org_id, alert_key) WHERE status != 'RESOLVED';
 CREATE INDEX IF NOT EXISTS idx_access_alerts_org ON access_alerts(org_id, status, last_seen_at);
+
+-- ============================================================
+-- eSSL INTEGRATION (docs/integrations/ESSL_ARCHITECTURE.md).
+--
+-- Built ON the access tables above, not beside them: a connection is an
+-- access_providers row, its credentials live in access_provider_secrets,
+-- terminals are access_devices, the identity bridge is
+-- access_member_mappings, punches are access_events and long work is an
+-- access_sync_jobs row. What the integration needed that did not exist
+-- is below -- and nothing here can hold a fingerprint, face or card.
+-- ============================================================
+
+-- The people the gym's eSSL system knows about, as that system describes
+-- them. A STAGING DIRECTORY, deliberately not a members table: importing
+-- from eSSL never creates a Barbell login, and never merges two people
+-- because their names look alike. A row is MATCHED only by an existing
+-- mapping, an exact phone match to exactly one member of the SAME gym, or
+-- an owner's explicit choice; anything less is a SUGGESTION an owner
+-- confirms.
+CREATE TABLE IF NOT EXISTS access_external_members (
+  id                TEXT PRIMARY KEY,
+  org_id            TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  provider_id       TEXT NOT NULL REFERENCES access_providers(id) ON DELETE CASCADE,
+  external_user_id  TEXT NOT NULL,          -- eSSL EmployeeCode / device PIN
+  display_name      TEXT,
+  -- Last ten digits only, for matching. Never shown back in full.
+  phone_last10      TEXT,
+  branch_code       TEXT,                   -- eSSL location code, as given
+  -- The validity window the SOURCE system stated, as gym-local calendar
+  -- dates (YYYY-MM-DD). Date-only on purpose: an expiry is a day, and
+  -- reading it as a UTC instant would end memberships a day early west of
+  -- UTC and a day late east of it.
+  valid_from        TEXT,
+  valid_to          TEXT,
+  match_status      TEXT NOT NULL DEFAULT 'UNMATCHED'
+                    CHECK (match_status IN ('MATCHED','SUGGESTED','UNMATCHED','CONFLICT','IGNORED')),
+  match_method      TEXT CHECK (match_method IN ('existing_mapping','phone','manual') OR match_method IS NULL),
+  matched_user_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+  suggested_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  match_note        TEXT,
+  source            TEXT NOT NULL CHECK (source IN ('api','csv','webhook','adms')),
+  first_seen_at     TEXT NOT NULL,
+  last_seen_at      TEXT NOT NULL,
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL,
+  -- Re-importing the same person is an update, never a second row.
+  UNIQUE (org_id, provider_id, external_user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_access_ext_members_status ON access_external_members(org_id, match_status);
+
+-- Every membership date the integration changed, proposed, or refused to
+-- change. Field ownership lives on the connection (config
+-- membership_source): when eSSL owns expiry an extension is applied and
+-- recorded here; a SHORTENED membership, or a member with no Barbell
+-- membership to update, waits here for the owner -- an import never cuts
+-- a paid membership short on its own. When Barbell owns expiry, a
+-- disagreement is recorded as DRIFT and nothing is written.
+CREATE TABLE IF NOT EXISTS access_membership_changes (
+  id                 TEXT PRIMARY KEY,
+  org_id             TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  provider_id        TEXT REFERENCES access_providers(id) ON DELETE CASCADE,
+  external_member_id TEXT REFERENCES access_external_members(id) ON DELETE CASCADE,
+  client_id          TEXT REFERENCES clients(id) ON DELETE CASCADE,
+  subscription_id    TEXT REFERENCES subscriptions(id) ON DELETE SET NULL,
+  kind               TEXT NOT NULL CHECK (kind IN ('EXTENSION','REDUCTION','NO_MEMBERSHIP','DRIFT')),
+  status             TEXT NOT NULL CHECK (status IN ('PROPOSED','APPLIED','REJECTED','SUPERSEDED','INFO')),
+  before_start       TEXT,
+  before_end         TEXT,
+  after_start        TEXT,
+  after_end          TEXT,
+  -- One observation of one window is one row, however often it is seen.
+  idempotency_key    TEXT NOT NULL,
+  reason             TEXT,
+  decided_by         TEXT REFERENCES users(id) ON DELETE SET NULL,
+  decided_at         TEXT,
+  created_at         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL,
+  UNIQUE (org_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_access_mchanges_status ON access_membership_changes(org_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_access_mchanges_client ON access_membership_changes(org_id, client_id);
+
+-- What Barbell asked an access system to do to one person, and how far it
+-- got. REQUESTED -> SENT (the provider accepted it) -> ACKNOWLEDGED (the
+-- provider confirmed the DEVICE applied it). SENT is not ACKNOWLEDGED:
+-- the owner UI never shows a door as locked on the strength of SENT.
+-- FAILED is the dead-letter state after the retry budget; EXPIRED is a
+-- command too old to still be worth sending; SUPERSEDED is one a newer
+-- decision replaced before it went out.
+CREATE TABLE IF NOT EXISTS access_device_commands (
+  id               TEXT PRIMARY KEY,
+  org_id           TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  provider_id      TEXT NOT NULL REFERENCES access_providers(id) ON DELETE CASCADE,
+  device_id        TEXT REFERENCES access_devices(id) ON DELETE SET NULL,
+  mapping_id       TEXT REFERENCES access_member_mappings(id) ON DELETE SET NULL,
+  external_user_id TEXT NOT NULL,
+  operation        TEXT NOT NULL CHECK (operation IN ('BLOCK','UNBLOCK','SET_VALIDITY')),
+  payload_json     TEXT,                    -- non-secret parameters only
+  idempotency_key  TEXT NOT NULL,
+  status           TEXT NOT NULL DEFAULT 'REQUESTED'
+                   CHECK (status IN ('REQUESTED','SENT','ACKNOWLEDGED','FAILED','EXPIRED','SUPERSEDED','CANCELLED')),
+  attempts         INTEGER NOT NULL DEFAULT 0,
+  max_attempts     INTEGER NOT NULL DEFAULT 5,
+  next_attempt_at  TEXT,
+  expires_at       TEXT NOT NULL,
+  provider_ref     TEXT,
+  last_response    TEXT,
+  last_error       TEXT,
+  sent_at          TEXT,
+  acknowledged_at  TEXT,
+  requested_by     TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL,
+  -- Two evaluations racing to issue the same command collide here.
+  UNIQUE (org_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_access_cmd_due ON access_device_commands(org_id, status, next_attempt_at);
+CREATE INDEX IF NOT EXISTS idx_access_cmd_mapping ON access_device_commands(mapping_id, created_at);
 -- ============================================================
 -- FOUNDER-APPROVED INTERACTIVE DEMO SYSTEM
 --
