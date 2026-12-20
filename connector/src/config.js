@@ -65,6 +65,7 @@ export function normalizeConfig(raw, { env = process.env, baseDir = process.cwd(
       idleTimeoutMs: Number(raw.stream?.idleTimeoutSeconds || 120) * 1000,
       maxBackoffMs: Number(raw.stream?.maxBackoffSeconds || 300) * 1000,
       authBackoffMs: Number(raw.stream?.authFailureBackoffMinutes || 15) * 60_000,
+      stableAfterMs: Number(raw.stream?.stableAfterSeconds || 60) * 1000,
     },
     heartbeatMs: Number(raw.heartbeatSeconds || 60) * 1000,
     batchSize: Math.min(200, Number(raw.batchSize || 50)),

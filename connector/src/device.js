@@ -8,6 +8,13 @@
 //       each part -> parse -> whitelist -> classify -> queue
 //     on error / end / idle  -> back off (exponential, jittered) -> again
 //
+// The backoff grows only while the terminal keeps failing: a stream that
+// stayed up for stream.stableAfterMs (default 60 s) before it dropped is
+// a healthy device whose stream ended (idle timeout, device closed it),
+// so the next attempt starts again from the shortest delay. Without that
+// reset, every quiet-period idle drop lengthened the next wait, until a
+// daytime drop left the gym unmonitored for up to 5 minutes.
+//
 // A wrong password backs off for minutes (Hikvision locks accounts after
 // repeated failures). A device answering with a different serial than
 // configured is refused -- someone swapped the device or its IP.
@@ -29,14 +36,16 @@ export function reconnectDelay(attempt, maxMs = 300_000, baseMs = 2_000) {
 }
 
 export class DeviceWorker extends EventEmitter {
-  constructor(device, { queue, log, eventsCfg = {}, streamCfg = {}, now = () => Date.now() }) {
+  constructor(device, { queue, log, eventsCfg = {}, streamCfg = {}, now = () => Date.now(), sleepImpl = sleep }) {
     super();
     this.device = device;
     this.queue = queue;
     this.log = log;
     this.eventsCfg = eventsCfg;
-    this.streamCfg = { idleTimeoutMs: 120_000, maxBackoffMs: 300_000, authBackoffMs: 15 * 60_000, ...streamCfg };
+    this.streamCfg = { idleTimeoutMs: 120_000, maxBackoffMs: 300_000, authBackoffMs: 15 * 60_000, stableAfterMs: 60_000, ...streamCfg };
     this.now = now;
+    this.sleep = sleepImpl;
+    this.streamOpenedAt = null;      // when the current stream went live; null when none
     this.abort = new AbortController();
     this.state = {
       name: device.name, serial: null, model: null, firmware: null,
@@ -68,9 +77,15 @@ export class DeviceWorker extends EventEmitter {
     while (!signal.aborted) {
       try {
         await this.connectOnce();
-        attempt = 0;                       // a stream that ran and ended is not a failing device
+        attempt = 0;                       // only reached on shutdown: a live stream always ends by throwing
       } catch (e) {
         if (signal.aborted) break;
+        // A stream that ran long enough to count as stable resets the
+        // backoff; a failed login, an unreachable device or a stream that
+        // keeps dropping straight away keeps growing it.
+        const openedAt = this.streamOpenedAt;
+        this.streamOpenedAt = null;
+        if (openedAt != null && this.now() - openedAt >= this.streamCfg.stableAfterMs) attempt = 0;
         this.state.online = e?.code === 'idle' || e?.code === 'stream_ended' ? this.state.online : false;
         this.state.streamConnected = false;
         this.state.lastError = String(e?.message || e).slice(0, 200);
@@ -82,7 +97,7 @@ export class DeviceWorker extends EventEmitter {
         attempt += 1;
         this.log.warn(auth ? 'device authentication failed; backing off' : 'device stream interrupted; reconnecting',
           { device: this.device.name, host: this.device.host, error: this.state.lastError, retryInMs: delay });
-        await sleep(delay, signal);
+        await this.sleep(delay, signal);
         if (!signal.aborted) this.state.reconnects += 1;
       }
     }
@@ -91,6 +106,7 @@ export class DeviceWorker extends EventEmitter {
 
   async connectOnce() {
     const { signal } = this.abort;
+    this.streamOpenedAt = null;
     const info = await getDeviceInfo(this.device, { signal });
     if (this.device.expectedSerial && info.serialNumber !== this.device.expectedSerial) {
       throw new Error(`device at ${this.device.host} reports serial ${info.serialNumber}, expected ${this.device.expectedSerial}; refusing its events`);
@@ -111,6 +127,7 @@ export class DeviceWorker extends EventEmitter {
     const boundary = boundaryFrom(res.headers['content-type']);
     if (!boundary) { res.destroy(); throw new Error(`alertStream content-type has no boundary: ${res.headers['content-type']}`); }
     this.state.streamConnected = true;
+    this.streamOpenedAt = this.now();
     this.log.info('event stream open', { device: this.device.name });
 
     const parser = new MultipartParser(boundary, {

@@ -79,8 +79,9 @@ The connector never changes any of these settings.
 | `devices[]` | `name`, `host`, `port` (80), `https` (false), `username`, `password`, `expectedSerial` (optional safety pin). |
 | `heartbeatSeconds` | Default 60. |
 | `batchSize` | Default 50 (server maximum 200). |
-| `stream.idleTimeoutSeconds` | Reconnect if the stream is silent this long (default 120; the terminal sends heartbeats). |
+| `stream.idleTimeoutSeconds` | Reconnect if the stream is silent this long (default 120). Whether this firmware sends heartbeats on a quiet stream is not yet confirmed. |
 | `stream.maxBackoffSeconds` | Reconnect backoff ceiling (default 300). |
+| `stream.stableAfterSeconds` | A stream that stayed up this long before it dropped counts as healthy, so the next reconnect starts again from the shortest delay (default 60). |
 | `stream.authFailureBackoffMinutes` | Wait after a wrong password, so the terminal does not lock the account (default 15). |
 | `events.historicalWindowMinutes` | Events older than this at receipt are treated as replay (default 10). |
 | `events.passMinorCodes`, `events.denyMinorCodes` | Optional overrides of the default minor codes. Keep them identical to the connection's `pass_minor_codes` / `deny_minor_codes`. |
@@ -160,7 +161,7 @@ The server checks a mapping before it is used: the mapped client must belong to 
 ## 9. Offline handling
 
 * **Cloud unreachable:** events stay in the SQLite queue (they survive reboots and power loss, thanks to WAL and `synchronous=FULL`). Delivery retries with jittered backoff. When the cloud comes back, the backlog is delivered in time order. The server accepts events held for up to 7 days, then rejects them as `held_offline_too_long`.
-* **Terminal unreachable / stream drop:** the connector reconnects with jittered backoff, capped at 5 min. If the stream is silent for longer than the idle timeout, it reconnects. Events the terminal replays on reconnect are de-duplicated.
+* **Terminal unreachable / stream drop:** the connector reconnects with jittered backoff, capped at 5 min. The backoff grows only while the terminal keeps failing: after a stream that stayed up for `stableAfterSeconds`, the next reconnect is 1–2 s, however many times that has happened. If the stream is silent for longer than the idle timeout, it reconnects. Events the terminal replays on reconnect are de-duplicated. Scans made while the stream is down are not fetched from the terminal's log afterwards; whether the terminal resends them is not yet confirmed.
 * **PC restart:** the service starts automatically (delayed start) and continues from the queue.
 
 ## 10. Monitoring

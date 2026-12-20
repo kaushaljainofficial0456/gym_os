@@ -9,7 +9,8 @@ import { parsePartJson, toCandidate, classify, isHistorical, eventKey } from '..
 import { EventQueue, backoffMs } from '../src/queue.js';
 import { getDeviceInfo, getClockOffsetMs, openAlertStream, isapiGet, AuthError } from '../src/isapi.js';
 import { normalizeConfig, describeConfig } from '../src/config.js';
-import { redact } from '../src/log.js';
+import { redact, silentLogger } from '../src/log.js';
+import { DeviceWorker, reconnectDelay } from '../src/device.js';
 import { sign, stringToSign, CloudClient } from '../src/cloud.js';
 import { startMockDevice, accessEvent, jsonPart, imagePart, BOUNDARY, SERIAL } from './fixtures/mockHikvision.js';
 
@@ -279,4 +280,133 @@ test('cloud: signature matches the server\'s string-to-sign, https enforced', as
   assert.throws(() => new CloudClient({ baseUrl: 'http://example.com', providerId: 'x', secret: 'k' }), /https/);
   const c = new CloudClient({ baseUrl: 'https://example.com/base/', providerId: 'p1', secret: 'k' });
   assert.equal(c.path('events'), '/base/api/access/connector/p1/events');
+});
+
+
+/* ── reconnect backoff ────────────────────────────────────────────
+   A live alertStream only ever ends by throwing (idle timeout, device
+   closed it, socket error), so the backoff must reset on "the stream was
+   up long enough", not on connectOnce() returning. Before the fix every
+   drop raised the counter: after a quiet night of idle drops a daytime
+   drop waited 150-300 s with nobody listening to the terminal. */
+
+/** A worker whose connection attempts follow `steps`, on a fake clock.
+ *  Each step: { stream: ms the stream stays up before dropping } or
+ *  { fail: 'unreachable' | 'auth' } (no stream). Returns the delays asked for. */
+async function runScripted(steps, streamCfg = {}) {
+  let clock = 1_000_000;
+  const delays = [];
+  const w = new DeviceWorker({ name: 't', host: 'x' }, {
+    queue: {}, log: silentLogger,
+    streamCfg: { maxBackoffMs: 300_000, authBackoffMs: 900_000, ...streamCfg },
+    now: () => clock,
+    sleepImpl: async (ms) => { delays.push(ms); clock += ms; },
+  });
+  let i = 0;
+  w.connectOnce = async function connectOnce() {
+    this.streamOpenedAt = null;
+    const step = steps[i++];
+    if (!step) { this.abort.abort(); throw new Error('done'); }
+    if (step.fail === 'auth') throw new AuthError('device rejected the username or password');
+    if (step.fail) throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+    this.streamOpenedAt = this.now();            // the real connectOnce sets this when the stream goes live
+    clock += step.stream;
+    throw Object.assign(new Error('no data from device for 120 s'), { code: 'idle' });
+  };
+  await w.start();
+  return delays;
+}
+const BASE = [1_000, 2_000];                    // reconnectDelay(0): 2 s, jittered to 1-2 s
+const inBase = (d) => d >= BASE[0] && d <= BASE[1];
+
+test('backoff: repeated idle drops of a healthy stream always reconnect at the shortest delay', async () => {
+  const delays = await runScripted(Array.from({ length: 15 }, () => ({ stream: 120_000 })));
+  assert.equal(delays.length, 15);
+  for (const d of delays) assert.ok(inBase(d), `delay ${d} ms should stay at 1-2 s`);
+});
+
+test('backoff: a stream that keeps dropping straight away still backs off, capped at the maximum', async () => {
+  const delays = await runScripted(Array.from({ length: 12 }, () => ({ stream: 5_000 })));
+  delays.forEach((d, n) => {
+    const exp = Math.min(300_000, 2_000 * 2 ** n);
+    assert.ok(d >= exp / 2 && d <= exp, `attempt ${n}: ${d} ms not in [${exp / 2}, ${exp}]`);
+  });
+  assert.ok(delays.at(-1) >= 150_000, 'a flapping terminal is not hammered');
+});
+
+test('backoff: an unreachable terminal backs off, and the first stable stream after it resets the delay', async () => {
+  const delays = await runScripted([
+    ...Array.from({ length: 6 }, () => ({ fail: 'unreachable' })),
+    { stream: 61_000 },       // back, and stable
+    { stream: 61_000 },
+  ]);
+  assert.ok(delays[5] >= 32_000, `sixth failure waits ${delays[5]} ms`);
+  assert.ok(inBase(delays[6]), `after a stable stream: ${delays[6]} ms`);
+  assert.ok(inBase(delays[7]), `and again: ${delays[7]} ms`);
+});
+
+test('backoff: the stable threshold is exact, and configurable', async () => {
+  // 3 short drops raise the delay; then one just under / exactly at the threshold.
+  const flaps = Array.from({ length: 3 }, () => ({ stream: 1_000 }));
+  const under = await runScripted([...flaps, { stream: 59_999 }]);
+  assert.ok(under[3] >= 8_000, `59.999 s is not stable yet: ${under[3]} ms`);
+  const at = await runScripted([...flaps, { stream: 60_000 }]);
+  assert.ok(inBase(at[3]), `60 s is stable: ${at[3]} ms`);
+  const custom = await runScripted([...flaps, { stream: 10_000 }], { stableAfterMs: 10_000 });
+  assert.ok(inBase(custom[3]), `stableAfterMs 10 s: ${custom[3]} ms`);
+  assert.equal(normalizeConfig({ stream: { stableAfterSeconds: 30 } }).config.stream.stableAfterMs, 30_000);
+  assert.equal(normalizeConfig({}).config.stream.stableAfterMs, 60_000);
+});
+
+test('backoff: a wrong password still waits the long auth backoff, unaffected by the reset', async () => {
+  const delays = await runScripted([{ stream: 120_000 }, { fail: 'auth' }, { fail: 'auth' }, { stream: 120_000 }]);
+  assert.ok(inBase(delays[0]));
+  assert.equal(delays[1], 900_000);
+  assert.equal(delays[2], 900_000);
+  assert.ok(inBase(delays[3]), `stable again after the password is fixed: ${delays[3]} ms`);
+  assert.ok(reconnectDelay(0) <= 2_000);
+});
+
+test('backoff (real sockets): a terminal whose stream drops again and again is reconnected within seconds each time, events are queued once', async (t) => {
+  // Each new stream carries one new scan, and replays scan #1 (as a device
+  // may do on reconnect). Production backoff limits; only the stable
+  // threshold is shortened so the test runs quickly.
+  const replayed = jsonPart(accessEvent({ serialNo: 1 }));   // the same event, byte for byte, on every stream
+  const dev = await startMockDevice({
+    script: (res, state) => {
+      res.write(replayed);
+      if (state.streams > 1) res.write(jsonPart(accessEvent({ serialNo: 100 + state.streams })));
+    },
+  });
+  t.after(dev.close);
+  const queue = new EventQueue(':memory:');
+  t.after(() => queue.close());
+  const w = new DeviceWorker(dev.device, {
+    queue, log: silentLogger,
+    streamCfg: { idleTimeoutMs: 60_000, maxBackoffMs: 300_000, authBackoffMs: 900_000, stableAfterMs: 150 },
+  });
+  t.after(() => w.stop());
+  w.start();
+  const until = async (fn, what, ms = 6_000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { if (fn()) return; await new Promise((r) => setTimeout(r, 20)); }
+    throw new Error(`timed out waiting for ${what}`);
+  };
+  await until(() => w.state.streamConnected, 'first stream');
+  const DROPS = 4;
+  const t0 = Date.now();
+  for (let n = 1; n <= DROPS; n++) {
+    await new Promise((r) => setTimeout(r, 200));      // up longer than stableAfterMs
+    dev.dropStreams();
+    // Each reconnect is 1-2 s now. Old behaviour: 1-2, 2-4, 4-8, 8-16 s, so
+    // the third drop alone outlasted this 3.5 s limit.
+    await until(() => dev.state.streams === n + 1 && w.state.streamConnected, `reconnect ${n}`, 3_500);
+  }
+  assert.ok(Date.now() - t0 < DROPS * 3_500, `${DROPS} reconnects took ${Date.now() - t0} ms`);
+  assert.equal(w.state.reconnects, DROPS);
+  await until(() => w.counts.parts === 1 + 2 * DROPS, 'every part parsed');
+  // Scan #1 replayed on every stream is one row; each new scan is one row.
+  assert.equal(queue.stats().pending, 1 + DROPS);
+  assert.equal(w.counts.duplicates, DROPS);
+  assert.deepEqual(w.ignored, { duplicate_from_device: DROPS });
 });
