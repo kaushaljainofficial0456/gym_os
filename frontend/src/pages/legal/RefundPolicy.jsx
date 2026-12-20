@@ -3,7 +3,11 @@ import { SUPPORT_EMAIL, BRAND } from '../../data/legal.js';
 
 export default function RefundPolicy() {
   return (
-    <LegalPage title="Refund & Cancellation Policy">
+    <LegalPage
+      title="Refund & Cancellation Policy"
+      path="/refund-policy"
+      description="How cancellations and refunds work for Barbell subscriptions and payments."
+    >
       {/* The single most important rule, stated first and visually loud so no
           customer can miss it — this is the whole point of the page. */}
       <div className="rounded-xl border border-[var(--accent)] px-4 py-4" style={{ background: 'var(--accent-soft)' }}>

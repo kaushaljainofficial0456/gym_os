@@ -3,7 +3,11 @@ import { SUPPORT_EMAIL, BRAND, TAGLINE } from '../../data/legal.js';
 
 export default function Contact() {
   return (
-    <LegalPage title="Contact Us">
+    <LegalPage
+      title="Contact Us"
+      path="/contact"
+      description="Contact Barbell for questions about gym management software, your account, payments or support."
+    >
       <p className="text-base text-[var(--ink)] font-semibold" style={{ fontFamily: 'Satoshi, system-ui, sans-serif' }}>
         We're here to help.
       </p>

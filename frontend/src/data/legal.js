@@ -13,7 +13,7 @@ export const SUPPORT_EMAIL = 'skventures1111@gmail.com';
    hard-coded mentions now read from it. */
 export const BRAND = 'Barbell';
 
-export const TAGLINE = 'Your Fitness Business, Engineered.';
+export const TAGLINE = 'Train smarter. Coach better. Prove progress.';
 
 // The date these policies were first published. (Told to make up nothing:
 // today's date is a fact, a legal-review date is not.)
