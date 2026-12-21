@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { api } from '../../../api.js';
 import { Card, ErrorState, PageSkeleton, Toast } from '../../UI.jsx';
 import Icon from '../../Icon.jsx';
-import { CHANNEL, KIND, Tile, SectionHead, num, useApi } from './shared.jsx';
+import { CHANNEL, KIND, Tag, Tile, SectionHead, num, useApi, useOptimistic } from './shared.jsx';
 
 export function ModeBanner({ setup }) {
   if (!setup || setup.mode === 'live') return null;
@@ -42,26 +42,28 @@ export function PlatformBanner({ platform }) {
 export default function Overview({ go }) {
   const { data, loading, error, reload } = useApi('/followups/overview');
   const [toast, setToast] = useState('');
-  const [busy, setBusy] = useState('');
+  const [over, optimistic] = useOptimistic();
   if (loading) return <PageSkeleton label="Loading AI Communication" />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   const d = data;
+  const statusOf = (c) => over[c.id] || c.status;
 
-  const toggle = async (c) => {
-    setBusy(c.id);
-    try {
-      await api(`/followups/rules/${c.id}/status`, { method: 'POST', body: JSON.stringify({ status: c.status === 'active' ? 'paused' : 'active' }) });
+  // The switch moves at once; the server catches up behind it.
+  const toggle = (c) => {
+    const next = statusOf(c) === 'active' ? 'paused' : 'active';
+    optimistic(c.id, next, async () => {
+      await api(`/followups/rules/${c.id}/status`, { method: 'POST', body: JSON.stringify({ status: next }) });
       await reload();
-    } catch (e) {
+    }).catch((e) => {
       setToast(e.message);
-      if (/compliance/i.test(e.message)) go('settings');
-    } finally { setBusy(''); }
+      if (/compliance|checklist/i.test(e.message)) go('settings');
+    });
   };
 
   const s = d.settings;
   const test = d.setup?.mode === 'test';
   const waReady = !!s.whatsapp_connected || test;
-  const feeOn = d.campaigns.some((c) => c.kind === 'payment_due' && c.status === 'active');
+  const feeOn = d.campaigns.some((c) => c.kind === 'payment_due' && statusOf(c) === 'active');
   // Four steps, in the order an owner does them. WhatsApp reminders are
   // included in the plan, so buying comes later, not first.
   const steps = [
@@ -132,20 +134,34 @@ export default function Overview({ go }) {
                   <div className="font-semibold truncate" style={{ color: 'var(--ink)' }}>{c.name}</div>
                   <div className="text-[13px] truncate" style={{ color: 'var(--mute)' }}>{c.sequence.map((x) => CHANNEL[x.channel].short).join(' → ')} · {c.schedule}</div>
                 </button>
-                <button type="button" role="switch" aria-checked={c.status === 'active'} aria-label={`${c.name} ${c.status === 'active' ? 'on' : 'off'}`}
-                  disabled={busy === c.id} onClick={() => toggle(c)} className="cm-switch" data-on={c.status === 'active'} />
+                <button type="button" role="switch" aria-checked={statusOf(c) === 'active'} aria-label={`${c.name} ${statusOf(c) === 'active' ? 'on' : 'off'}`}
+                  disabled={!!over[c.id]} data-busy={!!over[c.id]} onClick={() => toggle(c)} className="cm-switch" data-on={statusOf(c) === 'active'} />
               </div>
             ))}
           </Card>
         )}
       </section>
 
-      <Card className="p-4 text-[14px] flex items-center justify-between gap-3 flex-wrap" style={{ color: 'var(--mute)' }}>
-        <span>
-          {included?.limit ? <><b className="tabular-nums" style={{ color: 'var(--ink)' }}>{num(included.used)} of {num(included.limit)}</b> free WhatsApp reminders used this month. </> : null}
-          <b className="tabular-nums" style={{ color: 'var(--ink)' }}>{num(d.reach.whatsapp)} of {num(d.reach.total)}</b> members can get WhatsApp{d.reach.no_permission > 0 ? ` (${num(d.reach.no_permission)} still need permission)` : ''}.
-        </span>
-        <button type="button" className="btn btn-sm" onClick={() => go('plans')}>Plans & usage</button>
+      <Card className="p-4 text-[14px] space-y-3" style={{ color: 'var(--mute)' }}>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <span>
+            {included?.limit
+              ? <><b className="tabular-nums" style={{ color: 'var(--ink)' }}>{num(included.used)} of {num(included.limit)}</b> free WhatsApp reminders used this month.</>
+              : 'Your packs and usage are in Plans & usage.'}
+          </span>
+          <button type="button" className="btn btn-sm" onClick={() => go('plans')}>Plans & usage</button>
+        </div>
+        {/* Who can be reached, on every channel, in one line. */}
+        <button type="button" className="w-full text-left flex items-center gap-x-4 gap-y-1.5 flex-wrap pt-3" style={{ borderTop: '1px solid var(--line)' }} onClick={() => go('members')}
+          aria-label="Who you can reach. Open Members">
+          <span style={{ color: 'var(--ink)', fontWeight: 600 }}>Can reach</span>
+          {[['whatsapp', 'WhatsApp'], ['call', 'Calls'], ['sms', 'SMS']].map(([k, label]) => (
+            <span key={k} className="tabular-nums">{label} <b style={{ color: 'var(--ink)' }}>{num(d.reach[k])}</b>/{num(d.reach.total)}</span>
+          ))}
+          {d.reach.no_permission > 0 && <Tag tone="warn">{num(d.reach.no_permission)} need permission</Tag>}
+          {d.reach.opted_out > 0 && <Tag>{num(d.reach.opted_out)} asked to stop</Tag>}
+          {d.reach.no_phone > 0 && <Tag>{num(d.reach.no_phone)} no mobile number</Tag>}
+        </button>
       </Card>
       {toast && <Toast message={toast} tone="error" onDone={() => setToast('')} />}
     </div>

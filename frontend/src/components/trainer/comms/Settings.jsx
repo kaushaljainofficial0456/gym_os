@@ -19,7 +19,7 @@ export default function Settings() {
   const s = useApi('/followups/settings');
   const ov = useApi('/followups/overview');
   const voices = useApi('/followups/voices');
-  const [f, setF] = useState(null);
+  const [f, setF] = useState(() => s.data?.settings ?? null);   // remembered data: no skeleton flash
   const [toast, setToast] = useState({ msg: '' });
   const [lineLang, setLineLang] = useState('en');
   useEffect(() => { if (s.data && !f) setF(s.data.settings); }, [s.data]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -30,7 +30,7 @@ export default function Settings() {
   const compliant = !!f.compliance?.accepted_terms;
 
   const save = async (patch, msg = 'Saved') => {
-    try { const r = await api('/followups/settings', { method: 'PUT', body: JSON.stringify(patch) }); setF(r.settings); setToast({ msg }); } catch (e) { setToast({ msg: e.message, tone: 'error' }); }
+    try { const r = await api('/followups/settings', { method: 'PUT', body: JSON.stringify(patch) }); setF(r.settings); setToast({ msg }); return true; } catch (e) { setToast({ msg: e.message, tone: 'error' }); return false; }
   };
   const enabledAll = new Set(Object.values(f.languages || {}).flat());
   const toggleLang = (ch, code) => {
@@ -51,7 +51,12 @@ export default function Settings() {
           <div className="text-[14px]" style={{ color: 'var(--mute)' }}>{f.enabled ? 'Reminders that are on go out inside your sending hours.' : 'Nothing is sent while this is off.'}{!compliant && ' Tick the checklist below first.'}</div>
         </div>
         <button type="button" role="switch" aria-checked={f.enabled} aria-label="AI Communication on or off" className="cm-switch" data-on={f.enabled} disabled={!compliant && !f.enabled}
-          onClick={() => save({ enabled: !f.enabled }, f.enabled ? 'Switched off' : 'Switched on')} />
+          onClick={async () => {
+            // Flip at once; flip back if the server refuses.
+            const was = f.enabled;
+            set({ enabled: !was });
+            if (!(await save({ enabled: !was }, was ? 'Switched off' : 'Switched on'))) set({ enabled: was });
+          }} />
       </Card>
 
       <WhatsAppConnect notify={(msg, tone) => setToast({ msg, tone })} />

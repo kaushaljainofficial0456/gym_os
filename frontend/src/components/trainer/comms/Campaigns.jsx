@@ -11,7 +11,7 @@ import { api } from '../../../api.js';
 import { Card, ErrorState, Modal, PageSkeleton, Toast } from '../../UI.jsx';
 import Select from '../../Select.jsx';
 import Icon from '../../Icon.jsx';
-import { CHANNEL, KIND, REASON, Field, SectionHead, Stepper, Tag, Tile, Pill, TierPicker, num, productName, productShort, useApi } from './shared.jsx';
+import { CHANNEL, KIND, REASON, Field, SectionHead, Stepper, Tag, Tile, Pill, TierPicker, num, productName, productShort, useApi, useOptimistic } from './shared.jsx';
 
 const BEFORE_CHOICES = [14, 10, 7, 5, 4, 3, 2, 1, 0];
 const MISS_CHOICES = [2, 3, 5, 7, 10, 14, 21, 30];
@@ -26,17 +26,21 @@ export default function Campaigns({ go }) {
   const rules = useApi('/followups/rules');
   const [editing, setEditing] = useState(null);
   const [toast, setToast] = useState({ msg: '', tone: 'success' });
-  if (rules.loading) return <PageSkeleton label="Loading campaigns" />;
+  const [over, optimistic] = useOptimistic();
+  if (rules.loading) return <PageSkeleton label="Loading reminders" />;
   if (rules.error) return <ErrorState error={rules.error} onRetry={rules.reload} />;
   const list = rules.data.campaigns;
   const defaults = rules.data.defaults;
 
-  const toggle = async (c) => {
-    try {
-      await api(`/followups/rules/${c.id}/status`, { method: 'POST', body: JSON.stringify({ status: c.status === 'active' ? 'paused' : 'active' }) });
-      rules.reload();
-      setToast({ msg: c.status === 'active' ? 'Paused' : 'Started', tone: 'success' });
-    } catch (e) { setToast({ msg: e.message, tone: 'error' }); }
+  const statusOf = (c) => over[c.id] || c.status;
+  // The switch moves at once; the server catches up behind it.
+  const toggle = (c) => {
+    const next = statusOf(c) === 'active' ? 'paused' : 'active';
+    optimistic(c.id, next, async () => {
+      await api(`/followups/rules/${c.id}/status`, { method: 'POST', body: JSON.stringify({ status: next }) });
+      await rules.reload();
+    }).then(() => setToast({ msg: next === 'active' ? 'Started' : 'Paused', tone: 'success' }))
+      .catch((e) => setToast({ msg: e.message, tone: 'error' }));
   };
   const remove = async (c) => {
     if (!window.confirm(`Delete "${c.name}"? Anything still queued for it is cancelled.`)) return;
@@ -68,12 +72,12 @@ export default function Campaigns({ go }) {
             <div key={c.id} className="cm-row">
               <Tile icon={KIND[c.kind].icon} tone={KIND[c.kind].hue} size={40} />
               <button type="button" className="flex-1 min-w-0 text-left" onClick={() => setEditing({ ...c })}>
-                <div className="flex items-center gap-2"><span className="font-semibold truncate" style={{ color: 'var(--ink)' }}>{c.name}</span>{c.status !== 'active' && <Tag>Paused</Tag>}</div>
+                <div className="flex items-center gap-2"><span className="font-semibold truncate" style={{ color: 'var(--ink)' }}>{c.name}</span>{statusOf(c) !== 'active' && <Tag>Paused</Tag>}</div>
                 <div className="text-[13px]" style={{ color: 'var(--mute)' }}>{c.sequence.map((s) => CHANNEL[s.channel].short).join(' → ')} · {c.schedule}</div>
               </button>
               <button type="button" className="btn btn-sm hidden sm:inline-flex" onClick={() => remove(c)} aria-label={`Delete ${c.name}`}>Delete</button>
-              <button type="button" role="switch" aria-checked={c.status === 'active'} aria-label={`${c.name} ${c.status === 'active' ? 'on' : 'off'}`}
-                onClick={() => toggle(c)} className="cm-switch" data-on={c.status === 'active'} />
+              <button type="button" role="switch" aria-checked={statusOf(c) === 'active'} aria-label={`${c.name} ${statusOf(c) === 'active' ? 'on' : 'off'}`}
+                disabled={!!over[c.id]} data-busy={!!over[c.id]} onClick={() => toggle(c)} className="cm-switch" data-on={statusOf(c) === 'active'} />
             </div>
           ))}
         </Card>

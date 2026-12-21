@@ -555,7 +555,7 @@ export default function followupRoutes(db) {
     if (!cur) return res.status(404).json({ error: 'Campaign not found' });
     if (req.body.status === 'active') {
       const s = await engine.getSettings(db, req.orgId);
-      if (!s.compliance?.accepted_terms) return res.status(409).json({ error: 'Confirm the compliance checklist in Settings before starting a campaign', code: 'compliance_required' });
+      if (!s.compliance?.accepted_terms) return res.status(409).json({ error: 'Tick the checklist in Settings before turning on a reminder', code: 'compliance_required' });
     }
     await db.tx(async (tx) => {
       await tx.run('UPDATE followup_rules SET status = ?, updated_at = ? WHERE id = ?', [req.body.status, now(), cur.id]);
