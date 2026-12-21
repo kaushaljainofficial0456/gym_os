@@ -27,8 +27,9 @@
  * One word for the people in the gym: "members", as the tab bar, the
  * Members page and the numbers above say. The to-do list said "clients".
  */
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { api } from '../../api.js';
 import Icon from '../Icon.jsx';
 import { ErrorState } from '../UI.jsx';
 import NewMenu from './NewMenu.jsx';
@@ -113,6 +114,14 @@ const names = (clients) => {
 export default function OwnerHome({ user, kpis, pulse, pulseError, onPulseRetry, attention, attentionError, onAttentionRetry }) {
   const [openFollowUps, setOpenFollowUps] = useState(false);
   const listId = useId();
+  // The set-up checklist, until the gym is launched. Read, never assumed:
+  // if it does not load, the row is simply not shown.
+  const [setup, setSetup] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    api('/manager/onboarding/setup').then((d) => { if (alive) setSetup(d); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   const m = pulse?.money;
   const today = pulse?.today;
@@ -156,6 +165,18 @@ export default function OwnerHome({ user, kpis, pulse, pulseError, onPulseRetry,
   /* ── to do today: derived, never authored ── */
   const followUps = attention || [];
   const rows = [];
+  // A gym already running on Barbell (members, a plan, its details) is not
+  // nagged: the checklist stays one tap away under Manager Portal > Set up.
+  const settingUp = setup && !setup.launched && !(setup.canLaunch && setup.counts?.members > 0);
+  if (settingUp) {
+    const left = setup.progress.total - setup.progress.done;
+    rows.push({
+      key: 'setup', icon: 'clipboard', tint: TINT.orange,
+      title: 'Finish setting up your gym',
+      sub: `${setup.progress.done} of ${setup.progress.total} done${left ? ` · ${plural(left, 'step')} left` : ' · ready to launch'}`,
+      action: <Link to="/manager/setup" className="btn-primary btn-sm oh-row-act">Continue</Link>,
+    });
+  }
   if (m?.outstandingCount > 0) {
     const pending = m.outstandingCount - (m.overdueCount || 0);
     rows.push({

@@ -4,7 +4,7 @@ import { Suspense } from 'react';
 import { lazyWithReload as lazy } from './lazyWithReload.js';
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { useAuth, isTrainerRole } from './auth.jsx';
-import { getStoredUser } from './api.js';
+import { getStoredUser, peekReturnTo } from './api.js';
 import { Spinner } from './components/UI.jsx';
 import ClickSparkLazy from './components/ClickSparkLazy.jsx';
 import { ErrorBoundary } from './components/ErrorBoundary.jsx';
@@ -50,6 +50,7 @@ if (storedRole && storedRole !== 'MANAGER') (isTrainerRole(storedRole) ? loadTra
 // pulls in Google's own GSI script on top -- both split like every other
 // non-entry page rather than joining Login/SignUp's eager pair.
 const SetupOrg = lazy(() => import('./pages/SetupOrg.jsx'));
+const ClaimMembership = lazy(() => import('./pages/ClaimMembership.jsx'));
 const IndependentLogin = lazy(() => import('./pages/IndependentLogin.jsx'));
 const TrainerSignUp = lazy(() => import('./pages/TrainerSignUp.jsx'));
 const JoinGym = lazy(() => import('./pages/JoinGym.jsx'));
@@ -72,6 +73,7 @@ const GymBranding = lazy(() => import('./pages/trainer/GymBranding.jsx'));
 const SettingsHub = lazy(() => import('./pages/trainer/SettingsHub.jsx'));
 const SettingsGym = lazy(() => import('./pages/trainer/SettingsGym.jsx'));
 const SettingsPayouts = lazy(() => import('./pages/trainer/SettingsPayouts.jsx'));
+const SettingsSecurity = lazy(() => import('./pages/trainer/SettingsSecurity.jsx'));
 const EnterpriseBilling = lazy(() => import('./pages/trainer/EnterpriseBilling.jsx'));
 const Home = lazy(() => import('./pages/client/Home.jsx'));
 const Workout = lazy(() => import('./pages/client/Workout.jsx'));
@@ -195,7 +197,11 @@ function Require({ ready, ok, fallback = '/login', children }) {
 // elsewhere in this file.
 function GuestOnly({ ready, authed, target, children }) {
   if (!ready) return PanelFallback;
-  if (authed) return <Navigate to={target} replace />;
+  // Signing in on a page that sent the person here ("sign in to link your
+  // membership", a shared meal) returns them there -- unless they must go
+  // somewhere first (terms, a gym join), which wins. Login also consumes it,
+  // but this redirect renders first and Login is gone by then.
+  if (authed) return <Navigate to={(target === '/app/client' && peekReturnTo()) || target} replace />;
   return children;
 }
 
@@ -251,6 +257,9 @@ export default function App() {
         <Route path="/signup/trainer" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(TrainerSignUp)}</GuestOnly>} />
         <Route path="/setup-org" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(SetupOrg)}</GuestOnly>} />
         <Route path="/independent" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(IndependentLogin)}</GuestOnly>} />
+        {/* A gym's invitation to a member it imported. Not GuestOnly: the
+            link is often tested on the front-desk device, which is signed in. */}
+        <Route path="/claim" element={authPage(ClaimMembership)} />
       </Route>
       {/* Design-system showcase. Intentionally unauthenticated: it renders
           only static demo data, and needing a login to check a colour token
@@ -406,6 +415,7 @@ export default function App() {
         <Route path="settings" element={<OwnerOnly ok={isOwner} ready={ready}>{page(SettingsHub)}</OwnerOnly>} />
         <Route path="settings/gym" element={<OwnerOnly ok={isOwner} ready={ready}>{page(SettingsGym)}</OwnerOnly>} />
         <Route path="settings/payouts" element={<OwnerOnly ok={isOwner} ready={ready}>{page(SettingsPayouts)}</OwnerOnly>} />
+        <Route path="settings/security" element={<OwnerOnly ok={isOwner} ready={ready}>{page(SettingsSecurity)}</OwnerOnly>} />
         <Route path="enterprise/billing" element={<OwnerOnly ok={isOwner} ready={ready}>{page(EnterpriseBilling)}</OwnerOnly>} />
       </Route>
       <Route path="/app/client" element={

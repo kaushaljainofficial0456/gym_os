@@ -14,6 +14,7 @@ import jwt from 'jsonwebtoken';
 import { config } from '../src/config.js';
 import { memDb, pgPoolDb, restrictedPgDb, PG_URL } from './helpers/followupsDb.js';
 import { applyManagerPortalSqlite, applyManagerPortalPg, widenUsersRoleSqlite } from '../scripts/lib/managerPortalSchema.js';
+import { applyMemberOnboardingSqlite, applyMemberOnboardingPg } from '../scripts/lib/memberOnboardingSchema.js';
 import managerRoutes from '../src/routes/manager.js';
 import authRoutes from '../src/routes/auth.js';
 import meRoutes from '../src/routes/me.js';
@@ -122,6 +123,7 @@ test('sqlite: a database made before the portal is upgraded to allow MANAGER (de
 async function prepareDb(db) {
   if (db.driver === 'sqlite') {
     applyManagerPortalSqlite(db.raw);
+    applyMemberOnboardingSqlite(db.raw);
     // Columns other migrations own that the routes read.
     for (const ddl of ['address TEXT', 'city TEXT', 'contact_phone TEXT']) {
       try { db.raw.exec(`ALTER TABLE gym_settings ADD COLUMN ${ddl}`); } catch { /* already there */ }
@@ -129,6 +131,7 @@ async function prepareDb(db) {
     try { db.raw.exec('ALTER TABLE organizations ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0'); } catch { /* */ }
   } else {
     await applyManagerPortalPg((s) => db.exec(s));
+    await applyMemberOnboardingPg((s) => db.exec(s));
     for (const ddl of ['address TEXT', 'city TEXT', 'contact_phone TEXT']) await db.exec(`ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS ${ddl}`);
     await db.exec('ALTER TABLE organizations ADD COLUMN IF NOT EXISTS is_demo INTEGER NOT NULL DEFAULT 0');
   }

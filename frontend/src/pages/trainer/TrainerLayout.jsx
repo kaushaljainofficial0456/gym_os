@@ -17,6 +17,7 @@ import GymLockup from '../../brand/GymLockup.jsx';
 import { workspaceSections, workspaceTabs, hubForPath } from '../../components/trainer/workspaceNav.js';
 import SectionTabs from '../../components/trainer/SectionTabs.jsx';
 import NewMenu from '../../components/trainer/NewMenu.jsx';
+import OwnerAssistant from '../../components/trainer/OwnerAssistant.jsx';
 import { GLIDE } from '../../components/trainer/wsMotion.jsx';
 import '../../components/trainer/workspace.css';
 import '../../components/trainer/workspace-premium.css';
@@ -119,6 +120,16 @@ export default function TrainerLayout() {
   }, [reloadUnread]);
   useEffect(() => { reloadUnread({ silent: true }); }, [loc.pathname, reloadUnread]);
 
+  /* ASK BARBELL: the owner's assistant, in the top bar on every screen.
+     Owner-only, matching the API (routes/assistant.js), which refuses
+     anyone else. Any page can open it with 'sk-os:open-assistant'. */
+  const [askOpen, setAskOpen] = useState(false);
+  useEffect(() => {
+    const openAsk = () => setAskOpen(true);
+    window.addEventListener('sk-os:open-assistant', openAsk);
+    return () => window.removeEventListener('sk-os:open-assistant', openAsk);
+  }, []);
+
   const sections = workspaceSections(isOwner);
   const roleLabel = user?.role === 'GYM_OWNER' ? 'Gym owner' : user?.role === 'TRAINER' ? 'Trainer' : 'Admin';
 
@@ -195,6 +206,13 @@ export default function TrainerLayout() {
         </nav>
         )}
 
+        {isOwner && (
+          <button type="button" className="ws-nav-item ws-ask-side" onClick={() => setAskOpen(true)} aria-haspopup="dialog">
+            <Icon name="sparkle" size={19} strokeWidth={1.8} />
+            <span className="flex-1 truncate text-left">Ask Barbell</span>
+          </button>
+        )}
+
         <div className="ws-side-foot">
           <ThemeSwitch compact />
           <div className="flex items-center gap-2.5 mt-2.5">
@@ -230,6 +248,12 @@ export default function TrainerLayout() {
             the iOS navigation bar. Decorative: the page's h1 is the real one. */}
         <span className="ws-top-title" aria-hidden="true">{compactTitle}</span>
         <div className="ml-auto shrink-0 flex items-center gap-2">
+          {isOwner && (
+            <button type="button" className="ws-top-btn" onClick={() => setAskOpen(true)}
+              aria-label="Ask Barbell about your gym" aria-haspopup="dialog">
+              <Icon name="sparkle" size={19} strokeWidth={1.8} />
+            </button>
+          )}
           {/* An owner's phone tab bar is Home, Members, Payments and More,
               so Messages -- and its unread count -- lives up here. */}
           {isOwner && (
@@ -262,6 +286,8 @@ export default function TrainerLayout() {
         <GlassTabBar items={workspaceTabs(isOwner)} ariaLabel="Workspace" tourId="trainer-hamburger"
           accessory={isOwner ? <NewMenu variant="fab" /> : null} />
       </div>
+
+      {isOwner && <OwnerAssistant open={askOpen} onClose={() => setAskOpen(false)} />}
 
       <AppTour
         active={tourActive}

@@ -8,8 +8,11 @@
 // ============================================================
 const SECRET_QUERY = /^(k|j|t|token|sig|signature|secret|code|key|access_token)$/i;
 
+// Call audio carries its signature in the path: /followups/audio/<mac>/<id>.wav
+const AUDIO_PATH_MAC = /(\/followups\/audio\/)[^/?]+(\/[^/?]+\.wav)/;
+
 export function redactUrl(url) {
-  const u = String(url ?? '');
+  const u = String(url ?? '').replace(AUDIO_PATH_MAC, '$1***$2');
   const q = u.indexOf('?');
   if (q < 0) return u;
   const params = new URLSearchParams(u.slice(q + 1));

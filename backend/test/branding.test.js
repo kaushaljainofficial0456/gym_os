@@ -208,6 +208,26 @@ test('the logo: uploaded by the owner, served as an image with a versioned URL, 
   assert.equal((await api.call(null, 'GET', '/branding/logo/ironforge')).status, 404);
 });
 
+test('the logo bytes decide its type: a page labelled PNG is refused, a mislabelled image is served as what it is', async (t) => {
+  const db = await fixture();
+  const api = await startApi(db);
+  t.after(() => api.close());
+  const page = Buffer.from('<html><script>alert(document.cookie)</script></html>').toString('base64');
+  const fake = await api.call('u_own', 'PUT', '/branding', { logo: `data:image/png;base64,${page}` });
+  assert.equal(fake.status, 422, 'not an image, whatever the label says');
+
+  const labelledJpeg = await api.call('u_own', 'PUT', '/branding', { logo: `data:image/jpeg;base64,${PNG_B64}` });
+  assert.equal(labelledJpeg.status, 200);
+  const stored = await db.q1("SELECT brand_logo FROM gym_settings WHERE org_id = 'o1'");
+  assert.equal(stored.brand_logo, PNG, 'stored under its real type');
+  const img = await api.call(null, 'GET', labelledJpeg.json.branding.logoUrl.replace('/api', ''));
+  assert.equal(img.headers.get('content-type'), 'image/png');
+
+  // A non-image already in the column (written before this check) is not served.
+  await db.run("UPDATE gym_settings SET brand_logo = ? WHERE org_id = 'o1'", [`data:image/png;base64,${page}`]);
+  assert.equal((await api.call(null, 'GET', '/branding/logo/ironforge')).status, 404);
+});
+
 test('saving gym settings leaves the brand alone, and the logo never travels through that screen', async (t) => {
   const db = await fixture();
   const api = await startApi(db);

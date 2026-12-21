@@ -6,10 +6,12 @@ import { useEffect, useRef, useState } from 'react';
  * button enables -- for the genuinely destructive/financial actions
  * (suspend, refund) where a single misclick must never be enough.
  * Without `confirmText` it's a plain confirm/cancel dialog.
+ * `confirmDisabled` holds the confirm button back (a required field in
+ * `children` is still empty) without disabling Cancel the way `busy` does.
  */
 export default function ConfirmDialog({
   open, title, description, confirmLabel = 'Confirm', confirmText, danger = true,
-  busy = false, onConfirm, onCancel, children,
+  busy = false, confirmDisabled = false, onConfirm, onCancel, children,
 }) {
   const [typed, setTyped] = useState('');
   const inputRef = useRef(null);
@@ -44,7 +46,7 @@ export default function ConfirmDialog({
         )}
         <div className="modal-actions">
           <button type="button" className="btn ghost" onClick={onCancel} disabled={busy}>Cancel</button>
-          <button type="button" className={`btn ${danger ? 'danger' : ''}`} onClick={onConfirm} disabled={busy || !canConfirm}>
+          <button type="button" className={`btn ${danger ? 'danger' : ''}`} onClick={onConfirm} disabled={busy || !canConfirm || confirmDisabled}>
             {busy ? 'Working…' : confirmLabel}
           </button>
         </div>

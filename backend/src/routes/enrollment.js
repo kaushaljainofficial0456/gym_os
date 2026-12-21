@@ -24,7 +24,7 @@ import { brandingForOrg } from '../services/branding.js';
 import { Router } from 'express';
 import { effectiveMembershipStatus } from '../services/enterprise/membershipLifecycle.js';
 import { z } from 'zod';
-import { requireAuth, requireRole, orgScope, signToken, setAuthCookie } from '../auth.js';
+import { requireAuth, requireRole, orgScope, signToken, setAuthCookie, carriedAuthTime } from '../auth.js';
 import { validate } from '../validate.js';
 import { rateLimit } from '../rateLimit.js';
 import { id, now } from '../ids.js';
@@ -33,10 +33,11 @@ import { issueEnrollmentToken, verifyEnrollmentToken, consumeEnrollmentToken, re
 import { getOrgBillingSnapshot, reserveCapacitySlot, releaseCapacitySlot } from '../services/enterprise/subscriptionLifecycle.js';
 import { syncPrimaryMembership } from '../services/enterprise/gymMemberships.js';
 import { isIndependentOrg } from '../services/orgKind.js';
+import { unclaimedByEmail } from '../services/onboarding/linkAccount.js';
+import { normalizePhone } from '../services/onboarding/normalize.js';
 import { notify, notifyOwners } from '../services/enterprise/notifications.js';
 import { createPaymentOrder } from '../services/payments/paymentOrders.js';
 import { recordCheckoutVerification, registerActivationHandler, registerReleaseHandler } from '../services/payments/paymentActivation.js';
-import { issueInvoice } from '../services/payments/invoices.js';
 import { memberCheckout, onlinePaymentsOpen } from '../services/payments/payouts.js';
 
 // Releases the capacity slot claimed at /client/join time (see
@@ -333,7 +334,7 @@ export default function enrollmentRoutes(db) {
   });
 
   /* ================= CLIENT: join + pay ================= */
-  r.post('/client/join', clientOnly, scanLimit, validate(z.object({ payload: z.string().min(1) })), async (req, res) => {
+  r.post('/client/join', clientOnly, scanLimit, validate(z.object({ payload: z.string().min(1), confirmNewMember: z.boolean().optional() })), async (req, res) => {
     /* AN EXISTING ACCOUNT IS THE NORMAL CASE, not an error.
      *
      * This used to refuse anyone who already had a client row
@@ -347,6 +348,40 @@ export default function enrollmentRoutes(db) {
      * person has a subscription and probably a trainer somewhere, and a
      * QR scan must not silently end it. */
     const existingClient = await db.q1('SELECT id, org_id FROM clients WHERE user_id = ?', [req.user.sub]);
+
+    /* THE GYM MAY ALREADY HAVE THIS PERSON. Checked before the QR is used
+     * up (a refused scan keeps it), and never left to the screen alone:
+     *  - already a member of this gym: say so, change nothing;
+     *  - the gym imported a member with this account's email: that IS their
+     *    membership, so they are sent to link it (POST /member-invite/
+     *    link-gym proves the email) instead of getting a second record;
+     *  - the gym has an unclaimed member with this account's phone: maybe
+     *    the same person, maybe family sharing a phone. A phone on an
+     *    account is not verified, so it never links anything; the person
+     *    is asked, and joins only by saying they are someone else. */
+    const target = await verifyEnrollmentToken(db, req.body.payload);
+    if (target.ok && target.token.purpose === 'CLIENT') {
+      const gymId = target.token.org_id;
+      const gym = await db.q1('SELECT id, name FROM organizations WHERE id = ?', [gymId]);
+      if (existingClient?.org_id === gymId) {
+        return res.status(409).json({ code: 'already_member_here', error: `You are already a member of ${gym?.name || 'this gym'}.` });
+      }
+      const me = await db.q1('SELECT email, email_verified, phone FROM users WHERE id = ?', [req.user.sub]);
+      const byEmail = await unclaimedByEmail(db, gymId, me?.email);
+      if (byEmail.length) {
+        return res.status(409).json({ code: 'membership_waiting', gym, emailVerified: !!Number(me.email_verified), ambiguous: byEmail.length > 1,
+          error: `${gym?.name || 'This gym'} already has your membership. Link it to your account instead of joining again.` });
+      }
+      const phone = normalizePhone(me?.phone).value;
+      if (phone && !req.body.confirmNewMember) {
+        const rows = await db.q(`SELECT phone FROM clients WHERE org_id = ? AND user_id IS NULL AND phone IS NOT NULL AND status != 'INACTIVE'`, [gymId]);
+        if (rows.some((x) => normalizePhone(x.phone).value === phone)) {
+          return res.status(409).json({ code: 'possible_member', gym,
+            error: `${gym?.name || 'This gym'} already has a member with your phone number. If that is you, ask the front desk for your Barbell invite so your membership is linked. If it is someone else (family often share a number), you can join as a new member.` });
+        }
+      }
+    }
+
     if (existingClient && !(await isIndependentOrg(db, existingClient.org_id))) {
       return res.status(409).json({ error: 'already_in_a_gym' });
     }
@@ -433,10 +468,11 @@ export default function enrollmentRoutes(db) {
       // is already stale. Without this the client is enrolled in the
       // database but their session still believes they have no gym.
       const freshUser = await db.q1('SELECT * FROM users WHERE id = ?', [req.user.sub]);
+      // auth_time carried: joining a gym is not signing in again.
       const token = signToken({
         id: freshUser.id, org_id: freshUser.org_id, role: freshUser.role,
         name: freshUser.name, email: freshUser.email,
-      });
+      }, { authTime: carriedAuthTime(req.user) });
       setAuthCookie(res, token);
       return res.json({
         free: !payAtDesk,
@@ -485,7 +521,7 @@ export default function enrollmentRoutes(db) {
     }
     const result = await recordCheckoutVerification(db, { orderId: order.id, providerPaymentId: req.body.providerPaymentId, signature: req.body.signature });
     if (!result.ok) return res.status(422).json({ error: result.reason });
-    if (!result.alreadyFinalized) await issueInvoice(db, order).catch(() => {});
+    // Invoice: issued inside the payment's own transaction (paymentActivation.js).
     const client = await db.q1('SELECT id FROM clients WHERE user_id = ?', [req.user.sub]);
     // The activation handler just set users.org_id in the DB, but this
     // request's OWN JWT (still carrying org: null from before enrollment)
@@ -495,7 +531,7 @@ export default function enrollmentRoutes(db) {
     let token;
     if (client) {
       const freshUser = await db.q1('SELECT id, org_id, role, name, email FROM users WHERE id = ?', [req.user.sub]);
-      token = signToken({ id: freshUser.id, org_id: freshUser.org_id, role: freshUser.role, name: freshUser.name, email: freshUser.email });
+      token = signToken({ id: freshUser.id, org_id: freshUser.org_id, role: freshUser.role, name: freshUser.name, email: freshUser.email }, { authTime: carriedAuthTime(req.user) });
       setAuthCookie(res, token);
     }
     res.json({ ok: true, membershipActive: !!client, token });
@@ -671,7 +707,7 @@ export default function enrollmentRoutes(db) {
     // this response goes out -- the OLD token (org: null) would still
     // be stale otherwise. See the client/payment/verify route's own
     // comment for the full reasoning.
-    const token = signToken({ id: req.user.sub, org_id: org.id, role: 'TRAINER', name: req.user.name, email: req.user.email });
+    const token = signToken({ id: req.user.sub, org_id: org.id, role: 'TRAINER', name: req.user.name, email: req.user.email }, { authTime: carriedAuthTime(req.user) });
     setAuthCookie(res, token);
     res.json({ ok: true, gym: { id: org.id, name: org.name }, token });
   });
