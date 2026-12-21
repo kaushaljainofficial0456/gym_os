@@ -17,7 +17,8 @@ const BEFORE_CHOICES = [14, 10, 7, 5, 4, 3, 2, 1, 0];
 const MISS_CHOICES = [2, 3, 5, 7, 10, 14, 21, 30];
 
 const blank = (kind = 'missed_visits') => ({
-  name: KIND[kind].label, kind, config: {}, sequence: [{ channel: 'call', after_hours: 0 }], per_day: 1, gap_hours: 3,
+  // Fee and renewal reminders start on WhatsApp (included in the plan); the rest on a call.
+  name: KIND[kind].label, kind, config: {}, sequence: [{ channel: ['payment_due', 'membership_ending'].includes(kind) ? 'whatsapp' : 'call', after_hours: 0 }], per_day: 1, gap_hours: 3,
   language: 'en', voice_tier: 'standard', agent_tier: 'advanced', voice_id: null, script_group_id: null, sms_group_id: null, template_group_id: null, agent_id: null, ends_on: null, budget: {}, branch_id: null,
 });
 
@@ -45,7 +46,8 @@ export default function Campaigns({ go }) {
 
   return (
     <div className="space-y-5">
-      <SectionHead title="Campaigns" action={<button type="button" className="btn-primary" onClick={() => setEditing({ ...blank(), config: { ...defaults.missed_visits } })}>+ New campaign</button>} />
+      <SectionHead title="Reminders" action={<button type="button" className="btn-primary" onClick={() => setEditing({ ...blank('payment_due'), config: { ...defaults.payment_due } })}>+ New reminder</button>} />
+      {list.length === 0 && <p className="text-[14px] -mt-2" style={{ color: 'var(--mute)' }}>Pick what to remind members about. You can change the wording and timing before it starts.</p>}
       {list.length === 0 ? (
         <div className="grid sm:grid-cols-2 gap-3">
           {Object.entries(KIND).map(([k, v]) => (
@@ -136,7 +138,7 @@ function CampaignEditor({ initial, defaults, onClose, onSaved, go }) {
   const voiceGroups = (scripts.data?.groups || []).filter((g) => g.channel_type === 'voice');
 
   return (
-    <Modal open onClose={onClose} title={c.id ? 'Edit campaign' : 'New campaign'} wide
+    <Modal open onClose={onClose} title={c.id ? 'Edit reminder' : 'New reminder'} wide
       footer={(
         <div className="flex items-center justify-between gap-3 w-full flex-wrap">
           <span className="text-[14px]" style={{ color: 'var(--mute)' }}>{preview ? `Would reach ${num(preview.count)} member${preview.count === 1 ? '' : 's'} today` : ' '}</span>
@@ -196,7 +198,7 @@ function CampaignEditor({ initial, defaults, onClose, onSaved, go }) {
           <Step n={3} title="What they hear or read" hint="Members get their own language when they chose one you use; everyone else gets the fallback." />
           <div className="grid sm:grid-cols-2 gap-4">
             <Field label="Fallback language"><Select aria-label="Fallback language" value={c.language} onChange={(v) => set({ language: v })} options={langOptions.length ? langOptions : [{ value: 'en', label: 'English' }]} /></Field>
-            <Field label="Campaign name"><input className="input w-full" value={c.name} maxLength={60} onChange={(e) => set({ name: e.target.value })} /></Field>
+            <Field label="Reminder name"><input className="input w-full" value={c.name} maxLength={60} onChange={(e) => set({ name: e.target.value })} /></Field>
           </div>
           {used.has('call') && (
             <Field label="Call quality" hint="Each quality has its own balance; pick what this campaign deserves.">

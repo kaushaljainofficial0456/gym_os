@@ -31,7 +31,7 @@ function History() {
         <Pill on={responses} onClick={() => setResponses(!responses)}>Replies only</Pill>
       </div>
       {a.loading ? <PageSkeleton label="Loading history" /> : a.error ? <ErrorState error={a.error} onRetry={a.reload} /> : a.data.items.length === 0 ? (
-        <Card className="p-5 text-[15px]" style={{ color: 'var(--mute)' }}>Nothing yet. Calls and messages appear here as campaigns run.</Card>
+        <Card className="p-5 text-[15px]" style={{ color: 'var(--mute)' }}>Nothing yet. Messages and calls appear here as reminders go out.</Card>
       ) : (
         <Card>
           {a.data.items.map((j) => (
@@ -71,7 +71,7 @@ function Calendar() {
   return (
     <>
       <SectionHead title="The next seven days" />
-      <p className="text-[14px] -mt-1" style={{ color: 'var(--mute)' }}>Who each campaign will contact. A visit, renewal or reply removes a member.</p>
+      <p className="text-[14px] -mt-1" style={{ color: 'var(--mute)' }}>Who each reminder will contact. A visit, renewal or reply removes a member.</p>
       <Card>
         {c.data.days.map((d) => (
           <div key={d.day} className="cm-row">

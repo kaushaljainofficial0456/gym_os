@@ -326,6 +326,8 @@ export default function followupRoutes(db) {
       platform: { paused: platform.paused, channels: [...platform.channels] },
       campaigns: rules.map(publicRule), callbacks_open: Number(callbacks[0]?.n || 0), reach, purchases: Number(orders[0]?.n || 0),
       in_hours: engine.inCallingHours(settings, tz), tick: tick ? { queued: tick.queued, placed: tick.placed } : null,
+      // The free WhatsApp reminders in the plan this month, for the Home screen.
+      included: await includedWhatsApp(db, orgId, book, monthStartIso(todayKey)),
     });
   }));
 

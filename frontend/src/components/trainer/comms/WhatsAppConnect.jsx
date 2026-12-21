@@ -126,7 +126,7 @@ export default function WhatsAppConnect({ notify }) {
               Send fee and renewal reminders from <b>your gym&apos;s own WhatsApp number</b>. You log in with Facebook, add your number and type the code WhatsApp sends you. It takes about 5 minutes.
             </p>
             <button type="button" className="btn-primary" disabled={busy || !d.signup} onClick={connect}>{busy ? 'Waiting for WhatsApp…' : 'Connect WhatsApp'}</button>
-            {!d.signup && <p className="text-[13px]" style={{ color: 'var(--mute)' }}>{d.mode === 'test' ? 'Test mode: WhatsApp messages are simulated, so you can try campaigns without connecting.' : 'Barbell is finishing WhatsApp setup. This button turns on soon.'}</p>}
+            {!d.signup && <p className="text-[13px]" style={{ color: 'var(--mute)' }}>{d.mode === 'test' ? 'Test mode: WhatsApp messages are simulated, so you can try reminders without connecting.' : 'Barbell is finishing WhatsApp setup. This button turns on soon.'}</p>}
             <p className="text-[12.5px]" style={{ color: 'var(--faint)' }}>If your number is on the WhatsApp or WhatsApp Business app today, WhatsApp may ask you to move it. Use a number you can receive an SMS or call on.</p>
           </div>
         )}

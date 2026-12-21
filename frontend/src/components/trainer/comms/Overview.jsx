@@ -1,12 +1,12 @@
 /**
- * OVERVIEW -- is it working, what happened today, what is left to spend,
- * and what to do next. A first-time owner sees a short setup checklist.
+ * HOME -- the next step to take, what happened today, and the reminders
+ * that are running. Kept short on purpose: everything else is a tab away.
  */
 import { useState } from 'react';
 import { api } from '../../../api.js';
 import { Card, ErrorState, PageSkeleton, Toast } from '../../UI.jsx';
 import Icon from '../../Icon.jsx';
-import { CHANNEL, KIND, PRODUCT_HUE, Tile, Tag, SectionHead, num, useApi } from './shared.jsx';
+import { CHANNEL, KIND, Tile, SectionHead, num, useApi } from './shared.jsx';
 
 export function ModeBanner({ setup }) {
   if (!setup || setup.mode === 'live') return null;
@@ -58,84 +58,70 @@ export default function Overview({ go }) {
     } finally { setBusy(''); }
   };
 
-  const paid = d.purchases > 0;
-  const reachable = Math.max(d.reach.call, d.reach.sms, d.reach.whatsapp);
+  const s = d.settings;
+  const test = d.setup?.mode === 'test';
+  const waReady = !!s.whatsapp_connected || test;
+  const feeOn = d.campaigns.some((c) => c.kind === 'payment_due' && c.status === 'active');
+  // Four steps, in the order an owner does them. WhatsApp reminders are
+  // included in the plan, so buying comes later, not first.
   const steps = [
-    { done: paid, label: 'Buy calls or messages', tab: 'plans' },
-    { done: reachable > 0, label: 'Record which members agreed to be contacted', tab: 'members' },
-    { done: d.campaigns.length > 0, label: 'Create your first campaign', tab: 'campaigns' },
-    { done: !!d.settings.compliance?.accepted_terms && d.settings.enabled, label: 'Confirm the checklist and switch on', tab: 'settings' },
+    { done: waReady, label: test ? 'Connect your WhatsApp (not needed in test mode)' : 'Connect your WhatsApp and add your UPI id', tab: 'settings' },
+    { done: d.reach.whatsapp > 0, label: 'Mark which members agreed to get WhatsApp messages', tab: 'members' },
+    { done: feeOn, label: 'Turn on fee reminders', tab: 'campaigns' },
+    { done: !!s.compliance?.accepted_terms && s.enabled, label: 'Confirm the checklist and switch on', tab: 'settings' },
   ];
-  const setupLeft = steps.filter((s) => !s.done).length;
+  const next = steps.find((x) => !x.done);
+  const included = d.included || null;
 
   return (
     <div className="space-y-6">
       <ModeBanner setup={d.setup} />
       <PlatformBanner platform={d.platform} />
 
-      {setupLeft > 0 && (
+      {next ? (
         <Card className="p-5">
-          <SectionHead title="Get set up" action={<span className="text-[13px]" style={{ color: 'var(--mute)' }}>{steps.length - setupLeft} of {steps.length} done</span>} />
+          <SectionHead title="Get started" action={<span className="text-[13px]" style={{ color: 'var(--mute)' }}>{steps.filter((x) => x.done).length} of {steps.length} done</span>} />
           <ol className="space-y-1">
-            {steps.map((s, i) => (
-              <li key={s.label}>
-                <button type="button" onClick={() => go(s.tab)} className="w-full flex items-center gap-3 py-2.5 text-left rounded-xl">
+            {steps.map((x, i) => (
+              <li key={x.label}>
+                <button type="button" onClick={() => go(x.tab)} className="w-full flex items-center gap-3 py-2.5 text-left rounded-xl">
                   <span className="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold shrink-0"
-                    style={s.done ? { background: 'var(--m-body-bg)', color: 'var(--m-body)' } : { background: 'rgb(var(--tint-rgb) / .07)', color: 'var(--mute)' }}>
-                    {s.done ? <Icon name="check" size={14} /> : i + 1}
+                    style={x.done ? { background: 'var(--m-body-bg)', color: 'var(--m-body)' } : { background: 'rgb(var(--tint-rgb) / .07)', color: 'var(--mute)' }}>
+                    {x.done ? <Icon name="check" size={14} /> : i + 1}
                   </span>
-                  <span className="flex-1 text-[15px]" style={{ color: s.done ? 'var(--mute)' : 'var(--ink)', textDecoration: s.done ? 'line-through' : 'none' }}>{s.label}</span>
-                  {!s.done && <Icon name="play" size={12} style={{ color: 'var(--faint)' }} />}
+                  <span className="flex-1 text-[15px]" style={{ color: x.done ? 'var(--mute)' : 'var(--ink)', textDecoration: x.done ? 'line-through' : 'none', fontWeight: x === next ? 600 : 400 }}>{x.label}</span>
+                  {x === next && <span className="btn-primary btn-sm">Do this</span>}
                 </button>
               </li>
             ))}
           </ol>
         </Card>
-      )}
-
-      {!d.settings.enabled && setupLeft === 0 && (
-        <Card className="p-5 flex items-center justify-between gap-3 flex-wrap">
-          <div><div className="font-semibold" style={{ color: 'var(--ink)' }}>AI Communication is switched off</div><div className="text-[14px]" style={{ color: 'var(--mute)' }}>Nothing is sent until you switch it on.</div></div>
-          <button type="button" className="btn-primary" onClick={() => go('settings')}>Open settings</button>
+      ) : (
+        <Card className="p-5 flex items-center gap-3">
+          <Tile icon="check" tone="body" size={40} />
+          <div>
+            <div className="font-semibold text-[17px]" style={{ color: 'var(--ink)' }}>Reminders are running</div>
+            <div className="text-[14px]" style={{ color: 'var(--mute)' }}>{d.in_hours ? 'Sending now, inside your hours.' : 'Paused until your sending hours start again.'}</div>
+          </div>
         </Card>
       )}
 
       <section>
-        <SectionHead title="Today" action={<span className="text-[13px]" style={{ color: 'var(--mute)' }}>{d.in_hours ? 'Calling hours now' : 'Outside calling hours'}</span>} />
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <TodayTile icon="phone" tone="training" label="Calls connected" value={d.today.connected} sub={`${num(d.today.calls)} placed`} />
-          <TodayTile icon="chat" tone="body" label="Messages delivered" value={d.today.delivered} sub={`${num(d.today.messages)} sent`} />
-          <TodayTile icon="check" tone="recovery" label="Replies" value={d.today.responses} sub={d.today.queued ? `${d.today.queued} in progress` : 'Key presses and replies'} />
-          <button type="button" className="text-left" onClick={() => go('callbacks')}>
-            <TodayTile icon="bell" tone="energy" label="Waiting for a call back" value={d.callbacks_open} sub="Members who asked for a person" />
+        <SectionHead title="Today" />
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+          <TodayTile icon="chat" tone="body" label="Reminders delivered" value={d.today.delivered} sub={`${num(d.today.messages)} sent${d.today.calls ? ` · ${num(d.today.connected)} calls answered` : ''}`} />
+          <TodayTile icon="check" tone="recovery" label="Members replied" value={d.today.responses} sub={d.today.queued ? `${d.today.queued} still to send` : 'Replies and button taps'} />
+          <button type="button" className="text-left col-span-2 lg:col-span-1" onClick={() => go('callbacks')}>
+            <TodayTile icon="bell" tone="energy" label="Call these members back" value={d.callbacks_open} sub="They asked for a person, or said they paid" />
           </button>
         </div>
       </section>
 
       <section>
-        <SectionHead title="What you have left" action={<button type="button" className="btn btn-sm" onClick={() => go('plans')}>Buy more</button>} />
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {(d.products || []).filter((p) => p.available || (d.wallet[p.key] || 0) > 0).map((p) => {
-            const left = d.wallet[p.key] || 0;
-            return (
-              <Card key={p.key} className="p-4">
-                <div className="flex items-center gap-2"><span className="w-2 h-2 rounded-full shrink-0" style={{ background: `var(--m-${PRODUCT_HUE[p.product]})` }} /><span className="text-[13px] leading-tight" style={{ color: 'var(--mute)' }}>{p.name}</span></div>
-                <div className="text-[26px] font-bold tabular-nums mt-0.5" style={{ color: left > 0 ? 'var(--ink)' : 'var(--faint)' }}>{num(left)}</div>
-                <div className="text-[13px]" style={{ color: 'var(--mute)' }}>{p.short} left{d.holds?.[p.key] ? ` · ${num(d.holds[p.key])} on hold` : ''}</div>
-              </Card>
-            );
-          })}
-        </div>
-        <div className="text-[13px] mt-2" style={{ color: 'var(--mute)' }}>
-          {d.lines.lines > 0 ? `${d.lines.lines} number${d.lines.lines > 1 ? 's' : ''} of your own until ${new Date(d.lines.until).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}.` : 'Calls go out from Barbell’s shared business line. Your own number is in Plans.'}
-        </div>
-      </section>
-
-      <section>
-        <SectionHead title="Campaigns" action={<button type="button" className="btn btn-sm" onClick={() => go('campaigns')}>+ New campaign</button>} />
+        <SectionHead title="Your reminders" action={<button type="button" className="btn btn-sm" onClick={() => go('campaigns')}>{d.campaigns.length ? 'Edit' : '+ Add'}</button>} />
         {d.campaigns.length === 0 ? (
           <Card className="p-5 text-[15px]" style={{ color: 'var(--mute)' }}>
-            No campaigns yet. Example: call members 7 days after their last visit.
+            None yet. Start with <b style={{ color: 'var(--ink)' }}>Fees due</b>: members get a WhatsApp with a Pay now button until they pay.
           </Card>
         ) : (
           <Card className="divide-y" style={{ '--tw-divide-opacity': 1 }}>
@@ -144,7 +130,7 @@ export default function Overview({ go }) {
                 <Tile icon={KIND[c.kind].icon} tone={KIND[c.kind].hue} size={40} />
                 <button type="button" className="flex-1 min-w-0 text-left" onClick={() => go('campaigns')}>
                   <div className="font-semibold truncate" style={{ color: 'var(--ink)' }}>{c.name}</div>
-                  <div className="text-[13px] truncate" style={{ color: 'var(--mute)' }}>{c.sequence.map((s) => CHANNEL[s.channel].short).join(' → ')} · {c.schedule}</div>
+                  <div className="text-[13px] truncate" style={{ color: 'var(--mute)' }}>{c.sequence.map((x) => CHANNEL[x.channel].short).join(' → ')} · {c.schedule}</div>
                 </button>
                 <button type="button" role="switch" aria-checked={c.status === 'active'} aria-label={`${c.name} ${c.status === 'active' ? 'on' : 'off'}`}
                   disabled={busy === c.id} onClick={() => toggle(c)} className="cm-switch" data-on={c.status === 'active'} />
@@ -154,24 +140,13 @@ export default function Overview({ go }) {
         )}
       </section>
 
-      <section>
-        <SectionHead title="Who you can reach" action={<button type="button" className="btn btn-sm" onClick={() => go('members')}>Members</button>} />
-        <Card className="p-5 space-y-3">
-          {[['call', 'Calls'], ['sms', 'SMS'], ['whatsapp', 'WhatsApp']].map(([k, label]) => (
-            <div key={k}>
-              <div className="flex justify-between text-[14px] mb-1"><span style={{ color: 'var(--ink)' }}>{label}</span><span className="tabular-nums" style={{ color: 'var(--mute)' }}>{num(d.reach[k])} of {num(d.reach.total)}</span></div>
-              <div className="h-2 rounded-full overflow-hidden" style={{ background: 'rgb(var(--tint-rgb) / .08)' }}>
-                <div className="h-full rounded-full" style={{ width: `${d.reach.total ? (d.reach[k] / d.reach.total) * 100 : 0}%`, background: `var(--m-${CHANNEL[k === 'call' ? 'call' : k].hue})` }} />
-              </div>
-            </div>
-          ))}
-          <div className="flex flex-wrap gap-2 pt-1">
-            {d.reach.no_permission > 0 && <Tag tone="warn">{num(d.reach.no_permission)} without permission</Tag>}
-            {d.reach.opted_out > 0 && <Tag>{num(d.reach.opted_out)} asked to stop</Tag>}
-            {d.reach.no_phone > 0 && <Tag>{num(d.reach.no_phone)} without a mobile number</Tag>}
-          </div>
-        </Card>
-      </section>
+      <Card className="p-4 text-[14px] flex items-center justify-between gap-3 flex-wrap" style={{ color: 'var(--mute)' }}>
+        <span>
+          {included?.limit ? <><b className="tabular-nums" style={{ color: 'var(--ink)' }}>{num(included.used)} of {num(included.limit)}</b> free WhatsApp reminders used this month. </> : null}
+          <b className="tabular-nums" style={{ color: 'var(--ink)' }}>{num(d.reach.whatsapp)} of {num(d.reach.total)}</b> members can get WhatsApp{d.reach.no_permission > 0 ? ` (${num(d.reach.no_permission)} still need permission)` : ''}.
+        </span>
+        <button type="button" className="btn btn-sm" onClick={() => go('plans')}>Plans & usage</button>
+      </Card>
       {toast && <Toast message={toast} tone="error" onDone={() => setToast('')} />}
     </div>
   );

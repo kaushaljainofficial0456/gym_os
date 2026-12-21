@@ -11,10 +11,11 @@ import './comms.css';
 /** useFetch for a path; a null path fetches nothing. */
 export const useApi = (path) => useFetch(() => (path ? api(path) : Promise.resolve(null)), [path]);
 
+// Fee and renewal reminders first: what most gyms turn on.
 export const KIND = {
+  payment_due: { label: 'Fees due', hint: 'Remind on WhatsApp, with a Pay now button, until it is paid', icon: 'receipt', hue: 'energy' },
+  membership_ending: { label: 'Membership ending', hint: 'Remind to renew, before and after it ends', icon: 'card', hue: 'strength' },
   missed_visits: { label: 'Stopped coming', hint: 'No visit for a while', icon: 'calendar', hue: 'recovery' },
-  membership_ending: { label: 'Membership ending', hint: 'Before and after it ends', icon: 'card', hue: 'strength' },
-  payment_due: { label: 'Payment pending', hint: 'Until it is paid', icon: 'receipt', hue: 'energy' },
   onboarding: { label: 'New member, not in yet', hint: 'A nudge after joining', icon: 'sparkle', hue: 'body' },
 };
 

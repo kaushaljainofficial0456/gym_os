@@ -1,7 +1,7 @@
 /**
- * SETTINGS -- the gym-wide rules every campaign obeys, the languages and
- * voices, the spoken lines, and the compliance checklist that must be
- * confirmed before anything is sent.
+ * SETTINGS -- on/off, the gym's WhatsApp and UPI, sending hours and the
+ * checklist up front; limits, languages, voices, call lines and the SMS
+ * sender folded under Advanced.
  */
 import { useEffect, useState } from 'react';
 import { api } from '../../../api.js';
@@ -48,7 +48,7 @@ export default function Settings() {
       <Card className="p-5 flex items-center justify-between gap-4 flex-wrap">
         <div className="min-w-0">
           <div className="font-semibold text-[17px]" style={{ color: 'var(--ink)' }}>AI Communication is {f.enabled ? 'on' : 'off'}</div>
-          <div className="text-[14px]" style={{ color: 'var(--mute)' }}>{f.enabled ? 'Running campaigns contact members inside your calling hours.' : 'Nothing is sent while this is off.'}{!compliant && ' Confirm the checklist below first.'}</div>
+          <div className="text-[14px]" style={{ color: 'var(--mute)' }}>{f.enabled ? 'Reminders that are on go out inside your sending hours.' : 'Nothing is sent while this is off.'}{!compliant && ' Tick the checklist below first.'}</div>
         </div>
         <button type="button" role="switch" aria-checked={f.enabled} aria-label="AI Communication on or off" className="cm-switch" data-on={f.enabled} disabled={!compliant && !f.enabled}
           onClick={() => save({ enabled: !f.enabled }, f.enabled ? 'Switched off' : 'Switched on')} />
@@ -57,7 +57,7 @@ export default function Settings() {
       <WhatsAppConnect notify={(msg, tone) => setToast({ msg, tone })} />
 
       <section>
-        <SectionHead title="When to contact members" />
+        <SectionHead title="Sending hours" />
         <Card className="p-5 space-y-5">
           <div className="flex flex-wrap gap-6">
             <Field label="From"><input type="time" className="input w-36" value={f.window_start} min="09:00" max="21:00" onChange={(e) => set({ window_start: e.target.value })} /></Field>
@@ -69,21 +69,37 @@ export default function Settings() {
               {DAYS.map((d, i) => <Pill key={d} on={f.days_mask[i] === '1'} onClick={() => set({ days_mask: f.days_mask.slice(0, i) + (f.days_mask[i] === '1' ? '0' : '1') + f.days_mask.slice(i + 1) })}>{d}</Pill>)}
             </div>
           </Field>
+          <button type="button" className="btn-primary" onClick={() => save({ window_start: f.window_start, window_end: f.window_end, days_mask: f.days_mask })}>Save</button>
+        </Card>
+      </section>
+
+      {!compliant && <Compliance current={f.compliance} onSaved={(c) => { set({ compliance: c }); setToast({ msg: 'Checklist confirmed' }); }} />}
+
+      {/* Everything below is optional: most gyms only send WhatsApp reminders
+          and never open it. Calls, SMS and languages live here. */}
+      <details className="cm-advanced">
+        <summary className="cursor-pointer select-none rounded-2xl p-4 text-[15px] font-semibold flex items-center justify-between" style={{ color: 'var(--ink)', background: 'rgb(var(--tint-rgb) / .05)' }}>
+          <span>Advanced: limits, calls, SMS and languages</span><span aria-hidden="true" style={{ color: 'var(--mute)' }}>▾</span>
+        </summary>
+        <div className="space-y-6 pt-5">
+      <section>
+        <SectionHead title="Limits" />
+        <Card className="p-5 space-y-5">
           <div className="flex flex-wrap gap-6">
-            <Field label="Calls per member per day" hint="All campaigns together."><Stepper value={f.max_per_day} min={1} max={3} onChange={(v) => set({ max_per_day: v })} label="calls" /></Field>
+            <Field label="Calls per member per day" hint="All reminders together."><Stepper value={f.max_per_day} min={1} max={3} onChange={(v) => set({ max_per_day: v })} label="calls" /></Field>
             <Field label="Contacts per member per week" hint="Calls and messages together."><Stepper value={f.max_per_week} min={1} max={21} onChange={(v) => set({ max_per_week: v })} label="contacts" /></Field>
           </div>
-          <Field label="Monthly spending limit" hint="Campaigns pause for the month when usage reaches it. Leave empty for none.">
+          <Field label="Monthly spending limit" hint="Paid sending pauses for the month when usage reaches it. Leave empty for none.">
             <input type="number" min={0} className="input w-48" placeholder="No limit" value={f.monthly_cap_inr ?? ''} onChange={(e) => set({ monthly_cap_inr: e.target.value === '' ? null : Number(e.target.value) })} />
           </Field>
-          <button type="button" className="btn-primary" onClick={() => save({ window_start: f.window_start, window_end: f.window_end, days_mask: f.days_mask, max_per_day: f.max_per_day, max_per_week: f.max_per_week, monthly_cap_inr: f.monthly_cap_inr })}>Save</button>
+          <button type="button" className="btn-primary" onClick={() => save({ max_per_day: f.max_per_day, max_per_week: f.max_per_week, monthly_cap_inr: f.monthly_cap_inr })}>Save</button>
         </Card>
       </section>
 
       <section>
         <SectionHead title="Languages and voices" />
         <Card className="p-5 space-y-5">
-          <p className="text-[14px]" style={{ color: 'var(--mute)' }}>Choose which languages each channel may use. A member who picked one of these in their app gets it; everyone else gets the campaign’s fallback language.</p>
+          <p className="text-[14px]" style={{ color: 'var(--mute)' }}>Choose which languages each channel may use. A member who picked one of these in their app gets it; everyone else gets the reminder’s main language.</p>
           {CHANNEL_LANGS.map(([ch, label]) => (
             <Field key={ch} label={label}>
               <div className="flex flex-wrap gap-1.5">{langs.map((l) => <Pill key={l.code} on={(f.languages?.[ch] || []).includes(l.code)} onClick={() => toggleLang(ch, l.code)}>{l.name}</Pill>)}</div>
@@ -107,7 +123,7 @@ export default function Settings() {
                 })}
               </div>
             ))}
-            {(voices.data?.saved || []).length === 0 && <p className="text-[13px]" style={{ color: 'var(--mute)' }}>Add voices under Voices & AI agents first.</p>}
+            {(voices.data?.saved || []).length === 0 && <p className="text-[13px]" style={{ color: 'var(--mute)' }}>Add voices under More → Voices & AI calls first.</p>}
           </div>
           <Field label="How calls name your gym" hint="Leave empty to use your gym’s name."><input className="input w-full max-w-sm" value={f.gym_display_name || ''} maxLength={60} onChange={(e) => set({ gym_display_name: e.target.value })} /></Field>
           <button type="button" className="btn-primary" onClick={() => save({ languages: f.languages, language: f.language, voices: f.voices || {}, gym_display_name: f.gym_display_name || null })}>Save</button>
@@ -140,7 +156,9 @@ export default function Settings() {
         </Card>
       </section>
 
-      <Compliance current={f.compliance} onSaved={(c) => { set({ compliance: c }); setToast({ msg: 'Checklist confirmed' }); }} />
+      {compliant && <Compliance current={f.compliance} onSaved={(c) => { set({ compliance: c }); setToast({ msg: 'Checklist confirmed' }); }} />}
+        </div>
+      </details>
       {toast.msg && <Toast message={toast.msg} tone={toast.tone} onDone={() => setToast({ msg: '' })} />}
     </div>
   );

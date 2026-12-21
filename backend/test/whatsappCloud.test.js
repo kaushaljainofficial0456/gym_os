@@ -174,10 +174,26 @@ test('live: a gym that has not connected WhatsApp is held as "whatsapp_not_conne
 
 /* ---------------- the monthly allowance ---------------- */
 
+// Test mode fakes delivery and fails ~5% of WhatsApp messages at random
+// (providers/mock.js), which would make counts flaky. The allowance test runs
+// against a connected gym on a stubbed Meta API instead: every send succeeds.
+async function connectGym(db, org) {
+  await engine.getSettings(db, org);
+  await db.run(`UPDATE followup_settings SET wa_provider = 'meta', wa_waba_id = 'WABA_${org}', wa_phone_number_id = '555${org.length}', wa_display_phone = '+918047000111', wa_secret = ? WHERE org_id = ?`,
+    [encryptSecret(JSON.stringify({ token: 'gym-token', pin: '123456' })), org]);
+}
+
 test('allowance: utility reminders are free up to the monthly limit, then the pack pays; marketing always needs the pack', async () => {
+  let n = 0;
+  const f = stubFetch({ '/messages': () => [200, { messages: [{ id: `wamid.A${++n}` }] }] });
+  try { await withEnv(LIVE_META, () => allowanceScenario()); } finally { f.restore(); }
+});
+
+async function allowanceScenario() {
   const db = await memDb();
   await seedGym(db, 'a1');
   await enableGym(db, 'a1');
+  await connectGym(db, 'a1');
   // Limit the allowance to 2 this month (price book version 1).
   const book = await wallet.getPriceBook(db);
   await wallet.savePriceBook(db, { ...book, included: { whatsapp_utility: 2 } }, 'founder');
@@ -209,7 +225,7 @@ test('allowance: utility reminders are free up to the monthly limit, then the pa
   assert.equal((await wallet.includedWhatsApp(db, 'a1', await wallet.getPriceBook(db), wallet.monthStartIso(K(0)))).used, 1);
   const usage = await wallet.usageSince(db, 'a1', wallet.monthStartIso(K(0)));
   assert.equal(usage[wallet.INCLUDED_UNIT].used, 1, 'the usage report counts included messages');
-});
+}
 
 test('allowance: a MARKETING template never uses the free allowance', async () => {
   const db = await memDb();

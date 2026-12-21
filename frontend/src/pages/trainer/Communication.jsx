@@ -21,10 +21,10 @@ const Activity = lazy(() => import('../../components/trainer/comms/Activity.jsx'
 const Billing = lazy(() => import('../../components/trainer/comms/Billing.jsx'));
 const Settings = lazy(() => import('../../components/trainer/comms/Settings.jsx'));
 
-const TABS = [
-  ['overview', 'Overview'], ['campaigns', 'Campaigns'], ['messages', 'Messages'], ['voices', 'Voices & AI agents'],
-  ['members', 'Members'], ['callbacks', 'Call backs'], ['history', 'History'], ['plans', 'Plans & usage'], ['settings', 'Settings'],
-];
+// The four things an owner does every week, then everything else under More.
+const MAIN = [['overview', 'Home'], ['campaigns', 'Reminders'], ['members', 'Members'], ['settings', 'Settings']];
+const MORE = [['callbacks', 'Call backs'], ['messages', 'Message templates'], ['history', 'History'], ['plans', 'Plans & usage'], ['voices', 'Voices & AI calls']];
+const TABS = [...MAIN, ...MORE];
 
 export default function Communication() {
   const [tab, setTab] = useState('overview');
@@ -35,16 +35,32 @@ export default function Communication() {
 
   const Body = { overview: Overview, campaigns: Campaigns, messages: Studio, voices: VoicesAgents, members: People, callbacks: People, history: Activity, plans: Billing, settings: Settings }[tab];
 
+  const inMore = MORE.some(([k]) => k === tab);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const showMore = moreOpen || inMore;
+
   return (
     <div className="space-y-5">
       <div>
         <h1 className="t-title">AI Communication</h1>
-        <p className="text-[15px] mt-1" style={{ color: 'var(--mute)' }}>Follow up with members by AI call, SMS and WhatsApp, automatically.</p>
+        <p className="text-[15px] mt-1" style={{ color: 'var(--mute)' }}>Fee and renewal reminders go to your members on WhatsApp, automatically.</p>
       </div>
-      <nav aria-label="AI Communication sections" className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pr-6"
-        style={{ maskImage: 'linear-gradient(to right, #000 calc(100% - 28px), transparent)', WebkitMaskImage: 'linear-gradient(to right, #000 calc(100% - 28px), transparent)' }}>
-        {TABS.map(([k, label]) => <Pill key={k} on={tab === k} onClick={() => go(k)} aria-current={tab === k ? 'page' : undefined}>{label}</Pill>)}
-      </nav>
+      <div className="space-y-2">
+        <nav aria-label="AI Communication sections" className="flex items-center gap-1.5 flex-wrap">
+          {MAIN.map(([k, label]) => <Pill key={k} on={tab === k} onClick={() => go(k)} aria-current={tab === k ? 'page' : undefined}>{label}</Pill>)}
+          <Pill on={inMore} onClick={() => setMoreOpen((o) => !o)} aria-expanded={showMore}>More {showMore ? '▴' : '▾'}</Pill>
+        </nav>
+        {showMore && (
+          <nav aria-label="More AI Communication sections" className="flex items-center gap-x-4 gap-y-1 flex-wrap pl-1">
+            {MORE.map(([k, label]) => (
+              <button key={k} type="button" onClick={() => go(k)} aria-current={tab === k ? 'page' : undefined}
+                className="text-[14px] py-1.5" style={{ color: tab === k ? 'var(--ink)' : 'var(--mute)', fontWeight: tab === k ? 700 : 500, textDecoration: tab === k ? 'underline' : 'none', textUnderlineOffset: 4 }}>
+                {label}
+              </button>
+            ))}
+          </nav>
+        )}
+      </div>
       <Suspense fallback={<Spinner label="Loading" />}>
         <Body go={go} view={tab} />
       </Suspense>
