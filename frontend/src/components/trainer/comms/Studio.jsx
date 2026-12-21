@@ -242,7 +242,7 @@ function WhatsAppTemplates({ ctx }) {
   return (
     <>
       <SectionHead title="WhatsApp templates" action={<button type="button" className="btn-primary" onClick={() => setEdit({ name: '', purpose: 'membership_ending', language: ctx.settings.language || 'en', body: '', category: 'UTILITY' })}>+ New template</button>} />
-      <p className="text-[14px] -mt-1" style={{ color: 'var(--mute)' }}>WhatsApp reviews every template before it can be sent, usually within a day. Each one gets "Call me", "I’m on it" and "Stop messages" buttons automatically.</p>
+      <p className="text-[14px] -mt-1" style={{ color: 'var(--mute)' }}>WhatsApp reviews every template before it can be sent, usually within a day. Each one gets "Call me", "I’m on it" and "Stop messages" buttons automatically, and a payment-pending template also gets a "Pay now" button that opens the member’s UPI app. Connect your WhatsApp number in Settings first, so templates are approved on your own number.</p>
       {rows.length === 0 ? <Card className="p-5 text-[15px]" style={{ color: 'var(--mute)' }}>No templates yet.</Card> : (
         <Card>
           {rows.map((t) => {

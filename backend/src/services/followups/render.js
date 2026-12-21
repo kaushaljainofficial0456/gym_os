@@ -10,13 +10,13 @@
 // ============================================================
 import { localeFor, spokenLines } from './languages.js';
 
-export const PLACEHOLDERS = ['name', 'gym', 'branch', 'plan', 'end_date', 'days_left', 'days_absent', 'days_since_joining', 'amount_due', 'gym_phone', 'trainer', 'owner', 'app_link'];
+export const PLACEHOLDERS = ['name', 'gym', 'branch', 'plan', 'end_date', 'days_left', 'days_absent', 'days_since_joining', 'amount_due', 'gym_phone', 'trainer', 'owner', 'app_link', 'pay_link'];
 
 const ALIASES = {
   client_first_name: 'name', first_name: 'name', member_name: 'name',
   gym_name: 'gym', branch_name: 'branch', membership_plan: 'plan',
   membership_expiry_date: 'end_date', expiry_date: 'end_date',
-  days_since_last_visit: 'days_absent', renewal_link: 'app_link',
+  days_since_last_visit: 'days_absent', renewal_link: 'app_link', payment_link: 'pay_link', upi_link: 'pay_link',
   owner_name: 'owner', trainer_name: 'trainer',
 };
 

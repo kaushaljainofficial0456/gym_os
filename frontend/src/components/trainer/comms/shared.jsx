@@ -3,18 +3,86 @@
  * One place for every label, so a status or a reason reads the same on
  * every screen. The backend's reason codes are translated here.
  */
+import { useCallback, useEffect, useState } from 'react';
 import Icon from '../../Icon.jsx';
-import { api } from '../../../api.js';
-import { useFetch } from '../../../utils.js';
+import { api, getStoredUser } from '../../../api.js';
 import './comms.css';
 
-/** useFetch for a path; a null path fetches nothing. */
-export const useApi = (path) => useFetch(() => (path ? api(path) : Promise.resolve(null)), [path]);
+/*
+ * Data for this tab, remembered while the app is open, so moving between
+ * sections is instant: a section shows what it had last time straight away
+ * and refreshes quietly behind it (no skeleton flash). Every screen showing
+ * the same data updates together. The memory is per signed-in user and gym,
+ * so another account on the same device never sees it.
+ */
+const memory = new Map();          // key -> data
+const listeners = new Map();       // key -> Set(setState)
+const inflight = new Map();        // key -> Promise
+const who = () => { const u = getStoredUser(); return `${u?.id || ''}|${u?.org_id || u?.orgId || ''}`; };
+const keyOf = (path) => `${who()}::${path}`;
 
+function publish(key, data) {
+  memory.set(key, data);
+  for (const set of listeners.get(key) || []) set({ data, error: null, loading: false });
+}
+
+function load(path) {
+  const key = keyOf(path);
+  if (inflight.has(key)) return inflight.get(key);
+  const p = api(path)
+    .then((d) => { publish(key, d); return d; })
+    .finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
+}
+
+/** Fetch ahead of time (e.g. the next tab), so it opens with its data. */
+export const prefetch = (path) => { if (!memory.has(keyOf(path))) load(path).catch(() => {}); };
+
+/** Data for a path; a null path fetches nothing. reload() refreshes in place. */
+export function useApi(path) {
+  const initial = () => {
+    if (!path) return { data: null, error: null, loading: false };
+    const key = keyOf(path);
+    return memory.has(key) ? { data: memory.get(key), error: null, loading: false } : { data: null, error: null, loading: true };
+  };
+  const [state, setState] = useState(initial);
+  useEffect(() => {
+    if (!path) { setState({ data: null, error: null, loading: false }); return undefined; }
+    const key = keyOf(path);
+    let alive = true;
+    const set = (v) => { if (alive) setState(v); };
+    if (!listeners.has(key)) listeners.set(key, new Set());
+    listeners.get(key).add(set);
+    setState(initial());
+    load(path).catch((e) => { if (alive) setState((cur) => (cur.data != null ? { ...cur, loading: false } : { data: null, error: e, loading: false })); });
+    return () => { alive = false; listeners.get(key)?.delete(set); };
+  }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reload = useCallback(async () => {
+    if (!path) return null;
+    try { return await load(path); } catch (e) {
+      setState((cur) => (cur.data != null ? cur : { data: null, error: e, loading: false }));
+      return null;
+    }
+  }, [path]);
+  return { ...state, reload };
+}
+
+/** Show a change at once, put it back if the server says no. */
+export function useOptimistic() {
+  const [over, setOver] = useState({});
+  const run = useCallback(async (id, value, action) => {
+    setOver((o) => ({ ...o, [id]: value }));
+    try { await action(); } finally { setOver((o) => { const n = { ...o }; delete n[id]; return n; }); }
+  }, []);
+  return [over, run];
+}
+
+// Fee and renewal reminders first: what most gyms turn on.
 export const KIND = {
+  payment_due: { label: 'Fees due', hint: 'Remind on WhatsApp, with a Pay now button, until it is paid', icon: 'receipt', hue: 'energy' },
+  membership_ending: { label: 'Membership ending', hint: 'Remind to renew, before and after it ends', icon: 'card', hue: 'strength' },
   missed_visits: { label: 'Stopped coming', hint: 'No visit for a while', icon: 'calendar', hue: 'recovery' },
-  membership_ending: { label: 'Membership ending', hint: 'Before and after it ends', icon: 'card', hue: 'strength' },
-  payment_due: { label: 'Payment pending', hint: 'Until it is paid', icon: 'receipt', hue: 'energy' },
   onboarding: { label: 'New member, not in yet', hint: 'A nudge after joining', icon: 'sparkle', hue: 'body' },
 };
 
@@ -50,6 +118,7 @@ export const REASON = {
   responded: 'Already responded', in_progress: 'In progress', waiting_gap: 'Waiting before the next try', waiting_to_escalate: 'Waiting before the next channel',
   sequence_done: 'All channels tried', channel_paused: 'Channel paused', no_capacity: 'Out of capacity', budget_reached: 'Campaign budget used',
   no_message: 'No message picked', no_agent: 'No AI agent picked', tier_unavailable: 'That quality is not available yet', template_not_approved: 'WhatsApp template not approved', template_pending: 'WhatsApp template awaiting approval',
+  whatsapp_not_connected: 'WhatsApp not connected yet', channel_not_set_up: 'Channel not set up on Barbell yet',
 };
 
 export const hue = (name) => ({ '--t': `var(--m-${name})`, '--tb': `var(--m-${name}-bg)` });

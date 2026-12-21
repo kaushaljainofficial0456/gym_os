@@ -48,7 +48,8 @@ export const DEFAULT_PRICE_BOOK = Object.freeze({
     message_chars_per_min: 600,   // characters spoken in a minute of a voice message
     sms_per_segment: 0.25,        // DLT SMS, per segment, all-in
     whatsapp_per_msg: 0.87,       // Meta, per marketing message (India) -- the dearer category
-    whatsapp_platform_fee: 0.25,  // the provider's WhatsApp fee, per message
+    whatsapp_utility_per_msg: 0.12, // Meta, per utility message (India): fee and renewal reminders. CHECK Meta's current rate card
+    whatsapp_platform_fee: 0.25,  // a BSP's WhatsApp fee, per message (Exotel). Nothing when a gym sends from its own number on Meta's Cloud API
     line_per_month: 750,          // renting one caller number, per month
     infra_pct: 5,                 // SK OS servers, storage, support -- on top of provider cost
   },
@@ -82,7 +83,15 @@ export const DEFAULT_PRICE_BOOK = Object.freeze({
   ],
   // A first taste, granted once per gym, so test calls work before buying.
   trial: { 'voice:standard': 3, 'agent:advanced': 2, sms: 3, whatsapp: 3 },
+  // INCLUDED IN THE GYM'S PLAN, every calendar month, nothing to buy:
+  // WhatsApp UTILITY messages (fee, renewal and payment reminders) up to this
+  // many. Beyond it, and for every MARKETING message ("come back to the
+  // gym"), the gym's WhatsApp pack pays. 0 turns the allowance off.
+  included: { whatsapp_utility: 200 },
 });
+
+/** The ledger unit an included (free) WhatsApp message is recorded under. It has no balance. */
+export const INCLUDED_UNIT = 'whatsapp:included';
 
 const num = (v, dflt = 0) => (Number.isFinite(Number(v)) ? Number(v) : dflt);
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -206,7 +215,33 @@ export function cleanPriceBook(raw) {
   for (const [unit, v] of Object.entries(b.trial || DEFAULT_PRICE_BOOK.trial)) {
     if (known.has(unit)) trial[unit] = Math.min(50, Math.max(0, Math.round(num(v))));
   }
-  return { currency: 'INR', margin_pct: margin, tax, costs, tiers, packs, trial };
+  const included = { whatsapp_utility: Math.min(100_000, Math.max(0, Math.round(num(b.included?.whatsapp_utility, DEFAULT_PRICE_BOOK.included.whatsapp_utility)))) };
+  return { currency: 'INR', margin_pct: margin, tax, costs, tiers, packs, trial, included };
+}
+
+/**
+ * What one WhatsApp message costs the platform: Meta's price for its
+ * category, plus a BSP's fee only when one is in between (Exotel). A gym
+ * sending from its own number on Meta's Cloud API pays Meta's price alone.
+ */
+export function whatsappCost(book, { category = 'MARKETING', provider = 'meta' } = {}) {
+  const c = { ...DEFAULT_PRICE_BOOK.costs, ...(book?.costs || {}) };
+  const meta = String(category).toUpperCase() === 'UTILITY' ? num(c.whatsapp_utility_per_msg) : num(c.whatsapp_per_msg);
+  const bsp = provider === 'exotel' ? num(c.whatsapp_platform_fee) : 0;
+  return r2((meta + bsp) * (1 + num(c.infra_pct) / 100));
+}
+
+/** The first moment of the gym's current month, as the ledger stores times. */
+export const monthStartIso = (todayKey) => `${String(todayKey).slice(0, 8)}01T00:00:00.000Z`;
+
+/** The monthly allowance of free UTILITY WhatsApp messages: { limit, used, left }. */
+export async function includedWhatsApp(db, orgId, book, sinceIso, t = db) {
+  const limit = Math.max(0, num(book?.included?.whatsapp_utility, DEFAULT_PRICE_BOOK.included.whatsapp_utility));
+  const row = await t.q1(
+    `SELECT SUM(CASE WHEN reason = 'usage' THEN 1 ELSE 0 END) AS u, SUM(CASE WHEN reason = 'refund' THEN 1 ELSE 0 END) AS r
+       FROM followup_ledger WHERE org_id = ? AND unit = ? AND created_at >= ?`, [orgId, INCLUDED_UNIT, sinceIso]);
+  const used = Math.max(0, num(row?.u) - num(row?.r));
+  return { limit, used, left: Math.max(0, limit - used) };
 }
 
 export async function getPriceBook(db) {
@@ -390,11 +425,29 @@ export async function settleJob(db, job, { used, cost = null, provider = null, p
   }, { orgId: job.org_id }), async () => num((await db.q1('SELECT units FROM followup_jobs WHERE id = ?', [job.id]))?.units));
 }
 
-/** Charge a message on provider acceptance. False when short. */
-export async function chargeMessage(db, job, unit, n, { cost = null, provider = null, pricingVersion = null } = {}) {
+/**
+ * Charge a message on provider acceptance. False when short.
+ *
+ * `included` ({ limit, sinceIso }): the message may come out of the gym's
+ * monthly allowance (a UTILITY WhatsApp message). While the month's
+ * allowance lasts, it is recorded as a zero-value usage row under
+ * INCLUDED_UNIT and no balance is touched; once it is used up, the pack pays
+ * as usual. On Postgres the gym's settings row is locked while counting, so
+ * two dispatches can never both take the last free message.
+ */
+export async function chargeMessage(db, job, unit, n, { cost = null, provider = null, pricingVersion = null, included = null } = {}) {
   return once(() => db.tx(async (t) => {
     await lockJob(t, job.id);
     if (await t.q1(`SELECT id FROM followup_ledger WHERE job_id = ? AND reason = 'usage' LIMIT 1`, [job.id])) return true;   // already charged
+    if (included && num(included.limit) > 0) {
+      if (t.driver === 'postgres') await t.q1('SELECT org_id FROM followup_settings WHERE org_id = ? FOR UPDATE', [job.org_id]);
+      const a = await includedWhatsApp(t, job.org_id, { included: { whatsapp_utility: included.limit } }, included.sinceIso, t);
+      if (a.left > 0) {
+        await ledgerRow(t, { orgId: job.org_id, unit: INCLUDED_UNIT, delta: 0, reason: 'usage', jobId: job.id, ruleId: job.rule_id, provider, charge: 0, cost, pricingVersion, note: `Included in the plan (${a.used + 1} of ${a.limit} this month)` });
+        await t.run('UPDATE followup_jobs SET units = 0, unit = ?, updated_at = ? WHERE id = ?', [INCLUDED_UNIT, now(), job.id]);
+        return true;
+      }
+    }
     const value = await take(t, job.org_id, unit, n);
     if (value === null) return false;
     await ledgerRow(t, { orgId: job.org_id, unit, delta: -n, reason: 'usage', jobId: job.id, ruleId: job.rule_id, provider, charge: value, cost, pricingVersion });
@@ -422,6 +475,11 @@ export async function refundJob(db, job, note) {
     const used = await t.q1(`SELECT unit, SUM(-delta) AS n, SUM(charge_inr) AS v, MAX(provider) AS provider, MAX(provider_ref) AS provider_ref, MAX(pricing_version) AS pricing_version
                                FROM followup_ledger WHERE job_id = ? AND reason = 'usage' GROUP BY unit`, [job.id]);
     const done = await t.q1(`SELECT id FROM followup_ledger WHERE job_id = ? AND reason = 'refund' LIMIT 1`, [job.id]);
+    if (used && !done && used.unit === INCLUDED_UNIT) {
+      // A free message that failed gives its place in the monthly allowance back.
+      await ledgerRow(t, { orgId: job.org_id, unit: INCLUDED_UNIT, delta: 0, reason: 'refund', jobId: job.id, ruleId: job.rule_id, charge: 0, note, provider: used.provider, providerRef: used.provider_ref });
+      return true;
+    }
     if (!used || done || num(used.n) <= 0) return false;
     await add(t, job.org_id, used.unit, num(used.n), num(used.v));
     await ledgerRow(t, {
@@ -471,13 +529,14 @@ export async function grantLines(tx, orgId, { lines, days, orderId }) {
 /** Usage, spend and cost since `sinceIso`, per unit. */
 export async function usageSince(db, orgId, sinceIso, book = null) {
   const rows = await db.q(
-    `SELECT unit, reason, SUM(delta) AS d, SUM(charge_inr) AS v, SUM(COALESCE(cost_estimate, 0)) AS c
+    `SELECT unit, reason, SUM(delta) AS d, COUNT(*) AS rows_n, SUM(charge_inr) AS v, SUM(COALESCE(cost_estimate, 0)) AS c
        FROM followup_ledger WHERE org_id = ? AND created_at >= ? AND reason IN ('usage','refund') GROUP BY unit, reason`, [orgId, sinceIso]);
   const out = Object.fromEntries(unitKeys(book || DEFAULT_PRICE_BOOK).map((u) => [u, { used: 0, spent: 0, cost: 0 }]));
   for (const r of rows) {
     if (!out[r.unit]) out[r.unit] = { used: 0, spent: 0, cost: 0 };
     const sign = r.reason === 'refund' ? -1 : 1;
-    out[r.unit].used += sign * Math.abs(num(r.d));
+    // Included messages move no balance (delta 0): count them instead.
+    out[r.unit].used += sign * (r.unit === INCLUDED_UNIT ? num(r.rows_n) : Math.abs(num(r.d)));
     out[r.unit].spent = r2(out[r.unit].spent + sign * num(r.v));
     out[r.unit].cost = r2(out[r.unit].cost + sign * num(r.c));
   }

@@ -16,6 +16,7 @@
 // ============================================================
 import { exotelEnv } from '../config.js';
 import { toMetaBody } from '../render.js';
+import { templateComponents } from './meta.js';
 
 const TIMEOUT_MS = 20_000;
 
@@ -99,8 +100,10 @@ export function parseSmsStatus(payload) {
 export { toMetaBody };
 
 /** Send one approved template. Returns the message id. */
-export async function sendTemplate({ from, to, templateName, language, params }) {
+export async function sendTemplate({ from, to, templateName, language, params, buttonParams = {} }) {
   const { ex, header } = auth();
+  const components = params.length ? [{ type: 'body', parameters: params.map((t) => ({ type: 'text', text: String(t) })) }] : [];
+  for (const [index, value] of Object.entries(buttonParams || {})) components.push({ type: 'button', sub_type: 'url', index: String(index), parameters: [{ type: 'text', text: String(value) }] });
   const body = {
     whatsapp: {
       messages: [{
@@ -110,7 +113,7 @@ export async function sendTemplate({ from, to, templateName, language, params })
           template: {
             name: templateName,
             language: { policy: 'deterministic', code: language },
-            components: params.length ? [{ type: 'body', parameters: params.map((t) => ({ type: 'text', text: String(t) })) }] : [],
+            components,
           },
         },
       }],
@@ -128,12 +131,10 @@ export async function sendTemplate({ from, to, templateName, language, params })
 }
 
 /** Submit a template to Meta (through Exotel) for approval. */
-export async function createTemplate({ name, language, category, body, examples, quickReplies }) {
+export async function createTemplate({ name, language, category, body, examples, quickReplies, payButton = null }) {
   const { ex, header } = auth();
   if (!ex.wabaId) { const e = new Error('The WhatsApp Business account id is not configured'); e.status = 503; throw e; }
-  const meta = toMetaBody(body);
-  const components = [{ type: 'BODY', text: meta.text, ...(meta.order.length ? { example: { body_text: [meta.order.map((k) => examples[k] || k)] } } : {}) }];
-  if (quickReplies?.length) components.push({ type: 'BUTTONS', buttons: quickReplies.map((t) => ({ type: 'QUICK_REPLY', text: String(t).slice(0, 25) })) });
+  const components = templateComponents({ body, examples, quickReplies: quickReplies || [], payButton });
   const res = await fetch(`https://${ex.subdomain}/v2/accounts/${ex.sid}/templates?waba_id=${encodeURIComponent(ex.wabaId)}`, {
     method: 'POST', headers: { Authorization: header, 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ whatsapp: { templates: [{ template: { category, name, language, components } }] } }),

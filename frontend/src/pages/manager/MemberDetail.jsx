@@ -67,7 +67,7 @@ export default function MemberDetail() {
   const gym = portal.gym?.name || 'the gym';
   // The WhatsApp text that fits this member right now: dues first, then a
   // membership ending or ended, otherwise a welcome.
-  const waText = data.outstanding > 0 ? messages.dues({ name: m.name, outstanding: data.outstanding }, gym)
+  const waText = data.outstanding > 0 ? messages.dues({ name: m.name, outstanding: data.outstanding, payLink: data.payLink }, gym)
     : cur && (cur.status === 'EXPIRED' || (cur.status === 'ACTIVE' && cur.daysLeft != null && cur.daysLeft <= 7))
       ? messages.renewal({ name: m.name, planName: cur.planName, endDate: cur.endDate, daysLeft: cur.status === 'EXPIRED' ? -1 : cur.daysLeft }, gym)
       : messages.welcome(m, gym);

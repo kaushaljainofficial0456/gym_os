@@ -406,6 +406,18 @@ const MIGRATIONS = [
   ['gym_settings', 'brand_secondary', `brand_secondary TEXT`],
   ['gym_settings', 'brand_logo', `brand_logo TEXT`],
   ['gym_settings', 'brand_updated_at', `brand_updated_at TEXT`],
+  // WhatsApp from the gym's OWN number (Meta Cloud API, Embedded Signup) and
+  // the gym's UPI for fee reminders' "Pay now" link. See providers/meta.js.
+  ['followup_settings', 'wa_provider', `wa_provider TEXT`],
+  ['followup_settings', 'wa_waba_id', `wa_waba_id TEXT`],
+  ['followup_settings', 'wa_phone_number_id', `wa_phone_number_id TEXT`],
+  ['followup_settings', 'wa_display_phone', `wa_display_phone TEXT`],
+  ['followup_settings', 'wa_verified_name', `wa_verified_name TEXT`],
+  ['followup_settings', 'wa_secret', `wa_secret TEXT`],
+  ['followup_settings', 'wa_connected_at', `wa_connected_at TEXT`],
+  ['followup_settings', 'upi_id', `upi_id TEXT`],
+  ['followup_settings', 'upi_name', `upi_name TEXT`],
+  ['followup_templates', 'pay_button', `pay_button INTEGER NOT NULL DEFAULT 0`],
 ];
 
 // Backfill per-set rows for existing aggregate workout_logs (idempotent).

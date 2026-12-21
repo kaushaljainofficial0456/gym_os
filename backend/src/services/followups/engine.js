@@ -30,13 +30,13 @@
 import { id, now } from '../../ids.js';
 import { config as appConfig } from '../../config.js';
 import { dayKey, getOrgTzCached, shiftDayKey } from '../../utils/time.js';
-import { setupStatus, jobToken, publicBase, exotelEnv } from './config.js';
+import { setupStatus, jobToken, publicBase, payLink, payToken } from './config.js';
 import * as providers from './providers/index.js';
 import { dueStep, normalizeConfig } from './schedule.js';
 import { quickRepliesFor, spokenLines, isLanguage, LANGUAGE_CODES } from './languages.js';
 import { normalizePhone, firstName, buildVoiceMessage, buildText, formatVariables, missingDetails, smsSegments, fill, toMetaBody } from './render.js';
 import { evaluate, recordConsent, consentKey, REASONS } from './consent.js';
-import { getWallet, holdUnits, settleJob, chargeMessage, refundJob, attachProviderRef, unitCosts, getPriceBook, spentSince, tierOf } from './wallet.js';
+import { getWallet, holdUnits, settleJob, chargeMessage, refundJob, attachProviderRef, unitCosts, getPriceBook, spentSince, tierOf, whatsappCost, includedWhatsApp, monthStartIso } from './wallet.js';
 import { lineFor } from './numbers.js';
 import { ensureAudio } from './audio.js';
 import { pickVariant, agentPrompt, agentHash, openCallback } from './studio.js';
@@ -130,21 +130,31 @@ export async function loadMembers(db, orgId, tz, { clientIds = null } = {}) {
   if (ids && !ids.length) return [];
   const only = (col) => (ids ? ` AND ${col} IN (${ids.map(() => '?').join(',')})` : '');
   const p = (...head) => (ids ? [...head, ...ids] : head);
+  // A member the gym imported has no Barbell login yet (clients.user_id is
+  // NULL until they claim it): their name and phone are on the clients row.
+  // They are members all the same, and fee reminders matter most for them.
   const members = await db.q(
-    `SELECT c.id, c.created_at, c.trainer_id, u.name, u.phone, gm.branch_id, b.name AS branch_name, b.phone AS branch_phone, t.name AS trainer_name
+    `SELECT c.id, c.created_at, c.trainer_id, COALESCE(u.name, c.display_name) AS name, COALESCE(u.phone, c.phone) AS phone,
+            gm.branch_id, b.name AS branch_name, b.phone AS branch_phone, t.name AS trainer_name
        FROM clients c
-       JOIN users u ON u.id = c.user_id
+       LEFT JOIN users u ON u.id = c.user_id
        LEFT JOIN gym_memberships gm ON gm.user_id = u.id AND gm.org_id = c.org_id
        LEFT JOIN branches b ON b.id = gm.branch_id
        LEFT JOIN users t ON t.id = c.trainer_id
-      WHERE c.org_id = ? AND u.active = 1${only('c.id')}`, p(orgId));
+      WHERE c.org_id = ? AND (u.id IS NULL OR u.active = 1)${only('c.id')}`, p(orgId));
   const subs = await db.q(`SELECT id, client_id, plan_name, start_date, end_date, status, payment_status, amount FROM subscriptions WHERE org_id = ? AND status != 'cancelled'${only('client_id')}`, p(orgId));
-  const paid = await db.q(`SELECT subscription_id, SUM(amount) AS paid FROM payments WHERE org_id = ? AND status = 'paid' AND subscription_id IS NOT NULL${only('client_id')} GROUP BY subscription_id`, p(orgId));
+  // Paid = payments + adjustments (discounts written off, corrections), the
+  // same money the Manager Portal counts, so a reminder never asks for more
+  // than the desk shows as owed.
+  const paidRows = await db.q(`SELECT subscription_id, SUM(amount) AS paid FROM payments WHERE org_id = ? AND status = 'paid' AND subscription_id IS NOT NULL${only('client_id')} GROUP BY subscription_id`, p(orgId));
+  const adjRows = subs.length ? await db.q(`SELECT subscription_id, SUM(amount) AS paid FROM payment_adjustments WHERE org_id = ? AND subscription_id IS NOT NULL GROUP BY subscription_id`, [orgId]) : [];
+  const paid = [...paidRows, ...adjRows];
   const visits = await db.q(`SELECT client_id, MAX(date) AS last FROM attendance WHERE org_id = ? AND present = 1${only('client_id')} GROUP BY client_id`, p(orgId));
   const entries = await db.q(`SELECT client_id, MAX(ts) AS last FROM attendance_events WHERE org_id = ? AND direction = 'entry'${only('client_id')} GROUP BY client_id`, p(orgId));
   const prefs = await db.q(`SELECT * FROM followup_member_prefs WHERE org_id = ?${only('client_id')}`, p(orgId));
 
-  const paidBy = new Map(paid.map((p) => [p.subscription_id, Number(p.paid) || 0]));
+  const paidBy = new Map();
+  for (const r of paid) paidBy.set(r.subscription_id, (paidBy.get(r.subscription_id) || 0) + (Number(r.paid) || 0));
   const lastVisit = new Map(visits.map((v) => [v.client_id, String(v.last).slice(0, 10)]));
   for (const e of entries) {
     const k = dayKey(new Date(e.last), tz);
@@ -174,11 +184,16 @@ export async function loadMembers(db, orgId, tz, { clientIds = null } = {}) {
 }
 
 function memberVariables(member, gymInfo, stepVars) {
+  const owes = stepVars && stepVars.amount_due !== undefined;
   return {
     name: firstName(member.name), gym: gymInfo.gym, branch: member.branchName || null, plan: member.plan || null,
     trainer: firstName(member.trainerName) || null, owner: gymInfo.owner || null,
     gym_phone: member.branchPhone || gymInfo.primaryNumber || null,
     app_link: `${(appConfig.frontendUrl || '').replace(/\/+$/, '')}/app/client`,
+    // A fee reminder carries the member's own pay page (/pay/<token>): what
+    // they owe right now and the gym's UPI. The token alone goes into a
+    // WhatsApp template's "Pay now" button; the full link into text.
+    ...(owes ? { pay_link: payLink(member.id), pay_token: payToken(member.id) } : {}),
     ...stepVars,
   };
 }
@@ -352,6 +367,8 @@ export async function planOrg(db, orgId, { at = new Date() } = {}) {
   const { minutes: localMinutes } = localClock(tz, at);
   const nowMs = at.getTime();
   const bump = (k) => { out.skipped[k] = (out.skipped[k] || 0) + 1; };
+  // This month's free UTILITY WhatsApp messages still left (wallet.js, INCLUDED).
+  let includedLeft = (await includedWhatsApp(db, orgId, book, monthStartIso(todayKey))).left;
 
   for (const member of members) {
     for (const rule of rules) {
@@ -359,14 +376,20 @@ export async function planOrg(db, orgId, { at = new Date() } = {}) {
       const d = decide({ rule, member, settings, todayKey, history, nowMs, localMinutes, inHours });
       if (d.skip) { if (d.skip !== 'not_due') bump(d.skip); continue; }
       if (platform.channels.has(d.channel)) { bump('channel_paused'); continue; }
+      // The server can be live for WhatsApp alone (each gym's own number), so
+      // every channel is asked whether it can be sent here, for this gym.
+      if (!providers.channelReady(d.channel, settings)) { bump(d.channel === 'whatsapp' ? 'whatsapp_not_connected' : 'channel_not_set_up'); continue; }
       const unit = unitFor(d.channel, rule);
       const need = d.channel === 'agent' ? AGENT_MAX_MIN : 1;
       if (CALLISH.has(d.channel) && !providers.tierAvailable(productOf(unit), tierOf(book, productOf(unit), unit.split(':')[1]))) { bump('tier_unavailable'); continue; }
-      if ((balance[unit] || 0) < need) { bump('no_capacity'); continue; }
-      const product = productOf(unit);
-      if (rule.budget?.[product] && (history.budgetUsed.get(`${rule.id}:${product}`) || 0) >= Number(rule.budget[product])) { bump('budget_reached'); continue; }
       const c = contentFor({ channel: d.channel, rule, member, settings, content });
       if (c.missing) { bump(c.missing); continue; }
+      // A UTILITY WhatsApp message (a fee or renewal reminder) comes out of the
+      // month's included allowance first; everything else needs capacity.
+      const free = d.channel === 'whatsapp' && String(c.ref?.category).toUpperCase() === 'UTILITY' && includedLeft > 0;
+      if (!free && (balance[unit] || 0) < need) { bump('no_capacity'); continue; }
+      const product = productOf(unit);
+      if (!free && rule.budget?.[product] && (history.budgetUsed.get(`${rule.id}:${product}`) || 0) >= Number(rule.budget[product])) { bump('budget_reached'); continue; }
       const vars = memberVariables(member, gymInfo, d.step.variables);
       const textForCheck = d.channel === 'agent' ? '' : c.body;
       const missing = missingDetails(textForCheck, vars);
@@ -378,7 +401,7 @@ export async function planOrg(db, orgId, { at = new Date() } = {}) {
           `INSERT INTO followup_jobs (id, org_id, branch_id, rule_id, client_id, channel, dedupe_key, cycle_key, step_key, seq_index, day_key, attempt, language, status, to_number, unit, variables_json, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)`,
           [id('fj'), orgId, member.branchId || null, rule.id, member.id, d.channel, dedupe, d.step.cycleKey, d.step.stepKey, d.seqIndex, todayKey, d.attempt, c.language, member.phone, unit, JSON.stringify(vars), ts, ts]);
-        balance[unit] -= need;
+        if (free) includedLeft -= 1; else balance[unit] -= need;
         history.rows.push({ rule_id: rule.id, client_id: member.id, channel: d.channel, cycle_key: d.step.cycleKey, step_key: d.step.stepKey, seq_index: d.seqIndex, day_key: todayKey, status: 'queued', created_at: ts, to_number: member.phone });
         out.queued += 1;
       } catch (e) {
@@ -443,15 +466,25 @@ async function placeJob(db, job, ctx) {
 
   /* ---- WhatsApp ---- */
   if (job.channel === 'whatsapp') {
+    // The gym's own number when it connected one (Meta Cloud API), else the
+    // platform's shared sender; simulated in test mode (providers.whatsappFor).
     const wa = ctx.whatsapp;
     const text = buildText(c.body, c.language, vars);
-    if (!(await chargeMessage(db, job, 'whatsapp', 1, { cost: costs.whatsapp, provider: wa.id, pricingVersion: book.version }))) return skipJob(db, job.id, 'No WhatsApp capacity left');
+    const category = String(c.ref?.category || 'MARKETING').toUpperCase();
+    const charge = {
+      cost: whatsappCost(book, { category, provider: wa.id }), provider: wa.id, pricingVersion: book.version,
+      // Real member reminders only: a test to the owner's phone uses the trial units.
+      included: !job.is_test && category === 'UTILITY' ? { limit: Number(book.included?.whatsapp_utility) || 0, sinceIso: monthStartIso(job.day_key) } : null,
+    };
+    if (!(await chargeMessage(db, job, 'whatsapp', 1, charge))) return skipJob(db, job.id, 'No WhatsApp capacity left');
     try {
-      const from = settings.whatsapp_from || exotelEnv().whatsappFrom || (live ? null : 'test');
-      if (!from) throw err('No WhatsApp sender is set up for this gym', 503);
+      const from = wa.from || (live ? null : 'test');
+      if (!from) throw err('No WhatsApp sender is set up for this gym. Connect your WhatsApp in AI Communication settings.', 503);
       const f = formatVariables(vars, c.language);
       const params = toMetaBody(c.body).order.map((k) => f[k] || '');
-      const r = await wa.sendTemplate({ from, to: job.to_number, templateName: c.ref.provider_name, language: c.language, params, seed: job.id });
+      // A fee reminder's "Pay now" button opens the member's own pay page.
+      const buttonParams = Number(c.ref?.pay_button) ? { [PAY_BUTTON_INDEX]: vars.pay_token || 'test' } : {};
+      const r = await wa.sendTemplate({ from, to: job.to_number, templateName: c.ref.provider_name, language: c.language, params, buttonParams, seed: job.id });
       const status = r.simulated ? r.simulated.status : 'sent';
       await patchJob(db, job.id, { status, provider: wa.id, provider_ref: r.ref, from_number: from, message_text: text, ...(r.simulated ? { ended_at: now() } : {}) });
       await attachProviderRef(db, job.id, r.ref);
@@ -554,9 +587,17 @@ async function dispatchContext(db, orgId, mode) {
     content: await loadContent(db, orgId),
     telephony: providers.telephony(),
     sms: providers.sms(),
-    whatsapp: providers.whatsapp(),
+    whatsapp: providers.whatsappFor(settings),
   };
 }
+
+/**
+ * Where the "Pay now" URL button sits among a template's buttons. Every
+ * template is submitted with the same three quick replies first ("Call me",
+ * "I'll pay", "Stop messages") and "Pay now" last (routes/followups.js), and
+ * Meta numbers buttons from 0.
+ */
+export const PAY_BUTTON_INDEX = 3;
 
 /**
  * The member-level gates again, at the moment of sending. A job can sit in
@@ -891,7 +932,7 @@ export async function testContact(db, orgId, { phone, channel, rule, body, agent
   const todayKey = dayKey(new Date(), tz);
   const gymInfo = await gymDetails(db, orgId, settings);
   const lang = isLanguage(language) ? language : settings.language;
-  const vars = { name: 'Rahul', gym: gymInfo.gym, branch: 'Main', plan: 'Quarterly', trainer: 'Asha', owner: gymInfo.owner || 'Owner', gym_phone: gymInfo.primaryNumber || '+91 98765 43210', app_link: `${appConfig.frontendUrl}/app/client`, days_absent: 7, days_since_joining: 3, end_date: shiftDayKey(todayKey, 3), days_left: 3, amount_due: 1500 };
+  const vars = { name: 'Rahul', gym: gymInfo.gym, branch: 'Main', plan: 'Quarterly', trainer: 'Asha', owner: gymInfo.owner || 'Owner', gym_phone: gymInfo.primaryNumber || '+91 98765 43210', app_link: `${appConfig.frontendUrl}/app/client`, days_absent: 7, days_since_joining: 3, end_date: shiftDayKey(todayKey, 3), days_left: 3, amount_due: 1500, pay_link: `${publicBase()}/pay/test`, pay_token: 'test' };
   const jobId = id('fj');
   const ts = now();
   await db.run(
@@ -900,14 +941,14 @@ export async function testContact(db, orgId, { phone, channel, rule, body, agent
     [jobId, orgId, channel, `test:${jobId}`, todayKey, lang, to, unitFor(channel, rule), JSON.stringify(vars), ts, ts]);
   const ctx = await dispatchContext(db, orgId, mode);
   ctx.testRule = rule || { kind: 'missed_visits', voice_id: null };
-  ctx.testContent = channel === 'agent' ? { language: agent?.language || lang, agent } : { language: lang, body, ref: { provider_name: rule?.provider_name, dlt_template_id: rule?.dlt_template_id, sms_type: 'transactional' } };
+  ctx.testContent = channel === 'agent' ? { language: agent?.language || lang, agent } : { language: lang, body, ref: { provider_name: rule?.provider_name, dlt_template_id: rule?.dlt_template_id, sms_type: 'transactional', category: rule?.category, pay_button: rule?.pay_button } };
   await placeJob(db, await fresh(db, jobId), ctx);
   return fresh(db, jobId);
 }
 
 /** What a member hears or reads, as text, for the editors' live preview. */
 export function previewText({ channel, body, language, kind, settings, gym }) {
-  const vars = { name: 'Rahul', gym, branch: 'Main', plan: 'Quarterly', trainer: 'Asha', owner: 'Owner', gym_phone: '+91 98765 43210', app_link: 'https://…/app/client', days_absent: 7, days_since_joining: 3, end_date: new Date().toISOString().slice(0, 10), days_left: 3, amount_due: 1500 };
+  const vars = { name: 'Rahul', gym, branch: 'Main', plan: 'Quarterly', trainer: 'Asha', owner: 'Owner', gym_phone: '+91 98765 43210', app_link: 'https://…/app/client', days_absent: 7, days_since_joining: 3, end_date: new Date().toISOString().slice(0, 10), days_left: 3, amount_due: 1500, pay_link: 'https://…/pay/…' };
   if (channel === 'call') return { text: buildVoiceMessage({ script: body, language, kind, overrides: settings.lines, vars }).full };
   const text = buildText(body, language, vars);
   return { text, ...(channel === 'sms' ? smsSegments(text) : {}) };

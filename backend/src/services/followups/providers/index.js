@@ -38,16 +38,19 @@
 // (how voices were stored before this registry).
 //
 // Choosing providers (environment):
-//   FOLLOWUP_PROVIDER=exotel            telephony, SMS and WhatsApp on Exotel
+//   FOLLOWUP_PROVIDER=exotel            telephony, SMS and (the platform's shared) WhatsApp on Exotel
+//   META_APP_ID + META_APP_SECRET       each gym connects its OWN WhatsApp number (meta.js)
 //   ELEVENLABS_API_KEY                  enables ElevenLabs speech + agents
 //   SARVAM_API_KEY                      enables Sarvam speech (Indian languages)
 //   FOLLOWUP_SPEECH_HTTP_URL            enables your own speech server (see http.js)
 //   FOLLOWUP_AGENT_PROVIDER=elevenlabs|http   who runs NEW AI agents
 //   FOLLOWUP_AGENT_HTTP_URL             your own agent server (see http.js)
 // ============================================================
-import { setupStatus, elevenEnv } from '../config.js';
+import { setupStatus, elevenEnv, exotelEnv, metaConfigured } from '../config.js';
+import { decryptSecret } from '../../access/secrets.js';
 import * as elevenlabs from './elevenlabs.js';
 import * as exotel from './exotel.js';
+import * as meta from './meta.js';
 import * as sarvam from './sarvam.js';
 import * as http from './http.js';
 import * as mock from './mock.js';
@@ -116,7 +119,55 @@ export function conversationProvider(id) {
 
 export function telephony() { return setupStatus().mode === 'test' ? mock.telephony : exotel.telephony; }
 export function sms() { return setupStatus().mode === 'test' ? mock.sms : exotel.sms; }
+/** The platform's shared WhatsApp sender (Exotel), for gyms that have not connected their own. */
 export function whatsapp() { return setupStatus().mode === 'test' ? mock.whatsapp : exotel.whatsapp; }
+
+/** A gym's own WhatsApp, connected through Embedded Signup: its credentials, or null. */
+export function gymWhatsAppCreds(settings) {
+  if (settings?.wa_provider !== 'meta' || !settings.wa_phone_number_id || !settings.wa_waba_id || !settings.wa_secret) return null;
+  try {
+    const s = JSON.parse(decryptSecret(settings.wa_secret));
+    return s?.token ? { token: s.token, wabaId: settings.wa_waba_id, phoneNumberId: settings.wa_phone_number_id, displayPhone: settings.wa_display_phone || null } : null;
+  } catch { return null; }
+}
+
+/**
+ * The WhatsApp sender for ONE gym:
+ *   test mode               simulated
+ *   the gym connected its   Meta Cloud API, from the gym's own number
+ *   own number
+ *   otherwise               the platform's Exotel sender (if one is set up)
+ * Every adapter has the same shape: id, from, sendTemplate, createTemplate, templateStatus.
+ */
+export function whatsappFor(settings) {
+  if (setupStatus().mode === 'test') return { ...mock.whatsapp, from: settings?.wa_display_phone || null };
+  const creds = gymWhatsAppCreds(settings);
+  if (creds && metaConfigured()) return meta.boundTo(creds);
+  return { ...exotel.whatsapp, from: settings?.whatsapp_from || exotelEnv().whatsappFrom || null };
+}
+
+/** Can this gym send WhatsApp right now? (A sender is needed in live mode.) */
+export function whatsappReady(settings) {
+  const s = setupStatus();
+  if (s.mode === 'test') return true;
+  if (s.mode !== 'live') return false;
+  if (gymWhatsAppCreds(settings) && metaConfigured()) return true;
+  const ex = exotelEnv();
+  return !!(ex.sid && ex.apiKey && ex.apiToken && (settings?.whatsapp_from || ex.whatsappFrom));
+}
+
+/**
+ * Can a contact on this channel be placed on this server? Calls and SMS
+ * need the Exotel account; WhatsApp needs the gym's sender (whatsappReady).
+ * The server can be live for WhatsApp alone, so this is asked per channel.
+ */
+export function channelReady(channel, settings) {
+  const s = setupStatus();
+  if (s.mode === 'test') return true;
+  if (channel === 'whatsapp') return whatsappReady(settings);
+  if (channel === 'sms') return s.sms;
+  return s.calls;
+}
 
 /** Can this tier run here? Test mode simulates every tier. */
 /** Can this tier run here? Test mode simulates every tier. */
@@ -146,4 +197,4 @@ export function capabilities() {
   };
 }
 
-export { exotel, elevenlabs, sarvam, http, mock };
+export { exotel, elevenlabs, sarvam, http, mock, meta };

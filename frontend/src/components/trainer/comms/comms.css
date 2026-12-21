@@ -28,3 +28,34 @@
 .cm-bars { display: flex; align-items: flex-end; gap: 3px; height: 120px; }
 .cm-bar { flex: 1; min-width: 4px; border-radius: 4px 4px 0 0; display: flex; flex-direction: column-reverse; overflow: hidden; background: rgb(var(--tint-rgb) / .05); }
 .cm-bar > span { display: block; width: 100%; }
+
+/* Motion: short and soft, so moving around feels smooth, never slow. */
+@keyframes cm-fade-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes cm-reveal-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.cm-fade { animation: cm-fade-in .22s cubic-bezier(.2, .7, .2, 1) both; }
+.cm-reveal { animation: cm-reveal-in .18s ease-out both; }
+
+/* Tabs and buttons respond to the touch. */
+[aria-label="AI Communication sections"] button { transition: background-color .18s, color .18s, transform .12s; }
+[aria-label="AI Communication sections"] button:active { transform: scale(.96); }
+
+/* The switches glide. */
+.cm-switch::before { transition: background .22s ease; }
+.cm-switch::after { transition: transform .22s cubic-bezier(.3, 1.4, .5, 1), background .22s ease; }
+.cm-switch[data-busy='true']:disabled { opacity: 1; cursor: progress; }   /* saving: keep it looking switched, not greyed */
+
+/* Advanced settings: the arrow turns and the content eases in. */
+.cm-advanced > summary { list-style: none; transition: background-color .18s; }
+.cm-advanced > summary::-webkit-details-marker { display: none; }
+.cm-advanced > summary > span[aria-hidden] { display: inline-block; transition: transform .22s ease; }
+.cm-advanced[open] > summary > span[aria-hidden] { transform: rotate(180deg); }
+.cm-advanced[open] > summary ~ * { animation: cm-reveal-in .22s ease-out both; }
+
+/* Rows and cards that can be tapped highlight softly. */
+.cm-row { transition: background-color .15s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-fade, .cm-reveal, .cm-advanced[open] > summary ~ * { animation: none; }
+  .cm-switch::before, .cm-switch::after, .cm-advanced > summary > span[aria-hidden] { transition: none; }
+  [aria-label="AI Communication sections"] button:active { transform: none; }
+}

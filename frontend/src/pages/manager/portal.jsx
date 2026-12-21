@@ -229,7 +229,10 @@ export const waLink = (phone, text) => {
 /** WhatsApp message templates for the desk. */
 export const messages = {
   renewal: (m, gym) => `Hi ${firstName(m.name)}, your ${m.planName || 'membership'} at ${gym} ${m.daysLeft != null && m.daysLeft >= 0 ? `ends on ${fmtDate(m.endDate)}` : `ended on ${fmtDate(m.endDate)}`}. Reply here or drop by the desk to renew. See you soon!`,
-  dues: (m, gym) => `Hi ${firstName(m.name)}, a gentle reminder from ${gym}: ₹${Number(m.outstanding || 0).toLocaleString('en-IN')} is pending on your membership. You can pay at the desk by cash, UPI or card. Thank you!`,
+  // With the gym's UPI set (AI Communication > Settings > WhatsApp), the
+  // member gets their own pay page: tap, and their UPI app opens with the
+  // amount filled in.
+  dues: (m, gym) => `Hi ${firstName(m.name)}, a gentle reminder from ${gym}: ₹${Number(m.outstanding || 0).toLocaleString('en-IN')} is pending on your membership. ${m.payLink ? `Pay by UPI here: ${m.payLink}\nOr pay at the desk by cash or card.` : 'You can pay at the desk by cash, UPI or card.'} Thank you!`,
   birthday: (m, gym) => `Happy birthday, ${firstName(m.name)}! 🎉 Wishing you a strong year ahead from all of us at ${gym}.`,
   lead: (l, gym) => `Hi ${firstName(l.name)}, thanks for your interest in ${gym}! Would you like to come in for a free trial session this week?`,
   welcome: (m, gym) => `Hi ${firstName(m.name)}, welcome to ${gym}! Your membership is set up. See you at the gym!`,

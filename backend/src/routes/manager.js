@@ -47,6 +47,7 @@ import {
   membershipView, pickCurrent, memberStatus, DURATION_UNITS, PAYMENT_METHODS, ACTIVATION_POLICIES,
 } from '../services/manager/memberships.js';
 import { audit } from '../services/manager/audit.js';
+import { payLink } from '../services/followups/config.js';
 import { issueInvite, sendInviteEmail, unusablePasswordHash, previewInvite, acceptInvite, revokeInvites } from '../services/manager/invites.js';
 import { renderMembershipReceiptPdf } from '../services/manager/receiptPdf.js';
 import memberOnboardingRoutes from './memberOnboarding.js';
@@ -650,6 +651,9 @@ export default function managerRoutes(db) {
         current,
         memberships: views,
         outstanding: toRupees(views.filter((v) => !['CANCELLED', 'REFUNDED'].includes(v.status)).reduce((s, v) => s + toPaise(v.outstanding), 0)),
+        // The member's own "Pay now" page, for the desk's WhatsApp reminder
+        // (only once the gym has a UPI id to be paid on).
+        payLink: (await q.q1('SELECT upi_id FROM followup_settings WHERE org_id = ?', [req.orgId]))?.upi_id ? payLink(m.id) : null,
         payments: payments.map((p) => ({
           id: p.id, membershipId: p.subscription_id, amount: n(p.amount), method: p.method, status: p.status,
           paidAt: p.paid_at, reference: p.reference || null, notes: p.notes || null,
@@ -1804,7 +1808,8 @@ export default function managerRoutes(db) {
       const renewals = live.filter((m) => m.current && !hasLater(m) && (
         (m.status === 'EXPIRING') || (m.status === 'EXPIRED' && m.current.endDate >= shiftDayKey(t, -30))))
         .sort((a, b) => a.current.endDate.localeCompare(b.current.endDate)).map(pick);
-      const dues = live.filter((m) => m.outstanding > 0).sort((a, b) => b.outstanding - a.outstanding).map(pick);
+      const upi = seesMoney ? (await q.q1('SELECT upi_id FROM followup_settings WHERE org_id = ?', [req.orgId]))?.upi_id : null;
+      const dues = live.filter((m) => m.outstanding > 0).sort((a, b) => b.outstanding - a.outstanding).map((m) => ({ ...pick(m), payLink: upi ? payLink(m.id) : null }));
       const md = t.slice(5);
       const soon = new Set([0, 1, 2, 3, 4, 5, 6].map((d) => shiftDayKey(t, d).slice(5)));
       const dobs = await q.q('SELECT c.id, c.date_of_birth FROM clients c WHERE c.org_id = ? AND c.date_of_birth IS NOT NULL', [req.orgId]);

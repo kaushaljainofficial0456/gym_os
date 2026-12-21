@@ -1,0 +1,46 @@
+# AI Communication scheduler. Every 5 minutes GitHub calls the follow-ups
+# tick, which plans who is due (fee reminders, renewals, "stopped coming")
+# and sends inside each gym's hours. Without it nothing is sent
+# automatically: the tick only otherwise runs while an owner has the AI
+# Communication tab open in test mode.
+#
+# Needs one repository secret, CRON_SECRET: the SAME value as the
+# CRON_SECRET environment variable on Vercel (at least 16 characters). Until
+# it is set, every run stops at the first step and says so.
+#
+# Free: the repository is public, so scheduled Actions minutes cost nothing.
+# GitHub may delay scheduled runs by a few minutes at busy times; a late
+# tick simply finds the same members due.
+name: followups-tick
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: followups-tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Run the tick
+        shell: bash
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          TICK_URL: ${{ vars.FOLLOWUPS_TICK_URL || 'https://www.barbell.co.in/api/followups/cron/tick' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::notice::CRON_SECRET is not set in this repository's secrets, so no tick was run."
+            exit 0
+          fi
+          code=$(curl -sS -m 90 -o /tmp/tick.json -w '%{http_code}' -X POST -H "Authorization: Bearer $CRON_SECRET" "$TICK_URL" || echo 000)
+          # Counts only: the response has gym ids and numbers queued/placed, never member details.
+          head -c 2000 /tmp/tick.json 2>/dev/null || true
+          echo
+          if [ "$code" != "200" ]; then echo "::error::The tick answered HTTP $code"; exit 1; fi

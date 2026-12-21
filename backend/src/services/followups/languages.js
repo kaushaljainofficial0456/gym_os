@@ -293,6 +293,13 @@ export const quickRepliesFor = (code, kind) => {
   return { callMe: q.callMe, onIt: q.onIt[kind] || q.onIt.missed_visits, stop: q.stop };
 };
 
+/** The fee reminder's "Pay now" button (a link, max 25 characters on WhatsApp). */
+const PAY_NOW = {
+  en: 'Pay now', hi: 'अभी भुगतान करें', kn: 'ಈಗ ಪಾವತಿಸಿ', ta: 'இப்போது செலுத்துங்கள்', te: 'ఇప్పుడు చెల్లించండి',
+  mr: 'आता पेमेंट करा', bn: 'এখনই পেমেন্ট করুন', gu: 'હમણાં ચૂકવો', ml: 'ഇപ്പോൾ പണമടയ്ക്കുക', pa: 'ਹੁਣੇ ਭੁਗਤਾਨ ਕਰੋ',
+};
+export const payNowLabel = (code) => PAY_NOW[code] || PAY_NOW.en;
+
 /**
  * The spoken lines for one call, in `code`, with a gym's own rewording
  * (followup_settings.lines_json: { [code]: { disclosure, press1, ... } })
