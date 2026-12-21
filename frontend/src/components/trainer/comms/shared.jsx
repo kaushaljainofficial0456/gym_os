@@ -50,6 +50,7 @@ export const REASON = {
   responded: 'Already responded', in_progress: 'In progress', waiting_gap: 'Waiting before the next try', waiting_to_escalate: 'Waiting before the next channel',
   sequence_done: 'All channels tried', channel_paused: 'Channel paused', no_capacity: 'Out of capacity', budget_reached: 'Campaign budget used',
   no_message: 'No message picked', no_agent: 'No AI agent picked', tier_unavailable: 'That quality is not available yet', template_not_approved: 'WhatsApp template not approved', template_pending: 'WhatsApp template awaiting approval',
+  whatsapp_not_connected: 'WhatsApp not connected yet', channel_not_set_up: 'Channel not set up on Barbell yet',
 };
 
 export const hue = (name) => ({ '--t': `var(--m-${name})`, '--tb': `var(--m-${name}-bg)` });

@@ -37,11 +37,15 @@ export default function consoleFollowupRoutes(db, { writeAuditLog }) {
     const base = publicBase();
     res.json({
       status: setupStatus(),
+      whatsapp_gyms_connected: Number((await db.q1(`SELECT COUNT(*) AS n FROM followup_settings WHERE wa_provider = 'meta' AND wa_phone_number_id IS NOT NULL`))?.n || 0),
       capabilities: providers.capabilities(),
       webhooks: {
         exotel_gather: `${base}/api/followups/hooks/exotel/gather`,
         exotel_keypress: `${base}/api/followups/hooks/exotel/keypress`,
         exotel_whatsapp: `${base}/api/followups/hooks/exotel/whatsapp?k=${sign('whatsapp-inbound')}`,
+        // Meta app > WhatsApp > Configuration: callback URL, with META_WEBHOOK_VERIFY_TOKEN as the verify token.
+        // Subscribe to: messages, message_template_status_update.
+        meta_whatsapp: `${base}/api/followups/hooks/meta/whatsapp`,
         elevenlabs_post_call: `${base}/api/followups/hooks/elevenlabs`,
         your_agent_server_results: `${base}/api/followups/hooks/agent/http`,
         cron: `${base}/api/followups/cron/tick`,

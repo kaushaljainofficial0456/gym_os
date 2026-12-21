@@ -9,6 +9,7 @@ import { Card, ErrorState, PageSkeleton, Toast } from '../../UI.jsx';
 import Select from '../../Select.jsx';
 import { Field, Pill, SectionHead, Stepper, Tag, useApi } from './shared.jsx';
 import { ModeBanner } from './Overview.jsx';
+import WhatsAppConnect from './WhatsAppConnect.jsx';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const CHANNEL_LANGS = [['voice', 'AI voice calls'], ['agent', 'AI conversations'], ['sms', 'SMS'], ['whatsapp', 'WhatsApp']];
@@ -52,6 +53,8 @@ export default function Settings() {
         <button type="button" role="switch" aria-checked={f.enabled} aria-label="AI Communication on or off" className="cm-switch" data-on={f.enabled} disabled={!compliant && !f.enabled}
           onClick={() => save({ enabled: !f.enabled }, f.enabled ? 'Switched off' : 'Switched on')} />
       </Card>
+
+      <WhatsAppConnect notify={(msg, tone) => setToast({ msg, tone })} />
 
       <section>
         <SectionHead title="When to contact members" />

@@ -21,13 +21,16 @@ import { rateLimit } from '../rateLimit.js';
 import { id, now } from '../ids.js';
 import { cronAuthorized } from '../services/access/tick.js';
 import { dayKey, getOrgTzCached, shiftDayKey } from '../utils/time.js';
-import { setupStatus, verify, readJobToken } from '../services/followups/config.js';
+import { setupStatus, verify, readJobToken, metaEnv, metaConfigured, publicBase, payToken } from '../services/followups/config.js';
+import * as meta from '../services/followups/providers/meta.js';
+import { payPage, reportPaid, isUpiId } from '../services/followups/pay.js';
+import { encryptSecret } from '../services/access/secrets.js';
 import { languageList, isLanguage, defaultLines, starterFor, LANGUAGE_CODES } from '../services/followups/languages.js';
 import { RULE_DEFAULTS, normalizeConfig, describeSchedule } from '../services/followups/schedule.js';
 import { normalizePhone, unknownPlaceholders, PLACEHOLDERS, smsSegments } from '../services/followups/render.js';
 import { recordConsent, updatePreferences, getPrefs, reachableOn, REASONS } from '../services/followups/consent.js';
 import {
-  getPriceBook, catalogue, getWallet, pendingHolds, usageSince, lineCapacity, grantTrialOnce, unitCosts, unitsOf, tierOf,
+  getPriceBook, catalogue, getWallet, pendingHolds, usageSince, lineCapacity, grantTrialOnce, unitCosts, unitsOf, tierOf, includedWhatsApp, monthStartIso,
 } from '../services/followups/wallet.js';
 import * as providers from '../services/followups/providers/index.js';
 import { createOrder, verifyOrder, cancelOrder, listOrders } from '../services/followups/orders.js';
@@ -140,6 +143,48 @@ export function followupPublicRoutes(db) {
     }
     for (const r of events.replies) await engine.applyWhatsAppReply(db, r);
     res.json({ ok: true });
+  }));
+
+  // Meta WhatsApp Cloud API: ONE webhook for every gym that connected its
+  // own number. GET is Meta's one-time verification (it echoes our verify
+  // token); POST carries delivery statuses, member replies and template
+  // verdicts, signed with the app secret over the raw body (index.js keeps
+  // this path's body raw).
+  r.get('/hooks/meta/whatsapp', hookLimit, (req, res) => {
+    const token = metaEnv().verifyToken;
+    if (token && req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === token) return res.status(200).type('text/plain').send(String(req.query['hub.challenge'] || ''));
+    return res.status(403).end();
+  });
+  r.post('/hooks/meta/whatsapp', hookLimit, wrap(async (req, res) => {
+    const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}));
+    if (!meta.verifySignature(raw, req.headers['x-hub-signature-256'])) return res.status(401).json({ error: 'bad signature' });
+    let body;
+    try { body = JSON.parse(raw.toString('utf8')); } catch { return res.status(400).json({ error: 'malformed payload' }); }
+    const events = meta.parseWebhook(body);
+    for (const s of events.statuses) {
+      const job = await db.q1(`SELECT * FROM followup_jobs WHERE provider_ref = ? AND channel = 'whatsapp'`, [s.ref]);
+      if (!job) continue;
+      if (s.status === 'failed' && s.error) await db.run('UPDATE followup_jobs SET error = ?, updated_at = ? WHERE id = ?', [String(s.error).slice(0, 300), now(), job.id]);
+      await engine.applyMessageStatus(db, job, s.status);
+    }
+    for (const rep of events.replies) await engine.applyWhatsAppReply(db, rep);
+    // Template verdicts arrive here too, so an owner never has to press "Check status".
+    for (const t of events.templates) {
+      const owner = t.wabaId ? await db.q1('SELECT org_id FROM followup_settings WHERE wa_waba_id = ?', [t.wabaId]) : null;
+      if (!owner) continue;
+      await db.run(`UPDATE followup_templates SET status = ?, rejection_reason = ?, updated_at = ? WHERE org_id = ? AND provider_name = ?${t.language ? ' AND language = ?' : ''}`,
+        [t.status, t.reason, now(), owner.org_id, t.name, ...(t.language ? [t.language] : [])]);
+    }
+    res.json({ ok: true });
+  }));
+
+  // A member's pay page behind a fee reminder's "Pay now" link (services/followups/pay.js).
+  const payLimit = rateLimit({ windowMs: 60_000, max: 30, keyFn: (req) => `fu-pay:${req.ip || 'unknown'}` });
+  r.get('/pay/:token', payLimit, wrap(async (req, res) => {
+    try { res.set('Cache-Control', 'no-store').json(await payPage(db, req.params.token)); } catch (e) { fail(res, e); }
+  }));
+  r.post('/pay/:token/paid', payLimit, validate(z.object({ reference: z.string().trim().max(40).nullable().optional() })), wrap(async (req, res) => {
+    try { res.json(await reportPaid(db, req.params.token, { reference: req.body.reference || null })); } catch (e) { fail(res, e); }
   }));
 
   // AI conversation results, from whichever provider ran the call. Each
@@ -337,6 +382,66 @@ export default function followupRoutes(db) {
       await auditOwner(tx, req, { action: 'compliance_confirmed', entityType: 'followup_settings', entityId: req.orgId, before: current.compliance || null, after: record });
     }, { orgId: req.orgId });
     res.json({ compliance: record });
+  }));
+
+  // ---- the gym's own WhatsApp number (Meta Embedded Signup) and UPI ----
+  const waView = async (orgId) => {
+    const s = await engine.getSettings(db, orgId);
+    const m = metaEnv();
+    const book = await getPriceBook(db);
+    const tz = await getOrgTzCached(db, orgId);
+    const status = setupStatus();
+    return {
+      connected: s.wa_provider === 'meta' && !!s.wa_phone_number_id,
+      number: s.wa_display_phone || null, name: s.wa_verified_name || null, connected_at: s.wa_connected_at || null,
+      // What the owner's browser needs to open Meta's sign-up pop-up. Ids only, never a secret.
+      signup: metaConfigured() ? { app_id: m.appId, config_id: m.configId || null, graph_version: m.graphVersion, feature: m.signupFeature || null } : null,
+      ready: providers.whatsappReady(s), mode: status.mode,
+      upi_id: s.upi_id || null, upi_name: s.upi_name || null,
+      included: await includedWhatsApp(db, orgId, book, monthStartIso(dayKey(new Date(), tz))),
+      pay_link_example: `${publicBase()}/pay/…`,
+    };
+  };
+  o.get('/whatsapp', wrap(async (req, res) => res.json(await waView(req.orgId))));
+  o.post('/whatsapp/connect', providerLimit, validate(z.object({
+    code: z.string().trim().min(10).max(2000), waba_id: z.string().trim().regex(/^\d{5,25}$/), phone_number_id: z.string().trim().regex(/^\d{5,25}$/),
+    coexistence: z.boolean().optional(),
+  })), wrap(async (req, res) => {
+    try {
+      const r2 = await meta.connectGym({ code: req.body.code, wabaId: req.body.waba_id, phoneNumberId: req.body.phone_number_id, coexistence: !!req.body.coexistence });
+      const taken = await db.q1('SELECT org_id FROM followup_settings WHERE wa_phone_number_id = ? AND org_id != ?', [r2.phoneNumberId, req.orgId]);
+      if (taken) return res.status(409).json({ error: 'This WhatsApp number is already connected to another gym on Barbell.' });
+      let secret;
+      try { secret = encryptSecret(JSON.stringify({ token: r2.token, pin: r2.pin })); } catch { return res.status(503).json({ error: 'This server cannot store WhatsApp keys yet (ACCESS_SECRET_KEY is not set).' }); }
+      const before = await engine.getSettings(db, req.orgId);
+      const display = normalizePhone(r2.displayPhone) || (r2.displayPhone ? `+${meta.waDigits(r2.displayPhone)}` : null);
+      await db.tx(async (tx) => {
+        await tx.run(`UPDATE followup_settings SET wa_provider = 'meta', wa_waba_id = ?, wa_phone_number_id = ?, wa_display_phone = ?, wa_verified_name = ?, wa_secret = ?, wa_connected_at = ?, updated_at = ? WHERE org_id = ?`,
+          [r2.wabaId, r2.phoneNumberId, display, r2.verifiedName, secret, now(), now(), req.orgId]);
+        await auditOwner(tx, req, { action: 'whatsapp_connected', entityType: 'followup_settings', entityId: req.orgId, before: { number: before.wa_display_phone || null }, after: { number: display, name: r2.verifiedName, waba: r2.wabaId } });
+      }, { orgId: req.orgId });
+      res.json(await waView(req.orgId));
+    } catch (e) { fail(res, e); }
+  }));
+  o.delete('/whatsapp', wrap(async (req, res) => {
+    const before = await engine.getSettings(db, req.orgId);
+    await db.tx(async (tx) => {
+      await tx.run(`UPDATE followup_settings SET wa_provider = NULL, wa_waba_id = NULL, wa_phone_number_id = NULL, wa_display_phone = NULL, wa_verified_name = NULL, wa_secret = NULL, wa_connected_at = NULL, updated_at = ? WHERE org_id = ?`, [now(), req.orgId]);
+      // Templates were approved on that WhatsApp account; on another they must be approved again.
+      await tx.run(`UPDATE followup_templates SET status = 'draft', provider_name = NULL, submitted_at = NULL, updated_at = ? WHERE org_id = ? AND status != 'draft'`, [now(), req.orgId]);
+      await auditOwner(tx, req, { action: 'whatsapp_disconnected', entityType: 'followup_settings', entityId: req.orgId, before: { number: before.wa_display_phone || null }, after: null });
+    }, { orgId: req.orgId });
+    res.json(await waView(req.orgId));
+  }));
+  o.put('/whatsapp/upi', validate(z.object({ upi_id: z.string().trim().max(120).nullable(), upi_name: z.string().trim().max(50).nullable().optional() })), wrap(async (req, res) => {
+    const upi = req.body.upi_id || null;
+    if (upi && !isUpiId(upi)) return res.status(422).json({ error: 'That does not look like a UPI id. It is written like gymname@okhdfcbank.' });
+    const before = await engine.getSettings(db, req.orgId);
+    await db.tx(async (tx) => {
+      await tx.run('UPDATE followup_settings SET upi_id = ?, upi_name = ?, updated_at = ? WHERE org_id = ?', [upi, req.body.upi_name || null, now(), req.orgId]);
+      await auditOwner(tx, req, { action: 'upi_updated', entityType: 'followup_settings', entityId: req.orgId, before: { upi_id: before.upi_id || null }, after: { upi_id: upi } });
+    }, { orgId: req.orgId });
+    res.json(await waView(req.orgId));
   }));
 
   // ---- buying capacity ----
@@ -607,16 +712,20 @@ export default function followupRoutes(db) {
     if (!['draft', 'rejected'].includes(t.status)) return res.status(409).json({ error: 'Already submitted' });
     const providerName = `g${req.orgId.replace(/[^a-z0-9]/gi, '').slice(-8).toLowerCase()}_${t.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 40)}_${t.language}_${Date.now().toString(36)}`;
     try {
-      const { quickRepliesFor } = await import('../services/followups/languages.js');
+      const { quickRepliesFor, payNowLabel } = await import('../services/followups/languages.js');
       const q = quickRepliesFor(t.language, t.purpose === 'general' ? 'missed_visits' : t.purpose);
-      let status;
-      {
-        const r2 = await providers.whatsapp().createTemplate({ name: providerName, language: t.language, category: t.category, body: t.body,
-          examples: { name: 'Rahul', gym: 'Iron Forge', branch: 'Main', plan: 'Quarterly', end_date: '12 November', days_left: '3', days_absent: '7', days_since_joining: '3', amount_due: '₹1,500', gym_phone: '+91 98765 43210', trainer: 'Asha', owner: 'Vikram', app_link: 'https://barbell.app' },
-          quickReplies: [q.callMe, q.onIt, q.stop] });
-        status = r2.status;
-      }
-      await db.run('UPDATE followup_templates SET provider_name = ?, status = ?, submitted_at = ?, rejection_reason = NULL, updated_at = ? WHERE id = ?', [providerName, status, now(), now(), t.id]);
+      // Submitted on the gym's OWN WhatsApp account when it connected one
+      // (templates belong to a WhatsApp Business account), else the platform's.
+      const settings = await engine.getSettings(db, req.orgId);
+      const wa = providers.whatsappFor(settings);
+      // A fee reminder gets a "Pay now" button after the three quick replies
+      // (engine.PAY_BUTTON_INDEX); its link ends in the member's pay token.
+      const payButton = t.purpose === 'payment_due' ? { text: payNowLabel(t.language), base: `${publicBase()}/pay/`, example: payToken('example') } : null;
+      const r2 = await wa.createTemplate({ name: providerName, language: t.language, category: t.category, body: t.body,
+        examples: { name: 'Rahul', gym: 'Iron Forge', branch: 'Main', plan: 'Quarterly', end_date: '12 November', days_left: '3', days_absent: '7', days_since_joining: '3', amount_due: '₹1,500', gym_phone: '+91 98765 43210', trainer: 'Asha', owner: 'Vikram', app_link: 'https://barbell.app', pay_link: `${publicBase()}/pay/${payToken('example')}` },
+        quickReplies: [q.callMe, q.onIt, q.stop], payButton });
+      const status = r2.status;
+      await db.run('UPDATE followup_templates SET provider_name = ?, status = ?, submitted_at = ?, rejection_reason = NULL, pay_button = ?, updated_at = ? WHERE id = ?', [providerName, status, now(), payButton ? 1 : 0, now(), t.id]);
       res.json({ template: await db.q1('SELECT * FROM followup_templates WHERE id = ?', [t.id]) });
     } catch (e) { fail(res, e); }
   }));
@@ -624,7 +733,7 @@ export default function followupRoutes(db) {
     const t = await db.q1('SELECT * FROM followup_templates WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
     if (!t || !t.provider_name) return res.status(404).json({ error: 'Template not found' });
     try {
-      const s = await providers.whatsapp().templateStatus({ name: t.provider_name });
+      const s = await providers.whatsappFor(await engine.getSettings(db, req.orgId)).templateStatus({ name: t.provider_name, language: t.language });
       await db.run('UPDATE followup_templates SET status = ?, rejection_reason = ?, updated_at = ? WHERE id = ?', [s.status, s.reason, now(), t.id]);
       res.json({ template: await db.q1('SELECT * FROM followup_templates WHERE id = ?', [t.id]) });
     } catch (e) { fail(res, e); }
@@ -815,7 +924,7 @@ export default function followupRoutes(db) {
     } else if (b.channel === 'whatsapp') {
       const t = b.template_id && await db.q1('SELECT * FROM followup_templates WHERE id = ? AND org_id = ?', [b.template_id, req.orgId]);
       if (!t || t.status !== 'approved') return res.status(422).json({ error: 'Pick an approved WhatsApp template' });
-      body = t.body; rule = { ...rule, provider_name: t.provider_name };
+      body = t.body; rule = { ...rule, provider_name: t.provider_name, category: t.category, pay_button: t.pay_button };
     } else {
       agent = b.agent_id && await db.q1(`SELECT * FROM followup_agents WHERE id = ? AND org_id = ? AND status = 'active'`, [b.agent_id, req.orgId]);
       if (!agent) return res.status(422).json({ error: 'Pick an AI agent' });
@@ -876,6 +985,8 @@ function publicSettings(s) {
     enabled: s.enabled, window_start: s.window_start, window_end: s.window_end, days_mask: s.days_mask, max_per_day: s.max_per_day, max_per_week: s.max_per_week,
     language: s.language, languages: s.languages, voices: s.voices, lines: s.lines, gym_display_name: s.gym_display_name, whatsapp_from: s.whatsapp_from,
     sms_header: s.sms_header, dlt_entity_id: s.dlt_entity_id, monthly_cap_inr: s.monthly_cap_inr, compliance: s.compliance, effective_window: engine.callingWindow(s),
+    // The gym's own WhatsApp: which number, never its keys.
+    whatsapp_connected: s.wa_provider === 'meta' && !!s.wa_phone_number_id, whatsapp_number: s.wa_display_phone || null, upi_id: s.upi_id || null,
   };
 }
 

@@ -87,7 +87,9 @@ The engine talks to five provider-neutral interfaces
 - **telephony**: voice-message calls into the keypad flow
 - **conversation**: two-way AI agents
 - **SMS**
-- **WhatsApp**
+- **WhatsApp**: per gym. A gym that connected its own number sends through
+  Meta's Cloud API (`providers/meta.js`); see [WHATSAPP_CLOUD.md](WHATSAPP_CLOUD.md)
+  for Embedded Signup, the UPI "Pay now" button and the 200 included reminders a month.
 
 Swapping a vendor (ElevenLabs → Sarvam → IndicF5 → your own model, or Exotel →
 another carrier) means adding an adapter and changing an environment setting. The

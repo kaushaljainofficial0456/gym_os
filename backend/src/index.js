@@ -273,7 +273,7 @@ export async function buildApp({ db: injectedDb } = {}) {
   app.use('/api/access/hook', express.raw({ type: 'application/json', limit: '512kb' }));
   // AI Communication: ElevenLabs signs the RAW body; Exotel posts forms; a
   // cloned-voice sample is bigger than the default JSON limit.
-  app.use(['/api/followups/hooks/elevenlabs', '/api/followups/hooks/agent'], express.raw({ type: 'application/json', limit: '2mb' }));
+  app.use(['/api/followups/hooks/elevenlabs', '/api/followups/hooks/agent', '/api/followups/hooks/meta'], express.raw({ type: 'application/json', limit: '2mb' }));
   app.use('/api/followups/hooks', express.urlencoded({ extended: false, limit: '256kb' }));
   app.use('/api/followups/voices/clone', express.json({ limit: '9mb' }));
   // eSSL / ZKTeco terminals post tab-separated attendance lines, labelled

@@ -3253,7 +3253,17 @@ CREATE TABLE IF NOT EXISTS followup_settings (
   voices_json     TEXT,                              -- default voice per language: { en: voiceId }
   lines_json      TEXT,                              -- the gym's rewording of the fixed spoken lines, per language
   gym_display_name TEXT,
-  whatsapp_from   TEXT,                              -- the gym's WhatsApp sender (separate from its calling numbers)
+  whatsapp_from   TEXT,                              -- the gym's WhatsApp sender on the platform's Exotel account (legacy)
+  -- The gym's OWN WhatsApp, connected with Meta's Embedded Signup (providers/meta.js)
+  wa_provider        TEXT,                           -- 'meta' when connected
+  wa_waba_id         TEXT,                           -- the gym's WhatsApp Business account
+  wa_phone_number_id TEXT,                           -- Meta's id of the gym's number
+  wa_display_phone   TEXT,                           -- the number members see, +E.164
+  wa_verified_name   TEXT,                           -- the business name members see
+  wa_secret          TEXT,                           -- encrypted { token, pin } (access/secrets.js); never sent to a browser
+  wa_connected_at    TEXT,
+  upi_id             TEXT,                           -- the gym's UPI id, for the "Pay now" link in fee reminders
+  upi_name           TEXT,                           -- the payee name shown in the UPI app
   sms_header      TEXT,                              -- DLT-registered sender header
   dlt_entity_id   TEXT,                              -- DLT principal entity id
   monthly_cap_inr REAL,                              -- owner's spending cap on usage per month (NULL = none)
@@ -3344,6 +3354,7 @@ CREATE TABLE IF NOT EXISTS followup_templates (
   status          TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','pending','approved','rejected','paused','disabled')),
   rejection_reason TEXT,
   submitted_at    TEXT,
+  pay_button      INTEGER NOT NULL DEFAULT 0,        -- submitted with a "Pay now" URL button (fee reminders)
   created_at      TEXT NOT NULL,
   updated_at      TEXT NOT NULL
 );

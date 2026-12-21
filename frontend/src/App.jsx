@@ -103,6 +103,7 @@ const BurnDetail = lazy(() => import('./pages/client/BurnDetail.jsx'));
 // Design-system showcase — same treatment it already had.
 const DesignSystem = lazy(() => import('./pages/DesignSystem.jsx'));
 const SharedMeal = lazy(() => import('./pages/public/SharedMeal.jsx'));
+const PayFee = lazy(() => import('./pages/public/PayFee.jsx'));
 const LegalConsent = lazy(() => import('./pages/LegalConsent.jsx'));
 const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy.jsx'));
 // Public legal/compliance pages (Razorpay website review). All unauthenticated
@@ -282,6 +283,10 @@ export default function App() {
           asking for a login. Joining still requires auth, enforced by the
           API route it calls, not by this route being gated. */}
       <Route path="/invite/:code" element={page(CommunityInvite)} />
+      {/* Pay a membership fee — PUBLIC on purpose (see PayFee.jsx): opened
+          from a fee reminder on WhatsApp, usually by a member with no
+          Barbell login. It shows only the gym, a first name and the amount. */}
+      <Route path="/pay/:token" element={page(PayFee)} />
       {/* Tournament QR — PUBLIC on purpose (see TournamentPublic.jsx): most
           people scanning it have no account, and they can still read the
           board and enter. The /screen view is for the gym TV. */}
