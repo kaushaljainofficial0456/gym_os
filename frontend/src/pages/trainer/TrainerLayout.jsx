@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { useAuth } from '../../auth.jsx';
 import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
+import { preloadScreens } from '../../preloadScreens.js';
 import ThemeSwitch from '../../components/trainer/ThemeSwitch.jsx';
 import AnnouncementBanner from '../../components/AnnouncementBanner.jsx';
 import DemoBanner from '../../components/DemoBanner.jsx';
@@ -73,6 +74,15 @@ export default function TrainerLayout() {
   const { brand } = useBrand();
   const nav = useNavigate();
   const loc = useLocation();
+
+  // The screens behind the nav, loaded while idle so the first tap is instant.
+  useEffect(() => preloadScreens(isOwner ? [
+    () => import('./Dashboard.jsx'), () => import('./Clients.jsx'), () => import('./Business.jsx'), () => import('./More.jsx'),
+    () => import('./Messages.jsx'), () => import('./ClientProfile.jsx'), () => import('./AttendanceHub.jsx'), () => import('./Communication.jsx'),
+  ] : [
+    () => import('./Dashboard.jsx'), () => import('./Clients.jsx'), () => import('./ClientProfile.jsx'), () => import('./WorkoutBuilder.jsx'),
+    () => import('./NutritionBuilder.jsx'), () => import('./Messages.jsx'), () => import('./Alerts.jsx'), () => import('./More.jsx'),
+  ]), [isOwner]);
 
   // The workspace face and type scale (theme.css, html.ws). On <html> so
   // dialogs and sheets that portal to <body> pick it up too.

@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { replay } from './api.js';
 
 /** `d` as YYYY-MM-DD on the device's own calendar. Never
  *  d.toISOString().slice(0, 10): that is the UTC date, which in India stays
@@ -112,51 +114,72 @@ export function useCountUp(target, dur = 900, dec = 0) {
   return val;
 }
 
+/*
+ * useFetch -- every screen's data loader.
+ *
+ * SMOOTH BY DEFAULT:
+ *   - A screen opened again is drawn AT ONCE: its own loader is replayed on
+ *     the server's last answers (api.js screen memory), before the browser
+ *     paints, so not even one frame of skeleton or spinner shows. The real
+ *     request runs alongside and swaps the fresh data in when it arrives.
+ *     The screen's own code shapes the data each time, so nothing can be
+ *     mixed between screens, members or users.
+ *   - reload() after a small action keeps the screen on view (see below).
+ *   - Saving anything clears the memory (api.js): no screen shows data from
+ *     before your own change.
+ * A screen seen for the first time loads exactly as before.
+ */
 export function useFetch(fn, deps = []) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [state, setState] = useState({ data: null, loading: true, error: null });
   const [tick, setTick] = useState(0);
-  // A silent reload (see reload() below) skips the loading-flag toggle for
-  // ONE upcoming fetch -- read once per effect run, then reset, so it never
-  // silently "leaks" into a later non-silent reload.
+  // A silent reload skips the loading flag for ONE upcoming fetch.
   const silentNext = useRef(false);
-  useEffect(() => {
+  const hasData = useRef(false);
+  useLayoutEffect(() => {
     let alive = true;
+    let fresh = false;
     const silent = silentNext.current;
     silentNext.current = false;
-    if (!silent) setLoading(true);
-    fn()
-      .then((d) => { if (alive) { setData(d); setError(null); } })
-      .catch((e) => { if (alive) setError(e); })
-      .finally(() => { if (alive && !silent) setLoading(false); });
+    // 1. From memory, without the network (only when not already on view).
+    let early = null;
+    if (!silent) { try { early = replay(fn); } catch { early = null; } }   // no memory (e.g. a test's stand-in api): load as before
+    if (early?.hit) {
+      early.promise.then((d) => {
+        if (!alive || fresh) return;
+        hasData.current = true;
+        // A microtask after this commit, still before the browser paints.
+        flushSync(() => setState({ data: d, loading: false, error: null }));
+      }, () => {
+        // A later read was not remembered: show the loader until the real answer.
+        if (alive && !fresh) setState((cur) => (cur.loading ? cur : { ...cur, loading: true }));
+      });
+    } else if (!silent) {
+      setState((cur) => (cur.loading ? cur : { ...cur, loading: true }));
+    }
+    // 2. The real request.
+    Promise.resolve().then(fn)
+      .then((d) => { fresh = true; if (alive) { hasData.current = true; setState({ data: d, loading: false, error: null }); } })
+      .catch((e) => {
+        fresh = true;
+        if (alive) setState((cur) => ({ ...cur, error: e, loading: false }));
+      });
     return () => { alive = false; };
-  }, [...deps, tick]);
-  // Stable identity (was a fresh arrow fn every render) so consumers that
-  // pass the whole { data, loading, error, reload } object down — e.g. via
-  // Outlet context — don't get a new object on every unrelated re-render.
+  }, [...deps, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Stable identity so consumers passing { data, loading, error, reload }
+  // down (e.g. via Outlet context) don't get a new object every render.
   //
-  // reload({ silent: true }): refetches WITHOUT toggling `loading` --
-  // `data` stays exactly as it was (still rendered) until the fresh
-  // response arrives, then swaps in place. Fixes a real bug (follow-up
-  // hardening pass, Sections 5/15): every consumer that called a bare
-  // reload() after a small action (logging one food, toggling a meal,
-  // editing a quantity) BRIEFLY set `loading: true` on this shared
-  // Outlet-context value -- and any page gating its whole render on
-  // `home.loading` (Nutrition.jsx's own `if (home.loading) return
-  // <Spinner/>`) would unmount ITS ENTIRE TREE, including any open
-  // modal/sheet, then remount fresh once the refetch finished. That's
-  // the actual mechanism behind "the page reloads" after tapping +,
-  // not a real navigation/window reload -- confirmed by reading this
-  // hook's own state machine, not assumed. Every EXISTING bare reload()
-  // call keeps its exact old behavior (opt-in only, zero risk to
-  // whichever callers genuinely want a full blocking refresh, e.g. a
-  // real page-level retry after an error).
+  // reload(): refetches. When the screen already has data it is now SILENT
+  // by default -- the data stays on view until the fresh response swaps in.
+  // A blocking reload BRIEFLY set `loading: true` and any page gating its
+  // whole render on it (Nutrition.jsx's `if (home.loading) return
+  // <Spinner/>`) unmounted its whole tree, open sheets included -- the "page
+  // reloads" after tapping +. reload({ silent: true }) still works; a screen
+  // with no data yet (e.g. a retry after an error) still shows its loader.
   const reload = useCallback((opts) => {
-    if (opts?.silent) silentNext.current = true;
+    if (opts?.silent || hasData.current) silentNext.current = true;
     setTick((t) => t + 1);
   }, []);
-  return { data, loading, error, reload };
+  return { data: state.data, loading: state.loading, error: state.error, reload };
 }
 
 // Tiny deterministic SVGs for empty/loading states are in UI.jsx.

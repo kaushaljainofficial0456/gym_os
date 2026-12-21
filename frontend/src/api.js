@@ -47,6 +47,7 @@ export const getStoredUser = () => {
 // this app just no longer does anything with it, the cookie already set
 // alongside it is what matters now.
 export const setSession = ({ user }) => {
+  forgetScreens();   // a new sign-in starts with nothing remembered
   localStorage.setItem(USER_KEY, JSON.stringify(user));
 };
 export const setStoredUser = (user) => { localStorage.setItem(USER_KEY, JSON.stringify(user)); };
@@ -83,15 +84,65 @@ export const clearSession = () => {
 // on top of the one api()'s own 401 branch already sent -- that pair was
 // visible in the server log as two POST /auth/logout per anonymous page
 // load, one of them pure waste.
-export const clearStoredUser = () => { localStorage.removeItem(USER_KEY); };
+export const clearStoredUser = () => { localStorage.removeItem(USER_KEY); forgetScreens(); };
 
-// Downloads a binary response (e.g. an invoice PDF) -- same pattern as
-// admin/'s own downloadCsv() helper. api()'s JSON-only parsing can't be
-// reused here. Auth is the httpOnly cookie via credentials: 'include',
-// same as api() below -- no Authorization header needed or sent.
-/** The sign-in screen for wherever the visitor is: the Manager Portal has
- *  its own (/manager/login); everywhere else uses /login. */
-const loginPathHere = () => (typeof location !== 'undefined' && location.pathname.startsWith('/manager') ? '/manager/login' : '/login');
+/*
+ * SCREEN MEMORY -- the last answer to each GET, so a screen opened again can
+ * be drawn at once (utils.js useFetch replays the screen's own loader on
+ * these answers before the browser paints, then refreshes from the server).
+ *
+ * Raw answers, not finished screens: each screen rebuilds its data with its
+ * own code, so two screens reading one address can never mix. Kept per
+ * signed-in user and gym, as text (a screen editing what it got cannot
+ * change what is remembered), in this tab's memory only. Forgotten on
+ * sign-in, sign-out and after ANY change the user saves (POST/PUT/PATCH/
+ * DELETE), so nothing from before your own edit is ever shown. The oldest
+ * go once there are 150.
+ */
+const answers = new Map();
+const inflight = new Map();   // see api()
+const ANSWERS_MAX = 150;
+const whoKey = () => { try { const u = JSON.parse(localStorage.getItem(USER_KEY) || 'null'); return `${u?.id || ''}|${u?.org_id || u?.orgId || ''}|${u?.role || ''}`; } catch { return ''; } };
+// Also stops sharing reads already on their way: one that started before a
+// save could return data from before it, so a read after the save starts anew.
+export const forgetScreens = () => { answers.clear(); inflight.clear(); };
+function remember(path, data) {
+  const key = `${whoKey()}::${path}`;
+  let text;
+  try { text = JSON.stringify(data); } catch { return; }
+  if (answers.has(key)) answers.delete(key);
+  answers.set(key, text);
+  if (answers.size > ANSWERS_MAX) answers.delete(answers.keys().next().value);
+}
+
+// While replaying, api() answers GETs from memory and refuses everything else.
+let replaying = false;
+class ReplayMiss extends Error {}
+/**
+ * Run a loader on remembered answers only, without the network. Returns
+ * { promise, hit }: hit is false when its first reads are not remembered
+ * (the promise then rejects; nothing was sent anywhere).
+ */
+export function replay(loader) {
+  replaying = { miss: false };
+  const state = replaying;
+  let promise;
+  try { promise = Promise.resolve(loader()); } catch (e) { promise = Promise.reject(e); } finally { replaying = false; }
+  // A loader that reads again after its first answer makes that read for
+  // real; api() shares it with the screen's own identical read (inflight).
+  return { promise, hit: !state.miss && state.reads > 0 };
+}
+// A replay that cannot finish just stops: its "miss" is never reported as an
+// unhandled error, even when the screen's loader ignores that promise.
+const quietMiss = (why) => { const p = Promise.reject(new ReplayMiss(why)); p.catch(() => {}); return p; };
+function replayAnswer(path, method) {
+  const state = replaying;
+  if (method !== 'GET') { state.miss = true; return quietMiss('write'); }
+  const text = answers.get(`${whoKey()}::${path}`);
+  state.reads = (state.reads || 0) + 1;
+  if (text === undefined) { state.miss = true; return quietMiss('not remembered'); }
+  return Promise.resolve(JSON.parse(text));
+}
 
 export async function downloadFile(path, filename) {
   const res = await fetch('/api' + path, { credentials: 'include' });
@@ -191,7 +242,23 @@ async function send(url, init, timeoutMs) {
   }
 }
 
-export async function api(path, opts = {}) {
+// The same read asked for twice at once (two parts of a screen, or a screen
+// and its replay) goes to the network once; each caller gets its own copy.
+export function api(path, opts = {}) {
+  const method = String(opts.method || 'GET').toUpperCase();
+  if (replaying) return replayAnswer(path, method);
+  if (method !== 'GET' || opts.signal || opts.body) return request(path, opts, method);
+  const key = `${whoKey()}::${path}::${opts.probe ? 'p' : ''}${opts.timeoutMs || ''}`;
+  const shared = inflight.get(key);
+  if (shared) return shared.then((d) => JSON.parse(JSON.stringify(d ?? null)));
+  const p = request(path, opts, method);
+  inflight.set(key, p);
+  const done = () => { if (inflight.get(key) === p) inflight.delete(key); };
+  p.then(done, done);
+  return p;
+}
+
+async function request(path, opts, method) {
   const { probe, timeoutMs, ...fetchOpts } = opts;
   const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
   const res = await send('/api' + path, { ...fetchOpts, headers, credentials: 'include' }, timeoutMs);
@@ -264,6 +331,8 @@ export async function api(path, opts = {}) {
     throw new Error('Session expired');
   }
   const data = await res.json().catch(() => ({}));
+  // Anything that may have changed data: no screen may show what it was before.
+  if (method !== 'GET') forgetScreens();
   // An independent client whose free trial has ended (routes/plan.js): the
   // layout listens for this and shows the plans in place of the screen.
   if (res.status === 402 && data?.error === 'plan_required' && typeof window !== 'undefined') {
@@ -321,5 +390,6 @@ export async function api(path, opts = {}) {
     err.data = data;
     throw err;
   }
+  if (method === 'GET') remember(path, data);
   return data;
 }

@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
+import ScrollManager from './components/ScrollManager.jsx';
 import { AuthProvider } from './auth.jsx';
 import { ThemeProvider } from './themeContext.jsx';
 import { BrandProvider } from './brand/BrandProvider.jsx';
@@ -42,6 +43,8 @@ window.addEventListener('load', registerNotificationWorker, { once: true });
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
+      {/* New screens open at the top; Back returns to where you were. */}
+      <ScrollManager />
       <AuthProvider>
         <ThemeProvider>
         {/* A gym's own colours, name and logo -- inside both providers it
