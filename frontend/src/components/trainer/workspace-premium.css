@@ -352,3 +352,73 @@ a.ws-row:hover .ws-row-chev { transform: translateX(2px); }
 html.ws svg.lucide { stroke-width: 1.8; }
 html.ws svg:is(.lucide-check, .lucide-check-check, .lucide-x, .lucide-plus, .lucide-minus,
   .lucide-chevron-right, .lucide-chevron-left, .lucide-chevron-down, .lucide-chevron-up, .lucide-arrow-left, .lucide-arrow-right) { stroke-width: 2.3; }
+
+/* ── on / off ── */
+.ws-switch { position: relative; flex-shrink: 0; width: 52px; height: 44px; border-radius: 999px; background: transparent; }
+.ws-switch::before {
+  content: ''; position: absolute; left: 1px; top: 7px; width: 50px; height: 30px; border-radius: 999px;
+  background: rgb(var(--tint-rgb) / .2); transition: background-color .2s ease;
+}
+.ws-switch::after {
+  content: ''; position: absolute; left: 3px; top: 9px; width: 26px; height: 26px; border-radius: 999px;
+  background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .35s var(--ws-spring);
+}
+.ws-switch[data-on='true']::before { background: rgb(var(--good-rgb)); }
+.ws-switch[data-on='true']::after { transform: translateX(20px); }
+.ws-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ws-switch:disabled { opacity: .5; }
+@media (prefers-reduced-motion: reduce) { .ws-switch::after { transition: none; } }
+
+/* ── a name in a list that opens a page ── */
+.ws-content .link, .modal .link { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+
+/* ── choices, one picked (Chips.jsx) ── */
+.ws-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -2px; padding: 2px; }
+.ws-chips::-webkit-scrollbar { display: none; }
+.ws-chips button {
+  flex: none; min-height: 38px; padding: 0 15px; border-radius: 99px; white-space: nowrap;
+  font-size: 14.5px; font-weight: 600; letter-spacing: -.01em;
+  color: var(--mute); background: rgb(var(--tint-rgb) / .07); transition: background-color .2s ease, color .2s ease;
+}
+.ws-chips button:hover { color: var(--ink); }
+.ws-chips button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.ws-chips button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ws-chips b { margin-left: 6px; font-weight: 600; opacity: .7; font-variant-numeric: tabular-nums; }
+
+/* A people row: the separator starts after a 38px avatar, and a status can
+   sit at the end without being hidden on a phone. */
+.ws-people .ws-row + .ws-row::before { left: 68px; }
+/* A row with no icon: the separator starts at the text. */
+.ws-row--plain + .ws-row--plain::before { left: 16px; }
+.ws-row-title, .ws-row-sub { overflow-wrap: anywhere; }
+.ws-row-title.truncate, .ws-row-sub.truncate { overflow-wrap: normal; }
+.ws-group-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
+.ws-tag { flex: none; display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 99px; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--mute); background: rgb(var(--tint-rgb) / .08); }
+.ws-tag.is-good { color: rgb(var(--good-rgb)); background: rgb(var(--good-rgb) / .12); }
+.ws-tag.is-warn { color: rgb(var(--warn-rgb)); background: rgb(var(--warn-rgb) / .13); }
+.ws-tag.is-bad { color: rgb(var(--bad-rgb)); background: rgb(var(--bad-rgb) / .12); }
+
+/* "More details": closed until somebody wants them */
+.ws-more-info > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; cursor: pointer;
+  min-height: 56px; padding: 0 18px; border-radius: 20px; font-size: 16px; font-weight: 600; letter-spacing: -.015em; color: var(--ink);
+  background: var(--panel); border: 1px solid var(--ws-hair);
+}
+.ws-more-info > summary::-webkit-details-marker { display: none; }
+.ws-more-info > summary svg { color: var(--faint); transition: transform .3s var(--ws-spring); }
+.ws-more-info[open] > summary svg { transform: rotate(180deg); }
+.ws-more-info > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── messages: people on the left, the conversation on the right ── */
+.ws-chat { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (min-width: 860px) { .ws-chat { grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); } }
+@media (max-width: 859px) { .ws-chat[data-open="true"] .ws-chat-people, .ws-chat[data-open="false"] .ws-chat-thread { display: none; } }
+.ws-chat-people .ws-group { max-height: min(68dvh, 760px); overflow-y: auto; }
+@media (max-width: 859px) { .ws-chat-people .ws-group { max-height: none; overflow: hidden; } }
+.ws-chat .ws-row.is-active { background: rgb(var(--tint-rgb) / .08); }
+.ws-chat-scroll { height: min(54dvh, 560px); overflow-y: auto; }
+/* On a phone: what is left between the header and the tab bar, so the box you type in is on screen. */
+@media (max-width: 859px) { .ws-chat-scroll { height: max(200px, calc(100dvh - 505px)); } }
+.ws-bubble { max-width: 78%; padding: 10px 14px; border-radius: 20px; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; color: var(--ink); background: rgb(var(--tint-rgb) / .08); }
+.ws-bubble.is-mine { color: var(--accent-contrast, var(--bg)); background: var(--accent); }
+.ws-bubble-meta { margin-top: 3px; font-size: 12px; color: var(--mute); }

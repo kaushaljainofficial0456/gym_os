@@ -81,8 +81,8 @@ export const OWNER_HUBS = [
     pages: [
       page('/app/trainer/attendance', 'Attendance', 'calendar', TINT.orange, { keywords: 'check in check-in present mark trainers roster' }),
       page('/app/trainer/crowd', 'Live crowd', 'body', TINT.pink, { keywords: 'occupancy inside now busy floor capacity' }),
-      page('/app/trainer/access', 'Access control', 'shield', TINT.graphite, { keywords: 'door biometric device essl entry gate' }),
-      page('/app/trainer/enterprise/qr', 'Join QR codes', 'qr', TINT.graphite, { keywords: 'invite join qr code trainer member signup' }),
+      page('/app/trainer/access', 'Door access', 'shield', TINT.graphite, { keywords: 'access control door biometric device essl entry gate' }),
+      page('/app/trainer/enterprise/qr', 'Join codes', 'qr', TINT.graphite, { keywords: 'invite join qr code trainer member signup' }),
     ],
   },
   {
@@ -93,7 +93,7 @@ export const OWNER_HUBS = [
     key: 'messages', label: 'Messages', icon: 'chat', badgeKey: 'messages',
     pages: [
       page('/app/trainer/messages', 'Messages', 'chat', TINT.teal, { badgeKey: 'messages', keywords: 'chat inbox conversation' }),
-      page('/app/trainer/communication', 'AI Communication', 'phone', TINT.purple, { keywords: 'ai calls follow-ups follow up sms whatsapp renewal voice campaigns' }),
+      page('/app/trainer/communication', 'AI reminders', 'phone', TINT.purple, { keywords: 'ai communication calls follow-ups follow up sms whatsapp renewal voice campaigns' }),
     ],
   },
   {
@@ -216,10 +216,10 @@ export function quickActions(isOwner) {
     { to: '/app/trainer/business?record=1', label: 'Record payment', icon: 'receipt', tint: TINT.green },
     { to: '/app/trainer/attendance', label: 'Mark attendance', icon: 'calendar', tint: TINT.orange },
     { to: '/app/trainer/messages', label: 'Send message', icon: 'chat', tint: TINT.teal },
-    { to: '/app/trainer/communication', label: 'AI follow-ups', icon: 'phone', tint: TINT.purple },
+    { to: '/app/trainer/communication', label: 'AI reminders', icon: 'phone', tint: TINT.purple },
     { to: '/app/trainer/workouts?new=1', label: 'New workout', icon: 'strength', tint: TINT.indigo },
     { to: '/app/trainer/nutrition?new=1', label: 'New meal plan', icon: 'plate', tint: TINT.mint },
     { to: '/app/trainer/enterprise/qr?for=trainer', label: 'Invite trainer', icon: 'whistle', tint: TINT.purple },
-    { to: '/app/trainer/enterprise/qr', label: 'Join QR codes', icon: 'qr', tint: TINT.graphite },
+    { to: '/app/trainer/enterprise/qr', label: 'Join codes', icon: 'qr', tint: TINT.graphite },
   ];
 }

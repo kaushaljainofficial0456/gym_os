@@ -1,22 +1,5 @@
 /* AI Communication -- the few styles the shared components do not cover. */
 
-/* The client app's switch: a 42x24 track inside a 44px tap target. */
-.cm-switch {
-  position: relative; flex-shrink: 0;
-  width: 44px; height: 44px; border-radius: 999px; background: transparent;
-}
-.cm-switch::before {
-  content: ''; position: absolute; left: 1px; top: 10px; width: 42px; height: 24px; border-radius: 999px;
-  background: var(--line); transition: background .15s;
-}
-.cm-switch::after {
-  content: ''; position: absolute; left: 4px; top: 13px; width: 18px; height: 18px; border-radius: 999px;
-  background: var(--panel); box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s;
-}
-.cm-switch[data-on='true']::before { background: var(--accent); }
-.cm-switch[data-on='true']::after { background: var(--accent-contrast); transform: translateX(18px); }
-.cm-switch:disabled { opacity: .5; }
-
 /* Rows in a card list. */
 .cm-row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
 .cm-row + .cm-row { border-top: 1px solid var(--line); }
@@ -28,3 +11,94 @@
 .cm-bars { display: flex; align-items: flex-end; gap: 3px; height: 120px; }
 .cm-bar { flex: 1; min-width: 4px; border-radius: 4px 4px 0 0; display: flex; flex-direction: column-reverse; overflow: hidden; background: rgb(var(--tint-rgb) / .05); }
 .cm-bar > span { display: block; width: 100%; }
+
+/* One-line notes (practice mode, paused by Barbell). */
+.cm-note {
+  display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 16px;
+  font-size: 14px; line-height: 1.45; color: var(--ink);
+  background: var(--m-training-bg); border: 1px solid var(--line);
+}
+.cm-note > svg { flex-shrink: 0; margin-top: 1px; color: var(--m-training); }
+.cm-note[data-tone='warn'] { background: var(--m-strength-bg); }
+.cm-note[data-tone='warn'] > svg { color: var(--m-strength); }
+
+.cm-note--btn { width: 100%; text-align: left; align-items: center; }
+.cm-note--btn > span { flex: 1; }
+
+/* ── The simple home ── */
+.cm-home { display: flex; flex-direction: column; gap: 24px; max-width: 760px; }
+.cm-start {
+  display: flex; flex-direction: column; align-items: center; text-align: center; padding: 32px 22px 28px;
+  border-radius: 24px; background: var(--panel); border: 1px solid var(--ws-hair, var(--line)); box-shadow: var(--card-shadow);
+}
+.cm-start-title { margin-top: 16px; font-size: 22px; font-weight: 700; letter-spacing: -.022em; line-height: 1.2; text-wrap: balance; color: var(--ink); }
+.cm-start-sub { margin: 8px 0 20px; max-width: 42ch; font-size: 15px; line-height: 1.5; color: var(--mute); }
+.cm-hero {
+  display: flex; align-items: center; gap: 14px; padding: 18px;
+  border-radius: 22px; background: var(--panel); border: 1px solid var(--ws-hair, var(--line)); box-shadow: var(--card-shadow);
+}
+.cm-hero-main { flex: 1; min-width: 0; }
+.cm-hero-title { font-size: 20px; font-weight: 700; letter-spacing: -.02em; color: var(--ink); }
+.cm-hero-sub { margin-top: 3px; font-size: 14.5px; line-height: 1.4; color: var(--mute); }
+.cm-hero-today { margin-top: 8px; font-size: 14.5px; font-weight: 600; line-height: 1.4; color: var(--ink); }
+
+/* A reminder row: the row opens it, the switch turns it on. */
+.cm-rem { padding: 0 12px 0 0; gap: 4px; }
+.cm-rem-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 12px 4px 12px 16px; text-align: left; }
+.cm-rem-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 16px; }
+.cm-rem:hover { background: rgb(var(--tint-rgb) / .03); }
+.cm-warn { color: rgb(var(--warn-rgb)); }
+.cm-cb { flex-wrap: wrap; }
+.cm-cb .ws-row-main { flex: 1 1 180px; }
+.cm-cb-acts { display: flex; gap: 8px; }
+.cm-all { justify-content: center; font-weight: 600; color: var(--accent); }
+
+/* Picking things in a list, with a round tick. */
+.cm-pick:disabled { opacity: .5; }
+.cm-pick:not(:has(.ws-tile))::before { left: 16px; }
+.cm-tick {
+  flex-shrink: 0; width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center;
+  border: 1.5px solid var(--faint); color: var(--accent-contrast);
+}
+.cm-tick[data-on='true'] { border-color: var(--accent); background: var(--accent); }
+.cm-sure {
+  display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 14px; border-radius: 16px; text-align: left;
+  font-size: 14px; line-height: 1.45; color: var(--ink); background: rgb(var(--tint-rgb) / .05);
+}
+
+/* Inside a reminder. */
+.cm-label { margin: 0 0 10px; font-size: 15px; font-weight: 650; letter-spacing: -.012em; color: var(--ink); }
+.cm-help { font-size: 14px; line-height: 1.45; color: var(--mute); }
+.cm-help b { color: var(--ink); }
+.cm-err { font-size: 14px; font-weight: 600; line-height: 1.45; color: var(--bad); }
+.cm-link { font-weight: 600; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.cm-choices { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.cm-choice {
+  display: flex; flex-direction: column; gap: 8px; padding: 13px 12px; min-height: 78px; border-radius: 16px; text-align: left;
+  border: 1.5px solid var(--line); color: var(--ink); transition: border-color .15s ease, background-color .15s ease;
+}
+.cm-choice[aria-checked='true'] { border-color: var(--ink); background: rgb(var(--tint-rgb) / .05); }
+.cm-choice:disabled { color: var(--mute); border-style: dashed; }
+.cm-choice-t { display: block; font-size: 14.5px; font-weight: 600; line-height: 1.2; }
+.cm-choice-s { display: block; margin-top: 2px; font-size: 12.5px; color: var(--mute); }
+.cm-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; min-height: 48px; font-size: 15px; color: var(--ink); }
+.cm-said { padding: 14px 16px; border-radius: 18px; border-bottom-left-radius: 6px; font-size: 15px; line-height: 1.5; color: var(--ink); background: rgb(var(--tint-rgb) / .06); }
+.cm-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.cm-lang { min-width: 150px; margin-left: auto; }
+.cm-foot { display: flex; gap: 8px; width: 100%; }
+@media (max-width: 420px) { .cm-lang { margin-left: 0; width: 100%; } }
+
+/* Balance: three numbers, then what to buy. */
+.cm-form { max-width: 560px; }
+.cm-left { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 18px; border-radius: 22px; background: var(--panel); border: 1px solid var(--ws-hair, var(--line)); }
+.cm-left-n { font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--ink); }
+.cm-left-n[data-empty='true'] { color: var(--faint); }
+.cm-left-l { margin-top: 4px; font-size: 13px; line-height: 1.3; color: var(--mute); }
+.cm-shelves { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 520px) { .cm-shelves > button { flex-direction: column; align-items: flex-start; } }
+/* A card that is only a list runs edge to edge. */
+.card:has(> .cm-row) { padding: 0; overflow: hidden; }
+.cm-row input[type='checkbox'] { width: 20px; height: 20px; flex-shrink: 0; accent-color: var(--accent); }
+/* The action for the members ticked above, kept in reach. */
+.cm-bar-foot { position: sticky; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 5; }
+@media (min-width: 1024px) { .cm-bar-foot { bottom: 16px; } }

@@ -1,5 +1,5 @@
 /**
- * CAMPAIGNS -- who is contacted, when, how and with what.
+ * ALL REMINDERS IN DETAIL (Advanced) -- who is contacted, when, how and with what.
  *
  * The editor reads top to bottom as four questions: When? How? What do
  * they hear or read? Any limits? -- and a live preview answers "who would
@@ -25,7 +25,7 @@ export default function Campaigns({ go }) {
   const rules = useApi('/followups/rules');
   const [editing, setEditing] = useState(null);
   const [toast, setToast] = useState({ msg: '', tone: 'success' });
-  if (rules.loading) return <PageSkeleton label="Loading campaigns" />;
+  if (rules.loading) return <PageSkeleton label="Loading reminders" />;
   if (rules.error) return <ErrorState error={rules.error} onRetry={rules.reload} />;
   const list = rules.data.campaigns;
   const defaults = rules.data.defaults;
@@ -45,7 +45,7 @@ export default function Campaigns({ go }) {
 
   return (
     <div className="space-y-5">
-      <SectionHead title="Campaigns" action={<button type="button" className="btn-primary" onClick={() => setEditing({ ...blank(), config: { ...defaults.missed_visits } })}>+ New campaign</button>} />
+      <SectionHead title="" action={<button type="button" className="btn-primary" onClick={() => setEditing({ ...blank(), config: { ...defaults.missed_visits } })}>+ New reminder</button>} />
       {list.length === 0 ? (
         <div className="grid sm:grid-cols-2 gap-3">
           {Object.entries(KIND).map(([k, v]) => (
@@ -71,7 +71,7 @@ export default function Campaigns({ go }) {
               </button>
               <button type="button" className="btn btn-sm hidden sm:inline-flex" onClick={() => remove(c)} aria-label={`Delete ${c.name}`}>Delete</button>
               <button type="button" role="switch" aria-checked={c.status === 'active'} aria-label={`${c.name} ${c.status === 'active' ? 'on' : 'off'}`}
-                onClick={() => toggle(c)} className="cm-switch" data-on={c.status === 'active'} />
+                onClick={() => toggle(c)} className="ws-switch" data-on={c.status === 'active'} />
             </div>
           ))}
         </Card>
@@ -120,7 +120,7 @@ function CampaignEditor({ initial, defaults, onClose, onSaved, go }) {
     try {
       if (c.id) await api(`/followups/rules/${c.id}`, { method: 'PUT', body: JSON.stringify(body) });
       else await api('/followups/rules', { method: 'POST', body: JSON.stringify(body) });
-      onSaved(c.id ? 'Campaign saved' : 'Campaign saved. Switch it on when you are ready.');
+      onSaved(c.id ? 'Saved' : 'Saved. Switch it on when you are ready.');
     } catch (e) { setErr(e.message); } finally { setSaving(false); }
   };
 
@@ -136,7 +136,7 @@ function CampaignEditor({ initial, defaults, onClose, onSaved, go }) {
   const voiceGroups = (scripts.data?.groups || []).filter((g) => g.channel_type === 'voice');
 
   return (
-    <Modal open onClose={onClose} title={c.id ? 'Edit campaign' : 'New campaign'} wide
+    <Modal open onClose={onClose} title={c.id ? 'Edit reminder' : 'New reminder'} wide
       footer={(
         <div className="flex items-center justify-between gap-3 w-full flex-wrap">
           <span className="text-[14px]" style={{ color: 'var(--mute)' }}>{preview ? `Would reach ${num(preview.count)} member${preview.count === 1 ? '' : 's'} today` : ' '}</span>
@@ -196,10 +196,10 @@ function CampaignEditor({ initial, defaults, onClose, onSaved, go }) {
           <Step n={3} title="What they hear or read" hint="Members get their own language when they chose one you use; everyone else gets the fallback." />
           <div className="grid sm:grid-cols-2 gap-4">
             <Field label="Fallback language"><Select aria-label="Fallback language" value={c.language} onChange={(v) => set({ language: v })} options={langOptions.length ? langOptions : [{ value: 'en', label: 'English' }]} /></Field>
-            <Field label="Campaign name"><input className="input w-full" value={c.name} maxLength={60} onChange={(e) => set({ name: e.target.value })} /></Field>
+            <Field label="Name"><input className="input w-full" value={c.name} maxLength={60} onChange={(e) => set({ name: e.target.value })} /></Field>
           </div>
           {used.has('call') && (
-            <Field label="Call quality" hint="Each quality has its own balance; pick what this campaign deserves.">
+            <Field label="Call quality" hint="Each quality has its own balance; pick what this reminder deserves.">
               <TierPicker label="Call quality" value={c.voice_tier} onChange={(v) => set({ voice_tier: v, voice_id: null })}
                 tiers={(voices.data?.tiers || []).map((t) => ({ ...t }))} />
             </Field>

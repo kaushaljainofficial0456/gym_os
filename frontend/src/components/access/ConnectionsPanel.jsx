@@ -472,7 +472,7 @@ function ImportSheet({ provider, onClose, onStarted }) {
           <Field label="To"><input className="input" type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></Field>
         </div>
         <p className="text-[11px]" style={{ color: 'var(--faint)' }}>
-          Runs in the background in small pieces; follow it in Sync. Events already imported are recognised and skipped.
+          Runs in the background in small pieces; follow it in Settings, Updates. Events already imported are recognised and skipped.
         </p>
         <ErrorLine>{error}</ErrorLine>
         <button className="btn btn-primary w-full" onClick={start} disabled={busy}>{busy ? 'Starting…' : 'Start import'}</button>
@@ -606,12 +606,13 @@ function ProviderCard({ p, health, busy, onAction }) {
   const caps = p.capabilities || {};
   const h = health ? PROVIDER_STATE[health.state] : null;
   const live = p.status !== 'DISABLED';
+  const [more, setMore] = useState(false);
   return (
-    <div className="card p-4">
+    <div className="card p-5">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="font-grotesk font-bold text-[14px] truncate" style={{ color: 'var(--ink)' }}>{p.name}</div>
-          <div className="text-[11px]" style={{ color: 'var(--mute)' }}>{p.providerKey.replace(/_/g, ' ')}</div>
+          <div className="font-bold text-[17px] truncate" style={{ color: 'var(--ink)' }}>{p.name}</div>
+          <div className="text-[13.5px]" style={{ color: 'var(--mute)' }}>{p.providerKey.replace(/_/g, ' ')}</div>
         </div>
         <div className="flex flex-col items-end gap-1">
           <Pill tone={s.tone}>{s.label}</Pill>
@@ -619,41 +620,48 @@ function ProviderCard({ p, health, busy, onAction }) {
         </div>
       </div>
 
-      <div className="text-[11px] mt-2.5" style={{ color: p.lastTestOk === false ? 'var(--warn)' : 'var(--mute)' }}>
-        {p.lastTestedAt ? (p.lastTestOk ? 'Last test passed.' : `Last test failed: ${p.lastTestError}`) : 'Never tested.'}
+      <div className="text-[14px] mt-2.5" style={{ color: p.lastTestOk === false ? 'var(--warn)' : 'var(--mute)' }}>
+        {p.lastTestedAt ? (p.lastTestOk ? 'Last test passed.' : `Last test failed: ${p.lastTestError}`) : 'Not tested yet.'}
       </div>
-      <div className="text-[11px] mt-0.5" style={{ color: 'var(--faint)' }}>
-        Last event: <When at={p.lastEventAt} fallback="none yet" />
+      <div className="text-[14px] mt-0.5" style={{ color: 'var(--mute)' }}>
+        Last scan: <When at={p.lastEventAt} fallback="none yet" />
         {caps.supportsPolling && <> · Last poll: <When at={p.lastPolledAt} fallback="never" /></>}
       </div>
       {health?.reasons?.length > 0 && health.state !== 'healthy' && (
-        <ul className="mt-1.5 text-[11px] space-y-0.5" style={{ color: 'var(--warn)' }}>
+        <ul className="mt-1.5 text-[14px] space-y-0.5" style={{ color: 'var(--warn)' }}>
           {health.reasons.map((r) => <li key={r}>{r}</li>)}
         </ul>
       )}
 
-      {p.secrets?.length > 0 && (
-        <div className="mt-2.5 flex flex-wrap gap-1.5">
-          {p.secrets.map((x) => (
-            <span key={x.kind} className="chip text-[10px]" title="Never shown again after saving">
-              {x.kind.replace(/_/g, ' ')}: <span className="font-mono">{x.masked}</span>
-            </span>
-          ))}
+      {live && (
+        <div className="flex flex-wrap items-center gap-2 mt-3">
+          {caps.supportsTestConnection && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('test', p)}>Test it</button>}
+          {p.providerKey === 'essl' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('terminal', p)}>Set up machine</button>}
+          {p.providerKey === 'csv_import' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('csv', p)}>Upload file</button>}
+          <button className="btn-ghost btn-sm" aria-expanded={more} onClick={() => setMore((v) => !v)}>{more ? 'Less' : 'More'}</button>
         </div>
       )}
-
-      {live && (
-        <div className="flex flex-wrap gap-1.5 mt-3">
-          {caps.supportsTestConnection && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('test', p)}>Test connection</button>}
-          {caps.supportsWebhooks && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('test-event', p)}>Send test event</button>}
-          {caps.supportsWebhooks && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('webhook', p)}>Webhook</button>}
-          {p.providerKey === 'essl' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('terminal', p)}>Terminal setup</button>}
-          {p.providerKey !== 'demo' && p.providerKey !== 'essl' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('configure', p)}>Configure</button>}
-          {caps.supportsPolling && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('sync', p)}>Sync now</button>}
-          {caps.supportsHistoricalImport && p.providerKey === 'generic_rest' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('import', p)}>Import history</button>}
-          {p.providerKey === 'csv_import' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('csv', p)}>Upload CSV</button>}
-          {caps.supportsWebhooks && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('rotate', p)}>Rotate secret</button>}
-          <button className="btn btn-sm" disabled={busy} onClick={() => onAction('disconnect', p)}>Disconnect</button>
+      {/* What the person who installed it needs once, and nobody needs daily. */}
+      {live && more && (
+        <div className="mt-3 pt-3 grid gap-3" style={{ borderTop: '1px solid var(--line)' }}>
+          {p.secrets?.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {p.secrets.map((x) => (
+                <span key={x.kind} className="chip text-[12px]" title="Never shown again after saving">
+                  {x.kind.replace(/_/g, ' ')}: <span className="font-mono">{x.masked}</span>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-1.5">
+            {p.providerKey !== 'demo' && p.providerKey !== 'essl' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('configure', p)}>Configure</button>}
+            {caps.supportsPolling && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('sync', p)}>Sync now</button>}
+            {caps.supportsHistoricalImport && p.providerKey === 'generic_rest' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('import', p)}>Import history</button>}
+            {caps.supportsWebhooks && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('test-event', p)}>Send test event</button>}
+            {caps.supportsWebhooks && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('webhook', p)}>Webhook</button>}
+            {caps.supportsWebhooks && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('rotate', p)}>Rotate secret</button>}
+            <button className="btn btn-sm" style={{ color: 'rgb(var(--bad-rgb))' }} disabled={busy} onClick={() => onAction('disconnect', p)}>Disconnect</button>
+          </div>
         </div>
       )}
       {live && p.providerKey === 'demo' && <DemoSimulator provider={p} onEvent={() => onAction('refresh')} />}
@@ -731,14 +739,16 @@ export default function ConnectionsPanel({ onToast, onJob }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex justify-end">
-        <button className="btn btn-primary btn-sm" onClick={() => setSheet({ kind: 'connect' })}>Connect an access system</button>
-      </div>
+      {providers.length > 0 && (
+        <div className="flex justify-end">
+          <button className="btn btn-primary btn-sm" onClick={() => setSheet({ kind: 'connect' })}>Connect another</button>
+        </div>
+      )}
       {providers.length === 0 ? (
         <Empty
-          title="No access system connected"
-          hint="Connect a door controller, turnstile or attendance system. Try the Demo connection first."
-          action={<button className="btn btn-primary" onClick={() => setSheet({ kind: 'connect' })}>Connect one</button>}
+          title="No door connected yet"
+          hint="Connect your fingerprint, card or face machine. Pick Demo to try it out first."
+          action={<button className="btn btn-primary" onClick={() => setSheet({ kind: 'connect' })}>Connect a door</button>}
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -766,13 +776,13 @@ export default function ConnectionsPanel({ onToast, onJob }) {
       {sheet?.kind === 'stages' && <StagesSheet title="Test event" result={sheet.data} onClose={() => setSheet(null)} />}
       {sheet?.kind === 'import' && (
         <ImportSheet provider={sheet.provider} onClose={() => setSheet(null)}
-          onStarted={(job) => { setSheet(null); onToast('Import started — follow it in Sync.'); onJob?.(job); }} />
+          onStarted={(job) => { setSheet(null); onToast('Import started — follow it in Settings, Updates.'); onJob?.(job); }} />
       )}
       {sheet?.kind === 'csv' && (
         <CsvSheet provider={sheet.provider} onClose={() => setSheet(null)}
           onStarted={(job, truncated) => {
             setSheet(null);
-            onToast(truncated ? 'Import started. The file was over 20,000 rows; only the first 20,000 were taken.' : 'Import started — follow it in Sync.');
+            onToast(truncated ? 'Import started. The file was over 20,000 rows; only the first 20,000 were taken.' : 'Import started — follow it in Settings, Updates.');
             onJob?.(job);
           }} />
       )}

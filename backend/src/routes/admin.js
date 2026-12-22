@@ -601,7 +601,7 @@ export default function adminRoutes(db) {
 
   r.get('/members', async (req, res) => {
     const rows = await db.q(
-      `SELECT c.id, COALESCE(u.name, c.display_name) AS name, c.status, c.goal, c.current_weight, s.id AS subscription_id, s.plan_name, s.start_date, s.end_date, s.payment_status, s.lifecycle_status
+      `SELECT c.id, COALESCE(u.name, c.display_name) AS name, c.status, c.goal, c.current_weight, s.id AS subscription_id, s.plan_name, s.amount AS plan_amount, s.start_date, s.end_date, s.payment_status, s.lifecycle_status
          FROM clients c
          LEFT JOIN users u ON u.id = c.user_id
          LEFT JOIN subscriptions s ON s.id = (

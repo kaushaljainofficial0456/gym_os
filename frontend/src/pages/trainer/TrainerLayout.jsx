@@ -19,6 +19,7 @@ import SectionTabs from '../../components/trainer/SectionTabs.jsx';
 import NewMenu from '../../components/trainer/NewMenu.jsx';
 import OwnerAssistant from '../../components/trainer/OwnerAssistant.jsx';
 import { GLIDE } from '../../components/trainer/wsMotion.jsx';
+import useCompactTitle from '../../components/trainer/useCompactTitle.js';
 import '../../components/trainer/workspace.css';
 import '../../components/trainer/workspace-premium.css';
 
@@ -133,36 +134,8 @@ export default function TrainerLayout() {
   const sections = workspaceSections(isOwner);
   const roleLabel = user?.role === 'GYM_OWNER' ? 'Gym owner' : user?.role === 'TRAINER' ? 'Trainer' : 'Admin';
 
-  /* THE LARGE TITLE, iOS-STYLE. Each page opens on its big title; on a
-     phone, once that has scrolled under the top bar, the bar shows the
-     title small. Pages render their h1 after their data arrives, so the
-     h1 is looked for as the page fills in, then watched. */
-  const [compactTitle, setCompactTitle] = useState('');
-  useEffect(() => {
-    setCompactTitle('');
-    const root = document.querySelector('.ws-content');
-    if (!root) return undefined;
-    let io = null;
-    let watched = null;
-    // A page's skeleton has its own h1 that the loaded page replaces, so
-    // the heading is re-found whenever the page's DOM changes.
-    const watch = () => {
-      const h = root.querySelector('.ws-route h1');
-      if (h === watched) return;
-      io?.disconnect();
-      watched = h;
-      if (!h) { setCompactTitle(''); return; }
-      io = new IntersectionObserver(([e]) => {
-        if (!h.isConnected) return;
-        setCompactTitle(e.isIntersecting || e.boundingClientRect.top > 0 ? '' : h.textContent.trim());
-      }, { rootMargin: '-64px 0px 0px 0px' });
-      io.observe(h);
-    };
-    watch();
-    const mo = new MutationObserver(watch);
-    mo.observe(root, { childList: true, subtree: true });
-    return () => { mo.disconnect(); io?.disconnect(); };
-  }, [loc.pathname]);
+  // The page's title, small in the phone bar once the large one scrolls away.
+  const compactTitle = useCompactTitle(loc.pathname);
 
   return (
     <MotionConfig reducedMotion="user">

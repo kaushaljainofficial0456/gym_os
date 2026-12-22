@@ -134,9 +134,12 @@ test('the manager signs in and lands on the portal dashboard', async ({ browser 
 test('the manager checks a member in once; a second check-in adds nothing', async ({ browser }) => {
   const { ctx, page } = await managerPage(browser);
   const members = await (await page.request.get('/api/manager/members?status=ACTIVE')).json();
-  const member = members.members.find((m) => m.active !== false) || members.members[0];
-  expect(member, 'the seed has members').toBeTruthy();
-  const before = (await (await page.request.get('/api/manager/checkins')).json()).count;
+  // The seed marks a random half of the gym in today; this needs somebody who is not.
+  const today = await (await page.request.get('/api/manager/checkins')).json();
+  const inToday = new Set(today.checkins.map((c) => c.memberId));
+  const member = members.members.find((m) => m.active !== false && !inToday.has(m.id));
+  expect(member, 'somebody is still to come in').toBeTruthy();
+  const before = today.count;
 
   await page.goto('/manager/checkin');
   const search = page.getByLabel('Find a member to check in');
@@ -144,13 +147,13 @@ test('the manager checks a member in once; a second check-in adds nothing', asyn
   const row = page.getByRole('option').filter({ hasText: member.name }).first();
   const already = page.getByLabel(`${member.name} is already checked in today`);
   await expect(row).toBeVisible();
-  if (!(await already.isVisible())) await row.getByRole('button', { name: 'Check in' }).click();
+  await row.getByRole('button', { name: 'Check in' }).click();
   // The desk sees the outcome, and searching again shows them as in today.
   await expect(page.getByRole('status').filter({ hasText: member.name })).toContainText(/Checked in|Already checked in today/);
   await search.fill(member.name);
   await expect(already).toBeVisible();
   const after = (await (await page.request.get('/api/manager/checkins')).json()).count;
-  expect(after - before).toBeLessThanOrEqual(1);
+  expect(after - before).toBe(1);
 
   const again = await page.request.post(`/api/manager/members/${member.id}/checkin`, { data: {} });
   expect(again.status()).toBeLessThan(500);

@@ -153,11 +153,11 @@ export default function MemberNew() {
 
   return (
     <div className="grid gap-5 max-w-3xl">
-      <PageHeader title="Register a member" onBack={() => (step > 1 ? setStep(step - 1) : nav('/manager/members'))}
+      <PageHeader title="New member" onBack={() => (step > 1 ? setStep(step - 1) : nav('/manager/members'))}
         sub={['Member details', 'Plan and payment', 'Review and confirm'][step - 1] + ` · step ${step} of 3`} />
       {lead && <Notice>Registering the enquiry from {lead.name}. Registering closes it as joined.</Notice>}
       {step === 1 && !lead && portal.can('members.import') && (
-        <Notice>Already a member of your gym? <Link className="link" to="/manager/members/import">Add Existing Members to Barbell</Link> keeps their current plan and expiry date, and many at once.</Notice>
+        <Notice>Already a member of your gym? <Link className="link" to="/manager/members/import">Import a list</Link> keeps their current plan and expiry date, and many at once.</Notice>
       )}
 
       {step === 1 && (

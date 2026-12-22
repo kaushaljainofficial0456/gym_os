@@ -1,22 +1,25 @@
 /**
- * SETTINGS -- the gym-wide rules every campaign obeys, the languages and
- * voices, the spoken lines, and the compliance checklist that must be
- * confirmed before anything is sent.
+ * SETTINGS, IN TWO PAGES.
+ *
+ *   Calling hours and language   what an owner changes: when, which days,
+ *                                which language, a monthly limit
+ *   Expert settings (`expert`)   everything else a gym rarely touches:
+ *                                limits per member, languages per channel,
+ *                                voices, call wording, SMS registration and
+ *                                the confirmation given at setup
  */
 import { useEffect, useState } from 'react';
 import { api } from '../../../api.js';
 import { Card, ErrorState, PageSkeleton, Toast } from '../../UI.jsx';
 import Select from '../../Select.jsx';
 import { Field, Pill, SectionHead, Stepper, Tag, useApi } from './shared.jsx';
-import { ModeBanner } from './Overview.jsx';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const CHANNEL_LANGS = [['voice', 'AI voice calls'], ['agent', 'AI conversations'], ['sms', 'SMS'], ['whatsapp', 'WhatsApp']];
+const CHANNEL_LANGS = [['voice', 'AI calls'], ['agent', 'AI conversations'], ['sms', 'SMS'], ['whatsapp', 'WhatsApp']];
 const LINE_KEYS = [['disclosure', 'Opening notice'], ['press1', 'Key 1'], ['press9', 'Key 9'], ['after1', 'After key 1'], ['after2', 'After key 2'], ['after9', 'After key 9'], ['agentIntro', 'AI agent opening']];
 
-export default function Settings() {
+export default function Settings({ view }) {
   const s = useApi('/followups/settings');
-  const ov = useApi('/followups/overview');
   const voices = useApi('/followups/voices');
   const [f, setF] = useState(null);
   const [toast, setToast] = useState({ msg: '' });
@@ -26,12 +29,10 @@ export default function Settings() {
   if (s.error) return <ErrorState error={s.error} onRetry={s.reload} />;
   const langs = s.data.languages;
   const set = (p) => setF((x) => ({ ...x, ...p }));
-  const compliant = !!f.compliance?.accepted_terms;
 
   const save = async (patch, msg = 'Saved') => {
     try { const r = await api('/followups/settings', { method: 'PUT', body: JSON.stringify(patch) }); setF(r.settings); setToast({ msg }); } catch (e) { setToast({ msg: e.message, tone: 'error' }); }
   };
-  const enabledAll = new Set(Object.values(f.languages || {}).flat());
   const toggleLang = (ch, code) => {
     const cur = new Set(f.languages?.[ch] || []);
     if (cur.has(code)) { if (cur.size > 1) cur.delete(code); } else cur.add(code);
@@ -40,53 +41,55 @@ export default function Settings() {
   const lines = f.lines?.[lineLang] || {};
   const defaults = s.data.default_lines[lineLang];
 
-  return (
-    <div className="space-y-6">
-      <ModeBanner setup={ov.data?.setup} />
-
-      <Card className="p-5 flex items-center justify-between gap-4 flex-wrap">
-        <div className="min-w-0">
-          <div className="font-semibold text-[17px]" style={{ color: 'var(--ink)' }}>AI Communication is {f.enabled ? 'on' : 'off'}</div>
-          <div className="text-[14px]" style={{ color: 'var(--mute)' }}>{f.enabled ? 'Running campaigns contact members inside your calling hours.' : 'Nothing is sent while this is off.'}{!compliant && ' Confirm the checklist below first.'}</div>
-        </div>
-        <button type="button" role="switch" aria-checked={f.enabled} aria-label="AI Communication on or off" className="cm-switch" data-on={f.enabled} disabled={!compliant && !f.enabled}
-          onClick={() => save({ enabled: !f.enabled }, f.enabled ? 'Switched off' : 'Switched on')} />
-      </Card>
-
-      <section>
-        <SectionHead title="When to contact members" />
-        <Card className="p-5 space-y-5">
-          <div className="flex flex-wrap gap-6">
-            <Field label="From"><input type="time" className="input w-36" value={f.window_start} min="09:00" max="21:00" onChange={(e) => set({ window_start: e.target.value })} /></Field>
-            <Field label="Until"><input type="time" className="input w-36" value={f.window_end} min="09:00" max="21:00" onChange={(e) => set({ window_end: e.target.value })} /></Field>
+  if (view !== 'expert') {
+    // The main language is always one the calls and messages may use.
+    const withMain = Object.fromEntries(['voice', 'agent', 'sms', 'whatsapp'].map((ch) => [ch, [...new Set([...(f.languages?.[ch] || []), f.language])]]));
+    return (
+      <div className="cm-form">
+        <Card className="p-5 space-y-6">
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="From"><input type="time" className="input w-full" value={f.window_start} min="09:00" max="21:00" onChange={(e) => set({ window_start: e.target.value })} /></Field>
+            <Field label="Until"><input type="time" className="input w-full" value={f.window_end} min="09:00" max="21:00" onChange={(e) => set({ window_end: e.target.value })} /></Field>
           </div>
-          <p className="text-[13px] -mt-3" style={{ color: 'var(--mute)' }}>Never before 9:00 or after 21:00, whatever is set here.</p>
-          <Field label="On these days">
+          <Field label="Days" hint="Never before 9 am or after 9 pm: that is the law.">
             <div className="flex flex-wrap gap-1.5">
               {DAYS.map((d, i) => <Pill key={d} on={f.days_mask[i] === '1'} onClick={() => set({ days_mask: f.days_mask.slice(0, i) + (f.days_mask[i] === '1' ? '0' : '1') + f.days_mask.slice(i + 1) })}>{d}</Pill>)}
             </div>
           </Field>
-          <div className="flex flex-wrap gap-6">
-            <Field label="Calls per member per day" hint="All campaigns together."><Stepper value={f.max_per_day} min={1} max={3} onChange={(v) => set({ max_per_day: v })} label="calls" /></Field>
-            <Field label="Contacts per member per week" hint="Calls and messages together."><Stepper value={f.max_per_week} min={1} max={21} onChange={(v) => set({ max_per_week: v })} label="contacts" /></Field>
-          </div>
-          <Field label="Monthly spending limit" hint="Campaigns pause for the month when usage reaches it. Leave empty for none.">
-            <input type="number" min={0} className="input w-48" placeholder="No limit" value={f.monthly_cap_inr ?? ''} onChange={(e) => set({ monthly_cap_inr: e.target.value === '' ? null : Number(e.target.value) })} />
+          <Field label="Language" hint="For new reminders. A member who picked another language in their app gets that one.">
+            <Select aria-label="Language" value={f.language} onChange={(v) => set({ language: v })} options={langs.map((l) => ({ value: l.code, label: (l.native !== l.name ? `${l.name} · ${l.native}` : l.name) }))} />
           </Field>
-          <button type="button" className="btn-primary" onClick={() => save({ window_start: f.window_start, window_end: f.window_end, days_mask: f.days_mask, max_per_day: f.max_per_day, max_per_week: f.max_per_week, monthly_cap_inr: f.monthly_cap_inr })}>Save</button>
+          <Field label="Most to spend in a month (₹)" hint="Reminders pause for the month when they reach it.">
+            <input type="number" inputMode="numeric" min={0} className="input w-full" placeholder="No limit" value={f.monthly_cap_inr ?? ''} onChange={(e) => set({ monthly_cap_inr: e.target.value === '' ? null : Number(e.target.value) })} />
+          </Field>
+          <button type="button" className="btn-primary w-full" onClick={() => save({ window_start: f.window_start, window_end: f.window_end, days_mask: f.days_mask, monthly_cap_inr: f.monthly_cap_inr, language: f.language, languages: withMain })}>Save</button>
+        </Card>
+        {toast.msg && <Toast message={toast.msg} tone={toast.tone} onDone={() => setToast({ msg: '' })} />}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <section>
+        <SectionHead title="Limits" />
+        <Card className="p-5 space-y-5">
+          <div className="flex flex-wrap gap-6">
+            <Field label="Calls to one member in a day"><Stepper value={f.max_per_day} min={1} max={3} onChange={(v) => set({ max_per_day: v })} label="calls" /></Field>
+            <Field label="Calls and messages in a week"><Stepper value={f.max_per_week} min={1} max={21} onChange={(v) => set({ max_per_week: v })} label="contacts" /></Field>
+          </div>
+          <button type="button" className="btn-primary" onClick={() => save({ max_per_day: f.max_per_day, max_per_week: f.max_per_week })}>Save</button>
         </Card>
       </section>
 
       <section>
         <SectionHead title="Languages and voices" />
         <Card className="p-5 space-y-5">
-          <p className="text-[14px]" style={{ color: 'var(--mute)' }}>Choose which languages each channel may use. A member who picked one of these in their app gets it; everyone else gets the campaign’s fallback language.</p>
           {CHANNEL_LANGS.map(([ch, label]) => (
             <Field key={ch} label={label}>
               <div className="flex flex-wrap gap-1.5">{langs.map((l) => <Pill key={l.code} on={(f.languages?.[ch] || []).includes(l.code)} onClick={() => toggleLang(ch, l.code)}>{l.name}</Pill>)}</div>
             </Field>
           ))}
-          <Field label="Main language"><div className="w-64"><Select aria-label="Main language" value={f.language} onChange={(v) => set({ language: v })} options={langs.map((l) => ({ value: l.code, label: (l.native !== l.name ? `${l.name} · ${l.native}` : l.name) }))} /></div></Field>
           <div className="space-y-2">
             <div className="text-[14px] font-semibold" style={{ color: 'var(--ink)' }}>Default voice for each call quality and language</div>
             {(voices.data?.tiers || []).filter((t) => t.available).map((t) => (
@@ -104,10 +107,10 @@ export default function Settings() {
                 })}
               </div>
             ))}
-            {(voices.data?.saved || []).length === 0 && <p className="text-[13px]" style={{ color: 'var(--mute)' }}>Add voices under Voices & AI agents first.</p>}
+            {(voices.data?.saved || []).length === 0 && <p className="text-[13px]" style={{ color: 'var(--mute)' }}>Add voices under Voices and AI agents first.</p>}
           </div>
           <Field label="How calls name your gym" hint="Leave empty to use your gym’s name."><input className="input w-full max-w-sm" value={f.gym_display_name || ''} maxLength={60} onChange={(e) => set({ gym_display_name: e.target.value })} /></Field>
-          <button type="button" className="btn-primary" onClick={() => save({ languages: f.languages, language: f.language, voices: f.voices || {}, gym_display_name: f.gym_display_name || null })}>Save</button>
+          <button type="button" className="btn-primary" onClick={() => save({ languages: f.languages, voices: f.voices || {}, gym_display_name: f.gym_display_name || null })}>Save</button>
         </Card>
       </section>
 
@@ -158,9 +161,9 @@ function Compliance({ current, onSaved }) {
   );
   return (
     <section>
-      <SectionHead title="Before you start" action={current?.accepted_terms ? <Tag tone="good">Confirmed {current.at ? new Date(current.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''}</Tag> : <Tag tone="warn">Needed</Tag>} />
+      <SectionHead title="What you confirmed" action={current?.accepted_terms ? <Tag tone="good">Confirmed {current.at ? new Date(current.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''}</Tag> : <Tag tone="warn">Needed</Tag>} />
       <Card className="p-5 space-y-4">
-        <p className="text-[14px]" style={{ color: 'var(--mute)' }}>Automated calls and messages in India are regulated (TRAI’s TCCCPR, DLT for SMS, WhatsApp’s business policy). Barbell sends only from registered business lines and honours every opt-out, but these points are yours to confirm.</p>
+        <p className="text-[14px]" style={{ color: 'var(--mute)' }}>Automatic calls and messages are regulated in India. Barbell uses registered business lines and stops for anyone who asks; these points are yours to confirm.</p>
         <Check k="business_registered">My gym is a registered business, and I am authorised to contact its members.</Check>
         <Check k="dlt_registered">If I use SMS: my gym (or Barbell for me) is registered on DLT with the sender header and templates I use.</Check>
         <Check k="whatsapp_optin_collected">If I use WhatsApp: members agreed to receive WhatsApp messages from my gym.</Check>
