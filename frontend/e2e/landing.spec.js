@@ -1,0 +1,121 @@
+// The marketing page (landing.html + site/), as built, under the production CSP.
+// Vercel serves it at "/"; `vite preview` serves the same file at /landing.html.
+import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+test.use({ storageState: { cookies: [], origins: [] } });
+
+/** Everything the browser complained about, CSP refusals included. */
+const complaints = (page) => {
+  const list = [];
+  page.on('pageerror', (e) => list.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') list.push(m.text()); });
+  return list;
+};
+const film = (page) => page.evaluate(() => {
+  const v = document.querySelector('.film__v.is-on');
+  return { file: v.currentSrc.split('/').pop(), playing: !v.paused && v.readyState > 2, muted: v.muted, rate: v.playbackRate, loop: v.loop, at: v.currentTime };
+});
+
+test('the film loops silently, and sound, speed and language are the visitor\'s', async ({ page }) => {
+  const bad = complaints(page);
+  await page.goto('/landing.html');
+  await expect.poll(async () => (await film(page)).playing).toBe(true);
+  expect(await film(page)).toMatchObject({ muted: true, loop: true, rate: 1, file: expect.stringContaining('film-en-') });
+
+  await page.getByRole('button', { name: 'Tap for sound' }).click();
+  expect((await film(page)).muted).toBe(false);
+
+  await page.getByRole('button', { name: /^Playback speed/ }).click();
+  await page.getByRole('menuitemradio', { name: '1.5×' }).click();
+  expect((await film(page)).rate).toBe(1.5);
+
+  // A new language carries on from the same moment, with the same sound and speed.
+  for (const [name, code] of [['हिन्दी', 'hi'], ['ಕನ್ನಡ', 'kn']]) {
+    const before = (await film(page)).at;
+    await page.getByRole('radio', { name }).click();
+    await expect.poll(async () => (await film(page)).file).toContain(`film-${code}-`);
+    const after = await film(page);
+    expect(after).toMatchObject({ muted: false, rate: 1.5 });
+    expect(after.at).toBeGreaterThan(before - 0.5);
+  }
+
+  await page.locator('.film__bar').getByRole('button', { name: 'Pause' }).click();
+  expect((await film(page)).playing).toBe(false);
+  expect(bad).toEqual([]);
+});
+
+test('every scene loads under the production CSP', async ({ page }) => {
+  const bad = complaints(page);
+  await page.goto('/landing.html');
+  await expect(page.locator('h1')).toBeVisible();
+  for (const id of ['owners', 'worth', 'gain', 'members', 'muscles', 'more', 'brand', 'faq', 'book']) {
+    await page.evaluate((x) => document.getElementById(x).scrollIntoView({ behavior: 'instant' }), id);
+    await page.waitForTimeout(700);
+  }
+  // A browser without WebGL gets the plain layout instead, on purpose.
+  const calm = await page.evaluate(() => document.documentElement.classList.contains('calm'));
+  if (!calm) for (const scene of ['bar', 'worth', 'phone', 'body', 'name']) await expect(page.locator('html')).toHaveClass(new RegExp(`\\bgl-${scene}\\b`), { timeout: 20_000 });
+  expect(bad).toEqual([]);
+});
+
+test.describe('laid out plainly for reduced motion', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
+  test('has every word, fits every width and passes the accessibility scan', async ({ page }) => {
+    await page.goto('/landing.html');
+    for (const h of ['Front desk', 'Member app', 'Loaded. Now lift.', 'See the money before it walks.', 'Collect what you have already earned.', 'Dal, roti, done.']) await expect(page.getByRole('heading', { name: h, exact: true }).first()).toBeVisible();
+    for (const width of [320, 390, 820, 1280]) {
+      await page.setViewportSize({ width, height: 780 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px`).toBe(width);
+    }
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' | ')}`)).toEqual([]);
+  });
+});
+
+test('an owner can clear the dues list and work out what a member is worth', async ({ page }) => {
+  await page.goto('/landing.html');
+  const total = page.locator('.till__n'); const left = page.locator('.till__left');
+  await expect(total).toHaveText('₹1,37,975');
+  await page.getByRole('button', { name: 'Collect ₹4,999 from Rohan Mehta' }).click();
+  await expect(left).toContainText('₹13,999 still to come in');
+  // Focus moves to the next person, so the whole list clears from the keyboard.
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('Enter');
+  await expect(left).toContainText('List clear.');
+  await expect(total).toHaveText('₹1,56,973');
+  await page.getByRole('button', { name: 'Run it again' }).click();
+  await expect(total).toHaveText('₹1,37,975');
+
+  const out = page.locator('.worth__out');
+  await expect(out).toContainText('₹36,000');                 // 2 kept × ₹1,500 × 12
+  await page.getByLabel('Monthly fee').fill('2000');
+  await page.getByLabel('Members who leave in a month').fill('5');
+  await page.getByLabel('You win back').fill('3');
+  await expect(out).toContainText('₹72,000a year in fees, from the 3 you keep');
+  await expect(out).toContainText('₹48,000a year still leaves with the other 2');
+  // Nobody can win back more members than left.
+  await page.getByLabel('Members who leave in a month').fill('1');
+  await expect(out).toContainText('₹24,000a year in fees, from the one you keep');
+});
+
+test('the name typed on the plate carries into the demo request', async ({ page }) => {
+  let sent = null;
+  await page.route('**/api/demo/request', (route) => { sent = route.request().postDataJSON(); return route.fulfill({ status: 201, json: { ok: true } }); });
+  await page.goto('/landing.html');
+  await page.getByLabel("Your gym's name").fill('Titan Fitness');
+  await page.getByRole('link', { name: 'Request a demo for Titan Fitness' }).click();
+  await expect(page.getByLabel('Gym name', { exact: true })).toHaveValue('Titan Fitness');
+
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByLabel('Your name', { exact: true })).toBeFocused();
+  expect(sent).toBeNull();
+
+  await page.getByLabel('Your name', { exact: true }).fill('Asha Rao');
+  await page.getByLabel('Email', { exact: true }).fill('asha@example.com');
+  await page.getByLabel('Mobile number').fill('98765 43210');
+  await page.getByLabel('City').fill('Bengaluru');
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByText('Thanks, your request is with the Barbell team.')).toBeVisible();
+  expect(sent).toMatchObject({ ownerName: 'Asha Rao', gymName: 'Titan Fitness', email: 'asha@example.com', city: 'Bengaluru' });
+});
