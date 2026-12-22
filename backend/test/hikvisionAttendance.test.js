@@ -562,6 +562,24 @@ test('a Hikvision connection is recognised without the Access routes loaded', as
 
 /* ─────────────── the demo gym ─────────────── */
 
+test('a real connector can sign in to the demo gym', { skip: PG_URL ? 'SQLite only, by design' : false }, async () => {
+  const { seedHikvisionDemo, DEMO } = await import('../scripts/lib/hikvisionDemo.js');
+  const { storeSecret } = await import('../src/services/access/secrets.js');
+  resetRateLimits();
+  const db = await testDb();
+  await seedHikvisionDemo(db);
+  const secret = randomBytes(32).toString('hex');
+  await storeSecret(db, { providerId: DEMO.providerId, orgId: DEMO.orgId, kind: 'hmac_secret', value: secret });
+  const app = express();
+  app.use('/api/access/connector', express.raw({ type: '*/*' }), connectorRoutes(db));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((r) => { server.on('listening', r); });
+  try {
+    const cloud = new CloudClient({ baseUrl: `http://127.0.0.1:${server.address().port}`, providerId: DEMO.providerId, secret, allowInsecureHttp: true });
+    assert.equal((await cloud.heartbeat({ version: '1.0.0', devices: [], queue: { pending: 0, failed: 0 } })).ok, true);
+  } finally { server.close(); }
+});
+
 test('the demo gym: built by the real import and scan code, safe to rebuild, local only', { skip: PG_URL ? 'SQLite only, by design' : false }, async () => {
   const { seedHikvisionDemo, demoScan, DEMO } = await import('../scripts/lib/hikvisionDemo.js');
   const db = await testDb();

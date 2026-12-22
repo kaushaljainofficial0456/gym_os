@@ -23,7 +23,7 @@ import { dayKey, shiftDayKey } from '../../src/utils/time.js';
 export const DEMO = Object.freeze({
   orgId: 'org_hikdemo', slug: 'hikvision-demo', gym: 'Hikvision Demo Gym',
   ownerEmail: 'owner@hikvision-demo.test', password: 'demo1234',
-  providerId: 'prv_hikdemo', deviceId: 'dev_hikdemo', serial: 'DEMO-DS-K1T320EFWX-0001', tz: 'Asia/Kolkata',
+  providerId: 'hikvision-demo-connection', deviceId: 'dev_hikdemo', serial: 'DEMO-DS-K1T320EFWX-0001', tz: 'Asia/Kolkata',
 });
 const MIN = 60_000;
 const DAY = 86400_000;
