@@ -383,7 +383,7 @@ html.ws svg:is(.lucide-check, .lucide-check-check, .lucide-x, .lucide-plus, .luc
 .ws-chips button:hover { color: var(--ink); }
 .ws-chips button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 .ws-chips button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.ws-chips b { margin-left: 6px; font-weight: 600; opacity: .7; font-variant-numeric: tabular-nums; }
+.ws-chips b { margin-left: 6px; font-weight: 600; opacity: .85; font-variant-numeric: tabular-nums; }
 
 /* A people row: the separator starts after a 38px avatar, and a status can
    sit at the end without being hidden on a phone. */

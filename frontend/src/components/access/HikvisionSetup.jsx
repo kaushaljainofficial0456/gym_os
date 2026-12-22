@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { Modal } from '../UI.jsx';
-import { Field, ErrorLine, Loading, When, Pill } from './shared.jsx';
+import { Field, ErrorLine, Loading, When, Pill, Note } from './shared.jsx';
 
 /** Where the connector posts: <endpoint>/heartbeat and <endpoint>/events. */
 export const connectorEndpoint = (connectionId) => `${window.location.origin}/api/access/connector/${connectionId}`;
@@ -46,6 +46,26 @@ const Step = ({ n, children }) => (
   </li>
 );
 
+/** What the installer on the gym PC asks for. */
+export function ConnectorCode({ connectionId, secret }) {
+  return (
+    <div className="space-y-3">
+      <Note tone="warn">The connector code is shown <b>once</b>. Enter it on the gym PC before leaving this step.</Note>
+      <Copyable label="Barbell address" value={window.location.origin} />
+      <Copyable label="Connection ID" value={connectionId} />
+      <Copyable label="Connector code" value={secret} />
+      <details>
+        <summary className="text-[13px]" style={{ cursor: 'pointer', color: 'var(--mute)' }}>For the technician: config.json</summary>
+        <div className="space-y-3 mt-2">
+          <Copyable label="For config.json" block value={connectorConfigBlock({ connectionId, secret })}
+                    help={'Editing config.json by hand? Replace its whole "barbell" section with this. Leave "devices" as it is.'} />
+          <Copyable label="Connector endpoint" value={connectorEndpoint(connectionId)} help="The connector builds this itself." />
+        </div>
+      </details>
+    </div>
+  );
+}
+
 /** Shown once: after connecting, and after rotating the connector secret. */
 export function ConnectorSecretOnce({ connectionId, secret, fresh, onDone }) {
   return (
@@ -66,7 +86,7 @@ export function ConnectorSecretOnce({ connectionId, secret, fresh, onDone }) {
           <ol className="space-y-2.5 pt-2" style={{ borderTop: '1px solid var(--line)' }}>
             <Step n={1}>On a Windows PC on the <b>same network as the terminal</b>, put these values into the connector: the installer (<b>install.ps1</b>) asks for them, or paste the block above into <b>config.json</b>.</Step>
             <Step n={2}>The connector&apos;s terminal test prints the terminal&apos;s <b>serial number</b>. Under <b>Devices</b>, add a device with that serial as its identifier and choose this connection.</Step>
-            <Step n={3}>Under <b>Members</b>, map each member to their <b>Employee No.</b> on the terminal. Scans by unmapped people are kept for review, not counted.</Step>
+            <Step n={3}>Under <b>Member mapping</b>, map each member to their <b>Employee No.</b> on the terminal. Scans by unmapped people are kept for review, not counted.</Step>
             <Step n={4}>Press <b>Test it</b>. It turns green once the connector reports in and can reach the terminal.</Step>
           </ol>
         )}
@@ -90,7 +110,7 @@ function Row({ k, children }) {
 }
 
 /** Connector status and settings. */
-export function HikvisionSheet({ provider, onClose, onSaved, onRotate }) {
+export function HikvisionSheet({ provider, onClose, onSaved, onRotate, canConnect = true }) {
   const cfg = provider.config || {};
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -173,7 +193,8 @@ export function HikvisionSheet({ provider, onClose, onSaved, onRotate }) {
             )}
           </>
         )}
-        <div className="space-y-3 pt-1" style={{ borderTop: '1px solid var(--line)' }}>
+        {!canConnect && <ErrorLine>{error}</ErrorLine>}
+        {canConnect && <div className="space-y-3 pt-1" style={{ borderTop: '1px solid var(--line)' }}>
           <Field label="How members scan" help="In and out: each verified scan alternates — arriving, then leaving. Entry-only and exit-only terminals are set per device.">
             <select className="input" value={mode} onChange={(e) => setMode(e.target.value)}>
               <option value="toggle">One terminal, in and out</option>
@@ -191,7 +212,7 @@ export function HikvisionSheet({ provider, onClose, onSaved, onRotate }) {
             <button className="btn flex-1" onClick={onRotate}>Rotate connector secret</button>
             <button className="btn btn-primary flex-1" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</button>
           </div>
-        </div>
+        </div>}
       </div>
     </Modal>
   );

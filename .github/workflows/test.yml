@@ -182,11 +182,11 @@ jobs:
       # database (playwright.config.js). Owner adds a manager, setup link,
       # manager sign-in, check-in, health.view grant/revoke, other-gym and
       # unauthenticated refusals, expired session, deactivation.
-      - name: Manager Portal journeys
+      - name: Manager Portal and biometric access journeys
         working-directory: frontend
         env:
           CI: 'true'
-        run: npx playwright test --project=desktop e2e/managerPortal.spec.js
+        run: npx playwright test --project=desktop e2e/managerPortal.spec.js e2e/biometric.spec.js
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

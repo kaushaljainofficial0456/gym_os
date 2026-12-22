@@ -111,3 +111,50 @@ export const PROVIDER_STATE = {
   not_verified: { tone: 'warn', label: 'Not verified' },
   no_recent_events: { tone: 'warn', label: 'No recent events' },
 };
+
+/** One device's state, in the owner's words. The server decides which. */
+export const DEVICE_STATE = {
+  online: { tone: 'good', label: 'Online' },
+  offline: { tone: 'bad', label: 'Offline' },
+  waiting: { tone: 'warn', label: 'Waiting for first contact' },
+  quiet: { tone: 'mute', label: 'No recent scan' },
+  paused: { tone: 'mute', label: 'Paused' },
+  disconnected: { tone: 'bad', label: 'Disconnected' },
+};
+
+/** What became of a scan. `why` turns the stored reason into a sentence. */
+export const SCAN_STATUS = {
+  PROCESSED: { tone: 'good', label: 'Counted' },
+  IGNORED_DUPLICATE: { tone: 'mute', label: 'Repeat scan' },
+  UNMATCHED: { tone: 'warn', label: 'Not mapped' },
+  REJECTED: { tone: 'bad', label: 'Not counted' },
+  ERROR: { tone: 'bad', label: 'Problem' },
+  PENDING: { tone: 'mute', label: 'Processing' },
+};
+const WHY = {
+  superseded_by_later_activity: 'An older scan, found after they had already scanned again. It still counts for that day.',
+  membership_lapsed: 'Membership has ended.',
+  override: 'Blocked by you.',
+};
+export const scanReason = (e) => (e.error ? WHY[e.error] || e.error.replace(/_/g, ' ') : '');
+export const scanDirection = (e) => ({ ENTRY: 'Came in', EXIT: 'Went out', DENIED: 'Refused at the door' }[e.type] || 'Direction unknown');
+
+/** An error with a way to try again. */
+export function LoadError({ message, onRetry }) {
+  return (
+    <div className="card p-5 text-center" role="alert">
+      <div className="text-[14px]" style={{ color: 'var(--ink)' }}>{message}</div>
+      <button className="btn btn-sm mt-3" onClick={onRetry}>Try again</button>
+    </div>
+  );
+}
+
+/** A plain notice box. */
+export function Note({ tone = 'mute', children, role }) {
+  return (
+    <div className="rounded-xl p-3 text-[13px] leading-snug" role={role}
+         style={{ border: `1px solid ${tone === 'mute' ? 'var(--line)' : TONE[tone]}`, background: 'var(--bg2)', color: 'var(--ink)' }}>
+      {children}
+    </div>
+  );
+}

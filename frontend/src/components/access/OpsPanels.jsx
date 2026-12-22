@@ -1,6 +1,6 @@
 /**
- * The operational panels of Access Control: events, sync, health,
- * settings and the audit log.
+ * The operational panels of Biometric access: sync, health, settings and the
+ * change history.
  *
  * SYNC CENTER, and why it drives its own jobs. Jobs run in bounded chunks
  * because this deploys to serverless functions that end with their
@@ -15,114 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api.js';
 import { Empty } from '../UI.jsx';
 import InfoDot from '../InfoDot.jsx';
-import { Pill, Label, Field, ErrorLine, Loading, When, JOB_STATUS, PROVIDER_STATE } from './shared.jsx';
-
-/* ── events ───────────────────────────────────────────────────────── */
-
-const EVENT_STATUS = {
-  PROCESSED: { tone: 'good', label: 'Counted' },
-  IGNORED_DUPLICATE: { tone: 'mute', label: 'Duplicate' },
-  UNMATCHED: { tone: 'warn', label: 'Unrecognised' },
-  REJECTED: { tone: 'bad', label: 'Rejected' },
-  ERROR: { tone: 'bad', label: 'Error' },
-  PENDING: { tone: 'mute', label: 'Pending' },
-};
-
-export function EventsPanel() {
-  const [status, setStatus] = useState('');
-  const [type, setType] = useState('');
-  const [events, setEvents] = useState(null);
-  const [next, setNext] = useState(null);
-  const [error, setError] = useState('');
-  const [more, setMore] = useState(false);
-
-  const load = useCallback(async (before = null) => {
-    const q = new URLSearchParams({ limit: '50' });
-    if (status) q.set('status', status);
-    if (type) q.set('type', type);
-    if (before) q.set('before', before);
-    const r = await api(`/admin/access/events?${q}`);
-    return r;
-  }, [status, type]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setEvents(null);
-    load().then((r) => { if (!cancelled) { setEvents(r.events); setNext(r.nextBefore); setError(''); } })
-      .catch((e) => { if (!cancelled) setError(e.message || 'Could not load events.'); });
-    return () => { cancelled = true; };
-  }, [load]);
-
-  const loadMore = async () => {
-    setMore(true);
-    try {
-      const r = await load(next);
-      setEvents((xs) => [...xs, ...r.events]);
-      setNext(r.nextBefore);
-    } catch (e) { setError(e.message); }
-    setMore(false);
-  };
-
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
-        <select className="input w-auto" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by outcome">
-          <option value="">All outcomes</option>
-          {Object.entries(EVENT_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-        </select>
-        <select className="input w-auto" value={type} onChange={(e) => setType(e.target.value)} aria-label="Filter by type">
-          <option value="">All types</option>
-          <option value="ENTRY">Entries</option>
-          <option value="EXIT">Exits</option>
-          <option value="DENIED">Denied</option>
-          <option value="UNKNOWN">Unknown direction</option>
-        </select>
-      </div>
-      <ErrorLine>{error}</ErrorLine>
-      {!events ? <Loading /> : events.length === 0 ? (
-        <Empty title="No events match" hint="Scans from connected access systems appear here." />
-      ) : (
-        <div className="card" style={{ padding: 0 }}>
-          {events.map((e, i) => {
-            const s = EVENT_STATUS[e.status] || EVENT_STATUS.PENDING;
-            return (
-              <div key={e.id} className="p-3 flex items-start gap-3" style={{ borderTop: i ? '1px solid var(--line)' : 'none' }}>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[12.5px] font-grotesk" style={{ color: 'var(--ink)' }}>
-                    <span className="font-semibold">{e.member || 'Unrecognised'}</span>
-                    <span style={{ color: 'var(--mute)' }}> · {e.type.toLowerCase()}</span>
-                    {e.source === 'demo' && <span style={{ color: 'var(--warn)' }}> · demo</span>}
-                    {e.source === 'import' && <span style={{ color: 'var(--faint)' }}> · imported</span>}
-                  </div>
-                  <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--faint)' }}>
-                    <When at={e.occurredAt} /> at the door
-                    {e.receivedAt && Math.abs(Date.parse(e.receivedAt) - Date.parse(e.occurredAt)) > 120000 && <> · received <When at={e.receivedAt} /></>}
-                    {e.device ? ` · ${e.device}` : ''}{e.branch ? ` · ${e.branch}` : ''}
-                    {!e.member && e.externalUserId ? <> · ID <span className="font-mono">{e.externalUserId}</span></> : null}
-                  </div>
-                  {e.error && <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--bad)' }}>{e.error}</div>}
-                </div>
-                <div className="flex flex-col items-end gap-1 shrink-0">
-                  <Pill tone={s.tone}>{s.label}</Pill>
-                  {e.occupancyDelta !== 0 && (
-                    <span className="text-[10px] tabular-nums" style={{ color: 'var(--mute)' }}>
-                      {e.occupancyDelta > 0 ? '+1 inside' : '−1 inside'}
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-          {next && (
-            <div className="p-3" style={{ borderTop: '1px solid var(--line)' }}>
-              <button className="btn btn-sm w-full" onClick={loadMore} disabled={more}>{more ? 'Loading…' : 'Older events'}</button>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
+import { Pill, Label, Field, ErrorLine, Loading, When, JOB_STATUS, PROVIDER_STATE, DEVICE_STATE } from './shared.jsx';
 
 /* ── sync center ──────────────────────────────────────────────────── */
 
@@ -314,7 +207,7 @@ export function HealthPanel({ onToast }) {
               <div key={d.id} className="flex items-center justify-between gap-2 text-[12px]">
                 <span style={{ color: 'var(--ink)' }}>{d.name}</span>
                 <span style={{ color: d.online ? 'var(--good)' : 'var(--mute)' }}>
-                  {d.status === 'DISABLED' ? 'Disabled' : d.online ? 'Online' : d.lastSeenAt ? <>Last seen <When at={d.lastSeenAt} /></> : 'Never seen'}
+                  {(DEVICE_STATE[d.health?.state] || DEVICE_STATE.quiet).label}{d.lastSeenAt && !d.online ? <>, last heard <When at={d.lastSeenAt} /></> : null}
                 </span>
               </div>
             ))}
@@ -370,6 +263,20 @@ export function SettingsPanel({ onToast, canEdit }) {
   return (
     <div className="space-y-3">
       <div className="card p-4 space-y-3">
+        <Label>Attendance rules</Label>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Field label="Close a forgotten visit after (hours)" help="People who never scanned out stop counting after this. Their exit time is recorded as unknown, not guessed.">
+            <input className="input" type="number" min="1" max="72" value={s.access_auto_close_hours} onChange={num('access_auto_close_hours')} disabled={!canEdit} />
+          </Field>
+          <Field label="Days allowed after a membership ends" help="Door access continues this long after the end date before it should be removed.">
+            <input className="input" type="number" min="0" max="60" value={s.access_grace_days} onChange={num('access_grace_days')} disabled={!canEdit} />
+          </Field>
+        </div>
+        <Toggle k="access_sync_enabled" label="Update door access automatically when memberships change"
+                help="Only works with connections that accept access updates. Off: Barbell shows who should be removed and leaves it to you." />
+      </div>
+
+      <div className="card p-4 space-y-3">
         <Label>Crowd</Label>
         <Toggle k="crowd_enabled" label="Track how busy the gym is" help="Off stops the crowd everywhere — members, trainers and this dashboard." />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -405,20 +312,6 @@ export function SettingsPanel({ onToast, canEdit }) {
         <Toggle k="crowd_show_exact_count" label="Members see the exact number of people"
                 help="Off shows how busy it is without the head-count. Enforced on the server — the number is not sent to their phone at all." />
         <Toggle k="crowd_trainer_visible" label="Trainers see the crowd and which of their clients are in" />
-      </div>
-
-      <div className="card p-4 space-y-3">
-        <Label>Access</Label>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Close forgotten sessions after (hours)" help="People who never scanned out stop counting after this. Their exit time is recorded as unknown, not guessed.">
-            <input className="input" type="number" min="1" max="72" value={s.access_auto_close_hours} onChange={num('access_auto_close_hours')} disabled={!canEdit} />
-          </Field>
-          <Field label="Grace after a membership ends (days)" help="Door access continues this long after the end date before it should be removed.">
-            <input className="input" type="number" min="0" max="60" value={s.access_grace_days} onChange={num('access_grace_days')} disabled={!canEdit} />
-          </Field>
-        </div>
-        <Toggle k="access_sync_enabled" label="Update door access automatically when memberships change"
-                help="Only works with connections that accept access updates. Off: Barbell shows who should be removed and leaves it to you." />
       </div>
 
       <ErrorLine>{error}</ErrorLine>

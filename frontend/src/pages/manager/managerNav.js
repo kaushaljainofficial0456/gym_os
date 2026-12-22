@@ -18,6 +18,8 @@ const HUBS = [
     pages: [page('/manager/today', 'Today', 'home', TINT.accent, { perm: ['dashboard.view'], badge: 'today' })] },
   { key: 'checkin', label: 'Check-in', icon: 'door',
     pages: [page('/manager/checkin', 'Check-in', 'door', TINT.orange, { perm: ['checkin.record', 'attendance.view'] })] },
+  { key: 'biometric', label: 'Biometric', icon: 'shield',
+    pages: [page('/manager/biometric', 'Biometric access', 'shield', TINT.graphite, { perm: ['access.view', 'access.manage', 'access.connect'] })] },
   { key: 'members', label: 'Members', icon: 'users',
     pages: [
       page('/manager/members', 'Members', 'users', TINT.blue, { perm: ['members.view'], also: ['/manager/members/new', '/manager/members/import', '/manager/members/:id'] }),
