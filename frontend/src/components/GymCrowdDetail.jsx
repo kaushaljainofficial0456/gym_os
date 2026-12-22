@@ -366,8 +366,7 @@ export default function GymCrowdDetail({ open, onClose, crowd }) {
               <div className="text-[11px]" style={{ color: 'var(--mute)' }}>Usually {amount(best.average)}</div>
             </div>
             <InfoDot label="best time to go" title="How this is picked" size={26} align="end">
-              The quietest two hours still ahead today while your gym is open, from its last few weeks of
-              entries and exits. Late in the evening it shows tomorrow&rsquo;s usual quietest time instead.
+              The quietest upcoming hours, based on recent weeks.
             </InfoDot>
           </div>
         )}
@@ -419,9 +418,7 @@ export default function GymCrowdDetail({ open, onClose, crowd }) {
               When it&rsquo;s usually busy
             </div>
             <InfoDot label="typical busy hours" title="Where this comes from" size={28}>
-              The average busiest point of each hour across your gym&rsquo;s last few weeks of
-              entry and exit scans. Today is left out of the average — a day that is only
-              half over would drag every evening hour down.
+              Average for each hour over recent weeks, excluding today.
             </InfoDot>
           </div>
 

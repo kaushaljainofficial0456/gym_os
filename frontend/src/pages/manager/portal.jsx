@@ -48,7 +48,7 @@ export const METHOD_LABEL = { cash: 'Cash', upi: 'UPI', bank_transfer: 'Bank tra
 export const METHOD_OPTIONS = Object.entries(METHOD_LABEL);
 export const GENDER_LABEL = { male: 'Male', female: 'Female', other: 'Other', prefer_not_to_say: 'Prefer not to say' };
 export const UNIT_LABEL = { day: 'day', week: 'week', month: 'month', year: 'year' };
-export const KIND_LABEL = { NEW: 'New', RENEWAL: 'Renewal', UPGRADE: 'Upgrade', DOWNGRADE: 'Downgrade' };
+export const KIND_LABEL = { NEW: 'New', RENEWAL: 'Renewal', UPGRADE: 'Upgrade', DOWNGRADE: 'Downgrade', IMPORTED: 'Carried over' };
 
 /* ── status chips ── */
 const TONES = {
@@ -169,7 +169,7 @@ export function Forbidden({ what = 'this section' }) {
 /* ── audit actions, in words ── */
 const ACTION_LABEL = {
   'member.registered': 'registered', 'member.updated': 'updated the details of', 'member.deactivated': 'deactivated',
-  'member.reactivated': 'reactivated', 'member.checked_in': 'checked in', 'lead.created': 'added an enquiry', 'lead.updated': 'updated an enquiry', 'lead.contacted': 'contacted an enquiry', 'lead.trial': 'booked a trial for an enquiry', 'lead.lost': 'closed an enquiry as lost', 'lead.new': 'reopened an enquiry', 'member.photo_updated': 'updated the photo of', 'member.photo_removed': 'removed the photo of', 'member.invite_sent': 'sent an account invite to', 'account.claimed': 'set up the account of',
+  'member.reactivated': 'reactivated', 'member.checked_in': 'checked in', 'lead.created': 'added an enquiry', 'lead.updated': 'updated an enquiry', 'lead.contacted': 'contacted an enquiry', 'lead.trial': 'booked a trial for an enquiry', 'lead.lost': 'closed an enquiry as lost', 'lead.new': 'reopened an enquiry', 'member.photo_updated': 'updated the photo of', 'member.photo_removed': 'removed the photo of', 'member.invite_sent': 'sent an account invite to', 'member.health_declared': 'took the health declaration of', 'account.claimed': 'set up the account of',
   'membership.new': 'sold a new membership to', 'membership.renewal': 'renewed the membership of',
   'membership.upgrade': 'upgraded the plan of', 'membership.downgrade': 'downgraded the plan of',
   'membership.extended': 'extended the membership of', 'membership.frozen': 'froze the membership of',
@@ -177,9 +177,12 @@ const ACTION_LABEL = {
   'payment.recorded': 'recorded a payment from', 'payment.refunded': 'refunded', 'payment.corrected': 'corrected a payment of',
   'receipt.downloaded': 'downloaded a receipt for',
   'plan.created': 'created a plan', 'plan.updated': 'edited a plan', 'plan.archived': 'archived a plan', 'plan.unarchived': 'restored a plan',
-  'manager.created': 'added a manager', 'manager.permissions_changed': "changed a manager's permissions",
+  'manager.created': 'added a manager', 'member.health_viewed': 'read the health declaration', 'manager.invite_sent': 'sent a setup link to', 'manager.permissions_changed': "changed a manager's permissions",
   'manager.deactivated': 'deactivated a manager', 'manager.reactivated': 'reactivated a manager', 'manager.invite_sent': 'sent a manager invite',
   'settings.updated': 'changed portal settings',
+  'member.imported': 'imported', 'member.claimed': 'joined Barbell as', 'member.invite_created': 'sent a Barbell invite to', 'member.invite_declined': 'declined the invite for',
+  'members.import_uploaded': 'uploaded a member list', 'members.import_completed': 'imported a member list',
+  'setup.step_updated': 'updated the set-up checklist', 'gym.launched': 'launched the gym on Barbell',
 };
 export const actionText = (a) => ACTION_LABEL[a] || String(a || '').replace(/[._]/g, ' ');
 

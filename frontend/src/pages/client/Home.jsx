@@ -451,8 +451,7 @@ export default function Home() {
           ) : (
             <div className="mt-3">
               <p className="t-sub" style={{ maxWidth: '36ch' }}>
-                You don’t have calorie and macro targets yet. Set them once and this fills in
-                automatically as you log meals.
+                Set calorie and macro targets to track your meals.
               </p>
               <Pressable as={Link} to="/app/client/nutrition" className="btn-secondary btn-sm mt-3 inline-flex">
                 Set my targets

@@ -20,6 +20,11 @@ const SEVERITY_SCORE = { low: 1, medium: 2, high: 3 };
 // Pure rule evaluation from already-fetched per-client data. Shared by the
 // single-client and bulk paths so behavior can never drift.
 export function evaluateFromData(client, data) {
+  // A member the gym imported who has not set up their account yet cannot
+  // log workouts, meals or check-ins, so none of the rules below can say
+  // anything true about them. They get their own status instead of being
+  // reported "at risk" (or "on track") by the app.
+  if (!client.user_id) return { status: 'NO_ACCOUNT', adherence: data.adherence, rules: [] };
   const rules = [];
   const today = todayKey();
 
@@ -172,7 +177,7 @@ export async function evaluateClients(db, clients) {
 // This makes repeated evaluation safe and keeps the Alerts page current.
 export async function evaluateOrg(db, orgId, trainerId = null) {
   const clients = await db.q(
-    `SELECT * FROM clients WHERE org_id = ? AND status != 'INACTIVE'`, [orgId]);
+    `SELECT * FROM clients WHERE org_id = ? AND status != 'INACTIVE' AND user_id IS NOT NULL`, [orgId]);
   const results = [];
   const nowIso = new Date().toISOString();
   const evaluated = await evaluateClients(db, clients);

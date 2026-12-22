@@ -5,6 +5,8 @@ import { announceArrival } from '../components/ArrivalHost.jsx';
 import { PasswordInput } from '../components/UI.jsx';
 import { useAuthStage } from '../components/auth/AuthLayout.jsx';
 import { AuthTitle, Cta, Divider, ErrorNote, Field, GoogleButton, googleAvailable, googleBlockedHere } from '../components/auth/authKit.jsx';
+import EmailCode, { useEmailCode } from '../components/auth/EmailCode.jsx';
+import { PASSWORD_HINT, PASSWORD_MIN_LENGTH } from '../passwordPolicy.js';
 
 const HEADLINE = [{ text: 'No gym.' }, { text: 'No problem.', accent: true }];
 const PERKS = ['Workouts', 'Nutrition', 'Progress'];
@@ -32,6 +34,7 @@ export default function IndependentLogin() {
   const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const otp = useEmailCode(email);
 
   const run = async (fn) => {
     setBusy(true); setErr('');
@@ -39,14 +42,14 @@ export default function IndependentLogin() {
       const u = await fn();
       announceArrival(u?.name);
     } catch (ex) {
-      setErr(ex.message);
+      if (!otp.handle(ex)) setErr(ex.message);
       setBusy(false);
     }
   };
   const google = (credential) => run(() => loginWithGoogle(credential));
   const submit = (e) => {
     e.preventDefault();
-    run(() => registerIndependent({ name: name.trim(), email: email.trim(), password }));
+    run(() => registerIndependent({ name: name.trim(), email: email.trim(), password, ...otp.body }));
   };
 
   return (
@@ -72,17 +75,18 @@ export default function IndependentLogin() {
         </Field>
         <Field id="ind-password" label="Password">
           <PasswordInput id="ind-password" className="auth-input" autoComplete="new-password" value={password}
-            onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" required minLength={6} />
+            onChange={(e) => setPassword(e.target.value)} placeholder={PASSWORD_HINT} required minLength={PASSWORD_MIN_LENGTH} />
         </Field>
+        <EmailCode otp={otp} id="ind-code" busy={busy} />
         <ErrorNote>{err}</ErrorNote>
-        <Cta busy={busy}>Create account</Cta>
+        <Cta busy={busy} {...otp.cta}>{otp.label('Create account')}</Cta>
       </form>
 
       <p className="auth-foot">Already have an account? <Link to="/login" state={{ view: 'signin' }}>Sign in</Link></p>
       {googleBlockedHere && (
         <p className="auth-hint">
-          Made your account with Google on the website? Google sign-in doesn&rsquo;t work inside the app.
-          Use <Link to="/forgot-password">Forgot password</Link> to set a password, then sign in with your email.
+          Signed up with Google? Use <Link to="/forgot-password">Forgot password</Link> to set a
+          password for the app.
         </p>
       )}
     </>

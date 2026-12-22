@@ -1516,7 +1516,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
               )}
 
               <div className="text-[10px]" style={{ color: 'var(--faint)' }}>
-                Private to you — saved as one of your own foods, never added to the shared Barbell database. It'll show up first the next time you search for it.
+                Saved privately to your foods.
               </div>
               {customErr && <div className="text-[11px]" style={{ color: 'var(--bad)' }}>{customErr}</div>}
 
@@ -1796,8 +1796,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                   One serving = {aiResult.serving?.description || 'this dish'}
                   {aiTotalGrams > 0 && <span> · {Math.round(aiTotalGrams)}g</span>}
                   <br />
-                  Correct the ingredients below if the recipe is off — your corrections are kept
-                  when you change this number.
+                  Edit the ingredients below if needed.
                 </div>
               </div>
 
@@ -2231,7 +2230,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                     </div>
                     {resolved.grams_basis === 'assumed_100g' && (
                       <div className="text-[10px] mt-1" style={{ color: 'var(--warn)' }}>
-                        No serving size on record — assuming 100 g. Adjust if you know better.
+                        No serving size found. Using 100 g.
                       </div>
                     )}
                   </>

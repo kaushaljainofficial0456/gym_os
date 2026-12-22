@@ -12,10 +12,19 @@ import { api, downloadFile } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { Card, PageHeader, PageSkeleton, ErrorState, Toast, Button, Modal, Avatar } from '../../components/UI.jsx';
 import { EditMemberModal, ReasonModal, SellModal, PayModal, AdjustModal } from './MemberActions.jsx';
+import HealthModal, { HealthChips } from './HealthModal.jsx';
 import {
   usePortal, inr, fmtDate, fmtDateTime, MemberStatus, PayStatus, Chip, Table, Notice, Forbidden,
   METHOD_LABEL, GENDER_LABEL, KIND_LABEL, actionText, errText, inviteNotice, ContactButtons, messages,
 } from './portal.jsx';
+import { OnboardingChip, InviteButtons, InviteHistory } from './onboardingKit.jsx';
+
+// The same words as Members > On Barbell, for a member the gym added.
+function unclaimedStatus(account) {
+  if (account.declinedAt) return 'DECLINED';
+  if (account.invite?.status !== 'AVAILABLE') return 'IMPORTED';
+  return account.invite.expiresAt && new Date(account.invite.expiresAt) < new Date() ? 'INVITATION_EXPIRED' : 'INVITATION_SENT';
+}
 
 const LIVE = ['ACTIVE', 'UPCOMING', 'PAUSED', 'SUSPENDED', 'PENDING_PAYMENT'];
 
@@ -25,6 +34,7 @@ export default function MemberDetail() {
   const nav = useNavigate();
   const { data, loading, error, reload } = useFetch(() => api(`/manager/members/${id}`), [id]);
   const { data: planData } = useFetch(() => api('/manager/plans').catch(() => ({ plans: [] })), []);
+  const invites = useFetch(() => api(`/manager/onboarding/members/${id}/invites`).catch(() => null), [id]);
   const [dialog, setDialog] = useState(null);
   const [toast, setToast] = useState('');
   const [notice, setNotice] = useState(null);
@@ -112,7 +122,7 @@ export default function MemberDetail() {
     <div className="grid gap-5">
       <Toast message={toast} onDone={() => setToast('')} />
       <PageHeader title={m.name} onBack={() => nav('/manager/members')}
-        sub={<span className="inline-flex gap-2 items-center flex-wrap"><MemberStatus status={m.status} />{data.outstanding > 0 && <Chip tone="warn">Owes {inr(data.outstanding)}</Chip>}<span>Member since {fmtDate(m.registeredAt)}</span></span>}
+        sub={<span className="inline-flex gap-2 items-center flex-wrap"><MemberStatus status={m.status} />{data.outstanding > 0 && <Chip tone="warn">Owes {inr(data.outstanding)}</Chip>}{data.health?.flagged && <button type="button" className="contents" onClick={() => setDialog({ t: 'health', mode: 'view' })} title="See their health answers"><Chip tone="bad">Health flag</Chip></button>}<span>Member since {fmtDate(m.registeredAt)}</span></span>}
         right={(
           <div className="flex gap-2 flex-wrap items-center">
             {portal.can('checkin.record') && m.active && <Button loading={checkBusy} onClick={checkIn}>Check in</Button>}
@@ -165,7 +175,7 @@ export default function MemberDetail() {
         <Card>
           <div className="flex items-center gap-3 mb-4">
             <Avatar name={m.name} src={m.photo || undefined} size={64} />
-            {portal.can('members.edit') && (
+            {portal.can('members.edit') && m.account.hasAccount !== false && (
               <div className="flex gap-2 flex-wrap">
                 <label className={`btn-secondary btn-sm cursor-pointer${photoBusy ? ' opacity-50 pointer-events-none' : ''}`}>
                   {m.photo ? 'Change photo' : 'Add photo'}
@@ -177,7 +187,7 @@ export default function MemberDetail() {
           </div>
           <div className="mp-section-title">Contact</div>
           <dl className="mp-dl">
-            <dt>Email</dt><dd>{m.email}</dd>
+            <dt>Email</dt><dd>{m.email || '—'}</dd>
             <dt>Phone</dt><dd>{m.phone || '—'}</dd>
             <dt>Gender</dt><dd>{GENDER_LABEL[m.gender] || '—'}</dd>
             {m.dateOfBirth && (<><dt>Born</dt><dd>{fmtDate(m.dateOfBirth)}</dd></>)}
@@ -186,6 +196,17 @@ export default function MemberDetail() {
             {m.referralSource && (<><dt>Heard via</dt><dd>{m.referralSource}</dd></>)}
             {m.registeredBy && (<><dt>Registered by</dt><dd>{m.registeredBy}</dd></>)}
           </dl>
+          {m.account.hasAccount === false ? (
+          <div className="mt-4 pt-3 grid gap-2" style={{ borderTop: '1px solid var(--line)' }}>
+            <div className="text-sm">Barbell account: <OnboardingChip status={unclaimedStatus(m.account)} /></div>
+            <div className="t-sub text-xs">Added by the gym. They can use the gym as normal; with an account they also see their membership and workouts.</div>
+            {m.active && portal.can('members.edit', 'members.create') && <InviteButtons member={{ id: m.id, name: m.name, email: m.email, phone: m.phone }} onDone={() => { reload(); invites.reload(); }} />}
+            {m.active && portal.can('members.edit', 'members.create') && (
+              <div><Button variant="ghost" size="sm" onClick={() => setDialog({ t: 'link' })}>Link Existing Barbell Account</Button></div>
+            )}
+            {invites.data?.invites?.length > 0 && <InviteHistory invites={invites.data.invites} />}
+          </div>
+          ) : (
           <div className="mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
             <div className="text-sm mb-2">
               Barbell account: {m.account.claimed ? <Chip tone="good">Set up</Chip>
@@ -195,6 +216,16 @@ export default function MemberDetail() {
             {!m.account.claimed && m.active && portal.can('members.edit', 'members.create') && (
               <Button variant="secondary" size="sm" loading={inviteBusy} onClick={resendInvite}>{m.account.invite ? 'Resend invite' : 'Send invite'}</Button>
             )}
+          </div>
+          )}
+          <div className="mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
+            <div className="text-sm mb-2 flex items-center gap-2 flex-wrap">Health & waiver: <HealthChips health={data.health} /></div>
+            <div className="flex gap-2 flex-wrap">
+              {data.health?.status !== 'NONE' && portal.can('health.view') && <button className="btn-secondary btn-sm" onClick={() => setDialog({ t: 'health', mode: 'view' })}>View answers</button>}
+              {data.health?.status !== 'CURRENT' && portal.can('health.record') && m.active && (
+                <button className="btn-secondary btn-sm" onClick={() => setDialog({ t: 'health', mode: 'sign' })}>Fill in at the desk</button>
+              )}
+            </div>
           </div>
         </Card>
       </div>
@@ -295,6 +326,20 @@ export default function MemberDetail() {
         </Card>
       </div>
 
+      <Modal open={dialog?.t === 'link'} onClose={close} title="Link Existing Barbell Account"
+        sub="For a member who already uses Barbell.">
+        <div className="grid gap-3 text-sm">
+          <p>{m.name} gets a link, signs in to their own account and confirms. You never pick the account: only its owner can accept.</p>
+          <ul className="grid gap-1 t-sub">
+            <li>Their account, workouts and personal details are not changed.</li>
+            <li>This membership, its dates and payments move onto their account.</li>
+            <li>{m.email ? `To prove it is them, a code goes to the email you have on file (${m.email}). If they no longer use that address, correct it with Edit details first.` : 'You have no email for them, so the link itself is the proof: send it only to them.'}</li>
+            <li>An account that belongs to another gym must leave it first.</li>
+          </ul>
+          <InviteButtons purpose="link" member={{ id: m.id, name: m.name, email: m.email, phone: m.phone }} onDone={() => { reload(); invites.reload(); }} />
+        </div>
+      </Modal>
+      {dialog?.t === 'health' && <HealthModal memberId={m.id} mode={dialog.mode} onClose={close} onSigned={doneWith('Health declaration saved')} />}
       {dialog?.t === 'edit' && <EditMemberModal member={m} onClose={close} onDone={doneWith('Details saved')} />}
       {dialog?.t === 'deactivate' && <ReasonModal title={`Deactivate ${m.name}?`} body="They won't be able to sign in. Their memberships, payments and history are kept, and you can reactivate them later." label="Deactivate" danger path={`/manager/members/${m.id}/deactivate`} onClose={close} onDone={doneWith('Member deactivated')} />}
       {dialog?.t === 'reactivate' && <ReasonModal title={`Reactivate ${m.name}?`} label="Reactivate" path={`/manager/members/${m.id}/reactivate`} onClose={close} onDone={doneWith('Member reactivated')} />}

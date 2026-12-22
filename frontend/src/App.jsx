@@ -4,13 +4,14 @@ import { Suspense, useEffect, useState } from 'react';
 import { lazyWithReload as lazy } from './lazyWithReload.js';
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { useAuth, isTrainerRole } from './auth.jsx';
-import { getStoredUser } from './api.js';
+import { getStoredUser, peekReturnTo } from './api.js';
 import { Spinner } from './components/UI.jsx';
 import ClickSparkLazy from './components/ClickSparkLazy.jsx';
 import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 // Login/SignUp stay eager: they're the first thing an unauthenticated visitor
 // needs, so there's no "next page" to defer them in favor of.
 import Login from './pages/Login.jsx';
+import { loginHome, readPickedRole } from './loginDestination.js';
 // Password recovery is lazy: it is reached from an email link or a
 // single tap off the login form, never on first paint.
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword.jsx'));
@@ -49,6 +50,7 @@ if (storedRole && storedRole !== 'MANAGER') (isTrainerRole(storedRole) ? loadTra
 // pulls in Google's own GSI script on top -- both split like every other
 // non-entry page rather than joining Login/SignUp's eager pair.
 const SetupOrg = lazy(() => import('./pages/SetupOrg.jsx'));
+const ClaimMembership = lazy(() => import('./pages/ClaimMembership.jsx'));
 const IndependentLogin = lazy(() => import('./pages/IndependentLogin.jsx'));
 const TrainerSignUp = lazy(() => import('./pages/TrainerSignUp.jsx'));
 const JoinGym = lazy(() => import('./pages/JoinGym.jsx'));
@@ -58,6 +60,8 @@ const ClientProfile = lazy(() => import('./pages/trainer/ClientProfile.jsx'));
 const WorkoutBuilder = lazy(() => import('./pages/trainer/WorkoutBuilder.jsx'));
 const NutritionBuilder = lazy(() => import('./pages/trainer/NutritionBuilder.jsx'));
 const Alerts = lazy(() => import('./pages/trainer/Alerts.jsx'));
+const Concerns = lazy(() => import('./pages/trainer/Concerns.jsx'));
+const GymConcerns = lazy(() => import('./pages/trainer/GymConcerns.jsx'));
 const Reports = lazy(() => import('./pages/trainer/Reports.jsx'));
 const Communication = lazy(() => import('./pages/trainer/Communication.jsx'));
 const Messages = lazy(() => import('./pages/trainer/Messages.jsx'));
@@ -69,6 +73,7 @@ const GymBranding = lazy(() => import('./pages/trainer/GymBranding.jsx'));
 const SettingsHub = lazy(() => import('./pages/trainer/SettingsHub.jsx'));
 const SettingsGym = lazy(() => import('./pages/trainer/SettingsGym.jsx'));
 const SettingsPayouts = lazy(() => import('./pages/trainer/SettingsPayouts.jsx'));
+const SettingsSecurity = lazy(() => import('./pages/trainer/SettingsSecurity.jsx'));
 const EnterpriseBilling = lazy(() => import('./pages/trainer/EnterpriseBilling.jsx'));
 const Home = lazy(() => import('./pages/client/Home.jsx'));
 const Workout = lazy(() => import('./pages/client/Workout.jsx'));
@@ -209,7 +214,11 @@ function Require({ ready, ok, fallback = '/login', children }) {
 // elsewhere in this file.
 function GuestOnly({ ready, authed, target, children }) {
   if (!ready) return PanelFallback;
-  if (authed) return <Navigate to={target} replace />;
+  // Signing in on a page that sent the person here ("sign in to link your
+  // membership", a shared meal) returns them there -- unless they must go
+  // somewhere first (terms, a gym join), which wins. Login also consumes it,
+  // but this redirect renders first and Login is gone by then.
+  if (authed) return <Navigate to={(target === '/app/client' && peekReturnTo()) || target} replace />;
   return children;
 }
 
@@ -242,6 +251,9 @@ export default function App() {
   const needsTerms = authed && !termsAccepted;
   const isManager = user?.role === 'MANAGER';
   const home = authedHome(needsTerms, pendingGym, isTrainer, isManager);
+  // A gym owner who signed in on /login with the "Manager" tab picked goes
+  // to the Manager Portal instead of the workspace (see loginDestination.js).
+  const signedInHome = loginHome(user?.role, readPickedRole(), home);
 
   return (
     <ClickSparkLazy>
@@ -252,7 +264,7 @@ export default function App() {
           brand mark and its draw-in -- carries on from screen to screen instead
           of being torn down and redrawn at every step. */}
       <Route element={<AuthLayout />}>
-        <Route path="/login" element={<GuestOnly ready={ready} authed={authed} target={home}><Login /></GuestOnly>} />
+        <Route path="/login" element={<GuestOnly ready={ready} authed={authed} target={signedInHome}><Login /></GuestOnly>} />
         {/* The reset emails already linked to /reset-password; the route
             did not exist, so every one of them landed on a 404. Both are
             public on purpose -- someone who cannot sign in is by
@@ -263,6 +275,9 @@ export default function App() {
         <Route path="/signup/trainer" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(TrainerSignUp)}</GuestOnly>} />
         <Route path="/setup-org" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(SetupOrg)}</GuestOnly>} />
         <Route path="/independent" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(IndependentLogin)}</GuestOnly>} />
+        {/* A gym's invitation to a member it imported. Not GuestOnly: the
+            link is often tested on the front-desk device, which is signed in. */}
+        <Route path="/claim" element={authPage(ClaimMembership)} />
       </Route>
       {/* Design-system showcase. Intentionally unauthenticated: it renders
           only static demo data, and needing a login to check a colour token
@@ -368,6 +383,9 @@ export default function App() {
         <Route path="workouts" element={page(WorkoutBuilder)} />
         <Route path="nutrition" element={page(NutritionBuilder)} />
         <Route path="alerts" element={page(Alerts)} />
+        {/* Private concerns: the owner's inbox, or a trainer's read-only
+            equipment/hygiene list. The API decides what each may see. */}
+        <Route path="concerns" element={isOwner ? page(Concerns) : page(GymConcerns)} />
         <Route path="reports" element={page(Reports)} />
         <Route path="communication" element={<OwnerOnly ok={isOwner} ready={ready}>{page(Communication)}</OwnerOnly>} />
         <Route path="messages" element={page(Messages)} />
@@ -416,6 +434,7 @@ export default function App() {
         <Route path="settings" element={<OwnerOnly ok={isOwner} ready={ready}>{page(SettingsHub)}</OwnerOnly>} />
         <Route path="settings/gym" element={<OwnerOnly ok={isOwner} ready={ready}>{page(SettingsGym)}</OwnerOnly>} />
         <Route path="settings/payouts" element={<OwnerOnly ok={isOwner} ready={ready}>{page(SettingsPayouts)}</OwnerOnly>} />
+        <Route path="settings/security" element={<OwnerOnly ok={isOwner} ready={ready}>{page(SettingsSecurity)}</OwnerOnly>} />
         <Route path="enterprise/billing" element={<OwnerOnly ok={isOwner} ready={ready}>{page(EnterpriseBilling)}</OwnerOnly>} />
       </Route>
       <Route path="/app/client" element={

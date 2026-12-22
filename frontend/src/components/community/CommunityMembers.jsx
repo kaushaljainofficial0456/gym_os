@@ -290,8 +290,7 @@ export function MemberSheet({ member, isYou, onClose }) {
         </div>
 
         <p className="text-[10.5px] mt-4 leading-relaxed" style={{ color: 'var(--faint)' }}>
-          Community profiles show training activity only. Body measurements, nutrition
-          and recovery data are never shared here.
+          Profiles show training only. Health data is never shared.
         </p>
       </div>
     </div>

@@ -31,7 +31,7 @@ export default function Members() {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') || '');
-  const [showFilters, setShowFilters] = useState(() => ['plan', 'payment', 'from', 'to'].some((k) => params.get(k)) || MORE_STATUSES.some(([v]) => v === params.get('status')));
+  const [showFilters, setShowFilters] = useState(() => ['plan', 'payment', 'waiver', 'from', 'to'].some((k) => params.get(k)) || MORE_STATUSES.some(([v]) => v === params.get('status')));
   const { data: plans } = useFetch(() => api('/manager/plans').catch(() => ({ plans: [] })), []);
 
   // Search waits for typing to pause, so every keystroke is not a request.
@@ -54,7 +54,7 @@ export default function Members() {
   if (!portal.can('members.view')) return <Forbidden what="members" />;
   const sort = params.get('sort') || 'registered';
   const tab = params.get('owes') === '1' ? 'OWES' : (params.get('status') || '');
-  const extra = ['payment', 'plan', 'from', 'to'].filter((k) => params.get(k)).length + (MORE_STATUSES.some(([v]) => v === tab) ? 1 : 0);
+  const extra = ['payment', 'plan', 'waiver', 'from', 'to'].filter((k) => params.get(k)).length + (MORE_STATUSES.some(([v]) => v === tab) ? 1 : 0);
   const filtered = !!(tab || extra || params.get('q'));
   const counts = data?.counts || {};
 
@@ -63,7 +63,12 @@ export default function Members() {
   return (
     <div className="grid gap-5">
       <PageHeader title="Members" sub={data ? `${data.total.toLocaleString('en-IN')} ${filtered ? 'shown' : 'in total'}` : ' '}
-        right={portal.can('members.create') && <button className="btn-primary" onClick={() => nav('/manager/members/new')}>Register member</button>} />
+        right={(portal.can('members.create') || portal.can('members.import')) && (
+          <div className="flex flex-wrap gap-2">
+            {portal.can('members.import') && <button className="btn-secondary" onClick={() => nav('/manager/members/import')}>Add Existing Members to Barbell</button>}
+            {portal.can('members.create') && <button className="btn-primary" onClick={() => nav('/manager/members/new')}>Add New Member</button>}
+          </div>
+        )} />
 
       <div className="card p-4 grid gap-3">
         <div className="mp-tabs" role="tablist" aria-label="Membership status">
@@ -94,6 +99,11 @@ export default function Members() {
               <select className="input" value={params.get('payment') || ''} onChange={(e) => update({ payment: e.target.value, page: '' })}>
                 {PAY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select></label>
+            <label className="field"><span className="field-label">Health & waiver</span>
+              <select className="input" value={params.get('waiver') || ''} onChange={(e) => update({ waiver: e.target.value, page: '' })}>
+                <option value="">Any</option>
+                <option value="missing">Training, not signed{data?.counts?.NO_WAIVER ? ` (${data.counts.NO_WAIVER})` : ''}</option>
+              </select></label>
             <label className="field"><span className="field-label">Other status</span>
               <select className="input" value={MORE_STATUSES.some(([v]) => v === tab) ? tab : ''} onChange={(e) => update({ status: e.target.value, owes: '', page: '' })}>
                 <option value="">—</option>
@@ -113,8 +123,13 @@ export default function Members() {
           <Table head={['Member', 'Plan', 'Ends', 'Status', { label: 'Balance', right: true }]}
             empty={!data.members.length && (
               <Empty title={filtered ? 'No members match' : 'No members yet'}
-                hint={filtered ? 'Try a different search or clear the filters.' : 'Register your first member to get started.'}
-                action={!filtered && portal.can('members.create') && <button className="btn-primary" onClick={() => nav('/manager/members/new')}>Register member</button>} />
+                hint={filtered ? 'Try a different search or clear the filters.' : 'Already have members in your gym? Bring them onto Barbell without registering each person again.'}
+                action={!filtered && (
+                  <div className="flex flex-wrap gap-2 justify-center">
+                    {portal.can('members.import') && <button className="btn-primary" onClick={() => nav('/manager/members/import')}>Add Existing Members to Barbell</button>}
+                    {portal.can('members.create') && <button className="btn-secondary" onClick={() => nav('/manager/members/new')}>Add New Member</button>}
+                  </div>
+                )} />
             )}>
             {data.members.map((m) => (
               <tr key={m.id} className="mp-click" onClick={() => nav(`/manager/members/${m.id}`)} tabIndex={0}

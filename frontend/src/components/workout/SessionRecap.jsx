@@ -278,8 +278,7 @@ export default function SessionRecap({
               How hard was that?
             </div>
             <InfoDot label="the intensity question" title="Why we ask">
-              Your calorie estimate is built from how hard you worked, not just how long.
-              One tap is the whole answer — we never guess it for you, and you can skip it.
+              Effort makes your calorie estimate more accurate. Optional.
             </InfoDot>
           </div>
 
@@ -480,10 +479,8 @@ export default function SessionRecap({
               <div className="space-y-2">
                 {burn && (
                   <p>
-                    Best estimate <strong>{burn.kcal} kcal</strong>, and the honest range is{' '}
-                    <strong>{burn.lower_kcal}–{burn.upper_kcal} kcal</strong>. Burn models are
-                    genuinely this imprecise; a single clean-looking number would be a
-                    made-up one.
+                    Best estimate <strong>{burn.kcal} kcal</strong>, likely range{' '}
+                    <strong>{burn.lower_kcal}–{burn.upper_kcal} kcal</strong>.
                   </p>
                 )}
                 {!!burn?.notes?.length && (

@@ -122,7 +122,7 @@ export default function Messages() {
           <p className="t-sub mt-1.5">
             {unreadTotal > 0
               ? `${unreadTotal} unread ${unreadTotal === 1 ? 'message' : 'messages'} waiting on a reply.`
-              : 'A direct line to each client. Messages land in their app and notification bell.'}
+              : 'Message any client directly.'}
           </p>
         </div>
         {/* Waiting clients FIRST, with the count in the label. The picker

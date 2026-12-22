@@ -9,6 +9,7 @@ import { useUnits } from '../../unitsContext.jsx';
 import { Sheet, Toast } from '../../components/UI.jsx';
 import TournamentIdentity from '../../components/TournamentIdentity.jsx';
 import GymContactPrefs from '../../components/client/GymContactPrefs.jsx';
+import { PASSWORD_MIN_LENGTH } from '../../passwordPolicy.js';
 
 const SETTINGS_SECTIONS = [
   {
@@ -52,14 +53,14 @@ function ReminderDelivery() {
       className="rounded-xl px-3 py-2.5 mb-4 mt-2.5 text-[11.5px] leading-relaxed"
       style={{ background: 'var(--accent-soft)', border: '1px solid var(--line)', color: 'var(--mute)' }}
     >
-      Reminders arrive in the bell at the top of the screen
-      {perm === 'granted' ? ', and as notifications on this device while Barbell is open in the background.' : '.'}
+      Reminders appear in the bell
+      {perm === 'granted' ? ' and as notifications on this device.' : '.'}
       {perm === 'default' && (
-        <button type="button" onClick={ask} className="btn btn-sm mt-2 w-full">Also show them as notifications on this device</button>
+        <button type="button" onClick={ask} className="btn btn-sm mt-2 w-full">Turn on device notifications</button>
       )}
       {perm === 'denied' && (
         <div className="mt-1.5" style={{ color: 'var(--faint)' }}>
-          Notifications are blocked for Barbell in this browser. Allow them in the browser&rsquo;s site settings to get reminders here too.
+          Notifications are blocked. Allow them in your browser&rsquo;s site settings.
         </div>
       )}
     </div>
@@ -109,8 +110,8 @@ export default function Settings() {
       setToast('New passwords do not match');
       return;
     }
-    if (formState.new_password.length < 6) {
-      setToast('New password must be at least 6 characters');
+    if (formState.new_password.length < PASSWORD_MIN_LENGTH) {
+      setToast(`New password must be at least ${PASSWORD_MIN_LENGTH} characters`);
       return;
     }
     setBusy(true);
@@ -181,9 +182,6 @@ export default function Settings() {
                 <button className="btn-primary w-full mt-4" onClick={handlePassword} disabled={busy}>
                   {busy ? 'Saving…' : 'Change password'}
                 </button>
-                <div className="text-[9px] mt-2 text-center" style={{ color: 'var(--faint)' }}>
-                  Password changes require your current password for verification
-                </div>
               </>
             ) : (
               <button className="btn-primary w-full mt-4" onClick={() => handleSave(section.label)} disabled={busy}>
@@ -231,7 +229,7 @@ export default function Settings() {
             <span className="font-grotesk font-bold text-sm" style={{ color: 'var(--ink)' }}>Health Intelligence</span>
           </div>
           <p className="text-[11px] mb-3" style={{ color: 'var(--mute)' }}>
-            Connect a wearable so Barbell can combine it with your logged workouts for a more complete burn estimate.
+            Connect a wearable for a more accurate burn estimate.
           </p>
           <button className="btn w-full" onClick={() => nav('/app/client/health')}>Connected devices</button>
         </div>
@@ -294,7 +292,7 @@ function YourDataCard({ email }) {
       <div>
         <div className="font-grotesk font-bold text-sm" style={{ color: 'var(--ink)' }}>Download my data</div>
         <p className="text-[11px] mt-0.5" style={{ color: 'var(--mute)' }}>
-          Your profile, workouts, food, measurements, payments and connected devices, as one file.
+          Everything in your account, as one file.
         </p>
         <button type="button" className="btn w-full mt-2.5" onClick={download} disabled={!!busy}>
           {busy === 'export' ? 'Preparing…' : 'Download my data'}
@@ -476,7 +474,6 @@ function UnitsCard() {
       <div className="text-[11px] mt-2.5" style={{ color: 'var(--mute)' }}>
         Weights show as <strong style={{ color: 'var(--ink)' }}>{fmtWeight(75)}</strong>,
         height as <strong style={{ color: 'var(--ink)' }}>{fmtHeight(175)}</strong>.
-        Your recorded data is unchanged — only how it is displayed.
       </div>
       {err && <div className="text-[11.5px] mt-2" role="alert" style={{ color: 'var(--bad)' }}>{err}</div>}
     </div>
@@ -537,8 +534,7 @@ function DayStartCard() {
         <span className="font-grotesk font-bold text-sm" style={{ color: 'var(--ink)' }}>My day starts at</span>
       </div>
       <p className="text-[11px] mb-3" style={{ color: 'var(--mute)' }}>
-        Anything you log before this counts to the day before — so a late dinner stays on the
-        night you ate it.
+        Anything logged before this counts toward the previous day.
       </p>
 
       {hour === null && <div className="text-[11px]" style={{ color: 'var(--faint)' }}>Loading…</div>}
@@ -572,7 +568,7 @@ function DayStartCard() {
           <p className="text-[10.5px] mt-2.5" style={{ color: 'var(--faint)' }}>
             {hour === 0
               ? 'Your day runs midnight to midnight.'
-              : `Your day runs ${label(hour)} to ${label(hour)}. Nothing already logged is changed — it just moves to the day it belongs to.`}
+              : `Your day runs ${label(hour)} to ${label(hour)}.`}
           </p>
         </>
       )}
@@ -732,7 +728,7 @@ function NotificationSettingsCard() {
               Quiet hours
             </div>
             <div className="text-[11.5px] mb-2" style={{ color: 'var(--mute)' }}>
-              Nothing is sent between these times, whatever is switched on above.
+              Nothing is sent during these hours.
             </div>
             <div className="flex items-center gap-2">
               <input
@@ -941,9 +937,8 @@ function PrivacyCard() {
           switch: this data is not put into a community payload at all. */}
       <div className="mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
         <div className="text-[11px] leading-snug" style={{ color: 'var(--mute)' }}>
-          Your weight, measurements, food log, sleep, recovery and anything from a connected
-          device are <strong style={{ color: 'var(--ink)' }}>never</strong> shared with your gym's
-          community — only your workouts, personal records and streaks, and only as set above.
+          Weight, measurements, food, sleep and device data are <strong style={{ color: 'var(--ink)' }}>never</strong> shared
+          with your gym's community.
         </div>
         {joined === false && (
           <div className="text-[11px] mt-2" style={{ color: 'var(--faint)' }}>

@@ -21,7 +21,7 @@ import { rateLimit } from '../rateLimit.js';
 import { id, now } from '../ids.js';
 import { cronAuthorized } from '../services/access/tick.js';
 import { dayKey, getOrgTzCached, shiftDayKey } from '../utils/time.js';
-import { setupStatus, verify, readJobToken, sign, publicBase } from '../services/followups/config.js';
+import { setupStatus, verify, readJobToken } from '../services/followups/config.js';
 import { languageList, isLanguage, defaultLines, starterFor, LANGUAGE_CODES } from '../services/followups/languages.js';
 import { RULE_DEFAULTS, normalizeConfig, describeSchedule } from '../services/followups/schedule.js';
 import { normalizePhone, unknownPlaceholders, PLACEHOLDERS, smsSegments } from '../services/followups/render.js';
@@ -35,7 +35,7 @@ import {
   listScripts, saveScript, approveScript, scriptVersions, draftScript, translateScript, saveAgent, updateCallback, CALLBACK_STATUSES,
 } from '../services/followups/studio.js';
 import * as engine from '../services/followups/engine.js';
-import { ensureAudio, readAudio } from '../services/followups/audio.js';
+import { ensureAudio, readAudio, audioUrl } from '../services/followups/audio.js';
 import * as exotel from '../services/followups/providers/exotel.js';
 import { usableNumbers } from '../services/followups/numbers.js';
 import { auditOwner, changedFrom } from '../services/followups/audit.js';
@@ -76,15 +76,17 @@ export function followupPublicRoutes(db) {
   r.post('/cron/tick', cron);
 
   // Audio for Exotel to play. Signed URL; nothing else can fetch it.
-  r.get('/audio/:file', hookLimit, wrap(async (req, res) => {
-    const audioId = String(req.params.file).replace(/\.wav$/, '');
-    if (!verify(audioId, String(req.query.t || ''))) return res.status(403).end();
+  // Current form: /audio/<mac>/<id>.wav (see audioUrl in audio.js).
+  // Older links: /audio/<id>.wav?t=<mac>, still accepted.
+  const sendAudio = async (res, audioId, mac) => {
+    if (!verify(audioId, mac)) return res.status(403).end();
     const buf = await readAudio(db, audioId);
     if (!buf) return res.status(404).end();
-    res.set({ 'Content-Type': 'audio/wav', 'Cache-Control': 'private, max-age=600' }).send(buf);
-  }));
-
-  const audioUrl = (aid) => `${publicBase()}/api/followups/audio/${aid}.wav?t=${sign(aid)}`;
+    res.set({ 'Content-Type': 'audio/wav', 'Content-Length': String(buf.length), 'Cache-Control': 'private, max-age=600' }).send(buf);
+  };
+  const audioIdOf = (file) => String(file).replace(/\.wav$/, '');
+  r.get('/audio/:mac/:file', hookLimit, wrap(async (req, res) => sendAudio(res, audioIdOf(req.params.file), String(req.params.mac))));
+  r.get('/audio/:file', hookLimit, wrap(async (req, res) => sendAudio(res, audioIdOf(req.params.file), String(req.query.t || ''))));
   const jobFromReq = async (req) => {
     const token = req.query.CustomField || req.body?.CustomField || req.query.j || req.body?.j;
     const jobId = readJobToken(token);

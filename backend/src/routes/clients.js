@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireDeliverableEmail } from '../services/signupVerification.js';
 import { z } from 'zod';
 import { requireAuth, requireRole, orgScope, resolveClient, hashPassword } from '../auth.js';
 import { validate, schemas } from '../validate.js';
@@ -10,6 +11,7 @@ import { validateProgram } from '../services/programValidation.js';
 import { track } from '../services/events.js';
 import { rateLimit } from '../rateLimit.js';
 import { audit as gymAudit } from '../services/manager/audit.js';
+import { unclaimedMemberWithEmail } from '../services/onboarding/memberInvites.js';
 
 export default function clientRoutes(db) {
   const r = Router();
@@ -176,14 +178,15 @@ export default function clientRoutes(db) {
 
   async function withEvaluation(c) {
     const ev = await evaluateClient(db, c);
-    const user = await db.q1('SELECT name, email, avatar, phone FROM users WHERE id = ?', [c.user_id]);
+    const user = c.user_id ? await db.q1('SELECT name, email, avatar, phone FROM users WHERE id = ?', [c.user_id]) : null;
     const lastWo = await db.q1(
       `SELECT scheduled_date FROM workouts WHERE client_id = ? AND status = 'completed' ORDER BY scheduled_date DESC LIMIT 1`, [c.id]);
     const w7 = await db.q(
       'SELECT date, weight FROM weight_logs WHERE client_id = ? AND date >= ? ORDER BY date', [c.id, daysAgoIso(7)]);
     const change7 = w7.length >= 2 ? round1(w7[w7.length - 1].weight - w7[0].weight) : null;
     return {
-      id: c.id, name: user?.name || 'Client', email: user?.email, avatar: user?.avatar,
+      id: c.id, name: user?.name || c.display_name || 'Client', email: user?.email || c.email || null, avatar: user?.avatar,
+      hasAccount: !!c.user_id,
       age: c.age, sex: c.sex, goal: c.goal, trainerId: c.trainer_id,
       startWeight: c.start_weight, currentWeight: c.current_weight, targetWeight: c.target_weight,
       goalDate: c.goal_date, heightCm: c.height_cm,
@@ -242,7 +245,10 @@ export default function clientRoutes(db) {
       const w7 = w7By.get(c.id) || [];
       const change7 = w7.length >= 2 ? round1(w7[w7.length - 1].weight - w7[0].weight) : null;
       return {
-        id: c.id, name: user?.name || 'Client', email: user?.email, avatar: user?.avatar,
+        id: c.id, name: user?.name || c.display_name || 'Client', email: user?.email || c.email || null, avatar: user?.avatar,
+        // Imported by the gym, no Barbell account yet: the app has no
+        // training data for them, so the roster says so instead of a status.
+        hasAccount: !!c.user_id,
         age: c.age, sex: c.sex, goal: c.goal, trainerId: c.trainer_id,
         trainerName: c.trainer_id ? (trainerBy.get(c.trainer_id) || null) : null,
         // null, not a fabricated "active" -- a client with no subscription
@@ -289,7 +295,7 @@ export default function clientRoutes(db) {
     if (status) out = out.filter(x => x.status === status);
     if (goal) out = out.filter(x => x.goal === goal);
     if (trainer_id) out = out.filter(x => x.trainerId === trainer_id);
-    const sev = { ON_TRACK: 0, NEEDS_ATTENTION: 1, AT_RISK: 2, INACTIVE: 3 };
+    const sev = { NO_ACCOUNT: -1, ON_TRACK: 0, NEEDS_ATTENTION: 1, AT_RISK: 2, INACTIVE: 3 };
     if (sort === 'name') out.sort((a, b) => a.name.localeCompare(b.name));
     else if (sort === 'adherence') out.sort((a, b) => b.adherence - a.adherence);
     else if (sort === 'status') out.sort((a, b) => sev[b.status] - sev[a.status] || b.adherence - a.adherence);
@@ -314,12 +320,17 @@ export default function clientRoutes(db) {
     return null;
   }
 
-  r.post('/', clientCreateLimit, validate(schemas.clientCreate), async (req, res) => {
+  r.post('/', clientCreateLimit, validate(schemas.clientCreate), requireDeliverableEmail, async (req, res) => {
     const body = req.body;
     const userId = id('usr');
     const clientId = id('cli');
     const email = body.email.toLowerCase().trim();
     if (!body.password) return res.status(422).json({ error: 'Password is required for new client accounts' });
+    const added = await unclaimedMemberWithEmail(db, req.orgId, email);
+    if (added) {
+      return res.status(409).json({ code: 'member_already_added', memberId: added.id,
+        error: 'This person is already a member here, added from the gym\'s list. Ask the front desk to send them their Barbell invite instead of making a second account.' });
+    }
     const trainerId = body.trainer_id || (req.user.role === 'TRAINER' ? req.user.sub : null);
     { const bad = await trainerProblem(req.user.org, trainerId); if (bad) return res.status(422).json({ error: bad, code: 'trainer_not_in_gym' }); }
     try {

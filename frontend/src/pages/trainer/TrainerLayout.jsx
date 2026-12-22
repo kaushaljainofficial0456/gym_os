@@ -121,7 +121,16 @@ export default function TrainerLayout() {
   /* One unread count for the whole workspace. Silent on failure: a badge
      is a convenience, never a reason the navigation fails to render. */
   const unread = useFetch(() => api('/messages/unread'));
-  const badges = { messages: unread.data?.total || 0 };
+  /* Open private concerns, for the owner's Concerns tab. Owners only --
+     the endpoint answers 404 to anyone else. Silent on failure too. */
+  const concernCount = useFetch(() => (isOwner ? api('/concerns/gym?limit=1') : Promise.resolve(null)), [isOwner]);
+  const badges = { messages: unread.data?.total || 0, concerns: concernCount.data?.open_count || 0 };
+  const reloadConcerns = concernCount.reload;
+  useEffect(() => {
+    const onChange = () => reloadConcerns({ silent: true });
+    window.addEventListener('sk-os:concerns-changed', onChange);
+    return () => window.removeEventListener('sk-os:concerns-changed', onChange);
+  }, [reloadConcerns]);
   const reloadUnread = unread.reload;
   useEffect(() => {
     const onRead = () => reloadUnread({ silent: true });
@@ -145,6 +154,17 @@ export default function TrainerLayout() {
   }, [isOwner, loc.pathname, nav]);
   const onJarvis = loc.pathname.startsWith(JARVIS.to);
   const jm = useJarvisMode();
+
+  /* One assistant for the owner. 'sk-os:open-assistant' used to open Ask
+     Barbell's sheet; it opens Jarvis, which answers all of the same and
+     does the work too. (Ask Barbell stays behind Jarvis's own page, for a
+     server where Jarvis is switched off -- see pages/trainer/Jarvis.jsx.) */
+  useEffect(() => {
+    if (!isOwner) return undefined;
+    const openAsk = () => nav(JARVIS.to, { state: { jarvisFocus: true } });
+    window.addEventListener('sk-os:open-assistant', openAsk);
+    return () => window.removeEventListener('sk-os:open-assistant', openAsk);
+  }, [isOwner, nav]);
 
   const sections = workspaceSections(isOwner);
   const roleLabel = user?.role === 'GYM_OWNER' ? 'Gym owner' : user?.role === 'TRAINER' ? 'Trainer' : 'Admin';

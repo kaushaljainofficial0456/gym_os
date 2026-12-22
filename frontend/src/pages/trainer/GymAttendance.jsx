@@ -502,11 +502,9 @@ function QrDialog({ qr, onClose, onRefresh }) {
             either, which is how a duration ends up resting on one
             observation and one assumption. */}
         <p className="text-[11.5px] leading-relaxed mb-3" style={{ color: 'var(--mute)' }}>
-          Put these on the gym display. Trainers scan <strong style={{ color: 'var(--ink)' }}>Arriving</strong> on
-          the way in and <strong style={{ color: 'var(--ink)' }}>Leaving</strong> on the way out, so worked hours
-          come from two real scans. Both expire in{' '}
-          <strong className="tabular-nums" style={{ color: left <= 15 ? 'var(--bad)' : 'var(--ink)' }}>{left}s</strong>
-          {' '}— a saved screenshot will not work tomorrow.
+          Show these on the gym display. Trainers scan <strong style={{ color: 'var(--ink)' }}>Arriving</strong> and
+          <strong style={{ color: 'var(--ink)' }}> Leaving</strong>. Codes refresh in{' '}
+          <strong className="tabular-nums" style={{ color: left <= 15 ? 'var(--bad)' : 'var(--ink)' }}>{left}s</strong>.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

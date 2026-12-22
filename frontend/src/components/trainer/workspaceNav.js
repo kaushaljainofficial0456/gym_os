@@ -59,6 +59,8 @@ const MORE = { to: '/app/trainer/more', label: 'More', icon: 'grid' };
  *  to reach all of them, so it sits above the sidebar's list, in the phone
  *  top bar, first on More, and behind Cmd/Ctrl+J. */
 export const JARVIS = { to: '/app/trainer/jarvis', label: 'Jarvis', icon: 'sparkle', tint: TINT.blue, keywords: 'jarvis assistant ai ask voice talk command help' };
+/* A trainer's read-only list of equipment and hygiene concerns. */
+const GYM_CONCERNS = { to: '/app/trainer/concerns', label: 'Gym concerns', icon: 'lock', tint: TINT.orange };
 
 /* ── THE OWNER'S EIGHT PLACES ──
    `pages` are the screens a section holds, in tab order; the first is
@@ -74,6 +76,7 @@ export const OWNER_HUBS = [
     pages: [
       page('/app/trainer/clients', 'Members', 'users', TINT.blue, { also: ['/app/trainer/clients/:id'], keywords: 'clients roster people add client member profile' }),
       page('/app/trainer/alerts', 'Needs attention', 'bell', TINT.red, { keywords: 'alerts at risk slipping inactive adherence warnings follow up' }),
+      page('/app/trainer/concerns', 'Concerns', 'lock', TINT.orange, { badgeKey: 'concerns', keywords: 'concerns complaints feedback broken equipment hygiene private report issue' }),
     ],
   },
   {
@@ -155,7 +158,7 @@ export function workspaceSections(isOwner) {
   return [
     { items: [HOME] },
     { title: 'Coaching', items: [CLIENTS, WORKOUTS, NUTRITION, REPORTS, ALERTS, MESSAGES] },
-    { title: 'More', items: [TOURNAMENTS, { to: '/app/trainer/attendance', label: 'My attendance', icon: 'calendar', tint: TINT.orange }] },
+    { title: 'More', items: [TOURNAMENTS, { to: '/app/trainer/attendance', label: 'My attendance', icon: 'calendar', tint: TINT.orange }, GYM_CONCERNS] },
   ];
 }
 

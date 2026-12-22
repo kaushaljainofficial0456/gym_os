@@ -31,6 +31,11 @@ export const MANAGER_PORTAL_COLUMNS = [
   ['gym_memberships', 'permissions_json', `permissions_json TEXT`],
   ['gym_memberships', 'invited_by', `invited_by TEXT`],
 
+  // Ask members for the health declaration and waiver in their own app
+  // (services/manager/healthDeclaration.js). Off until the owner turns it
+  // on, so no existing member is suddenly shown a new form.
+  ['gym_settings', 'health_form_in_app', `health_form_in_app INTEGER NOT NULL DEFAULT 0`],
+
   // Membership plans: a flexible duration (count + unit) instead of a fixed
   // number of days, so "3 months" ends on the same calendar day three
   // months later rather than after 90 days. period_days stays, filled with

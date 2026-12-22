@@ -64,8 +64,11 @@ export default function dashboardRoutes(db) {
     const adherenceScores = [];
     const workoutCompletion = [], nutritionAdherence = [], weightChanges = [];
 
+    let noAccount = 0;
     for (const c of clients) {
       const ev = evs.get(c.id);
+      // Imported, not on Barbell yet: no app data, so not in the adherence numbers.
+      if (ev.status === 'NO_ACCOUNT') { noAccount++; continue; }
       if (ev.status === 'ON_TRACK') onTrack++;
       else if (ev.status === 'AT_RISK') atRisk++;
       else if (ev.status === 'NEEDS_ATTENTION') needs++;
@@ -103,7 +106,7 @@ export default function dashboardRoutes(db) {
       kpis: {
         activeClients: clients.filter(c => c.status !== 'INACTIVE').length || (clients.length - inactive),
         newClients,
-        onTrack, atRisk, needsAttention: needs, inactive,
+        onTrack, atRisk, needsAttention: needs, inactive, notOnBarbell: noAccount,
         avgAdherence: avg(adherenceScores),
         avgWeightChange: weightChanges.length ? round1(avg(weightChanges)) : 0,
         workoutCompletion: avg(workoutCompletion),
@@ -131,7 +134,7 @@ export default function dashboardRoutes(db) {
     const out = [];
     for (const c of clients) {
       const ev = evs.get(c.id);
-      if (ev.status === 'ON_TRACK' || ev.status === 'INACTIVE') continue;
+      if (ev.status === 'ON_TRACK' || ev.status === 'INACTIVE' || ev.status === 'NO_ACCOUNT') continue;
       out.push({
         clientId: c.id, name: userBy.get(c.user_id)?.name || 'Client',
         status: ev.status, adherence: ev.adherence.score,
@@ -266,13 +269,15 @@ export default function dashboardRoutes(db) {
       const w7 = w7By.get(c.id) || [];
       const rw = rwBy.get(c.id) || [];
 
-      // Status counts
+      // Status counts. A member without an account (imported by the gym)
+      // has no app data: listed, but kept out of the adherence numbers.
+      const appMember = ev.status !== 'NO_ACCOUNT';
       if (ev.status === 'ON_TRACK') onTrack++;
       else if (ev.status === 'AT_RISK') atRisk++;
       else if (ev.status === 'NEEDS_ATTENTION') needs++;
-      else inactive++;
+      else if (appMember) inactive++;
 
-      adherenceScores.push(ev.adherence.score);
+      if (appMember) adherenceScores.push(ev.adherence.score);
 
       // Today's workouts
       const todayCompleted = tw.filter(w => w.status === 'completed').length;
@@ -295,7 +300,7 @@ export default function dashboardRoutes(db) {
 
       clientDashboards.push({
         clientId: c.id,
-        name: user?.name || 'Client',
+        name: user?.name || c.display_name || 'Client',
         avatar: user?.avatar || null,
         goal: c.goal,
         currentWeight: c.current_weight,

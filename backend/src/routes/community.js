@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireAuth, orgScope } from '../auth.js';
+import { requireAuth, requireRole, orgScope } from '../auth.js';
 import { validate } from '../validate.js';
 import { rateLimit } from '../rateLimit.js';
 import { isIndependentOrg } from '../services/orgKind.js';
@@ -22,7 +22,10 @@ import { todayKey } from '../utils/time.js';
 
 export default function communityRoutes(db) {
   const r = Router();
-  r.use(requireAuth, orgScope);
+  // The handlers below give every non-CLIENT the trainer/owner read-only
+  // view. Only those roles may have it: a Manager Portal MANAGER account is
+  // refused rather than treated as a trainer.
+  r.use(requireAuth, requireRole('CLIENT', 'TRAINER', 'GYM_OWNER', 'SUPER_ADMIN'), orgScope);
 
   // Community writes are user-triggered and cheap to spam (a double-tapped
   // Share button, a held-down Join toggle), and every one of them writes to

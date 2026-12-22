@@ -71,7 +71,7 @@ function Calendar() {
   return (
     <>
       <SectionHead title="The next seven days" />
-      <p className="text-[14px] -mt-1" style={{ color: 'var(--mute)' }}>Who running campaigns are due to contact each day, if nothing changes (a visit, a renewal or a reply takes a member off the list).</p>
+      <p className="text-[14px] -mt-1" style={{ color: 'var(--mute)' }}>Who each campaign will contact. A visit, renewal or reply removes a member.</p>
       <Card>
         {c.data.days.map((d) => (
           <div key={d.day} className="cm-row">

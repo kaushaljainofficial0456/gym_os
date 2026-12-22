@@ -1,9 +1,10 @@
 /**
  * ARRIVAL — the moment between signing in and the home screen.
  *
- * The brand's black, the badge drawing itself in, the person's name in the
- * serif, and one line from the quote rotation. About three seconds, and a
- * tap anywhere skips it -- a ceremony nobody can hurry is a delay.
+ * The brand's black, the badge drawing itself in and the person's name in
+ * the serif. About two seconds, and a tap anywhere skips it -- a ceremony
+ * nobody can hurry is a delay. (The rotating quote under the name was cut:
+ * it was text to read on the way into the app, not part of the welcome.)
  *
  * Portalled to <body>: it is opened from inside the sign-in panel, whose
  * entrance animation transforms it, and a transformed ancestor turns
@@ -11,15 +12,13 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { getNextQuote } from '../data/quoteRotation.js';
 import BrandMark from './brand/BrandMark.jsx';
 import './auth/auth.css';
 
-const HOLD_MS = 2600;
+const HOLD_MS = 1500;
 const FADE_MS = 520;
 
 export default function MotivationalWelcome({ name, onComplete }) {
-  const [quote] = useState(() => getNextQuote());
   const [leaving, setLeaving] = useState(false);
   const done = useRef(onComplete);
   done.current = onComplete;
@@ -41,9 +40,8 @@ export default function MotivationalWelcome({ name, onComplete }) {
       <div className="arrival__inner">
         <BrandMark animate className="arrival__mark" />
         <h2 className="arrival__hello">
-          <span className="auth-word"><span style={{ animationDelay: '700ms' }}>{first ? `Welcome, ${first}.` : 'Welcome.'}</span></span>
+          <span className="auth-word"><span style={{ animationDelay: '350ms' }}>{first ? `Welcome, ${first}.` : 'Welcome.'}</span></span>
         </h2>
-        <p className="arrival__quote">&ldquo;{quote}&rdquo;</p>
       </div>
     </div>,
     document.body,

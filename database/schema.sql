@@ -32,6 +32,24 @@ CREATE TABLE IF NOT EXISTS users (
   email_verified INTEGER NOT NULL DEFAULT 0,
   terms_accepted_at TEXT,
   terms_version     TEXT,
+  -- SEC-02 (2026-12 audit): when the password last changed (change or
+  -- reset). requireAuth refuses tokens issued before it, so a reset signs
+  -- out every other device. NULL = never changed = nothing to refuse.
+  password_changed_at TEXT,
+  -- A-12 two-step sign-in (TOTP), backend/src/services/mfa/mfa.js. The
+  -- secret is AES-256-GCM encrypted with MFA_SECRET_KEY; mfa_last_step is
+  -- the last 30-second step accepted (a code is never accepted twice).
+  -- All NULL = two-step off, which is every account until it opts in.
+  mfa_totp_secret_enc    TEXT,
+  mfa_enabled_at         TEXT,
+  mfa_last_step          INTEGER,
+  mfa_pending_secret_enc TEXT,
+  mfa_pending_at         TEXT,
+  -- Wrong codes in a row, and the lock they trigger (10 in a row: 15 min,
+  -- doubling, cap 24 h). Counted in the database so every server instance
+  -- sees the same count (2026-12-06 audit).
+  mfa_failed_attempts    INTEGER,
+  mfa_locked_until       TEXT,
   created_at    TEXT NOT NULL
 );
 
@@ -59,7 +77,17 @@ CREATE TABLE IF NOT EXISTS clients (
   sex             TEXT,
   last_checkin_at TEXT,
   onboarding_completed INTEGER NOT NULL DEFAULT 0,
-  created_at      TEXT NOT NULL
+  created_at      TEXT NOT NULL,
+  -- Existing-member onboarding (a member the gym added who has no Barbell
+  -- account yet). Declared here so every new database has them; existing
+  -- databases get them from scripts/lib/memberOnboardingSchema.js, which
+  -- also creates their indexes (not here: on an existing database this file
+  -- runs before those columns exist).
+  display_name    TEXT,
+  phone           TEXT,
+  email           TEXT,
+  import_row_id   TEXT,
+  onboarding_declined_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_clients_org ON clients(org_id);
 CREATE INDEX IF NOT EXISTS idx_clients_trainer ON clients(trainer_id);
@@ -1801,6 +1829,33 @@ CREATE TABLE IF NOT EXISTS account_tokens (
 );
 CREATE INDEX IF NOT EXISTS idx_account_tokens_user ON account_tokens(user_id, purpose, status);
 
+-- Sign-up email codes (services/signupVerification.js). One row per
+-- address, written before any account exists, so it carries no org or
+-- user and no row-level policy -- the same posture as account_tokens.
+-- Only an HMAC of the code is stored.
+CREATE TABLE IF NOT EXISTS email_otps (
+  email             TEXT PRIMARY KEY,
+  code_hash         TEXT NOT NULL,
+  expires_at        TEXT NOT NULL,
+  attempts          INTEGER NOT NULL DEFAULT 0,
+  consumed_at       TEXT,
+  last_sent_at      TEXT NOT NULL,
+  window_started_at TEXT NOT NULL,
+  send_count        INTEGER NOT NULL DEFAULT 1
+);
+
+-- A-12 two-step sign-in: ten single-use recovery codes per account, kept
+-- as SHA-256 hashes (each code holds 50 random bits). Per user, no org_id:
+-- like account_tokens, it is reached only through the signed-in account.
+CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
+  id         TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash  TEXT NOT NULL,
+  used_at    TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mfa_recovery_codes_user ON mfa_recovery_codes(user_id, code_hash);
+
 -- Generic payment engine -- shared by gym-package purchases (SK OS
 -- billing the org) and client-membership purchases (member billing the
 -- gym) via subject_type/subject_id, so the SAME idempotent
@@ -1881,7 +1936,11 @@ CREATE TABLE IF NOT EXISTS invoices (
   -- NULL means never emailed, or every attempt so far failed. Informational
   -- only -- re-sending is always allowed, this just lets the UI show
   -- "Emailed Aug 28" instead of nothing.
-  emailed_at     TEXT
+  emailed_at     TEXT,
+  -- The gateway payment this invoice is for (shown on the PDF). NULL on
+  -- desk receipts and on invoices issued before this column existed.
+  -- One invoice per order: see backend/scripts/lib/paymentIntegritySchema.js.
+  provider_payment_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_invoices_org ON invoices(org_id, issued_at);
 
@@ -2163,7 +2222,12 @@ CREATE TABLE IF NOT EXISTS refunds (
   failure_reason      TEXT,
   initiated_by        TEXT REFERENCES users(id),
   created_at          TEXT NOT NULL,
-  updated_at          TEXT NOT NULL
+  updated_at          TEXT NOT NULL,
+  -- Razorpay's own refund state, verbatim: pending | processed | failed.
+  -- status above is ours, derived from it: PROCESSING while pending,
+  -- SUCCESS only once processed, FAILED on failed. A pending refund is
+  -- never SUCCESS (see services/payments/refunds.js).
+  provider_status     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_refunds_order ON refunds(payment_order_id);
 CREATE INDEX IF NOT EXISTS idx_refunds_org ON refunds(org_id, created_at);
@@ -3800,3 +3864,152 @@ CREATE TABLE IF NOT EXISTS jarvis_memory (
   updated_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_jarvis_memory_user ON jarvis_memory(org_id, user_id, kind);
+
+-- ============================================================
+-- EXISTING-MEMBER ONBOARDING (backend/src/routes/memberOnboarding.js).
+-- A gym that already has hundreds of members brings them onto Barbell
+-- without registering each person again: upload a sheet (or type rows),
+-- map its columns, preview every row's problems, then import. Imported
+-- members are gym records, NOT login accounts (see clients.display_name in
+-- scripts/lib/memberOnboardingSchema.js); each person later claims their
+-- own record through a single-use invite and the emailed 6-digit code.
+-- ============================================================
+
+-- One upload (or one manual-entry session). Nothing is created in the gym
+-- until it is committed; a committed batch can be committed again safely
+-- (rows already done are skipped), so a failed or interrupted import is
+-- retried by pressing the same button.
+CREATE TABLE IF NOT EXISTS member_import_batches (
+  id            TEXT PRIMARY KEY,
+  org_id        TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  source        TEXT NOT NULL DEFAULT 'file' CHECK (source IN ('file','manual')),
+  file_name     TEXT,
+  file_sha256   TEXT,
+  status        TEXT NOT NULL DEFAULT 'UPLOADED' CHECK (status IN ('UPLOADED','VALIDATED','IMPORTING','IMPORTED','CANCELLED')),
+  headers_json  TEXT,
+  mapping_json  TEXT,
+  options_json  TEXT,
+  total_rows    INTEGER NOT NULL DEFAULT 0,
+  counts_json   TEXT,
+  created_by    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  committed_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_member_import_batches_org ON member_import_batches(org_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_member_import_batches_sha ON member_import_batches(org_id, file_sha256);
+
+-- One row of the sheet: what was uploaded (raw), what it means after the
+-- column mapping (data), what is wrong with it (issues), and -- once
+-- imported -- the member it became. client_id is the retry guard: a row
+-- that already produced a member is never imported again.
+CREATE TABLE IF NOT EXISTS member_import_rows (
+  id          TEXT PRIMARY KEY,
+  batch_id    TEXT NOT NULL REFERENCES member_import_batches(id) ON DELETE CASCADE,
+  org_id      TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  row_number  INTEGER NOT NULL,
+  raw_json    TEXT NOT NULL,
+  data_json   TEXT,
+  status      TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','READY','WARNING','ERROR','DUPLICATE','EXISTING','IMPORTED','SKIPPED','FAILED')),
+  issues_json TEXT,
+  client_id   TEXT REFERENCES clients(id) ON DELETE SET NULL,
+  updated_at  TEXT NOT NULL,
+  UNIQUE (batch_id, row_number)
+);
+CREATE INDEX IF NOT EXISTS idx_member_import_rows_batch ON member_import_rows(batch_id, status);
+
+-- An invitation to claim an imported membership. Same bearer-secret design
+-- as account_invites: the link carries <id>.<secret>, only sha256(secret)
+-- is stored, consumption is one conditional UPDATE (two clicks, one
+-- winner), a new invite revokes the member's older ones, and it expires.
+-- The link alone is not enough to claim: the person must also prove an
+-- email address with the 6-digit code (services/signupVerification.js),
+-- and when the gym has an email on file it must be THAT address.
+CREATE TABLE IF NOT EXISTS member_invites (
+  id                TEXT PRIMARY KEY,
+  org_id            TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  client_id         TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  token_hash        TEXT NOT NULL UNIQUE,
+  channel           TEXT NOT NULL CHECK (channel IN ('email','sms','whatsapp','link','qr')),
+  sent_to           TEXT,
+  delivered         INTEGER NOT NULL DEFAULT 0,
+  status            TEXT NOT NULL DEFAULT 'AVAILABLE' CHECK (status IN ('AVAILABLE','CONSUMED','REVOKED','DECLINED')),
+  expires_at        TEXT NOT NULL,
+  opened_at         TEXT,
+  code_requested_at TEXT,
+  consumed_at       TEXT,
+  consumed_user_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_by        TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at        TEXT NOT NULL,
+  -- 'claim': set up a new account. 'link': the member already has a
+  -- Barbell account and links it (sent by staff from the member's page).
+  -- Either kind can do either; this only words the message.
+  purpose           TEXT NOT NULL DEFAULT 'claim'
+);
+CREATE INDEX IF NOT EXISTS idx_member_invites_client ON member_invites(client_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_member_invites_org ON member_invites(org_id, status);
+
+-- The gym's set-up checklist: which optional steps the owner skipped or
+-- marked done by hand. Most steps are worked out from real data (a plan
+-- exists, a trainer joined, members were imported); this only remembers the
+-- owner's own decisions, so "save and resume" is simply coming back.
+CREATE TABLE IF NOT EXISTS gym_setup_progress (
+  org_id      TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  step        TEXT NOT NULL,
+  state       TEXT NOT NULL CHECK (state IN ('DONE','SKIPPED')),
+  updated_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  updated_at  TEXT NOT NULL,
+  PRIMARY KEY (org_id, step)
+);
+
+-- Health declaration and liability waiver, signed by the member (in the app)
+-- or at the front desk on the gym's device. Append-only: signing again adds
+-- a row, and the newest row is the one that counts. The waiver wording is
+-- stored with each signature, so the gym can always show exactly what was
+-- agreed to, even after the standard text changes. answers_json holds the
+-- yes/no answers keyed by question id (services/manager/healthDeclaration.js).
+-- Deleted with the member's other health data when they delete their account.
+CREATE TABLE IF NOT EXISTS health_declarations (
+  id             TEXT PRIMARY KEY,
+  org_id         TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  client_id      TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  answers_json   TEXT NOT NULL,
+  details        TEXT,
+  flagged        INTEGER NOT NULL DEFAULT 0,
+  waiver_version TEXT NOT NULL,
+  waiver_text    TEXT NOT NULL,
+  signed_name    TEXT NOT NULL,
+  source         TEXT NOT NULL CHECK (source IN ('MEMBER','DESK')),
+  recorded_by    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  ip             TEXT,
+  created_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_health_decl_client ON health_declarations(org_id, client_id, created_at);
+
+-- Private concerns: a member or trainer raises a problem (a broken machine,
+-- hygiene, trainer feedback) with their gym, privately. Deliberately its own
+-- table, never a kind of community post, so no feed, search or realtime path
+-- can pick one up by accident. Who may read a row is decided in ONE place
+-- (backend/src/services/concerns/policy.js + access.js); every route goes
+-- through it. org_id is the gym.
+--   author_unseen_update  1 once the owner changes the status, back to 0
+--                         when the author opens "My concerns".
+--   category              validated in the app (policy.js), not by a CHECK,
+--                         so a new category is a code change, not a table
+--                         rebuild; an unknown category is owner-only.
+CREATE TABLE IF NOT EXISTS private_concerns (
+  id                    TEXT PRIMARY KEY,
+  org_id                TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  author_user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  category              TEXT NOT NULL,
+  message               TEXT NOT NULL,
+  photo_key             TEXT,
+  is_anonymous          INTEGER NOT NULL DEFAULT 0,
+  status                TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_progress','resolved')),
+  author_unseen_update  INTEGER NOT NULL DEFAULT 0,
+  created_at            TEXT NOT NULL,
+  updated_at            TEXT NOT NULL,
+  status_updated_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_private_concerns_org ON private_concerns(org_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_private_concerns_author ON private_concerns(author_user_id, created_at);

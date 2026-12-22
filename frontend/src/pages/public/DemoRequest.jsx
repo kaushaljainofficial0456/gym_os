@@ -15,6 +15,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { Button } from '../../components/UI.jsx';
 import Logo from '../../components/Logo.jsx';
+import usePageMeta from '../../usePageMeta.js';
 
 const FEATURES = [
   'Member management', 'Trainer management', 'Workout programming',
@@ -29,6 +30,11 @@ const field = {
 };
 
 export default function DemoRequest() {
+  usePageMeta({
+    title: 'Request a demo | Barbell',
+    description: 'Request a 30-minute demo of Barbell, gym management software for gyms in India, in a fully stocked demo gym.',
+    path: '/demo',
+  });
   const [form, setForm] = useState({
     ownerName: '', gymName: '', email: '', phone: '', city: '', memberCount: '', message: '',
   });
@@ -77,7 +83,7 @@ export default function DemoRequest() {
           <h1 className="t-title" style={{ color: 'var(--ink)' }}>Experience Barbell</h1>
           <p className="t-sub mt-3" style={{ color: 'var(--mute)' }}>
             Run your gym smarter. Explore workouts, nutrition, members, trainers,
-            community, leaderboards and more — in a live gym, with real data,
+            community, leaderboards and more — in a fully stocked demo gym,
             for 30 minutes.
           </p>
           <ul className="mt-6 grid grid-cols-2 gap-x-4 gap-y-2.5">

@@ -25,6 +25,8 @@ import { hrefFor } from './navRegistry.js';
 import './jarvis.css';
 
 const Memory = lazy(() => import('./Memory.jsx'));
+// The older read-only assistant: only where Jarvis is switched off (JARVIS_ENABLED=false).
+const AskBarbell = lazy(() => import('../../components/trainer/OwnerAssistant.jsx'));
 const BriefingCard = lazy(() => import('./Briefing.jsx').then((m) => ({ default: m.BriefingCard })));
 const BriefingSettings = lazy(() => import('./Briefing.jsx').then((m) => ({ default: m.BriefingSettings })));
 
@@ -100,6 +102,7 @@ export default function JarvisMode() {
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [briefOpen, setBriefOpen] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
   const [announce, setAnnounce] = useState('');
   const inputRef = useRef(null);
   const endRef = useRef(null);
@@ -294,7 +297,10 @@ export default function JarvisMode() {
         </header>
 
         {j.disabled && (
-          <p className="jv-notice" role="status">Jarvis is turned off for now. Everything else in the app works as usual.</p>
+          <p className="jv-notice" role="status">
+            Jarvis is turned off for now. Everything else in the app works as usual.{' '}
+            <button type="button" className="jv-link" onClick={() => setAskOpen(true)}>Ask Barbell instead</button>
+          </p>
         )}
 
         <div className={`jv-hero${empty ? '' : ' is-compact'}`}>
@@ -548,6 +554,8 @@ export default function JarvisMode() {
           </div>
         </div>
       </Sheet>
+
+      {askOpen && <Suspense fallback={null}><AskBarbell open onClose={() => setAskOpen(false)} /></Suspense>}
 
       <Sheet open={memoryOpen} onClose={() => setMemoryOpen(false)} title="What Jarvis has learned" sub="Kept on this gym's server, for you only.">
         {memoryOpen && <Suspense fallback={<p className="jv-set-sub">Loading…</p>}><Memory /></Suspense>}

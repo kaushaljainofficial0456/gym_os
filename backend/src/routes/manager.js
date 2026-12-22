@@ -32,6 +32,7 @@ import { validate } from '../validate.js';
 import { rateLimit } from '../rateLimit.js';
 import { id, now } from '../ids.js';
 import { dayKey, shiftDayKey, dayStartUtc, localDayOf } from '../utils/time.js';
+import { requireDeliverableEmail } from '../services/signupVerification.js';
 import { track } from '../services/events.js';
 import { notify, notifyOwners } from '../services/enterprise/notifications.js';
 import { syncPrimaryMembership } from '../services/enterprise/gymMemberships.js';
@@ -46,8 +47,14 @@ import {
   membershipView, pickCurrent, memberStatus, DURATION_UNITS, PAYMENT_METHODS, ACTIVATION_POLICIES,
 } from '../services/manager/memberships.js';
 import { audit } from '../services/manager/audit.js';
-import { issueInvite, sendInviteEmail, unusablePasswordHash, previewInvite, acceptInvite } from '../services/manager/invites.js';
+import { issueInvite, sendInviteEmail, unusablePasswordHash, previewInvite, acceptInvite, revokeInvites } from '../services/manager/invites.js';
 import { renderMembershipReceiptPdf } from '../services/manager/receiptPdf.js';
+import memberOnboardingRoutes from './memberOnboarding.js';
+import { issueMemberInvite, sendMemberInviteEmail } from '../services/onboarding/memberInvites.js';
+import { lockMemberWrites } from '../services/onboarding/importEngine.js';
+import {
+  WAIVER_VERSION, formFor, checkSubmission, recordDeclaration, isDeletedAccount, latestDeclaration, declarationStatus, declarationView,
+} from '../services/manager/healthDeclaration.js';
 
 const isUniqueViolation = (e) => e?.code === '23505' || /UNIQUE constraint|duplicate key/i.test(String(e?.message || ''));
 const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -89,6 +96,7 @@ export default function managerRoutes(db) {
     used: 'This link has already been used. Sign in, or ask the gym to send a new one.',
     revoked: 'A newer link has been sent. Use the most recent email.',
     expired: 'This link has expired. Ask the gym to send a new one.',
+    inactive: 'This account has been switched off. Ask the gym.',
   };
   r.get('/invites/preview', inviteLimit, async (req, res) => {
     const out = await previewInvite(db, String(req.query.token || ''));
@@ -139,18 +147,31 @@ export default function managerRoutes(db) {
   /** Writes are always one transaction (atomic), org-scoped on PostgreSQL. */
   const write = (req, fn) => db.tx(fn, { orgId: req.orgId });
 
+  /* Existing members: import, invitations, who is on Barbell (see the file). */
+  r.use('/onboarding', memberOnboardingRoutes(db, { can, scoped, write, actorOf, today }));
+
   async function gymSettings(q, orgId) {
     const row = await q.q1('SELECT membership_activation FROM gym_settings WHERE org_id = ?', [orgId]).catch(() => null);
     const policy = ACTIVATION_POLICIES.includes(row?.membership_activation) ? row.membership_activation : 'ON_CREATE';
-    return { activationPolicy: policy };
+    // Read on its own: on a database not yet migrated the column is missing,
+    // and that must not reset the activation policy above to its default.
+    const health = await q.q1('SELECT health_form_in_app FROM gym_settings WHERE org_id = ?', [orgId]).catch(() => null);
+    return { activationPolicy: policy, healthFormInApp: !!Number(health?.health_form_in_app) };
   }
 
   /** The member row for this gym, or null. The ONE way any member route
    *  finds a member: by id AND this gym. */
   const getMember = (q, orgId, clientId) => q.q1(
-    `SELECT c.*, u.name, u.email, u.phone, u.active AS user_active, u.email_verified, u.terms_accepted_at, u.avatar, u.role AS user_role
-       FROM clients c JOIN users u ON u.id = c.user_id
+    `SELECT c.*, COALESCE(u.name, c.display_name) AS name, COALESCE(u.email, c.email) AS email, COALESCE(u.phone, c.phone) AS phone,
+            u.active AS user_active, u.email_verified, u.terms_accepted_at, u.avatar, u.role AS user_role
+       FROM clients c LEFT JOIN users u ON u.id = c.user_id
       WHERE c.id = ? AND c.org_id = ?`, [clientId, orgId]);
+  /** Active as the desk sees it. A member with a Barbell account follows the
+   *  account; a member the gym imported (no account yet) follows the
+   *  gym's own record (clients.status INACTIVE = deactivated). */
+  const isActive = (m) => (m.user_id
+    ? !(m.user_active === 0 || m.user_active === '0' || m.user_active === false)
+    : (m.client_status ?? m.status) !== 'INACTIVE');
   const getMembership = (q, orgId, subId) => q.q1('SELECT * FROM subscriptions WHERE id = ? AND org_id = ?', [subId, orgId]);
 
   /** Paid so far on one membership, in paise: payments + adjustments. */
@@ -167,15 +188,19 @@ export default function managerRoutes(db) {
    *  can never disagree about who is active or what is owed. */
   async function loadGym(q, req) {
     const orgId = req.orgId;
-    const [members, subs, pays, adjs] = await Promise.all([
-      q.q(`SELECT c.id, c.user_id, c.created_at, c.sex, c.registered_by, u.name, u.email, u.phone, u.active AS user_active
-             FROM clients c JOIN users u ON u.id = c.user_id WHERE c.org_id = ?`, [orgId]),
+    const [members, subs, pays, adjs, signed] = await Promise.all([
+      q.q(`SELECT c.id, c.user_id, c.created_at, c.sex, c.registered_by, c.status AS client_status,
+                  COALESCE(u.name, c.display_name) AS name, COALESCE(u.email, c.email) AS email, COALESCE(u.phone, c.phone) AS phone, u.active AS user_active
+             FROM clients c LEFT JOIN users u ON u.id = c.user_id WHERE c.org_id = ?`, [orgId]),
       q.q('SELECT * FROM subscriptions WHERE org_id = ?', [orgId]),
       q.q(`SELECT subscription_id, SUM(amount) AS s FROM payments
             WHERE org_id = ? AND status = 'paid' AND subscription_id IS NOT NULL GROUP BY subscription_id`, [orgId]),
       q.q(`SELECT subscription_id, SUM(amount) AS s FROM payment_adjustments
             WHERE org_id = ? AND subscription_id IS NOT NULL GROUP BY subscription_id`, [orgId]),
+      q.q(`SELECT client_id, MAX(created_at) AS at FROM health_declarations
+            WHERE org_id = ? AND waiver_version = ? GROUP BY client_id`, [orgId, WAIVER_VERSION]),
     ]);
+    const signedAt = new Map(signed.map((s) => [s.client_id, s.at]));
     const paid = new Map();
     for (const p of pays) paid.set(p.subscription_id, (paid.get(p.subscription_id) || 0) + toPaise(n(p.s)));
     for (const a of adjs) paid.set(a.subscription_id, (paid.get(a.subscription_id) || 0) + toPaise(n(a.s)));
@@ -191,13 +216,14 @@ export default function managerRoutes(db) {
     const rows = members.map((m) => {
       const views = viewsBy.get(m.id) || [];
       const current = pickCurrent(views);
-      const active = !(m.user_active === 0 || m.user_active === '0' || m.user_active === false);
+      const active = isActive(m);
       const outstanding = views.filter((v) => !['CANCELLED', 'REFUNDED'].includes(v.status)).reduce((s, v) => s + toPaise(v.outstanding), 0);
       return {
         id: m.id, name: m.name, email: m.email, phone: m.phone, gender: m.sex || null,
         registeredAt: m.created_at, active, current, outstanding: toRupees(outstanding),
         status: memberStatus({ active, current }),
         memberships: views,
+        waiver: declarationStatus(signedAt.has(m.id) ? { waiver_version: WAIVER_VERSION, created_at: signedAt.get(m.id) } : null),
       };
     });
     return { rows, allViews, today: t };
@@ -210,7 +236,10 @@ export default function managerRoutes(db) {
     startDate: m.current?.startDate || null, endDate: m.current?.endDate || null,
     paymentState: m.current?.paymentState || null,
     membershipStatus: m.current?.status || null,
+    waiver: m.waiver,
   });
+  /** Training now, so they should have a current health declaration. */
+  const needsWaiver = (m) => m.active && (m.status === 'ACTIVE' || m.status === 'EXPIRING') && m.waiver !== 'CURRENT';
 
   /* ───────────────────────── session ───────────────────────── */
   r.get('/session', async (req, res) => {
@@ -327,6 +356,7 @@ export default function managerRoutes(db) {
     if (qs.plan) out = out.filter((m) => m.current?.planId === qs.plan);
     if (qs.payment) out = out.filter((m) => m.current?.paymentState === qs.payment);
     if (qs.owes === '1') out = out.filter((m) => m.active && m.outstanding > 0);
+    if (qs.waiver === 'missing') out = out.filter(needsWaiver);
     if (isDayKey(qs.from)) out = out.filter((m) => String(m.registeredAt || '').slice(0, 10) >= qs.from);
     if (isDayKey(qs.to)) out = out.filter((m) => String(m.registeredAt || '').slice(0, 10) <= qs.to);
     const dir = qs.dir === 'asc' ? 1 : -1;
@@ -357,6 +387,7 @@ export default function managerRoutes(db) {
       PENDING_PAYMENT: rows.filter((m) => m.status === 'PENDING_PAYMENT').length,
       PAUSED: rows.filter((m) => m.status === 'PAUSED').length,
       OWES: rows.filter((m) => m.active && m.outstanding > 0).length,
+      NO_WAIVER: rows.filter(needsWaiver).length,
     };
     res.json({
       members: out.slice((page - 1) * pageSize, page * pageSize).map(memberRowOut),
@@ -402,7 +433,7 @@ export default function managerRoutes(db) {
   }
   const paidAtFor = (req, paidOn) => (paidOn && paidOn !== today(req) ? `${paidOn}T12:00:00.000Z` : now());
 
-  r.post('/members', writeLimit, can('members.create'), validate(registerBody), async (req, res) => {
+  r.post('/members', writeLimit, can('members.create'), validate(registerBody), requireDeliverableEmail, async (req, res) => {
     const b = req.body;
     const orgId = req.orgId;
     if (b.payment.status !== 'UNPAID' && !req.portal.permissions.includes('payments.record')) {
@@ -413,6 +444,11 @@ export default function managerRoutes(db) {
     const replay = await scoped(req, (q) => q.q1('SELECT id, client_id FROM subscriptions WHERE org_id = ? AND idempotency_key = ?', [orgId, b.idempotencyKey]));
     if (replay) return res.status(200).json({ replayed: true, memberId: replay.client_id, membershipId: replay.id });
 
+    const importedHere = await scoped(req, (q) => q.q1('SELECT id FROM clients WHERE org_id = ? AND user_id IS NULL AND LOWER(email) = ?', [orgId, b.email]));
+    if (importedHere) {
+      return res.status(409).json({ code: 'member_exists', memberId: importedHere.id,
+        error: 'This person is already a member here. Open their profile to renew or add a membership.' });
+    }
     const existing = await db.q1('SELECT id, org_id, role FROM users WHERE email = ?', [b.email]);
     if (existing) {
       const sameGymClient = existing.role === 'CLIENT' && existing.org_id === orgId
@@ -436,7 +472,8 @@ export default function managerRoutes(db) {
 
     if (!b.confirmDuplicatePhone) {
       const dupes = await scoped(req, (q) => q.q(
-        `SELECT c.id, u.name, u.phone FROM clients c JOIN users u ON u.id = c.user_id WHERE c.org_id = ? AND u.phone IS NOT NULL`, [orgId]));
+        `SELECT c.id, COALESCE(u.name, c.display_name) AS name, COALESCE(u.phone, c.phone) AS phone FROM clients c LEFT JOIN users u ON u.id = c.user_id
+          WHERE c.org_id = ? AND COALESCE(u.phone, c.phone) IS NOT NULL`, [orgId]));
       const hit = dupes.find((d) => normPhone(d.phone) && normPhone(d.phone) === normPhone(b.phone));
       if (hit) {
         return res.status(409).json({ code: 'phone_duplicate', memberId: hit.id, memberName: hit.name,
@@ -471,6 +508,11 @@ export default function managerRoutes(db) {
     const passwordHash = await unusablePasswordHash();
     try {
       await write(req, async (tx) => {
+        // An import may be adding this same person right now: wait for it,
+        // then look again (the checks above ran before the transaction).
+        await lockMemberWrites(tx, orgId);
+        const raced = await tx.q1('SELECT id FROM clients WHERE org_id = ? AND user_id IS NULL AND LOWER(email) = ?', [orgId, b.email]);
+        if (raced) throw Object.assign(new Error('member_exists'), { memberExists: raced.id });
         await tx.run(
           `INSERT INTO users (id, org_id, email, password_hash, role, name, phone, active, email_verified, created_at)
            VALUES (?, ?, ?, ?, 'CLIENT', ?, ?, 1, 0, ?)`,
@@ -518,6 +560,10 @@ export default function managerRoutes(db) {
         }
       });
     } catch (e) {
+      if (e?.memberExists) {
+        return res.status(409).json({ code: 'member_exists', memberId: e.memberExists,
+          error: 'This person is already a member here. Open their profile to renew or add a membership.' });
+      }
       if (isUniqueViolation(e)) {
         const again = await db.q1('SELECT id, client_id FROM subscriptions WHERE org_id = ? AND idempotency_key = ?', [orgId, b.idempotencyKey]);
         if (again) return res.status(200).json({ replayed: true, memberId: again.client_id, membershipId: again.id });
@@ -552,7 +598,7 @@ export default function managerRoutes(db) {
       const m = await getMember(q, req.orgId, req.params.id);
       if (!m) return null;
       const t = today(req);
-      const [subs, payments, adjustments, notes, activity, invite, attendance, workouts, meals, regBy] = await Promise.all([
+      const [subs, payments, adjustments, notes, activity, invite, attendance, workouts, meals, regBy, health] = await Promise.all([
         q.q('SELECT * FROM subscriptions WHERE org_id = ? AND client_id = ? ORDER BY start_date DESC, id DESC', [req.orgId, m.id]),
         q.q(`SELECT p.*, i.invoice_number, o.provider, ru.name AS recorded_by_name
                FROM payments p
@@ -566,18 +612,21 @@ export default function managerRoutes(db) {
               WHERE nt.org_id = ? AND nt.client_id = ? ORDER BY nt.created_at DESC`, [req.orgId, m.id]),
         q.q(`SELECT g.*, u.name AS actor_name FROM gym_audit_logs g LEFT JOIN users u ON u.id = g.actor_id
               WHERE g.org_id = ? AND g.entity_type = 'member' AND g.entity_id = ? ORDER BY g.created_at DESC LIMIT 50`, [req.orgId, m.id]),
-        q.q1(`SELECT status, expires_at, created_at FROM account_invites WHERE user_id = ? AND org_id = ? ORDER BY created_at DESC LIMIT 1`, [m.user_id, req.orgId]),
+        m.user_id
+          ? q.q1(`SELECT status, expires_at, created_at FROM account_invites WHERE user_id = ? AND org_id = ? ORDER BY created_at DESC LIMIT 1`, [m.user_id, req.orgId])
+          : q.q1(`SELECT status, expires_at, created_at, opened_at, channel FROM member_invites WHERE client_id = ? AND org_id = ? ORDER BY created_at DESC LIMIT 1`, [m.id, req.orgId]),
         q.q(`SELECT date, present FROM attendance WHERE org_id = ? AND client_id = ? ORDER BY date DESC LIMIT 60`, [req.orgId, m.id]),
         q.q1(`SELECT COUNT(DISTINCT date) AS days, MAX(date) AS last FROM workout_logs WHERE client_id = ? AND date >= ?`, [m.id, shiftDayKey(t, -30)]),
         q.q1(`SELECT COUNT(DISTINCT date) AS days, MAX(date) AS last FROM meal_logs WHERE client_id = ? AND eaten = 1 AND date >= ?`, [m.id, shiftDayKey(t, -7)]),
         m.registered_by ? q.q1('SELECT name FROM users WHERE id = ?', [m.registered_by]) : null,
+        latestDeclaration(q, req.orgId, m.id),
       ]);
       const paidBy = new Map();
       for (const p of payments) if (p.status === 'paid' && p.subscription_id) paidBy.set(p.subscription_id, (paidBy.get(p.subscription_id) || 0) + toPaise(p.amount));
       for (const a of adjustments) if (a.subscription_id) paidBy.set(a.subscription_id, (paidBy.get(a.subscription_id) || 0) + toPaise(a.amount));
       const views = subs.map((s) => membershipView(s, paidBy.get(s.id) || 0, { tz: req.tz, today: t }));
       const current = pickCurrent(views);
-      const active = !(m.user_active === 0 || m.user_active === '0');
+      const active = isActive(m);
       const history = await q.q(
         `SELECT h.*, u.name AS changed_by_name FROM membership_status_history h LEFT JOIN users u ON u.id = h.changed_by
           WHERE h.org_id = ? AND h.subscription_id IN (SELECT id FROM subscriptions WHERE client_id = ? AND org_id = ?) ORDER BY h.created_at DESC`,
@@ -590,6 +639,10 @@ export default function managerRoutes(db) {
           registeredAt: m.created_at, registeredBy: regBy?.name || null, active,
           status: memberStatus({ active, current }),
           account: {
+            // No Barbell account yet: a member the gym imported. They join
+            // by claiming this record (Members > On Barbell).
+            hasAccount: !!m.user_id,
+            declinedAt: m.onboarding_declined_at || null,
             claimed: !!Number(m.email_verified),
             invite: invite ? { status: invite.status, expiresAt: invite.expires_at, sentAt: invite.created_at } : null,
           },
@@ -614,6 +667,9 @@ export default function managerRoutes(db) {
         attendance: req.portal.permissions.includes('attendance.view') ? attendance.filter((a) => Number(a.present) === 1).map((a) => a.date) : null,
         // Activity, not content: how much the member is using Barbell, never
         // what they ate or lifted. That stays between them and their coach.
+        // Waiver status for everyone who can see the member; the health
+        // flag (some answer was yes) only with health.view.
+        health: healthForViewer(req, declarationView(health)),
         engagement: { workoutDays30: Number(workouts?.days || 0), lastWorkout: workouts?.last || null, mealDays7: Number(meals?.days || 0) },
       };
     });
@@ -633,7 +689,7 @@ export default function managerRoutes(db) {
     emergencyContactPhone: optText(20),
     referralSource: optText(80),
     registrationNotes: optText(1000),
-  })), async (req, res) => {
+  })), requireDeliverableEmail, async (req, res) => {
     const b = req.body;
     const t = today(req);
     if (b.dateOfBirth && b.dateOfBirth >= t) return res.status(422).json({ error: 'Date of birth must be in the past.' });
@@ -642,6 +698,29 @@ export default function managerRoutes(db) {
       result = await write(req, async (tx) => {
         const m = await getMember(tx, req.orgId, req.params.id);
         if (!m) return { status: 404 };
+        if (!m.user_id) {
+          // A member the gym imported: no account, so the gym's own record is
+          // the only copy -- and the desk may correct it.
+          if (b.email && b.email !== m.email) {
+            const taken = await tx.q1('SELECT id FROM clients WHERE org_id = ? AND id <> ? AND LOWER(email) = ?', [req.orgId, m.id, b.email]);
+            if (taken) return { status: 409, error: 'Another member here already has this email.' };
+          }
+          const before0 = { name: m.name, email: m.email, phone: m.phone };
+          const pick0 = (k, cur) => (b[k] !== undefined ? b[k] : cur);
+          await tx.run(
+            `UPDATE clients SET display_name = ?, email = ?, phone = ?, sex = ?, date_of_birth = ?, address = ?, emergency_contact_name = ?, emergency_contact_phone = ?,
+                    referral_source = ?, registration_notes = ? WHERE id = ? AND org_id = ? AND user_id IS NULL`,
+            [pick0('name', m.name), pick0('email', m.email), pick0('phone', m.phone), pick0('gender', m.sex), pick0('dateOfBirth', m.date_of_birth), pick0('address', m.address),
+              pick0('emergencyContactName', m.emergency_contact_name), pick0('emergencyContactPhone', m.emergency_contact_phone), pick0('referralSource', m.referral_source),
+              pick0('registrationNotes', m.registration_notes), m.id, req.orgId]);
+          if (b.email !== undefined && b.email !== m.email) {
+            // An open invite may have been meant for the old address.
+            await tx.run(`UPDATE member_invites SET status = 'REVOKED' WHERE client_id = ? AND status = 'AVAILABLE'`, [m.id]);
+          }
+          await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'member.updated', entityType: 'member', entityId: m.id, before: before0,
+            after: { name: pick0('name', m.name), email: pick0('email', m.email), phone: pick0('phone', m.phone) }, ip: req.ip });
+          return { status: 200 };
+        }
         if (b.email && b.email !== m.email) {
           // The email is the member's sign-in. Once they have set their own
           // password it is theirs to change, not the front desk's.
@@ -686,17 +765,21 @@ export default function managerRoutes(db) {
       const out = await write(req, async (tx) => {
         const m = await getMember(tx, req.orgId, req.params.id);
         if (!m) return null;
-        if (m.user_role !== 'CLIENT') return { error: 'Only member accounts can be changed here.' };
+        if (m.user_id && m.user_role !== 'CLIENT') return { error: 'Only member accounts can be changed here.' };
         // The account stops signing in; nothing is deleted. Memberships,
-        // payments and receipts stay exactly as they are.
-        await tx.run('UPDATE users SET active = ? WHERE id = ?', [active, m.user_id]);
+        // payments and receipts stay exactly as they are. A member with no
+        // account yet is deactivated on the gym's record alone.
+        if (m.user_id) {
+          await tx.run('UPDATE users SET active = ? WHERE id = ?', [active, m.user_id]);
+          if (!active) await revokeInvites(tx, m.user_id);
+        }
         await tx.run('UPDATE clients SET status = ? WHERE id = ? AND org_id = ?', [active ? 'ON_TRACK' : 'INACTIVE', m.id, req.orgId]);
         await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: `member.${action}d`, entityType: 'member', entityId: m.id, after: { reason: req.body.reason }, ip: req.ip });
         return { userId: m.user_id };
       });
       if (!out) return res.status(404).json({ error: 'Member not found' });
       if (out.error) return res.status(422).json({ error: out.error });
-      invalidateUserActive(out.userId);
+      if (out.userId) invalidateUserActive(out.userId);
       res.json({ ok: true });
     });
   }
@@ -713,6 +796,79 @@ export default function managerRoutes(db) {
     res.status(201).json({ ok: true });
   });
 
+  /* Health declaration and waiver (services/manager/healthDeclaration.js).
+     The medical answers are their OWN permission, never part of members.view:
+       health.view    the answers, the member's own words, the health flag
+                      and the signing history (each opening is audit-logged)
+       health.record  take a declaration at the desk -- the member fills it
+                      in on the gym's device; staff never answer for them
+     Without health.view a caller sees only the waiver's status and who
+     signed when. The answers never go into the audit log or an error. */
+  const gymName = async (q, orgId) => (await q.q1('SELECT name FROM organizations WHERE id = ?', [orgId]))?.name || '';
+  const seesHealth = (req) => req.portal.permissions.includes('health.view');
+  /** A declarationView with the medical part removed unless allowed. */
+  function healthForViewer(req, view) {
+    if (!view || seesHealth(req)) return view;
+    const { flagged, answers, details, ...rest } = view; // eslint-disable-line no-unused-vars
+    return rest;
+  }
+
+  r.get('/members/:id/health', can('health.view', 'health.record'), async (req, res) => {
+    const full = seesHealth(req);
+    const out = await scoped(req, async (q) => {
+      const m = await getMember(q, req.orgId, req.params.id);
+      if (!m) return null;
+      const [latest, history, gym] = await Promise.all([
+        latestDeclaration(q, req.orgId, m.id),
+        full ? q.q(`SELECT h.created_at, h.source, h.flagged, u.name AS recorded_by_name FROM health_declarations h
+               LEFT JOIN users u ON u.id = h.recorded_by WHERE h.org_id = ? AND h.client_id = ? ORDER BY h.created_at DESC LIMIT 20`, [req.orgId, m.id]) : [],
+        gymName(q, req.orgId),
+      ]);
+      return {
+        member: { id: m.id, name: m.name },
+        form: formFor(gym),
+        current: full ? declarationView(latest, { full: true }) : healthForViewer(req, declarationView(latest)),
+        history: history.map((h) => ({ signedAt: h.created_at, source: h.source, flagged: !!Number(h.flagged), recordedBy: h.recorded_by_name || null })),
+        canRead: full,
+        hasAnswers: !!latest,
+      };
+    });
+    if (!out) return res.status(404).json({ error: 'Member not found' });
+    // Who read a member's medical answers, and when -- never what they said.
+    if (full && out.hasAnswers) {
+      await write(req, (tx) => audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'member.health_viewed', entityType: 'member', entityId: out.member.id, ip: req.ip }));
+    }
+    delete out.hasAnswers;
+    res.json(out);
+  });
+  r.post('/members/:id/health', writeLimit, can('health.record'), async (req, res) => {
+    const checked = checkSubmission(req.body);
+    if (checked.error) return res.status(400).json({ error: checked.error });
+    const out = await write(req, async (tx) => {
+      // The lock account deletion takes on the member's row (routes/me.js):
+      // a declaration is never saved into an account being closed, and the
+      // check below then reads the account as it is after any deletion.
+      if (db.driver === 'postgres') await tx.q1('SELECT id FROM clients WHERE id = ? AND org_id = ? FOR UPDATE', [req.params.id, req.orgId]);
+      const m = await getMember(tx, req.orgId, req.params.id);
+      if (!m) return null;
+      // A member who deleted their account is not asked to sign again. (A
+      // member the gym only switched off is: that account still exists.)
+      if (isDeletedAccount(m.email)) return { deleted: true };
+      const row = await recordDeclaration(tx, {
+        id: id('hdec'), now: now(), orgId: req.orgId, clientId: m.id, gymName: await gymName(tx, req.orgId),
+        value: checked.value, source: 'DESK', recordedBy: req.user.sub, ip: req.ip,
+      });
+      await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'member.health_declared', entityType: 'member', entityId: m.id,
+        after: { source: 'DESK', waiverVersion: row.waiver_version }, ip: req.ip });
+      // Who took it at the desk, as the GET shows it.
+      const by = await tx.q1('SELECT name FROM users WHERE id = ?', [req.user.sub]);
+      return { ...row, recorded_by_name: by?.name || null };
+    });
+    if (!out) return res.status(404).json({ error: 'Member not found' });
+    if (out.deleted) return res.status(409).json({ error: 'This member deleted their Barbell account.' });
+    res.status(201).json({ ok: true, health: healthForViewer(req, declarationView(out)) });
+  });
+
   /* Member photo. Stored where the member's own profile photo lives
      (users.avatar, a <=1 MB data URL -- the same rule as POST /me/avatar),
      so the desk and the member's app show one photo, not two. */
@@ -725,18 +881,20 @@ export default function managerRoutes(db) {
     const ok = await write(req, async (tx) => {
       const m = await getMember(tx, req.orgId, req.params.id);
       if (!m) return false;
+      if (!m.user_id) return 'no_account';
       await tx.run('UPDATE users SET avatar = ? WHERE id = ?', [req.body.image, m.user_id]);
       await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'member.photo_updated', entityType: 'member', entityId: m.id, ip: req.ip });
       return true;
     });
     if (!ok) return res.status(404).json({ error: 'Member not found' });
+    if (ok === 'no_account') return res.status(422).json({ error: 'A photo can be added once this member has joined Barbell.' });
     res.json({ ok: true });
   });
   r.delete('/members/:id/photo', writeLimit, can('members.edit'), async (req, res) => {
     const ok = await write(req, async (tx) => {
       const m = await getMember(tx, req.orgId, req.params.id);
       if (!m) return false;
-      await tx.run('UPDATE users SET avatar = NULL WHERE id = ?', [m.user_id]);
+      if (m.user_id) await tx.run('UPDATE users SET avatar = NULL WHERE id = ?', [m.user_id]);
       await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'member.photo_removed', entityType: 'member', entityId: m.id, ip: req.ip });
       return true;
     });
@@ -747,7 +905,18 @@ export default function managerRoutes(db) {
   r.post('/members/:id/invite', rateLimit({ windowMs: 60_000, max: 5, keyFn: (req) => req.user?.sub || 'anon' }), can('members.edit', 'members.create'), async (req, res) => {
     const m = await scoped(req, (q) => getMember(q, req.orgId, req.params.id));
     if (!m) return res.status(404).json({ error: 'Member not found' });
+    if (!m.user_id) {
+      // Imported member: the claim invite (single-use, plus the email code).
+      if (!m.email) return res.status(422).json({ error: 'No email on file. Send the invite by WhatsApp or copy the link instead.' });
+      const org0 = await db.q1('SELECT name FROM organizations WHERE id = ?', [req.orgId]);
+      const inv = await write(req, (tx) => issueMemberInvite(tx, { orgId: req.orgId, clientId: m.id, channel: 'email', sentTo: m.email, createdBy: req.user.sub }));
+      const sent = await sendMemberInviteEmail({ to: m.email, name: m.name, gymName: org0?.name || 'your gym', link: inv.link });
+      if (sent.delivered) await db.run('UPDATE member_invites SET delivered = 1 WHERE id = ?', [inv.id]);
+      await audit(db, { orgId: req.orgId, actor: actorOf(req), action: 'member.invite_sent', entityType: 'member', entityId: m.id, after: { delivered: sent.delivered }, ip: req.ip });
+      return res.json({ invite: { attempted: true, ...sent } });
+    }
     if (Number(m.email_verified)) return res.status(409).json({ error: 'This member has already set up their account.' });
+    if (Number(m.user_active) !== 1) return res.status(409).json({ error: 'This member is deactivated. Reactivate them first.' });
     const org = await db.q1('SELECT name FROM organizations WHERE id = ?', [req.orgId]);
     const token = await issueInvite(db, { userId: m.user_id, orgId: req.orgId, kind: 'MEMBER', createdBy: req.user.sub });
     const invite = await sendInviteEmail({ to: m.email, name: m.name, gymName: org?.name || 'your gym', kind: 'MEMBER', payload: token.payload });
@@ -851,7 +1020,7 @@ export default function managerRoutes(db) {
       out = await write(req, async (tx) => {
         const m = await getMember(tx, req.orgId, req.params.id);
         if (!m) return { status: 404, error: 'Member not found' };
-        if (!(m.user_active === 1 || m.user_active === '1' || m.user_active === true)) return { status: 422, error: 'Reactivate this member before selling them a membership.' };
+        if (!isActive(m)) return { status: 422, error: 'Reactivate this member before selling them a membership.' };
         const qt = await quote(tx, req, m, b);
         if (qt.error) return { status: 422, error: qt.error };
         const settle = settleRegistration({ listPricePaise: toPaise(qt.plan.amount), discountPaise: toPaise(b.discount), status: b.payment.status, amountPaise: toPaise(b.payment.amount) });
@@ -1091,7 +1260,7 @@ export default function managerRoutes(db) {
     if (isDayKey(qs.to)) { conds.push('p.paid_at < ?'); params.push(dayStartUtc(shiftDayKey(qs.to, 1), req.tz)); }
     if (PAYMENT_METHODS.includes(qs.method)) { conds.push('p.method = ?'); params.push(qs.method); }
     const rows = await scoped(req, (q) => q.q(
-      `SELECT p.*, u.name AS member_name, s.plan_name, i.invoice_number, o.provider, ru.name AS recorded_by_name,
+      `SELECT p.*, COALESCE(u.name, c.display_name) AS member_name, s.plan_name, i.invoice_number, o.provider, ru.name AS recorded_by_name,
               (SELECT COALESCE(SUM(a.amount), 0) FROM payment_adjustments a WHERE a.payment_id = p.id) AS adjusted
          FROM payments p
          LEFT JOIN clients c ON c.id = p.client_id
@@ -1123,7 +1292,7 @@ export default function managerRoutes(db) {
       const pay = await q.q1('SELECT * FROM payments WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
       if (!pay) return null;
       const [member, sub, org, settings, recorder] = await Promise.all([
-        q.q1('SELECT u.name, u.email, u.phone FROM clients c JOIN users u ON u.id = c.user_id WHERE c.id = ? AND c.org_id = ?', [pay.client_id, req.orgId]),
+        q.q1('SELECT COALESCE(u.name, c.display_name) AS name, COALESCE(u.email, c.email) AS email, COALESCE(u.phone, c.phone) AS phone FROM clients c LEFT JOIN users u ON u.id = c.user_id WHERE c.id = ? AND c.org_id = ?', [pay.client_id, req.orgId]),
         pay.subscription_id ? getMembership(q, req.orgId, pay.subscription_id) : null,
         q.q1('SELECT name FROM organizations WHERE id = ?', [req.orgId]),
         q.q1('SELECT address, city, contact_phone FROM gym_settings WHERE org_id = ?', [req.orgId]).catch(() => null),
@@ -1219,6 +1388,7 @@ export default function managerRoutes(db) {
         newInRange: rows.filter((m) => inRange(m.registeredAt, rg, req.tz)).length,
         renewalsInRange: allViews.filter((v) => v.kind === 'RENEWAL' && inRange(v.createdAt, rg, req.tz)).length,
         owing: live.filter((m) => m.outstanding > 0).length,
+        noWaiver: rows.filter(needsWaiver).length,
       };
       // The same-length window just before this one, so each headline number
       // can say whether it went up or down.
@@ -1233,7 +1403,7 @@ export default function managerRoutes(db) {
       const nameOf = new Map(rows.map((m) => [m.id, m.name]));
       const upcoming = live.filter((m) => m.current && ['ACTIVE'].includes(m.current.status) && m.current.daysLeft != null && m.current.daysLeft <= 14)
         .sort((a, b) => a.current.endDate.localeCompare(b.current.endDate)).slice(0, 8)
-        .map((m) => ({ id: m.id, name: m.name, planName: m.current.planName, endDate: m.current.endDate, daysLeft: m.current.daysLeft, outstanding: m.outstanding }));
+        .map((m) => ({ id: m.id, name: m.name, planName: m.current.planName, endDate: m.current.endDate, daysLeft: m.current.daysLeft, outstanding: fin || req.portal.permissions.includes('payments.record') ? m.outstanding : null }));
       const recentMembers = [...rows].sort((a, b) => String(b.registeredAt).localeCompare(String(a.registeredAt))).slice(0, 6)
         .map((m) => ({ id: m.id, name: m.name, registeredAt: m.registeredAt, planName: m.current?.planName || null, paymentState: m.current?.paymentState || null }));
       const seeVisits = req.portal.permissions.includes('attendance.view') || req.portal.permissions.includes('checkin.record');
@@ -1264,7 +1434,7 @@ export default function managerRoutes(db) {
         const [inRangeMoney, allTime, recentPays, prevMoney] = await Promise.all([
           moneyIn(q, req, rg),
           moneyIn(q, req, { from: '1970-01-01', to: t }),
-          q.q(`SELECT p.id, p.amount, p.method, p.paid_at, p.client_id, u.name FROM payments p LEFT JOIN clients c ON c.id = p.client_id LEFT JOIN users u ON u.id = c.user_id
+          q.q(`SELECT p.id, p.amount, p.method, p.paid_at, p.client_id, COALESCE(u.name, c.display_name) AS name FROM payments p LEFT JOIN clients c ON c.id = p.client_id LEFT JOIN users u ON u.id = c.user_id
                 WHERE p.org_id = ? AND p.status = 'paid' ORDER BY p.paid_at DESC LIMIT 8`, [req.orgId]),
           moneyIn(q, req, prev),
         ]);
@@ -1358,7 +1528,7 @@ export default function managerRoutes(db) {
     }
     if (kind === 'payments') {
       const rows = await scoped(req, (q) => q.q(
-        `SELECT p.paid_at, p.amount, p.method, p.reference, u.name, s.plan_name, i.invoice_number, ru.name AS recorded_by
+        `SELECT p.paid_at, p.amount, p.method, p.reference, COALESCE(u.name, c.display_name) AS name, s.plan_name, i.invoice_number, ru.name AS recorded_by
            FROM payments p LEFT JOIN clients c ON c.id = p.client_id LEFT JOIN users u ON u.id = c.user_id
            LEFT JOIN subscriptions s ON s.id = p.subscription_id LEFT JOIN payment_orders o ON o.id = p.external_ref
            LEFT JOIN invoices i ON i.order_id = o.id LEFT JOIN users ru ON ru.id = p.recorded_by
@@ -1380,12 +1550,18 @@ export default function managerRoutes(db) {
   r.get('/settings', async (req, res) => {
     res.json(await gymSettings(db, req.orgId));
   });
-  r.put('/settings', writeLimit, ownerOnly, validate(z.object({ activationPolicy: z.enum(ACTIVATION_POLICIES) })), async (req, res) => {
+  r.put('/settings', writeLimit, ownerOnly, validate(z.object({
+    activationPolicy: z.enum(ACTIVATION_POLICIES).optional(),
+    healthFormInApp: z.boolean().optional(),
+  }).refine((b) => b.activationPolicy !== undefined || b.healthFormInApp !== undefined, 'Nothing to change')), async (req, res) => {
     await write(req, async (tx) => {
       const before = await gymSettings(tx, req.orgId);
       const row = await tx.q1('SELECT org_id FROM gym_settings WHERE org_id = ?', [req.orgId]);
-      if (row) await tx.run('UPDATE gym_settings SET membership_activation = ? WHERE org_id = ?', [req.body.activationPolicy, req.orgId]);
-      else await tx.run('INSERT INTO gym_settings (org_id, membership_activation) VALUES (?, ?)', [req.orgId, req.body.activationPolicy]);
+      if (!row) await tx.run('INSERT INTO gym_settings (org_id, membership_activation) VALUES (?, ?)', [req.orgId, req.body.activationPolicy || before.activationPolicy]);
+      else if (req.body.activationPolicy) await tx.run('UPDATE gym_settings SET membership_activation = ? WHERE org_id = ?', [req.body.activationPolicy, req.orgId]);
+      if (req.body.healthFormInApp !== undefined) {
+        await tx.run('UPDATE gym_settings SET health_form_in_app = ? WHERE org_id = ?', [req.body.healthFormInApp ? 1 : 0, req.orgId]);
+      }
       await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'settings.updated', entityType: 'gym', entityId: req.orgId, before, after: req.body, ip: req.ip });
     });
     res.json({ ok: true });
@@ -1397,7 +1573,26 @@ export default function managerRoutes(db) {
     status: m.status === 'ACTIVE' && Number(m.active) === 1 ? 'ACTIVE' : 'DEACTIVATED',
     accountSetUp: !!Number(m.email_verified), permissions: parseStoredPermissions(m.permissions_json),
     joinedAt: m.joined_at,
+    invite: inviteState(m),
   });
+  /** Where the setup link stands, for the owner: ACCEPTED, SENT,
+   *  NOT_DELIVERED (created but the email did not go out), EXPIRED,
+   *  REVOKED, or NONE. From account_invites plus the delivery outcome
+   *  recorded in the audit log when it was sent. */
+  function inviteState(m) {
+    if (Number(m.email_verified)) return { state: 'ACCEPTED' };
+    if (!m.invite_status) return { state: 'NONE' };
+    const base = { sentAt: m.invite_created_at, expiresAt: m.invite_expires_at };
+    if (m.invite_status === 'CONSUMED') return { state: 'ACCEPTED' };
+    if (m.invite_status === 'REVOKED') return { state: 'REVOKED', ...base };
+    if (m.invite_expires_at < now()) return { state: 'EXPIRED', ...base };
+    let delivered = null;
+    try { delivered = m.invite_delivery ? !!JSON.parse(m.invite_delivery).delivered : null; } catch { /* unreadable: unknown */ }
+    return { state: delivered === false ? 'NOT_DELIVERED' : 'SENT', ...base };
+  }
+  /** Record whether an invite email went out (never the link or token). */
+  const auditInviteSent = (req, staffId, invite) => audit(db, { orgId: req.orgId, actor: actorOf(req), action: 'manager.invite_sent',
+    entityType: 'staff', entityId: staffId, after: { delivered: !!invite.delivered, provider: invite.provider || null }, ip: req.ip });
   const getStaff = (q, orgId, membershipId) => q.q1(
     `SELECT m.*, u.name, u.email, u.phone, u.active, u.email_verified, u.role AS user_role
        FROM gym_memberships m JOIN users u ON u.id = m.user_id
@@ -1405,7 +1600,12 @@ export default function managerRoutes(db) {
 
   r.get('/staff', ownerOnly, async (req, res) => {
     const rows = await scoped(req, (q) => q.q(
-      `SELECT m.*, u.name, u.email, u.phone, u.active, u.email_verified FROM gym_memberships m JOIN users u ON u.id = m.user_id
+      `SELECT m.*, u.name, u.email, u.phone, u.active, u.email_verified,
+              (SELECT i.status FROM account_invites i WHERE i.user_id = m.user_id AND i.org_id = m.org_id ORDER BY i.created_at DESC LIMIT 1) AS invite_status,
+              (SELECT i.expires_at FROM account_invites i WHERE i.user_id = m.user_id AND i.org_id = m.org_id ORDER BY i.created_at DESC LIMIT 1) AS invite_expires_at,
+              (SELECT i.created_at FROM account_invites i WHERE i.user_id = m.user_id AND i.org_id = m.org_id ORDER BY i.created_at DESC LIMIT 1) AS invite_created_at,
+              (SELECT g.after_json FROM gym_audit_logs g WHERE g.org_id = m.org_id AND g.entity_id = m.id AND g.action = 'manager.invite_sent' ORDER BY g.created_at DESC LIMIT 1) AS invite_delivery
+         FROM gym_memberships m JOIN users u ON u.id = m.user_id
         WHERE m.org_id = ? AND m.role = 'MANAGER' ORDER BY u.name`, [req.orgId]));
     res.json({ staff: rows.map(staffOut), defaults: DEFAULT_MANAGER_PERMISSIONS });
   });
@@ -1415,7 +1615,7 @@ export default function managerRoutes(db) {
     email: z.string().trim().toLowerCase().email().max(160),
     phone: z.string().trim().max(20).optional().nullable(),
     permissions: z.array(z.string()).max(30).optional(),
-  })), async (req, res) => {
+  })), requireDeliverableEmail, async (req, res) => {
     const b = req.body;
     const existing = await db.q1('SELECT id FROM users WHERE email = ?', [b.email]);
     if (existing) return res.status(409).json({ error: 'This email already has a Barbell account. Use a different email for the manager.' });
@@ -1439,6 +1639,7 @@ export default function managerRoutes(db) {
     const org = await db.q1('SELECT name FROM organizations WHERE id = ?', [req.orgId]);
     const token = await issueInvite(db, { userId, orgId: req.orgId, kind: 'MANAGER', createdBy: req.user.sub });
     const invite = await sendInviteEmail({ to: b.email, name: b.name, gymName: org?.name || 'your gym', kind: 'MANAGER', payload: token.payload });
+    await auditInviteSent(req, memId, invite);
     res.status(201).json({ id: memId, invite });
   });
 
@@ -1467,6 +1668,8 @@ export default function managerRoutes(db) {
         // account itself is switched off too -- every open session ends on
         // its next request (requireAuth's deactivated-account check).
         if (m.user_role === 'MANAGER') await tx.run('UPDATE users SET active = ? WHERE id = ? AND org_id = ?', [on ? 1 : 0, m.user_id, req.orgId]);
+        // A set-up link sent before the switch-off must stop working too.
+        if (!on) await revokeInvites(tx, m.user_id);
         await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: `manager.${action}d`, entityType: 'staff', entityId: m.id, ip: req.ip });
         return { userId: m.user_id };
       });
@@ -1480,9 +1683,11 @@ export default function managerRoutes(db) {
     const m = await scoped(req, (q) => getStaff(q, req.orgId, req.params.id));
     if (!m) return res.status(404).json({ error: 'Manager not found' });
     if (Number(m.email_verified)) return res.status(409).json({ error: 'This manager has already set up their account.' });
+    if (m.status !== 'ACTIVE' || Number(m.active) !== 1) return res.status(409).json({ error: 'This manager is deactivated. Reactivate them first.' });
     const org = await db.q1('SELECT name FROM organizations WHERE id = ?', [req.orgId]);
     const token = await issueInvite(db, { userId: m.user_id, orgId: req.orgId, kind: 'MANAGER', createdBy: req.user.sub });
     const invite = await sendInviteEmail({ to: m.email, name: m.name, gymName: org?.name || 'your gym', kind: 'MANAGER', payload: token.payload });
+    await auditInviteSent(req, m.id, invite);
     res.json({ invite });
   });
 
@@ -1491,7 +1696,7 @@ export default function managerRoutes(db) {
       // The name of what each entry is about (the member, enquiry, plan or
       // manager), so the log reads "checked in Rhea", not just "checked in".
       `SELECT g.*, u.name AS actor_name,
-              COALESCE(cu.name, l.name, p.name, su.name, uu.name) AS subject_name
+              COALESCE(cu.name, c.display_name, l.name, p.name, su.name, uu.name) AS subject_name
          FROM gym_audit_logs g
          LEFT JOIN users u ON u.id = g.actor_id
          LEFT JOIN clients c ON g.entity_type = 'member' AND c.id = g.entity_id AND c.org_id = g.org_id
@@ -1551,8 +1756,9 @@ export default function managerRoutes(db) {
     const t = today(req);
     const date = isDayKey(req.query.date) && req.query.date <= t ? req.query.date : t;
     const out = await scoped(req, async (q) => {
-      const rows = await q.q(`SELECT a.client_id, a.date, u.name, u.phone, u.avatar FROM attendance a JOIN clients c ON c.id = a.client_id JOIN users u ON u.id = c.user_id
-                               WHERE a.org_id = ? AND a.date = ? AND a.present = 1 ORDER BY u.name`, [req.orgId, date]);
+      const rows = await q.q(`SELECT a.client_id, a.date, COALESCE(u.name, c.display_name) AS name, COALESCE(u.phone, c.phone) AS phone, u.avatar
+                                FROM attendance a JOIN clients c ON c.id = a.client_id LEFT JOIN users u ON u.id = c.user_id
+                               WHERE a.org_id = ? AND a.date = ? AND a.present = 1 ORDER BY COALESCE(u.name, c.display_name)`, [req.orgId, date]);
       return rows.map((r0) => ({ memberId: r0.client_id, name: r0.name, phone: r0.phone, photo: r0.avatar || null }));
     });
     res.json({ date, checkins: out, count: out.length });
@@ -1589,7 +1795,13 @@ export default function managerRoutes(db) {
     const out = await scoped(req, async (q) => {
       const { rows, today: t } = await loadGym(q, req);
       const live = rows.filter((m) => m.active);
-      const pick = (m) => ({ id: m.id, name: m.name, phone: m.phone, planName: m.current?.planName || null, endDate: m.current?.endDate || null, daysLeft: m.current?.daysLeft ?? null, outstanding: m.outstanding, status: m.status });
+      // Each list carries member contact details (and dues carry money), so
+      // each follows the permission that guards the same data elsewhere:
+      // dashboard.view alone opens the page, not the member directory.
+      const has = (k) => req.portal.permissions.includes(k);
+      const seesMembers = has('members.view');
+      const seesMoney = has('payments.record') || has('reports.financial');
+      const pick = (m) => ({ id: m.id, name: m.name, phone: m.phone, planName: m.current?.planName || null, endDate: m.current?.endDate || null, daysLeft: m.current?.daysLeft ?? null, outstanding: seesMoney ? m.outstanding : null, status: m.status });
       const hasLater = (m) => m.memberships.some((v) => v.id !== m.current?.id && ['ACTIVE', 'UPCOMING', 'PENDING_PAYMENT', 'PAUSED'].includes(v.status) && m.current && v.startDate > m.current.startDate);
       const renewals = live.filter((m) => m.current && !hasLater(m) && (
         (m.status === 'EXPIRING') || (m.status === 'EXPIRED' && m.current.endDate >= shiftDayKey(t, -30))))
@@ -1609,8 +1821,9 @@ export default function managerRoutes(db) {
       const checkins = await q.q1('SELECT COUNT(DISTINCT client_id) AS n FROM attendance WHERE org_id = ? AND date = ? AND present = 1', [req.orgId, t]);
       return {
         today: t,
-        renewals, dues: req.portal.permissions.includes('payments.record') || req.portal.permissions.includes('reports.financial') ? dues : null,
-        birthdays,
+        renewals: seesMembers ? renewals : null,
+        dues: seesMembers && seesMoney ? dues : null,
+        birthdays: seesMembers ? birthdays : null,
         leads: leads && leads.map((l) => ({ id: l.id, name: l.name, phone: l.phone, status: l.status, source: l.source, interest: l.interest, nextFollowUp: l.next_follow_up })),
         checkinsToday: Number(checkins?.n || 0),
       };
@@ -1663,7 +1876,8 @@ export default function managerRoutes(db) {
     const lid = id('lead');
     // Already a member? Say so rather than start chasing a paying member.
     const member = await scoped(req, async (q) => (await q.q(
-      'SELECT c.id, u.name, u.phone FROM clients c JOIN users u ON u.id = c.user_id WHERE c.org_id = ? AND u.phone IS NOT NULL', [req.orgId]))
+      `SELECT c.id, COALESCE(u.name, c.display_name) AS name, COALESCE(u.phone, c.phone) AS phone FROM clients c LEFT JOIN users u ON u.id = c.user_id
+        WHERE c.org_id = ? AND COALESCE(u.phone, c.phone) IS NOT NULL`, [req.orgId]))
       .find((m0) => normPhone(m0.phone) && normPhone(m0.phone) === normPhone(b.phone)));
     if (member && !req.query.force) return res.status(409).json({ code: 'is_member', memberId: member.id, error: `${member.name} is already a member with this phone number.` });
     await write(req, async (tx) => {

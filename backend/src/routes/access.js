@@ -36,7 +36,7 @@ import {
 } from '../services/access/presence.js';
 import { ingestAccessEvent } from '../services/access/ingest.js';
 import { writeAudit, listAudit } from '../services/access/audit.js';
-import { storeSecret, describeSecrets } from '../services/access/secrets.js';
+import { storeSecret, describeSecrets, accessSecretsWritable, AccessSecretsUnavailableError } from '../services/access/secrets.js';
 import { listProviders, getProvider, invoke, effectiveCapabilities } from '../services/access/providers/index.js';
 import { reprocessUnmatched } from '../services/access/ingest.js';
 import { createJob, runChunk, getJob, listJobs, retryJob, cancelJob, parseCsv } from '../services/access/jobs.js';
@@ -88,6 +88,10 @@ function publicProvider(row, secrets = [], adapter = null) {
 }
 
 export default function accessRoutes(db) {
+  const secretsUnavailable = (res) => {
+    const e = new AccessSecretsUnavailableError();
+    return res.status(e.status).json({ error: e.message, code: e.code });
+  };
   const r = Router();
   r.use(requireAuth, requireRole('GYM_OWNER', 'TRAINER'), orgScope);
 
@@ -182,6 +186,11 @@ export default function accessRoutes(db) {
       }
       const config = { ...(body.config || {}) };
       for (const k of ['baseUrl', 'permissionUrl']) if (config[k]) config[k] = checkUrl(config[k]);
+      // SEC-31: a connection that needs a stored secret is refused BEFORE
+      // anything is written when this server cannot encrypt one, rather
+      // than leaving a half-made connection with no secret.
+      const needsSecret = adapter.capabilities.supportsWebhooks || Object.keys(body.secrets || {}).length > 0;
+      if (needsSecret && !accessSecretsWritable()) return secretsUnavailable(res);
 
       const id = randomUUID();
       const ts = nowIso();
@@ -261,6 +270,9 @@ export default function accessRoutes(db) {
       if (!row) return res.status(404).json({ error: 'Connection not found.' });
       const kind = z.enum(['webhook_secret', 'api_key', 'bearer', 'client_secret', 'hmac_secret'])
         .parse(req.body?.kind || 'webhook_secret');
+      // SEC-31: refused before the old secret is replaced (storeSecret
+      // deletes then inserts), so a failed rotation never loses the key.
+      if (!accessSecretsWritable()) return secretsUnavailable(res);
       const value = kind === 'webhook_secret'
         ? randomBytes(32).toString('hex')
         : z.string().min(8).max(4096).parse(req.body?.value);

@@ -331,8 +331,7 @@ export default function FriendCommunity() {
 
               {!you?.shareStats && (
                 <Note>
-                  You are not sharing your training stats with this community, so you do not appear on its
-                  boards or totals. You can turn that back on in settings.
+                  You're not sharing stats here, so you're not on the boards. Change this in settings.
                 </Note>
               )}
 
@@ -672,7 +671,7 @@ function ReadyState({ name, tone, canInvite, onInvite }) {
     >
       <div className="font-black text-[17px]" style={{ color: 'var(--ink)' }}>{name} is ready</div>
       <p className="text-[12.5px] mt-1.5 leading-relaxed" style={{ color: 'var(--mute)' }}>
-        Invite your training partners. Once they are in, their sessions, records and streaks show up here.
+        Invite your training partners to get started.
       </p>
       {canInvite && (
         <button

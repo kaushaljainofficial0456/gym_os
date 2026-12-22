@@ -8,8 +8,8 @@ import { useBrand } from '../../brand/BrandProvider.jsx';
 import GymLockup from '../../brand/GymLockup.jsx';
 import CoachBriefDrawer from '../../components/CoachBriefDrawer.jsx';
 import OnboardingWizard from '../../components/OnboardingWizard.jsx';
-import FeaturePopup from '../../components/FeaturePopup.jsx';
 import SharedInboxGate from '../../components/share/SharedInboxGate.jsx';
+import HealthDeclarationGate from '../../components/HealthDeclarationGate.jsx';
 import { prefetchBody } from '../../components/anatomy/prefetchBody.js';
 import AppTour, { isTourDone } from '../../components/AppTour.jsx';
 import Icon from '../../components/Icon.jsx';
@@ -29,14 +29,6 @@ const Plan = lazy(() => import('./Plan.jsx'));
 // What stays reachable when the plan is locked: paying, account settings
 // (export, delete, sign out) and help.
 const PLAN_OPEN_ROUTES = ['/app/client/plan', '/app/client/settings', '/app/client/help'];
-
-// Map route paths to feature IDs for first-time popups
-const FEATURE_MAP = {
-  '/app/client': 'home',
-  '/app/client/workout': 'workout',
-  '/app/client/nutrition': 'nutrition',
-  '/app/client/progress': 'progress',
-};
 
 // MERGE FIX: these were unicode glyphs ('⌂', '⌁', '◍', '⇗') left over from
 // before the bottom nav switched to <Icon name={l.icon}>. None of those
@@ -110,7 +102,6 @@ export default function ClientLayout() {
   const nav = useNavigate();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [coachOpen, setCoachOpen] = useState(false);
-  const [featurePopup, setFeaturePopup] = useState(null);
   // Guided first-run tour (see AppTour.jsx): activated only in the session
   // where OnboardingWizard completes — i.e. genuinely brand-new users.
   // Returning users' onboarding_completed is already true server-side, so
@@ -129,17 +120,8 @@ export default function ClientLayout() {
     return () => window.removeEventListener('sk-os:start-tour', startTour);
   }, []);
 
-  // Show feature popup on first visit to each page. Suppressed while the
-  // tour drives navigation — otherwise its modal would collide with the
-  // tour spotlight on every step that lands on a FEATURE_MAP route.
-  useEffect(() => {
-    const featureId = FEATURE_MAP[loc.pathname];
-    if (featureId && !tourActive) {
-      // Small delay to let the page render first
-      const timer = setTimeout(() => setFeaturePopup(featureId), 500);
-      return () => clearTimeout(timer);
-    }
-  }, [loc.pathname, tourActive]);
+  // The per-tab "first visit" popups are gone: every tab is self-evident,
+  // and the guided tour (above) already introduces them to a new member.
 
   const briefFetch = useFetch(() => api('/intel/coach/brief'));
   const weeklyFetch = useFetch(() => api('/intel/coach/weekly'));
@@ -183,11 +165,10 @@ export default function ClientLayout() {
   const needsOnboarding = clientData && !clientData.onboardingCompleted;
   const [onboardingDone, setOnboardingDone] = useState(false);
   const showOnboarding = needsOnboarding && !onboardingDone;
-  // The first-visit popup waits until /me/home has answered and nothing else
-  // owns the screen: a brand-new member otherwise got the "Home" popup
-  // stacked on top of the welcome wizard, burying it on the first screen.
+  // The share inbox and the health declaration take turns: only one owns
+  // the screen at a time.
   const [shareShowing, setShareShowing] = useState(false);
-  const showFeaturePopup = featurePopup && clientData && !showOnboarding && !tourActive && !shareShowing;
+  const [healthShowing, setHealthShowing] = useState(false);
 
   // ClientLayout persists across client-page navigation (Outlet swaps only
   // the page below it), so /tracking/me/home is fetched once here and handed
@@ -434,12 +415,14 @@ export default function ClientLayout() {
         </main>
       </div>
 
-      {/* ── FEATURE POPUP ── */}
-      {showFeaturePopup && <FeaturePopup featureId={featurePopup} onClose={() => setFeaturePopup(null)} />}
-
       {/* ── SHARED WITH YOU: a workout or meal someone sent in the app.
           Waits until nothing else owns the screen. ── */}
-      <SharedInboxGate ready={!!clientData && !showOnboarding && !tourActive && !showLock && !showFeaturePopup} onShowing={setShareShowing} />
+      <SharedInboxGate ready={!!clientData && !showOnboarding && !tourActive && !showLock && !healthShowing} onShowing={setShareShowing} />
+
+      {/* ── HEALTH DECLARATION AND WAIVER: only when the member's gym asks
+          for it in the app, and only when nothing else owns the screen. ── */}
+      <HealthDeclarationGate ready={!!clientData && !showOnboarding && !tourActive && !showLock && !shareShowing}
+        defaultName={user?.name || ''} onShowing={setHealthShowing} />
 
       {/* ── NOTIFICATION PERMISSION PROMPT ── */}
       <NotificationPermissionPrompt />

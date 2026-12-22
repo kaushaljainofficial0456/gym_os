@@ -78,6 +78,24 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
         run: node --test backend/test/groupByParamsPg.test.js
+      - name: sign-up email codes on PostgreSQL (schema, concurrency)
+        env:
+          TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
+        run: node --test backend/test/signupVerificationPg.test.js
+      # Payments: db:init's payment-integrity migration on a real server,
+      # racing browser callbacks/webhooks/refund webhooks, and genuine
+      # database failures (triggers) rolling back and recovering.
+      - name: payment reliability on PostgreSQL (migration, concurrency, failures)
+        env:
+          TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
+        run: node --test --test-concurrency=1 backend/test/paymentReliabilityPg.test.js
+      # Linking an existing account to an imported member, with RLS
+      # enforced: the caller's own gym context must not hide the gym's
+      # record, and strict health declarations must move, not cascade away.
+      - name: existing-member account link on PostgreSQL (RLS)
+        env:
+          TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
+        run: node --test backend/test/memberLinkPg.test.js
       # AI Communication: the whole follow-ups suite on Postgres, plus the
       # concurrency (duplicate webhooks, racing balances, overlapping ticks)
       # and RLS tests that only a real server can run. Every test builds its
@@ -86,6 +104,21 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
         run: node --test --test-concurrency=1 backend/test/followups.test.js backend/test/followupsHardening.test.js backend/test/followupsPg.test.js
+      # The whole Manager Portal suite on PostgreSQL. Its row-level-security
+      # test (health declarations included) runs every statement as a
+      # NOSUPERUSER NOBYPASSRLS role and asserts so: skos_test is a superuser,
+      # which would skip RLS and let the test pass vacuously.
+      - name: Manager Portal on PostgreSQL (suite + RLS as a restricted role)
+        env:
+          TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
+        run: node --test --test-concurrency=1 backend/test/managerPortal.test.js
+      # The deploy preflight (Vercel runs `db:check` before every build):
+      # db:init twice keeps every row, db:check passes as a read-only
+      # NOSUPERUSER role, and fails closed when a policy is dropped.
+      - name: db:init rerun + db:check schema and RLS (deploy preflight)
+        env:
+          TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
+        run: node --test backend/test/dbCheckPg.test.js
 
   build:
     name: production build
@@ -107,3 +140,36 @@ jobs:
       # Fails if first-paint JS/CSS or any lazy chunk grows past its budget,
       # or if three.js/recharts get preloaded -- see the script's header.
       - run: npm run check:bundle --prefix frontend
+      # The founder console (admin/) is a separate Vite app with its own
+      # lockfile, deployed as its own Vercel project. `npm run setup` does not
+      # install it, so until this step nothing built it before merge: a broken
+      # admin build could land on main green (2026-12 system audit, OPS-02).
+      - run: npm ci --prefix admin
+      - run: npm run build --prefix admin
+
+  e2e-manager-portal:
+    name: Manager Portal end-to-end (browser)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm run setup
+      # The real production build and backend, on the throwaway e2e SQLite
+      # database (playwright.config.js). Owner adds a manager, setup link,
+      # manager sign-in, check-in, health.view grant/revoke, other-gym and
+      # unauthenticated refusals, expired session, deactivation.
+      - name: Manager Portal journeys
+        working-directory: frontend
+        env:
+          CI: 'true'
+        run: npx playwright test --project=desktop e2e/managerPortal.spec.js
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: manager-portal-e2e-report
+          path: |
+            frontend/e2e/.report
+            frontend/e2e/.results
+          retention-days: 7

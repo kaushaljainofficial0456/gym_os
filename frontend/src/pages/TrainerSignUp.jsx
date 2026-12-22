@@ -5,6 +5,8 @@ import { announceArrival } from '../components/ArrivalHost.jsx';
 import { PasswordInput } from '../components/UI.jsx';
 import { useAuthStage } from '../components/auth/AuthLayout.jsx';
 import { AuthTitle, Cta, ErrorNote, Field } from '../components/auth/authKit.jsx';
+import EmailCode, { useEmailCode } from '../components/auth/EmailCode.jsx';
+import { PASSWORD_HINT, PASSWORD_MIN_LENGTH } from '../passwordPolicy.js';
 
 const HEADLINE = [{ text: 'Coach where' }, { text: 'you already work.', accent: true }];
 
@@ -22,15 +24,16 @@ export default function TrainerSignUp() {
   const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const otp = useEmailCode(email);
 
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true); setErr('');
     try {
-      await registerTrainer({ name, email, password });
+      await registerTrainer({ name, email, password, ...otp.body });
       announceArrival(name);
       nav('/join');
-    } catch (ex) { setErr(ex.message); }
+    } catch (ex) { if (!otp.handle(ex)) setErr(ex.message); }
     finally { setBusy(false); }
   };
 
@@ -49,10 +52,11 @@ export default function TrainerSignUp() {
         </Field>
         <Field id="tpassword" label="Password">
           <PasswordInput id="tpassword" className="auth-input" autoComplete="new-password" value={password}
-            onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" required minLength={6} />
+            onChange={(e) => setPassword(e.target.value)} placeholder={PASSWORD_HINT} required minLength={PASSWORD_MIN_LENGTH} />
         </Field>
+        <EmailCode otp={otp} id="tcode" busy={busy} />
         <ErrorNote>{err}</ErrorNote>
-        <Cta busy={busy}>Create account</Cta>
+        <Cta busy={busy} {...otp.cta}>{otp.label('Create account')}</Cta>
       </form>
       <p className="auth-foot">Already have an account? <Link to="/login" state={{ view: 'signin' }}>Sign in</Link></p>
     </>

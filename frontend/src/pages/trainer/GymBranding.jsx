@@ -35,7 +35,7 @@ export default function GymBranding() {
       <div>
         <SettingsBack />
         <PageHeader title="Branding"
-          sub="Your gym’s colours and logo. Your members, trainers and you see the app in them, with your gym’s name on top." />
+          sub="Your gym’s colours and logo across the app." />
       </div>
 
       <Card className="p-5 sm:p-7">
@@ -50,7 +50,7 @@ export default function GymBranding() {
             <div className="min-w-0 flex-1">
               <h2 className="ws-section-title flex items-center gap-2"><Link2 size={17} strokeWidth={2} aria-hidden="true" />Your gym’s join link</h2>
               <p className="text-[13.5px] mt-1.5" style={{ color: 'var(--mute)' }}>
-                Send it on WhatsApp or put it in your bio. It opens sign-up in your gym’s colours with your gym code already filled in.
+                Share it on WhatsApp or in your bio. It opens sign-up with your gym code filled in.
               </p>
               <div className="mt-3 flex items-center gap-2 flex-wrap">
                 <code className="text-[14px] font-semibold px-3 py-2 rounded-xl break-all" style={{ background: 'rgb(var(--tint-rgb) / .06)', color: 'var(--ink)', border: '1px solid var(--line)' }}>{link}</code>

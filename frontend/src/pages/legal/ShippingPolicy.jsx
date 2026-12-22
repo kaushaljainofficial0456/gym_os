@@ -3,7 +3,11 @@ import { SUPPORT_EMAIL, BRAND } from '../../data/legal.js';
 
 export default function ShippingPolicy() {
   return (
-    <LegalPage title="Shipping Policy">
+    <LegalPage
+      title="Shipping Policy"
+      path="/shipping-policy"
+      description="Barbell is digital software, so nothing is shipped. Read how access is provided after payment."
+    >
       <p>
         {BRAND} provides digital software and online fitness-management services. We do not sell or
         ship physical products. Therefore, physical shipping is not applicable to {BRAND} services.

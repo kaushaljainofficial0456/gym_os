@@ -622,13 +622,6 @@
   line-height: 1.1;
   letter-spacing: -.02em;
 }
-.arrival__quote {
-  margin: 0;
-  font-size: 14.5px;
-  line-height: 1.6;
-  color: rgba(239, 232, 226, .58);
-  animation: authRise .9s var(--auth-ease, ease) 1s both;
-}
 @media (prefers-reduced-motion: reduce) {
-  .arrival, .arrival__quote { animation: none; }
+  .arrival { animation: none; }
 }

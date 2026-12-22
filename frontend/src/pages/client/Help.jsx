@@ -6,7 +6,7 @@ const HELP_SECTIONS = [
     id: 'overview',
     icon: 'home',
     title: 'How Barbell Works',
-    content: 'Barbell is your personal fitness operating system. It connects you with your coach, tracks your workouts, nutrition, and progress — all in one place. Think of it as your fitness command center.',
+    content: 'Workouts, nutrition and progress in one place, connected to your coach.',
     items: [
       'Your coach designs personalized workout and nutrition plans',
       'You track your daily activities — workouts, meals, sleep',
@@ -50,7 +50,6 @@ const HELP_SECTIONS = [
       'Enter the weight you actually used',
       'Enter the reps you completed',
       'The app compares planned vs. actual performance',
-      'Rest timer starts automatically after each set',
     ]
   },
   {
@@ -61,22 +60,20 @@ const HELP_SECTIONS = [
     items: [
       'View your daily meal plan with assigned foods',
       'Mark meals as eaten when you complete them',
-      'Use "Ask Barbell" to quickly log foods ("220g paneer")',
-      'Scan nutrition labels for packaged foods',
-      'Take a meal photo for estimated calorie ranges',
+      'Type what you ate to log it ("220g paneer")',
+      'Scan the barcode on packaged foods',
     ]
   },
   {
     id: 'calories',
     icon: 'numbers',
     title: 'Food & Calorie Estimation',
-    content: 'Barbell can estimate calories from multiple sources — typed input, label scans, and meal photos.',
+    content: 'Barbell can estimate calories from multiple sources — what you type, barcodes and the food database.',
     items: [
       'Type foods naturally: "2 rotis + 150g rice"',
-      'Scan a packaged food label for instant recognition',
-      'Take a meal photo for an estimated calorie range',
+      'Scan a barcode to find a packaged food',
       'All estimates are approximate — review before logging',
-      'Exact tracking uses the SK food database',
+      'Exact tracking uses the Barbell food database',
     ]
   },
   {
@@ -88,7 +85,7 @@ const HELP_SECTIONS = [
       'Log your weight regularly on the Progress page',
       'View weight trends over time with charts',
       'Track body measurements (waist, chest, arms, etc.)',
-      'Upload transformation photos (front, side, back)',
+      'See transformation photos your coach adds',
       'See your adherence score based on completed workouts and meals',
     ]
   },
@@ -96,11 +93,10 @@ const HELP_SECTIONS = [
     id: 'coach',
     icon: 'robot',
     title: 'Coach & Intelligence Features',
-    content: 'Barbell has an intelligent coach system that provides insights and recommendations.',
+    content: 'Barbell Coach turns your data into daily priorities.',
     items: [
       'Your Coach Brief shows daily priorities and insights',
       'Weekly reviews summarize what went well and needs attention',
-      'Ask Barbell natural language questions about your fitness',
       'The coach adapts recommendations based on your data',
       'Message your coach directly from the Profile page',
     ]

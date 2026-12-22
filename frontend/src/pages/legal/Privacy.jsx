@@ -7,7 +7,11 @@ import { SUPPORT_EMAIL, BRAND } from '../../data/legal.js';
 // banner marks Analytics/Marketing as "not currently loaded").
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy Policy">
+    <LegalPage
+      title="Privacy Policy"
+      path="/privacy"
+      description="How Barbell collects, uses and protects personal data of gym owners, staff, trainers and members."
+    >
       <p>
         This Privacy Policy explains how {BRAND} ("we", "us") collects, uses, stores, and protects
         information when you use our fitness-management and coaching platform, including the website

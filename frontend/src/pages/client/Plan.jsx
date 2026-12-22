@@ -167,7 +167,7 @@ export default function Plan({ locked = false }) {
 
       {locked && (
         <p className="text-xs text-center" style={{ color: 'var(--faint)' }}>
-          Training at a gym? Join it with its QR code and your gym covers Barbell. <Link to="/app/client/settings" className="underline">Account settings</Link> (export or delete your data) stay open.
+          At a gym? Scan its QR code and your gym covers Barbell. <Link to="/app/client/settings" className="underline">Account settings</Link> stay open.
         </p>
       )}
 

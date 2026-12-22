@@ -160,9 +160,6 @@ export default function Reports() {
             <Card className="space-y-3">
               <Kicker>Share</Kicker>
               <button className="btn-primary w-full" onClick={send} disabled={sending}>{sending ? 'Sending…' : 'Send to client'}</button>
-              <div className="text-[11px] text-faint leading-relaxed">
-                Lands in the client&rsquo;s notification bell and in your message thread with them, so the conversation can carry on from there.
-              </div>
             </Card>
           </div>
         </div>
@@ -173,7 +170,6 @@ export default function Reports() {
           <div className="text-center py-14">
             <div className="mb-3 grid place-items-center" style={{ color: 'var(--faint)' }}><Icon name="doc" size={34} /></div>
             <div className="font-grotesk font-semibold">Pick a client to generate their weekly report</div>
-            <div className="text-xs text-mute mt-1 max-w-sm mx-auto">Weight delta, workout completion, adherence breakdown, coach summary and next-week actions — all from real data.</div>
           </div>
         </Card>
       )}

@@ -5,16 +5,15 @@ import express from 'express';
 import cors from 'cors';
 import { getDb } from './db.js';
 import { config } from './config.js';
-import { requireAuth } from './auth.js';
 import { setRateLimitStore } from './rateLimit.js';
 import { jsonShapeGuard } from './jsonShapeGuard.js';
-import { upstashStoreFromEnv } from './upstashRateLimitStore.js';
+import { upstashStoreFromEnv, upstashEnvConfig } from './upstashRateLimitStore.js';
+import { accessSecretsConfig } from './services/access/secrets.js';
+import { mfaConfig } from './services/mfa/mfa.js';
 
 let server = null;
 let dbInstance = null;
 let shuttingDown = false;
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 import authRoutes from './routes/auth.js';
 import dashboardRoutes from './routes/dashboard.js';
@@ -40,6 +39,7 @@ import notificationRoutes from './routes/notifications.js';
 import accessRoutes, { accessWebhookRoutes } from './routes/access.js';
 import admsRoutes from './routes/adms.js';
 import communityRoutes from './routes/community.js';
+import concernRoutes from './routes/concerns.js';
 import communitiesRoutes from './routes/communities.js';
 import appShareRoutes from './routes/appShares.js';
 import communityInviteRoutes from './routes/communityInvite.js';
@@ -48,6 +48,7 @@ import tournamentRoutes, { tournamentPublicRoutes } from './routes/tournaments.j
 import receiptRoutes from './routes/receipts.js';
 import managerRoutes from './routes/manager.js';
 import jarvisRoutes from './routes/jarvis.js';
+import memberClaimRoutes from './routes/memberClaim.js';
 import planRoutes, { planGate } from './routes/plan.js';
 import attendanceRoutes from './routes/attendance.js';
 import followupRoutes, { followupPublicRoutes } from './routes/followups.js';
@@ -56,6 +57,8 @@ import workoutShareRoutes from './routes/workoutShare.js';
 import consoleRoutes from './routes/console.js';
 import healthRoutes from './routes/health.js';
 import demoRoutes from './routes/demo.js';
+import uploadsRoutes from './routes/uploads.js';
+import assistantRoutes from './routes/assistant.js';
 
 // ---- Minimal cookie parser (no dependency needed) ----
 // Exported as a standalone pure function (rather than inlined in the
@@ -93,7 +96,13 @@ export function parseCookieHeader(header) {
 // Sets dbInstance as a side effect so the graceful-shutdown handler below
 // can close it -- serverless invocations never trigger that path, so it's
 // a harmless no-op there.
-export async function buildApp() {
+//
+// `options.db` injects a database instead of opening the process-wide one
+// (getDb()). Production never passes it; tests do, so they can exercise the
+// REAL route table -- mount order included -- against an in-memory
+// database. Tests that rebuilt the routes by hand could not see bugs that
+// only exist in this file's ordering (see the access mount below).
+export async function buildApp({ db: injectedDb } = {}) {
   // F-08: a shared rate-limit store (Vercel KV / Upstash Redis) if this
   // deployment has one configured -- see rateLimit.js's own header and
   // upstashRateLimitStore.js for exactly what this changes and why it's
@@ -103,10 +112,32 @@ export async function buildApp() {
   const upstash = upstashStoreFromEnv();
   if (upstash) {
     setRateLimitStore(upstash);
-    console.log('[sk-os] Rate limiting: using Upstash Redis (shared across instances)');
+    console.log(`[sk-os] Rate limiting: using Upstash Redis (shared across instances), configured by ${upstashEnvConfig().source}`);
+  } else if (config.nodeEnv === 'production') {
+    // Variable NAMES only, never a value. Also shown in the founder
+    // console's System Health, with a live check of the store.
+    const { problem } = upstashEnvConfig();
+    console.warn(`[sk-os] Rate limiting: in memory, per server instance -- limits and sign-in guards are not shared.${problem ? ` Ignored: ${problem}.` : ' Set UPSTASH_REDIS_REST_URL/_TOKEN or KV_REST_API_URL/_TOKEN to share them.'}`);
   }
 
-  dbInstance = await getDb();
+  // SEC-31: door-access credentials need their own key to be saved.
+  {
+    const access = accessSecretsConfig();
+    if (access.problem && (config.nodeEnv === 'production' || config.nodeEnv === 'staging')) {
+      console.warn(`[sk-os] Door-access credentials: ${access.problem}.`);
+    }
+  }
+  // Two-step sign-in (A-12): say so if it cannot work here. Names only.
+  {
+    const mfa = mfaConfig();
+    if (mfa.problem && (config.nodeEnv === 'production' || config.nodeEnv === 'staging')) {
+      // An error, not a warning, when a role REQUIRES it: those accounts
+      // cannot sign in at all until the key is set (fail closed).
+      (mfa.requiredRoles.length ? console.error : console.warn)(`[sk-os] Two-step sign-in: unavailable -- ${mfa.problem}.`);
+    }
+  }
+
+  dbInstance = injectedDb || await getDb();
   const db = dbInstance;
   const app = express();
   // Registered as an app setting so middleware that is NOT built by a
@@ -148,7 +179,13 @@ export async function buildApp() {
   // no legitimate directive to relax the way the frontend genuinely needs
   // script-src/style-src exceptions for Razorpay, Google Sign-In, and its
   // own inline styles.
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
+    // API answers carry session tokens, health and payment data: no browser
+    // or proxy keeps a copy (on a shared phone or front-desk PC, the disk
+    // cache would otherwise hold them). A route that is safe to cache --
+    // the gym logo, its brand -- sets its own Cache-Control, which replaces
+    // this one (2026-12 security hardening; OWASP ASVS 8.2.1).
+    if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
     // Prevent MIME sniffing
     res.setHeader('X-Content-Type-Options', 'nosniff');
     // Clickjacking protection (legacy header; frame-ancestors below is
@@ -207,9 +244,15 @@ export async function buildApp() {
   // SMALLER effective ceiling than the route intends, and the client sees
   // a generic "body too large" instead of the route's specific message.
   app.use(['/api/intel', '/api/clients', '/api/me'], express.json({ limit: '8mb' }));
+  // A private concern may carry one photo (max 5 MB, sent base64 as every
+  // upload here is, so ~6.7 MB on the wire) -- see routes/concerns.js.
+  app.use('/api/concerns', express.json({ limit: '8mb' }));
   // A member photo set at the front desk (Manager Portal): a <=1 MB image as
   // a base64 data URL, which is ~1.37 MB of JSON -- over the 1 MB default.
   app.use('/api/manager/members/:id/photo', express.json({ limit: '2mb' }));
+  // A member list uploaded to import existing members: up to 5 MB of
+  // CSV/Excel as base64 (~6.7 MB of JSON). See routes/memberOnboarding.js.
+  app.use('/api/manager/onboarding/imports/upload', express.json({ limit: '8mb' }));
   // Razorpay webhook signature verification needs the EXACT raw request
   // bytes (re-serializing parsed JSON can silently change byte layout
   // and break a genuinely authentic signature) -- this one path gets its
@@ -285,8 +328,22 @@ app.use('/api/insights', insightRoutes(db));    // /clients/:id, /clients/:id/an
 app.use('/api/alerts', alertRoutes(db));
 app.use('/api/reports', reportRoutes(db));      // /clients/:id/weekly-report
 app.use('/api/messages', messageRoutes(db));
-app.use('/api/business', adminRoutes(db));
-app.use('/api/admin', adminRoutes(db)); // alias — Business page calls /admin/*
+// Access control is mounted BEFORE the owner console it sits under. The
+// console router gates every /api/admin/* and /api/business/* request on
+// GYM_OWNER/SUPER_ADMIN, so mounted after it, the access routes' own
+// per-gym permission check (MANAGER: access.view + access.manage, STAFF:
+// access.view -- see permissions.js) never ran: managers and front-desk
+// staff, whose account role is TRAINER, were refused with 403 by the
+// console's gate first. Requests that are not /access/* never reach this
+// router, so the console's gate is unchanged for everything else.
+app.use(['/api/admin/access', '/api/business/access'], accessRoutes(db)); // owner/manager/staff: providers, devices, mappings, events, audit
+// ONE router for both paths (/api/admin is the alias the Business page
+// calls). Built twice, each copy had its own rate limiters, so every owner
+// limit -- exports, refunds, membership actions -- allowed double by
+// alternating the two paths (SEC-13, 2026-12 security hardening).
+const businessRouter = adminRoutes(db);
+app.use('/api/business', businessRouter);
+app.use('/api/admin', businessRouter);
 app.use('/api/trainer', trainerRoutes(db)); // trainer-specific: client detail dashboard
 app.use('/api/me', meRoutes(db));      // client personalization: prefs, metrics, foods, meals, workouts, crowd
 app.use('/api/share', shareRoutes(db)); // PUBLIC: preview a shared meals/foods link (no auth) -- saving it requires auth, see POST /api/me/share/:id/save
@@ -295,13 +352,14 @@ app.use('/api/client-error', clientErrorRoutes(db)); // PUBLIC: frontend ErrorBo
 app.use('/api/access', accessWebhookRoutes(db));   // PUBLIC: signed door events -- see access.js's own header
 app.use('/api/followups', followupPublicRoutes(db)); // PUBLIC: provider webhooks, signed audio, the scheduler tick -- see followups.js
 app.use('/api/followups', followupRoutes(db));        // AI Communication: owner API, a member's own preferences, trainers' callbacks
-app.use(['/api/admin/access', '/api/business/access'], accessRoutes(db)); // owner: providers, devices, mappings, events, audit
 app.use('/iclock', admsRoutes(db)); // PUBLIC: eSSL / ZKTeco terminals push punches here (ADMS) -- see routes/adms.js
 app.use('/api/notifications', notificationRoutes(db)); // client/trainer notification center: list, read, preferences -- see notifications.js
 app.use('/api/community', communityRoutes(db)); // gym community: leaderboards, workout sharing, membership
 app.use('/api/communities', communitiesRoutes(db)); // friend communities: private, invite-only, cross-gym -- see routes/communities.js
+app.use('/api/concerns', concernRoutes(db)); // private concerns: member/trainer -> owner, never part of community feeds -- see routes/concerns.js
 app.use('/api/app-shares', appShareRoutes(db)); // in-app sharing: a workout or meal sent to a person -- see routes/appShares.js
 app.use('/api/receipts', receiptRoutes(db)); // the PDF receipt for a payment: the member who paid, or that gym's owner
+app.use('/api/member-invite', memberClaimRoutes(db)); // PUBLIC: a member claims the membership their gym imported (single-use link + emailed code) -- see memberClaim.js
 app.use('/api/manager', managerRoutes(db)); // Manager Portal: the gym's front office -- members, memberships, desk payments, receipts, reports, staff (see routes/manager.js)
 app.use('/api/jarvis', jarvisRoutes(db)); // Jarvis: the owner's voice/text assistant -- plans and runs actions through the routes above (see routes/jarvis.js)
 app.use('/api/tournaments-public', tournamentPublicRoutes(db)); // PUBLIC: what a tournament QR opens, with guest sign-up
@@ -330,6 +388,7 @@ if (config.nodeEnv !== 'production') {
   app.use('/api/payments', paymentsDevRoutes());
 }
 app.use('/api/intel', intelligenceRoutes(db)); // SK Intelligence Engine: NL parsing, search, generation, label scan
+app.use('/api/assistant', assistantRoutes(db)); // owner assistant ("Ask Barbell"): read-only answers + confirmed reminders -- see services/assistant/
 app.use('/api/console', consoleRoutes(db)); // Admin Console (Phase 3): platform-operator API, SUPER_ADMIN only -- see console.js. Deliberately NOT /api/admin (already owned by adminRoutes)
 // Founder-approved interactive demo. PARTLY PUBLIC (the request form, the
 // pre-demo screen, and the one click that starts the 30-minute clock);
@@ -339,43 +398,11 @@ app.use('/api/console', consoleRoutes(db)); // Admin Console (Phase 3): platform
 // a SUPER_ADMIN action in consoleRoutes above, so nothing a prospect can
 // reach is able to grant access.
 app.use('/api/demo', demoRoutes(db));
-// Private uploads: served only to the authenticated client who owns them,
-// never via a public static mount. Label scans are stored under
-// data/uploads/tmp/<client_id>/ and cleaned up on save.
-app.use('/uploads', requireAuth, async (req, res) => {
-  const rel = req.path.replace(/^\//, '');
-  // the requesting user must be authorized for this image
-  // paths: tmp/<client_id>/... (label scans) | photos/<client_id>/... (progress photos)
-  const seg = rel.split('/');
-  const owner = seg[0] === 'tmp' || seg[0] === 'photos' ? seg[1] : seg[0];
-  const client = await db.q1('SELECT id, org_id, user_id, trainer_id FROM clients WHERE id = ?', [owner]);
-  if (!client) return res.status(404).json({ error: 'Not found' });
-  const canView =
-    client.user_id === req.user.sub ||                                     // the client themselves
-    ((req.user.role === 'GYM_OWNER' || req.user.role === 'SUPER_ADMIN') && (client.org_id === req.user.org || req.user.role === 'SUPER_ADMIN')) ||
-    (req.user.role === 'TRAINER' && client.org_id === req.user.org && client.trainer_id === req.user.sub);
-  if (!canView) return res.status(403).json({ error: 'Forbidden' });
-
-  // F-12i: the s3 driver serves via a backend-mediated proxy stream, NOT
-  // a redirect/presigned URL -- ownership is re-checked on every single
-  // access above, exactly like the local driver's res.sendFile below.
-  // A presigned URL would be a bearer credential of its own (shareable,
-  // cacheable, valid regardless of who holds it until it expires) and
-  // would weaken that "checked on every access" property.
-  const { STORAGE_DRIVER, getObjectStream } = await import('./storage.js');
-  if (STORAGE_DRIVER === 's3') {
-    const obj = await getObjectStream(rel);
-    if (!obj) return res.status(404).json({ error: 'Not found' });
-    res.setHeader('Content-Type', obj.contentType);
-    obj.body.pipe(res);
-    return;
-  }
-
-  const abs = path.resolve(__dirname, '..', 'data', 'uploads', rel);
-  const uploadsRoot = path.resolve(__dirname, '..', 'data', 'uploads') + path.sep;
-  if (!abs.startsWith(uploadsRoot)) return res.status(403).json({ error: 'Forbidden' });
-  res.sendFile(abs, (err) => { if (err) res.status(404).json({ error: 'Not found' }); });
-});
+// Private uploads: served only to the authenticated client who owns them
+// and their gym's staff, never via a public static mount. The key is parsed
+// strictly BEFORE the ownership check -- see routes/uploads.js for the
+// dot-segment bypass this closed.
+app.use('/uploads', uploadsRoutes(db));
 
   // 404 + error handler
   app.use((req, res) => res.status(404).json({ error: 'Not found' }));
@@ -419,6 +446,21 @@ app.use('/uploads', requireAuth, async (req, res) => {
         message: 'Payments are disabled in the demo — everything else is live.',
       });
     }
+    // A client error raised by a library before any route ran: malformed
+    // JSON, an unsupported charset, too many parameters (body-parser sets
+    // a 4xx status on these). That is the caller's mistake, not a fault:
+    // answered with its own status and a fixed sentence -- the parser's
+    // message quotes the body back -- and NOT recorded as a server_error,
+    // or anyone could fill the error log by sending broken JSON
+    // (2026-12 security hardening).
+    if (code >= 400 && code < 500) {
+      if (err.type) {   // body-parser's errors carry a type ('entity.parse.failed', ...)
+        return res.status(code).json({ error: code === 415 ? 'Unsupported request encoding' : 'The request could not be read' });
+      }
+      // Our own errors that set a 4xx status ('Order not found', an unsafe
+      // URL) were written for the user.
+      return res.status(code).json({ error: String(err.message || 'Request refused').slice(0, 300), code: err.code || undefined });
+    }
     // log diagnostics server-side only — never expose SQL/stack/secrets to clients
     console.error(`[error] req=${req.id || '-'}`, err?.message || err);
     // Also persist to the events table (best-effort, never blocks the
@@ -434,7 +476,11 @@ app.use('/uploads', requireAuth, async (req, res) => {
       userId: req.user?.sub || null,
       data: { path: req.originalUrl, method: req.method, status: code, message: String(err?.message || err).slice(0, 500), reqId: req.id || null },
     }).catch(() => {});
-    res.status(500).json({ error: 'Internal server error', message: config.nodeEnv === 'production' ? undefined : err.message });
+    // The internal message (SQL, a file path, a provider's reply) only on a
+    // developer's own machine or in tests -- not in production and not in
+    // staging (a Vercel Preview), which is reachable from the internet too.
+    const showDetail = config.nodeEnv === 'development' || config.nodeEnv === 'test';
+    res.status(500).json({ error: 'Internal server error', message: showDetail ? err.message : undefined });
   });
 
   return app;

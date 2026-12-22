@@ -44,8 +44,8 @@ export default function TrainerCrowdCard({ crowd, clients }) {
           <div className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>The gym now</div>
           <InfoDot label="the gym now" title="Where this comes from" size={26}>
             {crowd?.source === 'access_control'
-              ? 'Counted from the door scanners. The label and colour use thresholds your gym owner set.'
-              : 'Counted from the front-desk check-in log, since no door scanner is connected. It is only as current as the last check-in.'}
+              ? 'From the door scanners.'
+              : 'From front-desk check-ins.'}
           </InfoDot>
         </div>
         {fresh && !fresh.isLive && showCrowd && (

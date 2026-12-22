@@ -36,6 +36,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
+import { sniffImageType } from './imageSniff.js';
 import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -115,10 +116,12 @@ function parseDataUrl(dataUrl) {
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) return null;
   const m = dataUrl.match(/^data:([a-z]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i);
   if (!m) return null;
-  const mime = m[1].toLowerCase();
-  if (!ALLOWED[mime]) return null;
+  if (!ALLOWED[m[1].toLowerCase()]) return null;
   const buf = Buffer.from(m[2], 'base64');
   if (!buf.length || buf.length > MAX_BYTES) return null;
+  // The bytes decide the type, not the label (see imageSniff.js).
+  const mime = sniffImageType(buf);
+  if (!mime || !ALLOWED[mime]) return null;
   return { mime, ext: ALLOWED[mime], buf };
 }
 
@@ -200,6 +203,15 @@ export async function deleteObject(storageKey) {
   if (abs.startsWith(UPLOAD_ROOT + path.sep) && fs.existsSync(abs)) {
     try { fs.unlinkSync(abs); } catch {}
   }
+}
+
+/** Absolute path of a 'local'-driver object, or null if the key would
+ *  escape the uploads folder. For routes that run their own access check
+ *  before serving a file (e.g. the private-concern photo endpoint). */
+export function localObjectPath(storageKey) {
+  if (!storageKey || typeof storageKey !== 'string') return null;
+  const abs = path.resolve(UPLOAD_ROOT, storageKey);
+  return abs.startsWith(UPLOAD_ROOT + path.sep) ? abs : null;
 }
 
 /** Resolve a stored object to an authenticated URL path (or null for legacy data_url rows). */
