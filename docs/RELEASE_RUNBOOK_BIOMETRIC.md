@@ -96,8 +96,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON access_connectors, access_connector_nonc
 
 ## 6. Preview and Development
 
-* Preview needs its **own** Neon branch, updated with step 4 but `--target=preview`.
-* Vercel, **Preview** only: `DATABASE_URL` (that branch, `skos_app`), `JWT_SECRET` and `ACCESS_SECRET_KEY` (new random values, 32+ characters each).
+* Preview needs its **own, empty** Neon database, not a branch of production: a branch copies members' data. Set it up with step 4 but `--target=preview`.
+* Vercel, **Preview** only: `DATABASE_URL` (that database, `skos_app`), `JWT_SECRET` and `ACCESS_SECRET_KEY` (new random values, 32+ characters each).
 * No production value may be ticked for Preview or Development.
 
 ## 7. Merge and check
