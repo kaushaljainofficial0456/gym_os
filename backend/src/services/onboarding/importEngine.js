@@ -26,6 +26,7 @@ import { id, now } from '../../ids.js';
 import { normalizeRow, detectDateOrder, FIELD_KEYS } from './normalize.js';
 import { toPaise, toRupees, planDuration, paymentStateFor, legacyPaymentStatus } from '../manager/memberships.js';
 import { audit } from '../manager/audit.js';
+import { connectorConnections, mapOnConnector, takenNumbers } from '../access/identity.js';
 
 const CHUNK = 200;
 const parse = (s, fallback) => { try { return s ? JSON.parse(s) : fallback; } catch { return fallback; } };
@@ -77,9 +78,31 @@ async function gymContext(q, orgId) {
 }
 
 /**
+ * Which connection the list's Employee Nos. belong to: the one chosen, or
+ * the gym's only one. None yet is fine: the numbers stay on the rows and are
+ * mapped once a terminal is connected (Access > Members).
+ */
+async function employeeNoConnection(q, orgId, chosenId) {
+  const all = await connectorConnections(q, orgId);
+  if (chosenId) return { provider: all.find((p) => p.id === chosenId) || null, bad: !all.some((p) => p.id === chosenId) };
+  if (all.length > 1) return { provider: null, choose: true };
+  return { provider: all[0] || null };
+}
+
+/** Problems with one row's Employee No.: two people cannot share a number.
+ *  `seen` Map(number -> row number) in this list; `taken` Map(number -> name)
+ *  already on the connection. */
+function employeeNoIssue(data, seen, taken) {
+  if (!data.employeeNo) return null;
+  if (taken.has(data.employeeNo)) return { level: 'error', field: 'employeeNo', message: `Employee No. ${data.employeeNo} already belongs to ${taken.get(data.employeeNo)} on this connection. Correct it, or clear it and map them later.` };
+  if (seen.has(data.employeeNo)) return { level: 'error', field: 'employeeNo', message: `Same Employee No. as row ${seen.get(data.employeeNo)}. Each person has their own number on the terminal.` };
+  return null;
+}
+
+/**
  * Check every row of a batch against a column mapping.
  *   mapping  { field: header }   (validated by the route)
- *   options  { defaultPlanId, allowSharedPhones, dateOrder }
+ *   options  { defaultPlanId, allowSharedPhones, dateOrder, accessProviderId }
  * Returns { counts, dateOrder }.
  */
 export async function validateBatch(db, { orgId, batchId, mapping, options = {}, today }) {
@@ -91,6 +114,17 @@ export async function validateBatch(db, { orgId, batchId, mapping, options = {},
   const rows = await db.q('SELECT id, row_number, raw_json FROM member_import_rows WHERE batch_id = ? AND org_id = ? ORDER BY row_number', [batchId, orgId]);
   const ctx = await gymContext(db, orgId);
   if (options.defaultPlanId && !ctx.plans.some((p) => p.id === options.defaultPlanId)) return { error: 'bad_plan' };
+  let provider = null;
+  // Asked only when the list really has numbers (typed-in lists always have the column).
+  if (idx.employeeNo != null && rows.some((r) => String(parse(r.raw_json, [])[idx.employeeNo] ?? '').trim())) {
+    const c = await employeeNoConnection(db, orgId, options.accessProviderId);
+    if (c.bad) return { error: 'bad_connection' };
+    if (c.choose) return { error: 'choose_connection' };
+    provider = c.provider;
+  }
+  options = { ...options, accessProviderId: provider?.id || null };
+  const taken = provider ? await takenNumbers(db, { orgId, provider }) : new Map();
+  const seenNo = new Map();
 
   // Day-first or month-first, decided from all the date columns together.
   const dateCells = [];
@@ -133,6 +167,11 @@ export async function validateBatch(db, { orgId, batchId, mapping, options = {},
         }
       }
       if (status === 'READY' || status === 'WARNING') {
+        const clash = employeeNoIssue(data, seenNo, taken);
+        if (clash) { issues.push(clash); status = 'ERROR'; }
+      }
+      if (status === 'READY' || status === 'WARNING') {
+        if (data.employeeNo) seenNo.set(data.employeeNo, r.row_number);
         if (data.phoneKey && !seenPhone.has(data.phoneKey)) seenPhone.set(data.phoneKey, { row: r.row_number, name: data.name });
         if (data.email) seenEmail.set(data.email, { row: r.row_number, name: data.name });
       }
@@ -172,7 +211,7 @@ export async function validateBatch(db, { orgId, batchId, mapping, options = {},
 }
 
 function countOf(statuses, rows = []) {
-  const c = { total: statuses.length, ready: 0, warning: 0, error: 0, duplicate: 0, existing: 0, imported: 0, failed: 0, withMembership: 0, expired: 0, withPayment: 0, noEmail: 0, barbellAccounts: 0 };
+  const c = { total: statuses.length, ready: 0, warning: 0, error: 0, duplicate: 0, existing: 0, imported: 0, failed: 0, withMembership: 0, expired: 0, withPayment: 0, noEmail: 0, barbellAccounts: 0, withEmployeeNo: 0 };
   for (const s of statuses) {
     if (s === 'READY') c.ready += 1; else if (s === 'WARNING') c.warning += 1; else if (s === 'ERROR') c.error += 1;
     else if (s === 'DUPLICATE') c.duplicate += 1; else if (s === 'EXISTING') c.existing += 1; else if (s === 'IMPORTED') c.imported += 1;
@@ -185,6 +224,7 @@ function countOf(statuses, rows = []) {
     if (r.data?.payment) c.withPayment += 1;
     if (!r.data?.email) c.noEmail += 1;
     if (r.data?.hasBarbellAccount) c.barbellAccounts += 1;
+    if (r.data?.employeeNo) c.withEmployeeNo += 1;
   }
   c.toImport = c.ready + c.warning;
   return c;
@@ -265,9 +305,19 @@ async function importRow(tx, { orgId, row, data, batch, actor, ip }) {
           `Imported payment record (${batch.fileName || 'member list'})`, ts, `import:${row.id}:payment`]);
     }
   }
+  // The member and their number on the terminal, together or not at all. A
+  // number taken since the preview does not lose the member: they come in
+  // unmapped and the row says so.
+  let note = null;
+  if (data.employeeNo && batch.provider) {
+    const m = await mapOnConnector(tx, {
+      orgId, provider: batch.provider, externalUserId: data.employeeNo, clientId, actorUserId: actor.id, actorRole: actor.role, via: 'member_import',
+    });
+    if (m.status === 'conflict') note = `Employee No. ${data.employeeNo} was given to ${m.holder} after the preview. The member was added without it: map them under Access.`;
+  }
   await audit(tx, { orgId, actor, action: 'member.imported', entityType: 'member', entityId: clientId, ip,
     after: { batchId: batch.id, row: row.row_number, name: data.name, phone: data.phone, email: data.email, membershipId: subId, start: data.membership?.start || null, end: data.membership?.end || null, paid: data.payment?.amount || 0 } });
-  return { status: 'IMPORTED', clientId };
+  return { status: 'IMPORTED', clientId, note };
 }
 
 /**
@@ -281,11 +331,13 @@ export async function importChunk(db, { orgId, batchId, actor, ip, limit = 100 }
   const mapping = parse(b.mapping_json, {});
   const options = parse(b.options_json, {});
   const batch = { id: b.id, fileName: b.file_name, hasPaidColumn: !!mapping.amountPaid, allowSharedPhones: !!options.allowSharedPhones };
+  // Looked up again: it may have been disconnected since the preview.
+  batch.provider = options.accessProviderId ? (await connectorConnections(db, orgId)).find((p) => p.id === options.accessProviderId) || null : null;
   if (b.status === 'VALIDATED') {
     await db.run(`UPDATE member_import_batches SET status = 'IMPORTING', updated_at = ? WHERE id = ? AND org_id = ? AND status = 'VALIDATED'`, [now(), batchId, orgId]);
   }
   const rows = await db.q(
-    `SELECT id, row_number, data_json FROM member_import_rows
+    `SELECT id, row_number, data_json, issues_json FROM member_import_rows
       WHERE batch_id = ? AND org_id = ? AND status IN ('READY','WARNING') AND client_id IS NULL ORDER BY row_number LIMIT ?`,
     [batchId, orgId, Math.max(1, Math.min(250, limit))]);
   let imported = 0; let skipped = 0; let failed = 0;
@@ -297,6 +349,10 @@ export async function importChunk(db, { orgId, batchId, actor, ip, limit = 100 }
         if (r.status === 'IMPORTED') {
           const won = await tx.run(`UPDATE member_import_rows SET status = 'IMPORTED', client_id = ?, updated_at = ? WHERE id = ? AND client_id IS NULL`, [r.clientId, now(), row.id]);
           if (won.changes !== 1) throw Object.assign(new Error('row already imported'), { alreadyDone: true });
+          if (r.note) {
+            await tx.run('UPDATE member_import_rows SET issues_json = ? WHERE id = ?',
+              [JSON.stringify([...parse(row.issues_json, []), { level: 'warning', field: 'employeeNo', message: r.note }]), row.id]);
+          }
         } else {
           await tx.run(`UPDATE member_import_rows SET status = ?, issues_json = ?, updated_at = ? WHERE id = ?`,
             [r.status, JSON.stringify([{ level: 'error', field: 'phone', message: r.message }]), now(), row.id]);
@@ -367,6 +423,12 @@ export async function fixRow(db, { orgId, batchId, rowNumber, raw, today, actor,
             issues.push({ level: 'warning', field: 'phone', message: `Shares a phone number with row ${o.row_number} (${d.name}).` });
             status = 'WARNING';
           }
+        }
+        if (status !== 'DUPLICATE' && data.employeeNo) {
+          const seen = new Map(others.map((o) => [parse(o.data_json, {}).employeeNo, o.row_number]));
+          const provider = options.accessProviderId ? (await connectorConnections(tx, orgId)).find((p) => p.id === options.accessProviderId) : null;
+          const clash = employeeNoIssue(data, seen, provider ? await takenNumbers(tx, { orgId, provider }) : new Map());
+          if (clash) { status = 'ERROR'; issues.push(clash); }
         }
       }
     }

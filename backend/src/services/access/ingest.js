@@ -104,6 +104,12 @@ export async function ingestAccessEvent(db, {
   source = 'webhook',
   payload = null,
   actorUserId = null,
+  /* Optional: a member the caller has ALREADY resolved and checked (the
+     Hikvision connector path verifies the mapping belongs to this gym).
+     { userId, clientId }, or null to record the event as unmatched. userId
+     may be null for a member who has no login yet.
+     Omitted -> resolved here from externalUserId, as before. */
+  resolvedMember = undefined,
 }) {
   const receivedAt = nowIso();
   const at = parseInstant(occurredAt);
@@ -147,16 +153,20 @@ export async function ingestAccessEvent(db, {
      by a unique index so a genuinely concurrent redelivery still cannot
      get through. */
   if (externalEventId) {
+    // CAST: Postgres cannot infer a type for a bare `? IS NULL` parameter
+    // ("could not determine data type of parameter $4").
     const existing = await db.q1(
       `SELECT id, processing_status FROM access_events
-        WHERE org_id = ? AND external_event_id = ? AND (provider_id = ? OR (provider_id IS NULL AND ? IS NULL))`,
+        WHERE org_id = ? AND external_event_id = ? AND (provider_id = ? OR (provider_id IS NULL AND CAST(? AS TEXT) IS NULL))`,
       [orgId, String(externalEventId), providerId, providerId]);
     if (existing) {
       return { status: 'duplicate', eventId: existing.id, outcome: 'duplicate_event', duplicate: true, occupancyDelta: 0 };
     }
   }
 
-  const { userId, clientId } = await resolveMember(db, { orgId, providerId, externalUserId });
+  const { userId, clientId } = resolvedMember !== undefined
+    ? { userId: resolvedMember?.userId || null, clientId: resolvedMember?.clientId || null }
+    : await resolveMember(db, { orgId, providerId, externalUserId });
   const eventId = randomUUID();
 
   /* THE EVENT ROW IS WRITTEN FIRST, then processed.
@@ -190,6 +200,7 @@ export async function ingestAccessEvent(db, {
     eventType: type, occurredAt: at,
     // Tagged on the SESSION, not just the event: occupancy counts sessions.
     isDemo: source === 'demo',
+    clientOnly: resolvedMember !== undefined,
   });
 
   const processing = {
@@ -252,13 +263,25 @@ export async function ingestAccessEvent(db, {
  * in, and we still do not know when they left.
  */
 export async function reprocessUnmatched(db, orgId, { limit = 500, externalUserId = null } = {}) {
+  // provider_key tells a Hikvision row apart: its direction may still be
+  // pending and its eligibility policy must be re-applied (hikvision.js).
+  const select = `SELECT e.*, p.provider_key AS reconcile_provider_key
+                    FROM access_events e
+                    LEFT JOIN access_providers p ON p.id = e.provider_id AND p.org_id = e.org_id
+                   WHERE e.org_id = ? AND e.processing_status = 'UNMATCHED'`;
   const rows = externalUserId
-    ? await db.q(`SELECT * FROM access_events WHERE org_id = ? AND processing_status = 'UNMATCHED'
-                    AND external_user_id = ? ORDER BY occurred_at LIMIT ?`, [orgId, externalUserId, limit])
-    : await db.q(`SELECT * FROM access_events WHERE org_id = ? AND processing_status = 'UNMATCHED'
-                    ORDER BY occurred_at LIMIT ?`, [orgId, limit]);
+    ? await db.q(`${select} AND e.external_user_id = ? ORDER BY e.occurred_at, e.created_at LIMIT ?`, [orgId, externalUserId, limit])
+    : await db.q(`${select} ORDER BY e.occurred_at, e.created_at LIMIT ?`, [orgId, limit]);
   const summary = { examined: rows.length, matched: 0, stillUnmatched: 0 };
+  let hik = null;
+  const hikCache = new Map();
   for (const e of rows) {
+    if (e.reconcile_provider_key === 'hikvision') {
+      hik ||= await import('./hikvision.js');   // lazy: hikvision.js imports this module
+      const r = await hik.reconcileUnmatchedHik(db, e, hikCache);
+      if (r.matched) summary.matched += 1; else summary.stillUnmatched += 1;
+      continue;
+    }
     const { userId, clientId } = await resolveMember(db, { orgId, providerId: e.provider_id, externalUserId: e.external_user_id });
     if (!userId) { summary.stillUnmatched += 1; continue; }
     const result = await applyAccessEvent(db, {

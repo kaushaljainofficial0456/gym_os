@@ -26,6 +26,7 @@ import {
   issueMemberInvite, sendMemberInviteEmail, inviteMessage, onboardingStatus, ONBOARDING_STATUSES, CHANNELS,
 } from '../services/onboarding/memberInvites.js';
 import { audit } from '../services/manager/audit.js';
+import { connectorConnections } from '../services/access/identity.js';
 import { computeSetup, saveStep, STEP_KEYS } from '../services/onboarding/setup.js';
 import { now } from '../ids.js';
 
@@ -47,13 +48,18 @@ export default function memberOnboardingRoutes(db, { can, scoped, write, actorOf
 
   /* ───────────────────────── imports ───────────────────────── */
 
-  r.get('/fields', can('members.import'), (req, res) => {
-    res.json({ fields: FIELDS.map(({ key, label }) => ({ key, label })), smsConfigured: smsConfigured() });
+  r.get('/fields', can('members.import'), async (req, res) => {
+    const connections = await scoped(req, (q) => connectorConnections(q, req.orgId));
+    res.json({
+      fields: FIELDS.map(({ key, label }) => ({ key, label })), smsConfigured: smsConfigured(),
+      // Where the Employee No. column can go. Names only.
+      hikvisionConnections: connections.map((c) => ({ id: c.id, name: c.display_name })),
+    });
   });
 
   r.get('/imports/template.csv', can('members.import'), (req, res) => {
-    const head = ['Name', 'Phone', 'Email', 'Gender', 'Date of birth', 'Plan', 'Start date', 'Expiry date', 'Membership fee', 'Amount paid', 'Payment date', 'Payment method', 'Trainer', 'Emergency contact name', 'Emergency contact phone', 'Notes'];
-    const sample = ['Riya Sharma', '9876543210', 'riya@example.com', 'Female', '14/02/1995', 'Quarterly', '01/11/2026', '31/01/2027', '3000', '3000', '01/11/2026', 'UPI', '', 'Amit Sharma', '9876500000', ''];
+    const head = ['Name', 'Phone', 'Email', 'Gender', 'Date of birth', 'Plan', 'Start date', 'Expiry date', 'Membership fee', 'Amount paid', 'Payment date', 'Payment method', 'Trainer', 'Emergency contact name', 'Emergency contact phone', 'Notes', 'Hikvision Employee No.'];
+    const sample = ['Riya Sharma', '9876543210', 'riya@example.com', 'Female', '14/02/1995', 'Quarterly', '01/11/2026', '31/01/2027', '3000', '3000', '01/11/2026', 'UPI', '', 'Amit Sharma', '9876500000', '', '1001'];
     res.setHeader('content-type', 'text/csv; charset=utf-8');
     res.setHeader('content-disposition', 'attachment; filename="barbell-member-import-template.csv"');
     res.send(`﻿${csvLine(head)}\r\n${csvLine(sample)}\r\n`);
@@ -108,7 +114,7 @@ export default function memberOnboardingRoutes(db, { can, scoped, write, actorOf
     return {
       row: Number(x.row_number), status: x.status, issues: parse(x.issues_json, []), memberId: x.client_id || null,
       raw: parse(x.raw_json, []),
-      member: d ? { name: d.name, phone: d.phone, email: d.email, plan: d.planName, start: d.membership?.start || null, end: d.membership?.end || null, expired: !!d.membership?.expired, paid: d.payment?.amount ?? null } : null,
+      member: d ? { name: d.name, phone: d.phone, email: d.email, plan: d.planName, start: d.membership?.start || null, end: d.membership?.end || null, expired: !!d.membership?.expired, paid: d.payment?.amount ?? null, employeeNo: d.employeeNo || null } : null,
     };
   };
 
@@ -143,6 +149,7 @@ export default function memberOnboardingRoutes(db, { can, scoped, write, actorOf
       defaultPlanId: z.string().max(60).optional().nullable(),
       allowSharedPhones: z.boolean().optional().default(false),
       dateOrder: z.enum(['DMY', 'MDY', 'AUTO']).optional().default('AUTO'),
+      accessProviderId: z.string().max(60).optional().nullable(),
     }).optional().default({}),
   })), async (req, res) => {
     const mapping = Object.fromEntries(Object.entries(req.body.mapping).filter(([k, v]) => FIELD_KEYS.has(k) && v));
@@ -151,6 +158,8 @@ export default function memberOnboardingRoutes(db, { can, scoped, write, actorOf
     const out = await validateBatch(db, { orgId: req.orgId, batchId: req.params.id, mapping, options: req.body.options, today: today(req) });
     if (out.error === 'not_found') return res.status(404).json({ error: 'Import not found' });
     if (out.error === 'already_imported') return res.status(409).json({ error: 'This list has already been imported. Upload it again to import it a second time (members already here are skipped).' });
+    if (out.error === 'bad_connection') return res.status(422).json({ error: 'That Hikvision connection is no longer connected. Choose another one.' });
+    if (out.error === 'choose_connection') return res.status(422).json({ error: 'Choose which Hikvision connection the Employee Nos. belong to.' });
     if (out.error === 'bad_plan') return res.status(422).json({ error: 'Choose a plan from this gym.' });
     res.json(out);
   });

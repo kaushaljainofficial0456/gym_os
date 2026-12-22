@@ -2998,6 +2998,56 @@ CREATE TABLE IF NOT EXISTS access_alerts (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_access_alerts_live
   ON access_alerts(org_id, alert_key) WHERE status != 'RESOLVED';
 CREATE INDEX IF NOT EXISTS idx_access_alerts_org ON access_alerts(org_id, status, last_seen_at);
+
+-- ============================================================
+-- LOCAL CONNECTORS (Hikvision ISAPI and future LAN-only devices).
+--
+-- Some terminals cannot reach the internet themselves and must never be
+-- exposed to it: a Hikvision face terminal speaks ISAPI on the gym's LAN
+-- only. A small service on a gym PC (connector/ in this repository) holds
+-- the device credentials, reads the device's event stream, and forwards
+-- NORMALIZED, NON-BIOMETRIC events to Barbell over outbound HTTPS, signed
+-- with a per-connection secret held in access_provider_secrets
+-- (kind 'hmac_secret').
+--
+-- One connector per connection (access_providers row). This table is its
+-- health as the connector last reported it -- never its credentials, and
+-- never the device password, which stays on the gym PC.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS access_connectors (
+  provider_id        TEXT PRIMARY KEY REFERENCES access_providers(id) ON DELETE CASCADE,
+  org_id             TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  connector_version  TEXT,
+  hostname           TEXT,
+  started_at         TEXT,
+  last_heartbeat_at  TEXT,
+  last_delivery_at   TEXT,
+  last_event_at      TEXT,
+  queue_pending      INTEGER NOT NULL DEFAULT 0,
+  queue_failed       INTEGER NOT NULL DEFAULT 0,
+  events_ignored     INTEGER NOT NULL DEFAULT 0,
+  reconnect_count    INTEGER NOT NULL DEFAULT 0,
+  -- Per-device state as reported: [{serial, online, lastEventAt, lastError, ...}]
+  -- Sanitized server-side; never contains addresses' credentials.
+  devices_json       TEXT,
+  diagnostics_json   TEXT,
+  created_at         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_access_connectors_org ON access_connectors(org_id);
+
+-- Replay protection for signed connector requests. A request carries a
+-- random nonce and a timestamp; the timestamp bounds how long a nonce has
+-- to be remembered (rows older than the window are pruned), the unique
+-- key makes a captured request unusable a second time within it.
+CREATE TABLE IF NOT EXISTS access_connector_nonces (
+  provider_id  TEXT NOT NULL REFERENCES access_providers(id) ON DELETE CASCADE,
+  org_id       TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  nonce        TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  PRIMARY KEY (provider_id, nonce)
+);
+CREATE INDEX IF NOT EXISTS idx_access_connector_nonces_age ON access_connector_nonces(created_at);
 -- ============================================================
 -- FOUNDER-APPROVED INTERACTIVE DEMO SYSTEM
 --

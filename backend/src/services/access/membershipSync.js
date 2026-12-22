@@ -173,7 +173,7 @@ export async function syncMapping(db, mapping, { settings = {}, actorUserId = nu
     await writeAudit(db, {
       orgId: mapping.org_id, actorUserId,
       action: pushed ? 'access.permission.pushed' : 'access.permission.evaluated',
-      entityType: 'user', entityId: mapping.user_id,
+      entityType: mapping.user_id ? 'user' : 'member', entityId: mapping.user_id || mapping.client_id,
       reason,
       before: { desired: mapping.desired_access, accessStatus: mapping.access_status },
       after: { desired, accessStatus, pushed },
@@ -219,7 +219,7 @@ export async function setOverride(db, { orgId, mappingId, access, reason, actorU
   await writeAudit(db, {
     orgId, actorUserId, actorRole,
     action: access ? 'access.permission.overridden' : 'access.permission.override_cleared',
-    entityType: 'user', entityId: m.user_id, reason: reason || null,
+    entityType: m.user_id ? 'user' : 'member', entityId: m.user_id || m.client_id, reason: reason || null,
     before: { override: m.override_access }, after: { override: access },
   });
   const fresh = await db.q1('SELECT * FROM access_member_mappings WHERE id = ?', [m.id]);

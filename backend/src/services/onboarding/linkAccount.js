@@ -33,6 +33,7 @@ import { id, now } from '../../ids.js';
 import { syncPrimaryMembership } from '../enterprise/gymMemberships.js';
 import { isIndependentOrg } from '../orgKind.js';
 import { audit } from '../manager/audit.js';
+import { attachAccount } from '../access/identity.js';
 import { lockMemberWrites } from './importEngine.js';
 import { runWithOrg } from '../../db.js';
 
@@ -193,6 +194,7 @@ export async function linkExistingAccount(db, { userId, orgId, clientId, invite 
         }
       }
       await tx.run('UPDATE users SET org_id = ? WHERE id = ?', [orgId, userId]);
+      await attachAccount(tx, { orgId, clientId: finalId, userId });
       await syncPrimaryMembership(tx, { userId, orgId, role: 'CLIENT' });
       // Every other open link for this member stops working.
       await tx.run(`UPDATE member_invites SET status = 'REVOKED' WHERE client_id = ? AND status = 'AVAILABLE'`, [finalId]);
