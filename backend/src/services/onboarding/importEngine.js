@@ -313,7 +313,7 @@ async function importRow(tx, { orgId, row, data, batch, actor, ip }) {
     const m = await mapOnTerminal(tx, {
       orgId, provider: batch.provider, externalUserId: data.employeeNo, clientId, actorUserId: actor.id, actorRole: actor.role, via: 'member_import',
     });
-    if (m.status === 'conflict') note = `Employee No. ${data.employeeNo} was given to ${m.holder} after the preview. The member was added without it: map them under Access.`;
+    if (m.status === 'conflict') note = `Employee No. ${data.employeeNo} was given to ${m.holder} after the preview. The member was added without it: map them under Biometric access.`;
   }
   await audit(tx, { orgId, actor, action: 'member.imported', entityType: 'member', entityId: clientId, ip,
     after: { batchId: batch.id, row: row.row_number, name: data.name, phone: data.phone, email: data.email, membershipId: subId, start: data.membership?.start || null, end: data.membership?.end || null, paid: data.payment?.amount || 0 } });

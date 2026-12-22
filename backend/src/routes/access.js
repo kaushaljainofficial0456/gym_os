@@ -907,6 +907,7 @@ export default function accessRoutes(db) {
         receivedAt: e.received_at,
         member: e.user_name || null,
         externalUserId: e.external_user_id,
+        providerId: e.provider_id,
         device: e.device_name || null,
         branch: e.branch_name || null,
         source: e.source,

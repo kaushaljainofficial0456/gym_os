@@ -21,7 +21,7 @@ import { PageHeader, Button, Spinner, ErrorState, Modal } from '../../components
 import { usePortal, Table, Pager, Notice, Forbidden, Chip, errText, fmtDate, inr } from './portal.jsx';
 
 const MAX_BYTES = 5 * 1024 * 1024;
-const MANUAL_COLS = [['name', 'Full name'], ['phone', 'Phone'], ['email', 'Email'], ['plan', 'Plan'], ['startDate', 'Start date'], ['endDate', 'Expiry date'], ['amountPaid', 'Amount paid'], ['employeeNo', 'Hikvision Employee No.']];
+const MANUAL_COLS = [['name', 'Full name'], ['phone', 'Phone'], ['email', 'Email'], ['plan', 'Plan'], ['startDate', 'Start date'], ['endDate', 'Expiry date'], ['amountPaid', 'Amount paid'], ['employeeNo', 'Employee No. on the machine']];
 const blankRow = () => Object.fromEntries(MANUAL_COLS.map(([k]) => [k, '']));
 const ROW_STATUS = {
   READY: ['Ready', 'good'], WARNING: ['Ready, with a note', 'warn'], ERROR: ['Needs fixing', 'bad'],
@@ -248,7 +248,7 @@ function MapColumns({ upload, setErr, onChecked, onBack }) {
           <label className="grid gap-1 text-sm" style={{ maxWidth: 360 }}>
             <span className="font-semibold">Employee Nos. are from</span>
             <select className="input" value={opts.accessProviderId} onChange={(e) => setOpts((o) => ({ ...o, accessProviderId: e.target.value }))}>
-              <option value="">Choose a Hikvision connection</option>
+              <option value="">Choose a device connection</option>
               {hik.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
@@ -256,7 +256,7 @@ function MapColumns({ upload, setErr, onChecked, onBack }) {
         {mapping.employeeNo && hik.length < 2 && (
           <p className="t-sub text-sm">{hik.length
             ? `Each Employee No. is linked to the member on ${hik[0].name}, so their door scans count as visits.`
-            : 'No Hikvision terminal is connected yet. The Employee Nos. are kept, and you can map them in one step under Access once it is.'}</p>
+            : 'No fingerprint, face or card machine is connected yet. The Employee Nos. are kept, and you can map them in one step under Biometric access once it is.'}</p>
         )}
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={opts.allowSharedPhones} onChange={(e) => setOpts((o) => ({ ...o, allowSharedPhones: e.target.checked }))} />
@@ -326,7 +326,7 @@ function CheckAndImport({ batchId, stage, setStage, setErr, onRestart, onRemap }
           <ul className="t-sub text-sm grid gap-1">
             {c.withMembership > 0 && <li>{c.withMembership} with their membership dates carried over{c.expired ? ` (${c.expired} already expired, marked so)` : ''}</li>}
             {c.withPayment > 0 && <li>{c.withPayment} payments recorded, exactly as in your file</li>}
-            {c.withEmployeeNo > 0 && <li>{c.withEmployeeNo} with a Hikvision Employee No.{b.options?.accessProviderId ? ', linked for door attendance' : ', kept until a terminal is connected'}</li>}
+            {c.withEmployeeNo > 0 && <li>{c.withEmployeeNo} with an Employee No.{b.options?.accessProviderId ? ', linked for door attendance' : ', kept until a terminal is connected'}</li>}
             {(by.EXISTING || 0) > 0 && <li>{by.EXISTING} were already members here: left unchanged</li>}
             {(by.DUPLICATE || 0) > 0 && <li>{by.DUPLICATE} were repeated in the file: added once</li>}
             {(by.ERROR || 0) > 0 && <li style={{ color: 'rgb(var(--bad-rgb))' }}>{by.ERROR} need fixing and were not added: press Fix on each one below</li>}

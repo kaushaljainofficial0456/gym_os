@@ -537,7 +537,7 @@ test('two Hikvision connections: the list says which; an empty column asks nothi
   const [a, c] = [await w.connect(), await w.connect({ serial: 'DS-SECOND-01', name: 'Second floor' })];
   await runImport(w, [person(1, '')]);
   const asked = await runImport(w, [person(2, '3002')], {}, 422);
-  assert.match(asked.v.error, /Choose which Hikvision connection/);
+  assert.match(asked.v.error, /Choose which device connection/);
   await runImport(w, [person(3, '3003')], { accessProviderId: 'nope' }, 422);
   const b = await runImport(w, [person(4, '3004')], { accessProviderId: c.id });
   await b.go();

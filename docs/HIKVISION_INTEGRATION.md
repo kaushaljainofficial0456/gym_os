@@ -91,7 +91,7 @@ Environment variable overrides: `BARBELL_CONNECTOR_SECRET`, `HIK_DEVICE_PASSWORD
 
 To fill in the `barbell` section by hand, copy the **For config.json** block Barbell shows once after connecting (or after rotating the secret) and replace the whole section with it. `devices` is not affected.
 
-Server-side connection settings, in Barbell → Access → Connections → **Connector**:
+Server-side connection settings, in Barbell → Biometric access → Devices → Advanced → **Gym PC status**:
 
 | Setting | Values |
 |---|---|
@@ -130,8 +130,8 @@ Settings are validated when the connection is made and when they are saved. An u
 Workflow:
 
 1. Enrol the person on the terminal (face and/or fingerprint) with an Employee No., e.g. `1001`. Biometric data stays on the terminal.
-2. In Barbell → Access → **Members**, map Employee No. `1001` to the member (or staff user) for the Hikvision connection. This uses the existing `access_member_mappings`.
-3. Until a mapping exists, scans by that Employee No. are stored as **UNMATCHED** and appear in the review queue. They are never counted and never guessed. After you create the mapping, **Reprocess unmatched** (Access → Members) attaches them, in time order, under the same rules as a live scan (`reconcileHikEvent`):
+2. In Barbell → Biometric access → **Member mapping**, map Employee No. `1001` to the member (or staff user) for the Hikvision connection. This uses the existing `access_member_mappings`.
+3. Until a mapping exists, scans by that Employee No. are stored as **UNMATCHED** and appear in the review queue. They are never counted and never guessed. After you create the mapping, **Match earlier scans again** (Member mapping → More tools) attaches them, in time order, under the same rules as a live scan (`reconcileHikEvent`):
    * a toggle-mode direction is worked out at that point, so an unmatched in + out becomes one visit rather than two arrivals;
    * the same mapping-belongs-to-this-gym check runs as for a live scan;
    * the same eligibility check and `ineligible_policy` apply, judged at the time of the scan;
@@ -139,7 +139,7 @@ Workflow:
 
 **Members without a Barbell login.** A member the gym imported has a member record and no account. They are listed under "Not yet mapped" once a Hikvision connection exists, marked *no login yet*, and can be mapped on a Hikvision connection only (other connections, including eSSL, still need an account). When the member later claims their record or links an account, their mapping, scans and visits move to that account (`identity.js` `attachAccount`).
 
-**Employee No. in the member import.** The import has a "Hikvision Employee No." column (template, file upload and typed-in rows). Each new member is created and mapped in one transaction, on the gym's Hikvision connection (with several, the importer chooses which). A malformed number, one repeated in the file, or one already taken on that connection is shown as a row to fix. If no terminal is connected yet the numbers are kept, and Access → Members offers **Map them on …** afterwards. Members who already exist are left unchanged by an import: map them on the Members screen.
+**Employee No. in the member import.** The import has an "Employee No." column (older templates say "Hikvision Employee No."; both are read) (template, file upload and typed-in rows). Each new member is created and mapped in one transaction, on the gym's device connection (with several, the importer chooses which). A malformed number, one repeated in the file, or one already taken on that connection is shown as a row to fix. If no terminal is connected yet the numbers are kept, and Member mapping offers **Map them on …** afterwards. Members who already exist are left unchanged by an import: map them under Member mapping.
 
 **The same number on two systems.** Each terminal numbers its own people, so `1001` on Hikvision and `1001` on another connection may be two different members. It is still refused when both are on the same connection, when either mapping is for "Any connection", or when no Hikvision connection is involved (two eSSL connections behave as before).
 
@@ -184,7 +184,7 @@ The server checks a mapping before it is used: the mapped client must belong to 
 
 ## 10. Monitoring
 
-* Barbell → Access → Connections → **Connector** shows:
+* Barbell → Biometric access → Devices → Advanced → **Gym PC status** shows:
   * online/offline, last report, last delivery, last scan;
   * queue depth and failed count, reconnects;
   * terminals (streaming / reachable / unreachable, last error);
@@ -215,7 +215,7 @@ Output: `connector/dist/BarbellConnector-1.0.1-win-x64.zip` plus a `.sha256` fil
 
 At the gym:
 
-1. Barbell → Access → Connections → **Connect an access system** → *Hikvision terminal (beta)*. Choose the branch and keep the defaults. Copy the **Barbell address, Connection ID and connector secret** (shown once).
+1. Barbell → Biometric access → Devices → **Add a device** → *Hikvision*, pick the model and name it. Copy the **Barbell address, Connection ID and connector secret** (shown once).
 2. Copy the zip to a Windows 10/11 or Server 2016+ 64-bit PC **on the same network as the terminal**, and unzip it.
 3. Open PowerShell as administrator in the unzipped folder:
 
@@ -230,8 +230,8 @@ At the gym:
    4. installs and starts the `BarbellConnector` service.
 
    To correct an answer later, run it again with `-Reconfigure`. Queued scans are kept.
-4. Note the **serial number** that `test-device` prints. In Barbell → Access → **Devices** → Add device, set the identifier to that serial, choose the Hikvision connection, and set the branch and direction.
-5. Map members (§6). Do a test scan and check that it appears in Barbell → Access → Events / Who's in.
+4. Note the **serial number** that `test-device` prints. Back in the setup steps, step 4 (Test) lists the terminal the gym PC found: check the serial matches and press **Use this machine**. (Branch and direction: Devices → Edit.)
+5. Map members (§6). Do a test scan and check that it appears in step 7 of the setup, and under **Attendance**, as Counted.
 
 ## 12. Commands
 
@@ -265,8 +265,8 @@ node src/cli.js run --config ./config.json
 | `test-device`: timeout / unreachable | IP, port, same subnet/VLAN, Windows firewall outbound rules, `"https"` setting. |
 | `test-cloud`: 401 | Wrong or rotated secret, or the PC clock is more than 5 min off (enable Windows time sync). |
 | `test-cloud`: 404 | Wrong Connection ID, or the connection was disconnected. |
-| Panel: events stuck, `device_not_registered` | Add the terminal under Access → Devices with **exactly** the serial from `test-device`. Events are retried every minute, not lost. |
-| Scans appear as Unmatched | Map the Employee No. under Access → Members. |
+| Panel: events stuck, `device_not_registered` | Add the terminal under Biometric access → Devices → **Continue setup** with **exactly** the serial from `test-device`. Events are retried every minute, not lost. |
+| Scans appear as Unmatched | Map the Employee No. under Biometric access → Member mapping. |
 | No scans arrive, connector online | Check the `test-device` output. If events show `ignored: unsupported_event`, your firmware uses different minor codes. Set `pass_minor_codes` / `deny_minor_codes` on the connection **and** `events.passMinorCodes` / `events.denyMinorCodes` in the connector's config.json, then restart the service. |
 | Every scan rejected `historical_replay` | The terminal clock is far behind. Set the time/NTP on the terminal. |
 | `connector_backlog` alert | Barbell unreachable from the PC (proxy/firewall), or events are being retried. See `status` and `logs\connector.log`. |

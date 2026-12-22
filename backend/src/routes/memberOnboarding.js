@@ -58,7 +58,7 @@ export default function memberOnboardingRoutes(db, { can, scoped, write, actorOf
   });
 
   r.get('/imports/template.csv', can('members.import'), (req, res) => {
-    const head = ['Name', 'Phone', 'Email', 'Gender', 'Date of birth', 'Plan', 'Start date', 'Expiry date', 'Membership fee', 'Amount paid', 'Payment date', 'Payment method', 'Trainer', 'Emergency contact name', 'Emergency contact phone', 'Notes', 'Hikvision Employee No.'];
+    const head = ['Name', 'Phone', 'Email', 'Gender', 'Date of birth', 'Plan', 'Start date', 'Expiry date', 'Membership fee', 'Amount paid', 'Payment date', 'Payment method', 'Trainer', 'Emergency contact name', 'Emergency contact phone', 'Notes', 'Employee No.'];
     const sample = ['Riya Sharma', '9876543210', 'riya@example.com', 'Female', '14/02/1995', 'Quarterly', '01/11/2026', '31/01/2027', '3000', '3000', '01/11/2026', 'UPI', '', 'Amit Sharma', '9876500000', '', '1001'];
     res.setHeader('content-type', 'text/csv; charset=utf-8');
     res.setHeader('content-disposition', 'attachment; filename="barbell-member-import-template.csv"');
@@ -158,8 +158,8 @@ export default function memberOnboardingRoutes(db, { can, scoped, write, actorOf
     const out = await validateBatch(db, { orgId: req.orgId, batchId: req.params.id, mapping, options: req.body.options, today: today(req) });
     if (out.error === 'not_found') return res.status(404).json({ error: 'Import not found' });
     if (out.error === 'already_imported') return res.status(409).json({ error: 'This list has already been imported. Upload it again to import it a second time (members already here are skipped).' });
-    if (out.error === 'bad_connection') return res.status(422).json({ error: 'That Hikvision connection is no longer connected. Choose another one.' });
-    if (out.error === 'choose_connection') return res.status(422).json({ error: 'Choose which Hikvision connection the Employee Nos. belong to.' });
+    if (out.error === 'bad_connection') return res.status(422).json({ error: 'That device connection is no longer connected. Choose another one.' });
+    if (out.error === 'choose_connection') return res.status(422).json({ error: 'Choose which device connection the Employee Nos. belong to.' });
     if (out.error === 'bad_plan') return res.status(422).json({ error: 'Choose a plan from this gym.' });
     res.json(out);
   });
