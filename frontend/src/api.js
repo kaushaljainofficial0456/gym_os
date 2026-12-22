@@ -128,6 +128,9 @@ export function replay(loader) {
   const state = replaying;
   let promise;
   try { promise = Promise.resolve(loader()); } catch (e) { promise = Promise.reject(e); } finally { replaying = false; }
+  // The loader may chain its own .then() onto a miss; that promise must not
+  // surface as an unhandled error when the caller ignores it (hit: false).
+  promise.catch(() => {});
   // A loader that reads again after its first answer makes that read for
   // real; api() shares it with the screen's own identical read (inflight).
   return { promise, hit: !state.miss && state.reads > 0 };
