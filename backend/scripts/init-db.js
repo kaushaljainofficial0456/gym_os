@@ -10,6 +10,8 @@ import {
   upgradeCouponRedemptionsSqlite, upgradeCouponRedemptionsPg, COUPON_REDEMPTION_INDEXES,
 } from './lib/couponRedemptionsUpgrade.js';
 import { applyManagerPortalSqlite, applyManagerPortalPg } from './lib/managerPortalSchema.js';
+import { applyPaymentIntegritySqlite, applyPaymentIntegrityPg } from './lib/paymentIntegritySchema.js';
+import { applyMemberOnboardingSqlite, applyMemberOnboardingPg } from './lib/memberOnboardingSchema.js';
 import {
   isLocalDatabase, requestedTarget, readIdentity, migrationDecision, describe, writeLabel,
 } from './lib/dbTarget.js';
@@ -303,6 +305,22 @@ const MIGRATIONS = [
   // --- Legal consent / Terms & Conditions ---
   ['users', 'terms_accepted_at', `terms_accepted_at TEXT`],
   ['users', 'terms_version', `terms_version TEXT`],
+  // --- SEC-02 session revocation (2026-12 system audit): requireAuth
+  // refuses tokens issued before this. Nullable, no backfill: NULL means
+  // "never changed", so every existing session stays valid when it lands.
+  // Code reads it with a fallback, so it is safe in either order, but
+  // db:check (schema.sql) will hold the deploy until it exists. ---
+  ['users', 'password_changed_at', `password_changed_at TEXT`],
+  // --- A-12 two-step sign-in (TOTP). Nullable, no backfill: NULL = off,
+  // so nobody's sign-in changes when they land. The mfa_recovery_codes
+  // table is in schema.sql. Production: database/migrations/2026-12-06_mfa_totp.sql. ---
+  ['users', 'mfa_totp_secret_enc', `mfa_totp_secret_enc TEXT`],
+  ['users', 'mfa_enabled_at', `mfa_enabled_at TEXT`],
+  ['users', 'mfa_last_step', `mfa_last_step INTEGER`],
+  ['users', 'mfa_pending_secret_enc', `mfa_pending_secret_enc TEXT`],
+  ['users', 'mfa_pending_at', `mfa_pending_at TEXT`],
+  ['users', 'mfa_failed_attempts', `mfa_failed_attempts INTEGER`],
+  ['users', 'mfa_locked_until', `mfa_locked_until TEXT`],
   // --- Flexible Calorie Balance: CUSTOM strategy (user-chosen duration +
   // protein target) -- table already exists in production from the
   // feature's first migration, these two columns are additive to it ---
@@ -835,6 +853,10 @@ async function applySqliteMigrations(db) {
   await applyDemoSystemSchema((s) => db.exec(s));
   // --- Manager Portal: its columns, indexes, and the MANAGER role (see the module) ---
   applyManagerPortalSqlite(db);
+  // --- Payment integrity: one invoice / history row / refund record each (see the module) ---
+  await applyPaymentIntegritySqlite(db);
+  // --- Existing-member onboarding: identity columns on clients (see the module) ---
+  applyMemberOnboardingSqlite(db);
 }
 
 async function applyPgMigrations(pool) {
@@ -924,6 +946,10 @@ async function applyPgMigrations(pool) {
   await applyDemoSystemSchema((s) => pool.query(s));
   // --- Manager Portal: its columns, indexes, and the MANAGER role (see the module) ---
   await applyManagerPortalPg((s) => pool.query(s));
+  // --- Payment integrity: one invoice / history row / refund record each (see the module) ---
+  await applyPaymentIntegrityPg((s) => pool.query(s));
+  // --- Existing-member onboarding: identity columns on clients (see the module) ---
+  await applyMemberOnboardingPg((s) => pool.query(s));
 }
 
 if (config.databaseUrl) {

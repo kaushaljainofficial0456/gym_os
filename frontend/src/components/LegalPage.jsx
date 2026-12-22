@@ -1,6 +1,7 @@
 import { useNavigate, Link } from 'react-router-dom';
 import SiteFooter from './SiteFooter.jsx';
 import { BRAND, EFFECTIVE_DATE } from '../data/legal.js';
+import usePageMeta from '../usePageMeta.js';
 
 /**
  * Shared shell for every public legal page: header with back button +
@@ -8,8 +9,9 @@ import { BRAND, EFFECTIVE_DATE } from '../data/legal.js';
  * Exists so the six policy pages can't drift apart visually — each page
  * only supplies its title, effective date, and body sections.
  */
-export default function LegalPage({ title, date = EFFECTIVE_DATE, children }) {
+export default function LegalPage({ title, date = EFFECTIVE_DATE, description, path, children }) {
   const navigate = useNavigate();
+  usePageMeta({ title: `${title} | ${BRAND}`, description, path });
 
   return (
     <div className="min-h-screen flex flex-col" style={{ background: 'var(--bg)', color: 'var(--ink)' }}>

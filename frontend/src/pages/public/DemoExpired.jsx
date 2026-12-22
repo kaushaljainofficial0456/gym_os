@@ -37,7 +37,7 @@ const HEADLINE = {
 const SUBHEAD = {
   revoked: 'An administrator closed this session. Get in touch and we will set up another.',
   completed: 'You went through the whole thing — here is what to do next.',
-  expired: 'That was 30 minutes of the real product, running on a real gym.',
+  expired: 'That was 30 minutes of the real product, running on a fully stocked demo gym.',
 };
 
 export default function DemoExpired() {

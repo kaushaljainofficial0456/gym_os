@@ -4,6 +4,7 @@ import { config } from './config.js';
 import { getDb, runWithOrg } from './db.js';
 import { getOrgTzCached, DEFAULT_TZ } from './utils/time.js';
 import { enforceSession, touchSession } from './services/demo/session.js';
+import { isMfaRequiredForRole } from './services/mfa/policy.js';
 
 // Suspending a gym (SUPER_ADMIN console -> POST /console/gyms/:id/suspend)
 // updated org_billing_state.status but nothing in the actual request path
@@ -143,21 +144,125 @@ const BCRYPT_COST = 12;
 // cached read per request (same shape as the billing gate above) closes
 // that. Only an explicit active = 0 blocks: a missing row or a failed
 // lookup passes, like every other gate in requireAuth.
-const userActiveCache = new Map(); // userId -> { off: boolean, at: ms }
+//
+// The same cached read also carries users.password_changed_at (2026-12
+// system audit, SEC-02): a token issued before the password last changed is
+// refused, so changing or resetting a password signs out every OTHER
+// session within the cache TTL -- previously a stolen 7-day token outlived
+// the reset. On a database that has not had the column added yet, the read
+// falls back to `active` alone, so deactivation keeps working and nothing
+// is revoked (the old behaviour) until the migration lands.
+//
+// And users.mfa_enabled_at (A-12, 2026-12-06 audit): requireAuth refuses a
+// session whose role is in MFA_REQUIRED_ROLES for an account without
+// two-step on, so a session made before the requirement, or by any path
+// that skipped it, stops working within the TTL.
+const userActiveCache = new Map(); // userId -> { off, changedAtMs, mfaEnabled: true|false|null, at }
 const USER_ACTIVE_TTL_MS = 30_000;
-export async function isUserDeactivatedCached(db, userId) {
+let passwordChangedColumn = true; // flips off (and retries later) if the column is absent
+let passwordChangedRetryAt = 0;
+let mfaColumn = true;             // the same, for mfa_enabled_at (migration M5)
+let mfaRetryAt = 0;
+
+/** Postgres 42703 undefined_column, or SQLite's "no such column" /
+ *  "has no column named". Anything else is a real failure and is rethrown. */
+export function isMissingColumnError(e) {
+  return e?.code === '42703' || /no such column|has no column named/i.test(String(e?.message || ''));
+}
+
+export async function getUserSessionStateCached(db, userId) {
   const hit = userActiveCache.get(userId);
-  if (hit && Date.now() - hit.at < USER_ACTIVE_TTL_MS) return hit.off;
-  const row = await db.q1('SELECT active FROM users WHERE id = ?', [userId]);
+  if (hit && Date.now() - hit.at < USER_ACTIVE_TTL_MS) return hit;
+  let row;
+  let mfaKnown = false;
+  if ((mfaColumn || Date.now() > mfaRetryAt) && (passwordChangedColumn || Date.now() > passwordChangedRetryAt)) {
+    try {
+      row = await db.q1('SELECT active, password_changed_at, mfa_enabled_at FROM users WHERE id = ?', [userId]);
+      mfaColumn = true; passwordChangedColumn = true; mfaKnown = true;
+    } catch (e) {
+      if (!isMissingColumnError(e)) throw e;
+      mfaColumn = false;
+      mfaRetryAt = Date.now() + 5 * 60_000;
+    }
+  }
+  if (row === undefined && (passwordChangedColumn || Date.now() > passwordChangedRetryAt)) {
+    try {
+      row = await db.q1('SELECT active, password_changed_at FROM users WHERE id = ?', [userId]);
+      passwordChangedColumn = true;
+    } catch (e) {
+      if (!isMissingColumnError(e)) throw e;
+      passwordChangedColumn = false;
+      passwordChangedRetryAt = Date.now() + 5 * 60_000;
+    }
+  }
+  if (row === undefined) row = await db.q1('SELECT active FROM users WHERE id = ?', [userId]);
   const off = !!row && (row.active === 0 || row.active === '0' || row.active === false);
+  const parsed = row?.password_changed_at ? Date.parse(row.password_changed_at) : NaN;
+  const state = {
+    off,
+    changedAtMs: Number.isFinite(parsed) ? parsed : null,
+    // null = this database cannot say (no M5 column): treated as "not on"
+    // where two-step is required, so a missing migration fails closed.
+    mfaEnabled: row && mfaKnown ? !!row.mfa_enabled_at : null,
+    at: Date.now(),
+  };
   if (userActiveCache.size > 5000) userActiveCache.clear();
-  userActiveCache.set(userId, { off, at: Date.now() });
-  return off;
+  userActiveCache.set(userId, state);
+  return state;
+}
+export async function isUserDeactivatedCached(db, userId) {
+  return (await getUserSessionStateCached(db, userId)).off;
 }
 export function invalidateUserActive(userId) { userActiveCache.delete(userId); }
 
+/** Was this token issued before the password last changed (or every other
+ *  device was signed out)? Tokens carry `iat_ms`, the issue time to the
+ *  millisecond: JWT `iat` is whole seconds, so a token another device got in
+ *  the same second as the change used to survive it (2026-12-06 audit; it
+ *  showed up as a session that outlived turning two-step on). A token
+ *  without `iat_ms` (issued before this change) falls back to seconds,
+ *  where one minted in the same second counts as after it. */
+export function tokenPredatesPasswordChange(iat, changedAtMs, iatMs) {
+  if (!changedAtMs) return false;
+  if (typeof iatMs === 'number') return iatMs < changedAtMs;
+  if (typeof iat !== 'number') return false;
+  return iat < Math.floor(changedAtMs / 1000);
+}
+
+/** A fresh token for the SAME session context (gym, role) -- used after a
+ *  password change so this device stays signed in while every older token
+ *  is refused. Never widens anything: the claims are copied from a token
+ *  requireAuth already verified, `auth_time` included (see signToken). */
+export function reissueToken(claims) {
+  return signToken({ id: claims.sub, role: claims.role, org_id: claims.org, name: claims.name, email: claims.email },
+    { authTime: carriedAuthTime(claims) });
+}
+
+/** The `auth_time` a re-signed token inherits from the one it replaces: 0
+ *  (never "fresh") for a token from before the claim existed. */
+export const carriedAuthTime = (claims) => (typeof claims?.auth_time === 'number' ? claims.auth_time : 0);
+
 export const hashPassword = (plain) => bcrypt.hash(plain, BCRYPT_COST);
 export const verifyPassword = (plain, hash) => bcrypt.compare(plain, hash);
+
+// A cost-12 hash of a random value nobody holds (generated once for this
+// constant; it is not a secret and matches nothing). Login compares against
+// it when the email has no account, so an unknown email costs the same
+// ~250 ms of bcrypt as a known one. Without it, "no such account" answered
+// in a few milliseconds and "wrong password" in ~250 ms -- an attacker could
+// tell registered emails apart by timing alone, although both say the same
+// "Invalid email or password". (2026-12 system audit, SEC-03.)
+export const TIMING_DUMMY_HASH = '$2a$12$TtE.73OdNqNVus2p9AWm4e4VrQJeoypheO3TtC201PKt2XEYOaZrW';
+
+/** Does `plain` match this user's password? Always spends one full bcrypt
+ *  comparison, whether or not the account exists. */
+export async function verifyLoginPassword(user, plain) {
+  if (!user) {
+    await bcrypt.compare(String(plain ?? ''), TIMING_DUMMY_HASH).catch(() => false);
+    return false;
+  }
+  return verifyPassword(plain, user.password_hash);
+}
 /** True when a stored hash was created at a lower cost than BCRYPT_COST
  *  -- bcrypt hash format is $<algo>$<cost>$<22-char-salt><31-char-hash>,
  *  so the cost is the second '$'-delimited field, parsed directly rather
@@ -179,9 +284,19 @@ export function needsRehash(hash) {
 // than an assumption about jsonwebtoken's internals.
 export const JWT_ALGORITHM = 'HS256';
 
-export function signToken(user) {
+// `auth_time` (OIDC's name for it): when the person last proved who they
+// are -- password, Google, a two-step code. A sign-in sets it to now; a
+// token RE-SIGNED from an existing session (switch gym, change password,
+// join a gym) must pass the old one on (reissueToken / carriedAuthTime), so
+// "signed in in the last 15 minutes" cannot be manufactured by re-signing
+// (2026-12-06 audit; see services/mfa/mfa.js sessionIsFresh).
+export function signToken(user, { authTime } = {}) {
   return jwt.sign(
-    { sub: user.id, role: user.role, org: user.org_id, name: user.name, email: user.email },
+    {
+      sub: user.id, role: user.role, org: user.org_id, name: user.name, email: user.email,
+      auth_time: typeof authTime === 'number' ? authTime : Math.floor(Date.now() / 1000),
+      iat_ms: Date.now(),
+    },
     config.jwtSecret,
     { expiresIn: config.jwtExpiresIn, algorithm: JWT_ALGORITHM }
   );
@@ -387,12 +502,31 @@ export async function requireAuth(req, res, next) {
   // A switched-off account loses its open sessions on the next request,
   // not when its token happens to expire (see isUserDeactivatedCached).
   if (db && req.user.sub && !req.user.demo) {
-    try {
-      if (await isUserDeactivatedCached(db, req.user.sub)) {
-        clearAuthCookie(res);
-        return res.status(401).json({ error: 'This account is no longer active.' });
-      }
-    } catch { /* fail open, like the gates around it */ }
+    let state = null;
+    try { state = await getUserSessionStateCached(db, req.user.sub); }
+    catch { /* fail open, like the gates around it */ }
+    if (state?.off) {
+      clearAuthCookie(res);
+      return res.status(401).json({ error: 'This account is no longer active.' });
+    }
+    // Signed in before the password last changed: this session belongs to
+    // whoever had the old password. 401 so every client signs out cleanly.
+    if (state && tokenPredatesPasswordChange(req.user.iat, state.changedAtMs, req.user.iat_ms)) {
+      clearAuthCookie(res);
+      return res.status(401).json({ error: 'session_revoked', message: 'Your password was changed. Please sign in again.' });
+    }
+    // Two-step sign-in is required for this role and the account does not
+    // have it on: no session works, however it was made (before the
+    // requirement, by a path that skipped it, a re-signed token). Signing
+    // in again leads straight to setting it up. Fails closed when the
+    // database cannot say (state.mfaEnabled null: migration M5 missing).
+    if (state && state.mfaEnabled !== true && isMfaRequiredForRole(req.user.role)) {
+      clearAuthCookie(res);
+      return res.status(401).json({
+        error: 'mfa_enrolment_required',
+        message: 'Two-step sign-in is now required for your account. Sign in again to set it up.',
+      });
+    }
   }
 
   // A SUSPENDED gym (SUPER_ADMIN console) blocks every org-scoped request
@@ -440,8 +574,9 @@ export const orgScope = (req, res, next) => {
 //   * the client themselves
 export async function resolveClient(db, req, res, clientId) {
   const client = await db.q1(
-    `SELECT c.*, u.name, u.email, u.avatar, u.phone
-       FROM clients c JOIN users u ON u.id = c.user_id
+    `SELECT c.*, COALESCE(u.name, c.display_name) AS name, COALESCE(u.email, c.email) AS email, u.avatar,
+            COALESCE(u.phone, c.phone) AS phone
+       FROM clients c LEFT JOIN users u ON u.id = c.user_id
       WHERE c.id = ?`, [clientId]);
   if (!client) { res.status(404).json({ error: 'Client not found' }); return null; }
   const { role, org, sub } = req.user;

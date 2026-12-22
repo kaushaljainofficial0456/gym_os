@@ -33,8 +33,9 @@
 import { id, now } from '../../ids.js';
 import { track } from '../events.js';
 import {
-  verifyCheckoutSignature, verifyWebhookSignature, parseWebhookPayload, mapProviderEventToStatus,
+  verifyCheckoutSignature, verifyWebhookSignature, parseWebhookPayload, mapProviderEventToStatus, isRefundEvent,
 } from './paymentProvider.js';
+import { issueInvoice } from './invoices.js';
 
 const _activationHandlers = new Map(); // subject_type -> async (db, order, tx) => void
 const _releaseHandlers = new Map();    // subject_type -> async (db, order, tx) => void
@@ -147,6 +148,10 @@ export async function recordWebhookEvent(db, { rawBody, signature }) {
     // correctly (a 500 is what makes the provider retry the delivery).
     return { ok: false, reason: 'malformed_webhook_payload' };
   }
+  // Refund events (refund.created / refund.processed / refund.failed /
+  // refund.speed_changed) carry a refund entity and are about money going
+  // BACK -- they never go near _finalizeOrder's activation path.
+  if (isRefundEvent(parsed.eventType)) return recordRefundWebhookEvent(db, parsed, rawBody);
   const status = mapProviderEventToStatus(parsed.eventType);
   if (!status) return { ok: false, reason: 'unrecognized_event_type', eventType: parsed.eventType };
 
@@ -182,30 +187,9 @@ export async function recordWebhookEvent(db, { rawBody, signature }) {
   // (e.g. a near-simultaneous duplicate delivery) and is reported as a
   // duplicate exactly as before, rather than racing a second
   // _finalizeOrder transaction against the one still running.
-  let eventId;
-  if (eventKey) {
-    const existing = await db.q1('SELECT id, processed_at, created_at FROM payment_events WHERE provider = ? AND provider_event_id = ?', [provider, eventKey]);
-    if (existing) {
-      const stale = !existing.processed_at && (Date.now() - Date.parse(existing.created_at)) >= WEBHOOK_RETRY_STALE_MS;
-      if (!stale) return { ok: true, duplicate: true, reason: 'duplicate_webhook_delivery' };
-      eventId = existing.id; // a past attempt crashed before finishing -- reuse the row, don't insert a second one
-    }
-  }
-  if (!eventId) {
-    eventId = id('pevt');
-    try {
-      await db.run(
-        `INSERT INTO payment_events (id, provider, provider_event_id, event_type, order_id, payload_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [eventId, provider, eventKey || eventId, parsed.eventType, order?.id || null, rawBody, now()]);
-    } catch (e) {
-      if (!String(e.message).includes('UNIQUE')) throw e;
-      // Lost a race against a concurrent delivery of the exact same
-      // event -- by construction this is sub-second-fresh, well under
-      // the staleness threshold, so it's always a genuine duplicate.
-      return { ok: true, duplicate: true, reason: 'duplicate_webhook_delivery' };
-    }
-  }
+  const claim = await claimWebhookEvent(db, { provider, eventKey, eventType: parsed.eventType, orderId: order?.id || null, rawBody });
+  if (claim.duplicate) return { ok: true, duplicate: true, reason: 'duplicate_webhook_delivery' };
+  const { eventId } = claim;
 
   if (!order && planOrder) {
     // Loaded here, not imported at the top: barbellPlan.js imports the
@@ -239,6 +223,69 @@ export async function recordWebhookEvent(db, { rawBody, signature }) {
   return result;
 }
 
+const isUniqueViolation = (e) => e?.code === '23505' || /UNIQUE|duplicate key/i.test(String(e?.message || ''));
+
+/** Logs a webhook delivery to payment_events and claims it for
+ *  processing. { duplicate: true } when the same event is already handled
+ *  or still in flight; otherwise { eventId } (a fresh row, or a stale
+ *  unprocessed one left by a crashed attempt, reused). */
+async function claimWebhookEvent(db, { provider, eventKey, eventType, orderId, rawBody }) {
+  if (eventKey) {
+    const existing = await db.q1('SELECT id, processed_at, created_at FROM payment_events WHERE provider = ? AND provider_event_id = ?', [provider, eventKey]);
+    if (existing) {
+      const stale = !existing.processed_at && (Date.now() - Date.parse(existing.created_at)) >= WEBHOOK_RETRY_STALE_MS;
+      if (!stale) return { duplicate: true };
+      return { eventId: existing.id }; // a past attempt crashed before finishing -- reuse the row, don't insert a second one
+    }
+  }
+  const eventId = id('pevt');
+  try {
+    await db.run(
+      `INSERT INTO payment_events (id, provider, provider_event_id, event_type, order_id, payload_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [eventId, provider, eventKey || eventId, eventType, orderId, rawBody, now()]);
+  } catch (e) {
+    if (!isUniqueViolation(e)) throw e;
+    // Lost a race against a concurrent delivery of the exact same
+    // event -- by construction this is sub-second-fresh, well under
+    // the staleness threshold, so it's always a genuine duplicate.
+    return { duplicate: true };
+  }
+  return { eventId };
+}
+
+/**
+ * Refund webhooks (refund.created, refund.processed, refund.failed,
+ * refund.speed_changed -- Razorpay's own names, see
+ * https://razorpay.com/docs/webhooks/payloads/refunds/). The signature was
+ * verified by recordWebhookEvent before this runs; nothing here acts on
+ * an unverified body.
+ *
+ * Deduplicated per (event, refund id): two partial refunds on one payment
+ * are two refunds, while the same refund.processed delivered three times
+ * is one. Matching the refund to its payment and gym, and what it does to
+ * the order and subscription, is services/payments/refunds.js.
+ */
+async function recordRefundWebhookEvent(db, parsed, rawBody) {
+  const refund = parsed.refund;
+  if (!refund?.id) return { ok: false, reason: 'malformed_refund_event', eventType: parsed.eventType };
+  const order = parsed.providerOrderId
+    ? await db.q1('SELECT * FROM payment_orders WHERE provider_order_id = ?', [parsed.providerOrderId])
+    : null;
+  const provider = order?.provider || 'razorpay';
+  const claim = await claimWebhookEvent(db, {
+    provider, eventKey: `${parsed.eventType}:${refund.id}`, eventType: parsed.eventType, orderId: order?.id || null, rawBody,
+  });
+  if (claim.duplicate) return { ok: true, duplicate: true, reason: 'duplicate_webhook_delivery' };
+  // Loaded lazily: refunds.js is only needed when a refund arrives.
+  const { applyRefundWebhook } = await import('./refunds.js');
+  const result = await applyRefundWebhook(db, {
+    order, eventType: parsed.eventType, refund, payment: parsed.payment,
+  });
+  await db.run('UPDATE payment_events SET processed_at = ? WHERE id = ?', [now(), claim.eventId]);
+  return result;
+}
+
 /**
  * THIRD entry point to the same idempotent _finalizeOrder path below --
  * used only by the reconciliation sweep (services/payments/
@@ -256,29 +303,47 @@ export async function recoverOrderFromProvider(db, order, { providerPaymentId, a
 }
 
 /**
- * The one idempotent finalize path both entry points above share.
+ * The one idempotent finalize path every entry point above shares.
  * Amount/currency from the provider are compared against what the
  * ORDER was created with (server-resolved at order-creation time,
  * never from this call) -- a mismatch is flagged, never silently
  * accepted (spec: "confirm amount, confirm currency... then activate").
+ *
+ * Exactly-once, whatever arrives and however often:
+ *  - The guarded UPDATE that moves an order to SUCCESS is the lock. Under
+ *    PostgreSQL a second transaction racing it waits on the row and then
+ *    sees changes === 0; it is reported as alreadyFinalized and writes
+ *    NOTHING -- no second payment_transactions row, no second activation,
+ *    no second invoice.
+ *  - The winner writes the transaction row, activates, and issues the
+ *    invoice in the SAME transaction, so a failure anywhere (activation,
+ *    invoice) rolls all of it back and the order stays unpaid in our
+ *    records until the next confirmation (a webhook retry, the browser's
+ *    retry, or the reconciliation sweep) completes it.
+ *  - payment_transactions rows are additionally unique per (order,
+ *    gateway payment, outcome) -- see scripts/lib/paymentIntegritySchema.js
+ *    -- and inserted with ON CONFLICT DO NOTHING, so a duplicate failure
+ *    or dispute delivery cannot add history either.
  */
 async function _finalizeOrder(db, order, { providerPaymentId, amount, currency, status, source }) {
-  const txnId = id('ptxn');
   const mismatch = status === 'SUCCESS' && (
     (amount != null && Math.abs(amount - order.amount) > 0.01) ||
     (currency != null && currency !== order.currency)
   );
 
-  return db.tx(async (tx) => {
-    // Always log the transaction attempt, whatever the outcome.
-    await tx.run(
-      `INSERT INTO payment_transactions (id, order_id, provider, provider_payment_id, amount, currency, status, failure_reason, verified_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [txnId, order.id, order.provider, providerPaymentId || null, amount ?? order.amount, currency || order.currency,
-       mismatch ? 'DISPUTED' : status, mismatch ? 'amount_or_currency_mismatch' : null, mismatch ? null : now(), now()]);
+  const logTransaction = (tx, txnStatus, { failureReason = null, verified = true } = {}) => tx.run(
+    `INSERT INTO payment_transactions (id, order_id, provider, provider_payment_id, amount, currency, status, failure_reason, verified_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT DO NOTHING`,
+    [id('ptxn'), order.id, order.provider, providerPaymentId || null, amount ?? order.amount, currency || order.currency,
+      txnStatus, failureReason, verified ? now() : null, now()]);
 
+  return db.tx(async (tx) => {
     if (mismatch) {
-      const upd = await tx.run(`UPDATE payment_orders SET status = 'DISPUTED', updated_at = ? WHERE id = ? AND status != 'DISPUTED'`, [now(), order.id]);
+      await logTransaction(tx, 'DISPUTED', { failureReason: 'amount_or_currency_mismatch', verified: false });
+      const upd = await tx.run(
+        `UPDATE payment_orders SET status = 'DISPUTED', updated_at = ?
+          WHERE id = ? AND status NOT IN ('DISPUTED','SUCCESS','REFUNDED','PARTIALLY_REFUNDED')`, [now(), order.id]);
       if (upd.changes > 0) {
         const release = _releaseHandlers.get(order.subject_type);
         if (release) await release(db, order, tx);
@@ -288,11 +353,6 @@ async function _finalizeOrder(db, order, { providerPaymentId, amount, currency, 
       return { ok: false, reason: 'amount_or_currency_mismatch' };
     }
 
-    // Idempotency guard: only an order that ISN'T already SUCCESS can
-    // transition to SUCCESS and trigger activation. A second arrival
-    // (webhook after checkout-return already finalized it, or a
-    // literal duplicate) sees changes === 0 and is reported as an
-    // already-finalized no-op, never a second activation.
     if (status === 'SUCCESS') {
       // Never out of REFUNDED / PARTIALLY_REFUNDED either: a refunded
       // order's payment can still produce a later, distinct callback
@@ -302,8 +362,15 @@ async function _finalizeOrder(db, order, { providerPaymentId, amount, currency, 
         `UPDATE payment_orders SET status = 'SUCCESS', updated_at = ? WHERE id = ? AND status NOT IN ('SUCCESS','REFUNDED','PARTIALLY_REFUNDED')`,
         [now(), order.id]);
       if (upd.changes === 0) {
-        return { ok: true, order, alreadyFinalized: true };
+        // Already finalized: write nothing new. The one exception is an
+        // order paid before invoices were issued here (a webhook-first
+        // payment under the old code), which gets its missing invoice now
+        // -- issueInvoice is a no-op when the invoice exists.
+        const current = await tx.q1('SELECT * FROM payment_orders WHERE id = ?', [order.id]);
+        if (current?.status === 'SUCCESS') await issueInvoice(tx, current);
+        return { ok: true, order: current || order, alreadyFinalized: true };
       }
+      await logTransaction(tx, 'SUCCESS');
       // Before anything is activated: a coupon that can no longer be
       // honoured within its limits holds the order for review instead.
       const confirm = await runConfirmHooks(db, order, tx);
@@ -323,18 +390,24 @@ async function _finalizeOrder(db, order, { providerPaymentId, amount, currency, 
       const release = _releaseHandlers.get(order.subject_type);
       if (release) await release(db, order, tx);
       await runSuccessHooks(db, order, tx);
+      // The invoice, in the same transaction: every way a payment can be
+      // confirmed (browser, webhook, reconciliation) produces exactly one.
+      const paid = await tx.q1('SELECT * FROM payment_orders WHERE id = ?', [order.id]);
+      await issueInvoice(tx, paid, { providerPaymentId });
       await track(db, { type: 'payment_success', orgId: order.org_id, data: { orderId: order.id, subjectType: order.subject_type, amount: order.amount, currency: order.currency, source } }).catch(() => {});
-      return { ok: true, order, alreadyFinalized: false };
+      return { ok: true, order: paid, alreadyFinalized: false };
     }
 
-    // Any non-SUCCESS terminal-ish status just updates the order's
-    // status directly -- no activation. Guarded against both SUCCESS
-    // (a FAILED order can still receive a later SUCCESS from a retry
-    // attempt against a NEW order, never this same one) AND the SAME
-    // status it's already at, so a duplicate delivery of the same
-    // failure/cancellation (e.g. two identical webhook retries) can't
-    // fire the release handler twice for one reservation.
-    const upd = await tx.run(`UPDATE payment_orders SET status = ?, updated_at = ? WHERE id = ? AND status NOT IN ('SUCCESS', ?)`, [status, now(), order.id, status]);
+    // Any non-SUCCESS status just updates the order's status -- no
+    // activation. Never out of SUCCESS (a failed attempt after a captured
+    // one) or out of a refund state (refunds are refunds.js's to record),
+    // and never to the SAME status it is already at, so a duplicate
+    // delivery of the same failure/cancellation can't fire the release
+    // handler twice for one reservation.
+    const upd = await tx.run(
+      `UPDATE payment_orders SET status = ?, updated_at = ?
+        WHERE id = ? AND status NOT IN ('SUCCESS','REFUNDED','PARTIALLY_REFUNDED', ?)`, [status, now(), order.id, status]);
+    if (upd.changes > 0) await logTransaction(tx, status, { verified: false });
     if (upd.changes > 0 && ['FAILED', 'CANCELLED', 'DISPUTED'].includes(status)) {
       const release = _releaseHandlers.get(order.subject_type);
       if (release) await release(db, order, tx);

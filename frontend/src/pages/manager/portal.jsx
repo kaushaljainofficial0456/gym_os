@@ -48,7 +48,7 @@ export const METHOD_LABEL = { cash: 'Cash', upi: 'UPI', bank_transfer: 'Bank tra
 export const METHOD_OPTIONS = Object.entries(METHOD_LABEL);
 export const GENDER_LABEL = { male: 'Male', female: 'Female', other: 'Other', prefer_not_to_say: 'Prefer not to say' };
 export const UNIT_LABEL = { day: 'day', week: 'week', month: 'month', year: 'year' };
-export const KIND_LABEL = { NEW: 'New', RENEWAL: 'Renewal', UPGRADE: 'Upgrade', DOWNGRADE: 'Downgrade' };
+export const KIND_LABEL = { NEW: 'New', RENEWAL: 'Renewal', UPGRADE: 'Upgrade', DOWNGRADE: 'Downgrade', IMPORTED: 'Carried over' };
 
 /* ── status chips ── */
 const TONES = {
@@ -180,6 +180,9 @@ const ACTION_LABEL = {
   'manager.created': 'added a manager', 'member.health_viewed': 'read the health declaration', 'manager.invite_sent': 'sent a setup link to', 'manager.permissions_changed': "changed a manager's permissions",
   'manager.deactivated': 'deactivated a manager', 'manager.reactivated': 'reactivated a manager', 'manager.invite_sent': 'sent a manager invite',
   'settings.updated': 'changed portal settings',
+  'member.imported': 'imported', 'member.claimed': 'joined Barbell as', 'member.invite_created': 'sent a Barbell invite to', 'member.invite_declined': 'declined the invite for',
+  'members.import_uploaded': 'uploaded a member list', 'members.import_completed': 'imported a member list',
+  'setup.step_updated': 'updated the set-up checklist', 'gym.launched': 'launched the gym on Barbell',
 };
 export const actionText = (a) => ACTION_LABEL[a] || String(a || '').replace(/[._]/g, ' ');
 

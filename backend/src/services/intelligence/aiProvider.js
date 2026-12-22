@@ -414,6 +414,130 @@ async function callOpenRouterWithKey(system, user, { json = true, model, apiKey,
   return { content: data.choices?.[0]?.message?.content || '', model: data.model || modelId };
 }
 
+// ------------------------------------------------------------------
+// callProviderWithTools — one turn of a TOOL-CALLING conversation with an
+// explicitly named provider. The owner assistant (services/assistant/)
+// is the caller: the model picks which org-scoped query to run, the
+// SERVER runs it, and the model only phrases the result. Same zero-cost
+// gate and the same bounded timeout as callProviderRaw above.
+//
+// Messages come in and go out in ONE neutral shape so the caller never
+// sees a vendor format:
+//   { role: 'user' | 'assistant' | 'tool', content,
+//     toolCalls?: [{ id, name, arguments }],   // assistant turns
+//     toolCallId?, name? }                     // tool results
+// and the reply is normalised to { content, toolCalls, model }, with
+// `arguments` always a parsed OBJECT (OpenAI-style vendors send a JSON
+// string, Ollama sends an object -- the caller should not have to care).
+//
+// Gemini goes through Google's OpenAI-compatible endpoint rather than
+// its native functionDeclarations shape, so every cloud vendor here
+// shares one request/response mapping. NOT YET LIVE-TESTED against any
+// vendor's real API -- see test/ownerAssistant.test.js for the request
+// and response shapes this is verified against.
+// ------------------------------------------------------------------
+const OPENAI_COMPATIBLE_TOOL_ENDPOINTS = {
+  openai: () => ({ url: 'https://api.openai.com/v1/chat/completions', model: process.env.LLM_MODEL || 'gpt-4o-mini' }),
+  groq: () => ({ url: 'https://api.groq.com/openai/v1/chat/completions', model: process.env.GROQ_MODEL || process.env.LLM_MODEL || 'openai/gpt-oss-120b' }),
+  openrouter: () => ({ url: 'https://openrouter.ai/api/v1/chat/completions', model: process.env.OPENROUTER_MODEL || process.env.LLM_MODEL || 'openrouter/free' }),
+  gemini: () => ({ url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: process.env.GEMINI_MODEL || process.env.LLM_MODEL || 'gemini-3.5-flash-lite' }),
+};
+
+const parseToolArgs = (raw) => {
+  if (raw && typeof raw === 'object') return raw;
+  try { return JSON.parse(raw || '{}') || {}; } catch { return {}; }
+};
+
+function toOpenAIMessages(system, messages) {
+  return [
+    { role: 'system', content: system },
+    ...messages.map((m) => {
+      if (m.role === 'tool') return { role: 'tool', tool_call_id: m.toolCallId, content: String(m.content ?? '') };
+      if (m.role === 'assistant' && m.toolCalls?.length) {
+        return {
+          role: 'assistant', content: m.content || null,
+          tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.arguments || {}) } })),
+        };
+      }
+      return { role: m.role, content: String(m.content ?? '') };
+    }),
+  ];
+}
+
+function toOllamaMessages(system, messages) {
+  return [
+    { role: 'system', content: system },
+    ...messages.map((m) => {
+      if (m.role === 'tool') return { role: 'tool', content: String(m.content ?? ''), ...(m.name ? { tool_name: m.name } : {}) };
+      if (m.role === 'assistant' && m.toolCalls?.length) {
+        return { role: 'assistant', content: m.content || '', tool_calls: m.toolCalls.map((c) => ({ function: { name: c.name, arguments: c.arguments || {} } })) };
+      }
+      return { role: m.role, content: String(m.content ?? '') };
+    }),
+  ];
+}
+
+export async function callProviderWithTools(provider, { system, messages = [], tools = [], model, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const p = String(provider || '').toLowerCase();
+  if (p === 'mock') throw new Error('mock provider cannot call tools');
+  if (!isProviderConfigured(p)) {
+    throw new Error(`Zero-cost policy: paid provider '${p}' is disabled. Set ALLOW_PAID_AI=true to enable.`);
+  }
+  const toolSpecs = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    if (p === 'ollama') {
+      const res = await fetch(`${OLLAMA_BASE}/api/chat`, {
+        method: 'POST', signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: OLLAMA_MODEL, stream: false, options: { temperature: 0.2 },
+          messages: toOllamaMessages(system, messages), tools: toolSpecs,
+        }),
+      });
+      if (!res.ok) throw new Error(`ollama ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      const data = await res.json();
+      const msg = data.message || {};
+      return {
+        content: String(msg.content || ''),
+        toolCalls: (msg.tool_calls || []).map((c, i) => ({ id: `call_${i}`, name: c.function?.name, arguments: parseToolArgs(c.function?.arguments) })),
+        model: data.model || OLLAMA_MODEL,
+      };
+    }
+    const endpoint = OPENAI_COMPATIBLE_TOOL_ENDPOINTS[p];
+    if (!endpoint) throw new Error(`Unknown provider '${p}'`);
+    const { url, model: defaultModel } = endpoint();
+    const modelId = model || defaultModel;
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${keyFor(p)}` };
+    if (p === 'openrouter') {
+      headers['HTTP-Referer'] = process.env.OPENROUTER_APP_URL || 'https://skos.app';
+      headers['X-Title'] = 'Barbell';
+    }
+    const res = await fetch(url, {
+      method: 'POST', signal: controller.signal, headers,
+      body: JSON.stringify({
+        model: modelId, temperature: 0.2,
+        messages: toOpenAIMessages(system, messages),
+        ...(toolSpecs.length ? { tools: toolSpecs, tool_choice: 'auto' } : {}),
+      }),
+    });
+    if (!res.ok) throw new Error(`${p} ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    const data = await res.json();
+    const msg = data.choices?.[0]?.message || {};
+    return {
+      content: String(msg.content || ''),
+      toolCalls: (msg.tool_calls || []).map((c, i) => ({ id: c.id || `call_${i}`, name: c.function?.name, arguments: parseToolArgs(c.function?.arguments) })),
+      model: data.model || modelId,
+    };
+  } catch (e) {
+    if (e?.name === 'AbortError') throw new Error(`${p} timed out after ${timeoutMs}ms`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function callAI(system, user, opts = {}) {
   if (PROVIDER === 'ollama') return callOllama(system, user, opts);
   if (PROVIDER === 'groq') {
@@ -534,5 +658,5 @@ export async function writeText(system, user) {
 
 export default {
   providerName, isConfigured, isProviderConfigured, configSummary, ping,
-  interpret, visionLabel, estimateMeal, coach, callProviderRaw, parseJSON
+  interpret, visionLabel, estimateMeal, coach, callProviderRaw, callProviderWithTools, parseJSON
 };

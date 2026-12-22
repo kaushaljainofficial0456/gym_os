@@ -52,7 +52,7 @@ async function resolveCustomer(db, order) {
     }
   }
   if (!clientId) return null;
-  return db.q1(`SELECT u.name, u.email FROM clients c JOIN users u ON u.id = c.user_id WHERE c.id = ?`, [clientId]);
+  return db.q1(`SELECT COALESCE(u.name, c.display_name) AS name, COALESCE(u.email, c.email) AS email FROM clients c LEFT JOIN users u ON u.id = c.user_id WHERE c.id = ?`, [clientId]);
 }
 
 /**
@@ -165,6 +165,12 @@ export async function renderInvoicePdf(db, { invoiceId, orgId }) {
      capacity) stays an invoice from Barbell to the gym. */
   const membership = order?.subject_type === 'CLIENT_MEMBERSHIP';
   const gymName = account?.legal_name || account?.business_name || org?.name || 'Gym';
+  // The gateway payment this invoice is for. Stored on the invoice since
+  // payment-integrity; older invoices fall back to the order's confirmed
+  // payment. Desk receipts have none.
+  const paymentId = invoice.provider_payment_id || (order && order.provider !== 'manual'
+    ? (await db.q1(`SELECT provider_payment_id FROM payment_transactions WHERE order_id = ? AND status = 'SUCCESS' AND provider_payment_id IS NOT NULL ORDER BY created_at DESC LIMIT 1`, [order.id]).catch(() => null))?.provider_payment_id
+    : null) || null;
 
   // Cache key covers every mutable field the render below actually reads
   // (invoice.status, order.status, refund count) -- anything else on an
@@ -262,6 +268,12 @@ export async function renderInvoicePdf(db, { invoiceId, orgId }) {
   label(membership ? 'Paid on' : 'Issue date', y); y += labelGap;
   doc.font('Helvetica').fontSize(10).fillColor(INK).text(String(invoice.issued_at).slice(0, 10), margin, y, { width: leftColW }); y += 15;
   y += blockGap - 15;
+
+  if (paymentId) {
+    label('Payment ID', y); y += labelGap;
+    doc.font('Helvetica').fontSize(9).fillColor(INK).text(String(paymentId), margin, y, { width: leftColW });
+    y += doc.heightOfString(String(paymentId), { width: leftColW }) + blockGap;
+  }
 
   label('Status', y); y += labelGap;
   const statusText = invoice.status === 'VOID' ? 'VOID' : 'PAID';

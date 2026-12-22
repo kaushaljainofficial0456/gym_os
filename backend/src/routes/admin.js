@@ -125,7 +125,7 @@ export default function adminRoutes(db) {
          for. The name comes from a join because payments store client_id
          and nothing human-readable. */
       db.q(`SELECT p.id, p.amount, p.paid_at, p.status, p.method, p.client_id,
-                   u.name AS client_name
+                   COALESCE(u.name, c.display_name) AS client_name
               FROM payments p
               LEFT JOIN clients c ON c.id = p.client_id
               LEFT JOIN users u ON u.id = c.user_id
@@ -157,9 +157,9 @@ export default function adminRoutes(db) {
          precisely to record that they did not come. */
       db.q('SELECT COUNT(*) AS n FROM attendance WHERE org_id = ? AND date = ? AND present = 1', [orgId, today]),
       db.q('SELECT * FROM packages WHERE org_id = ?', [orgId]),
-      db.q(`SELECT s.*, u.name AS client_name FROM subscriptions s
+      db.q(`SELECT s.*, COALESCE(u.name, c.display_name) AS client_name FROM subscriptions s
              JOIN clients c ON c.id = s.client_id
-             JOIN users u ON u.id = c.user_id
+             LEFT JOIN users u ON u.id = c.user_id
             WHERE s.org_id = ? ORDER BY s.end_date DESC LIMIT 50`, [orgId])
     ]);
 
@@ -356,12 +356,12 @@ export default function adminRoutes(db) {
     const today = dayKey(new Date(), req.tz);
     const d = DAY.test(String(req.query.date || '')) ? req.query.date : today;
     const rows = await db.q(
-      `SELECT c.id AS client_id, u.name AS client_name, a.id, a.present, a.date
+      `SELECT c.id AS client_id, COALESCE(u.name, c.display_name) AS client_name, a.id, a.present, a.date
          FROM clients c
-         JOIN users u ON u.id = c.user_id
+         LEFT JOIN users u ON u.id = c.user_id
          LEFT JOIN attendance a ON a.client_id = c.id AND a.org_id = c.org_id AND a.date = ?
         WHERE c.org_id = ?
-        ORDER BY u.name`, [d, req.orgId]);
+        ORDER BY COALESCE(u.name, c.display_name)`, [d, req.orgId]);
     res.json({
       date: d,
       attendance: rows.map((r) => ({ ...r, present: r.present == null ? null : Number(r.present) === 1, marked: r.present != null })),
@@ -601,9 +601,9 @@ export default function adminRoutes(db) {
 
   r.get('/members', async (req, res) => {
     const rows = await db.q(
-      `SELECT c.id, u.name, c.status, c.goal, c.current_weight, s.id AS subscription_id, s.plan_name, s.start_date, s.end_date, s.payment_status, s.lifecycle_status
+      `SELECT c.id, COALESCE(u.name, c.display_name) AS name, c.status, c.goal, c.current_weight, s.id AS subscription_id, s.plan_name, s.start_date, s.end_date, s.payment_status, s.lifecycle_status
          FROM clients c
-         JOIN users u ON u.id = c.user_id
+         LEFT JOIN users u ON u.id = c.user_id
          LEFT JOIN subscriptions s ON s.id = (
              -- The member's CURRENT subscription: active if they have one,
              -- otherwise the latest (an overdue one is exactly the member
@@ -611,7 +611,7 @@ export default function adminRoutes(db) {
              -- dropped them from this list as "no plan").
              SELECT s2.id FROM subscriptions s2 WHERE s2.client_id = c.id
               ORDER BY CASE WHEN s2.status = 'active' THEN 0 ELSE 1 END, s2.start_date DESC, s2.id DESC LIMIT 1)
-        WHERE c.org_id = ? ORDER BY u.name`, [req.orgId]);
+        WHERE c.org_id = ? ORDER BY COALESCE(u.name, c.display_name)`, [req.orgId]);
     /* Same derivation the client's own membership card uses. Without it
        the owner's roster and the member's own screen disagree about the
        same subscription -- the roster saying ACTIVE while the member is
@@ -647,10 +647,10 @@ export default function adminRoutes(db) {
 
   r.get('/export/members.csv', exportLimit, async (req, res) => {
     const rows = await db.q(
-      `SELECT u.name, u.email, u.phone, c.goal, c.status, c.created_at, tu.name AS trainer_name,
+      `SELECT COALESCE(u.name, c.display_name) AS name, COALESCE(u.email, c.email) AS email, COALESCE(u.phone, c.phone) AS phone, c.goal, c.status, c.created_at, tu.name AS trainer_name,
               s.id AS subscription_id, s.plan_name, s.start_date, s.end_date, s.payment_status, s.lifecycle_status
          FROM clients c
-         JOIN users u ON u.id = c.user_id
+         LEFT JOIN users u ON u.id = c.user_id
          LEFT JOIN users tu ON tu.id = c.trainer_id
          LEFT JOIN subscriptions s ON s.id = (
              -- The member's CURRENT subscription: active if they have one,
@@ -659,7 +659,7 @@ export default function adminRoutes(db) {
              -- dropped them from this list as "no plan").
              SELECT s2.id FROM subscriptions s2 WHERE s2.client_id = c.id
               ORDER BY CASE WHEN s2.status = 'active' THEN 0 ELSE 1 END, s2.start_date DESC, s2.id DESC LIMIT 1)
-        WHERE c.org_id = ? ORDER BY u.name`, [req.orgId]);
+        WHERE c.org_id = ? ORDER BY COALESCE(u.name, c.display_name)`, [req.orgId]);
     sendCsv(res, `members-${dayKey(new Date(), req.tz)}.csv`,
       ['Name', 'Email', 'Phone', 'Goal', 'Coaching status', 'Trainer', 'Joined', 'Plan', 'Plan start', 'Plan end', 'Payment', 'Membership'],
       rows.map((m) => [
@@ -678,7 +678,7 @@ export default function adminRoutes(db) {
     if (from) { conds.push('p.paid_at >= ?'); params.push(from); }
     if (to) { conds.push('p.paid_at < ?'); params.push(`${to}T23:59:59.999Z`); }
     const rows = await db.q(
-      `SELECT p.paid_at, p.amount, p.currency, p.method, p.status, p.external_ref, u.name, u.email
+      `SELECT p.paid_at, p.amount, p.currency, p.method, p.status, p.external_ref, COALESCE(u.name, c.display_name) AS name, COALESCE(u.email, c.email) AS email
          FROM payments p
          LEFT JOIN clients c ON c.id = p.client_id
          LEFT JOIN users u ON u.id = c.user_id

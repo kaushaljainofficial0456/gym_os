@@ -44,7 +44,12 @@ export async function readAudio(db, audioId) {
   return row ? Buffer.from(row.data_b64, 'base64') : null;
 }
 
-export const audioUrl = (audioId) => `${publicBase()}/api/followups/audio/${audioId}.wav?t=${sign(audioId)}`;
+/* The signature goes in the PATH, and the link ends in ".wav". Exotel's
+   Gather fetched nothing from a link ending ".wav?t=<mac>" in the
+   2026-12-18 live test (the call hung up in 1 s); a plain path with the
+   file extension last is what it plays. The old ?t= form stays accepted
+   by the route, so links already handed out keep working. */
+export const audioUrl = (audioId) => `${publicBase()}/api/followups/audio/${sign(audioId)}/${audioId}.wav`;
 
 /** Drop audio nobody has played for two weeks. */
 export async function pruneAudio(db, days = 14) {

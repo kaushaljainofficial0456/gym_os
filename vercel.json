@@ -24,6 +24,11 @@
   },
   "headers": [
     {
+      "source": "/(.*)",
+      "has": [{ "type": "host", "value": "app.barbell.co.in" }],
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
       "source": "/((?!api/|uploads/).*)",
       "headers": [
         {

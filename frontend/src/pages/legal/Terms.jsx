@@ -3,7 +3,11 @@ import { SUPPORT_EMAIL, BRAND } from '../../data/legal.js';
 
 export default function Terms() {
   return (
-    <LegalPage title="Terms & Conditions">
+    <LegalPage
+      title="Terms & Conditions"
+      path="/terms"
+      description="The terms for using Barbell, gym management software for gyms in India."
+    >
       <p>
         These Terms &amp; Conditions ("Terms") govern your access to and use of {BRAND}, a digital
         fitness-management and coaching platform, including its website and applications (collectively,

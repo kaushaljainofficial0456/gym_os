@@ -68,14 +68,14 @@ export default function trainerRoutes(db) {
     const since = new Date(Date.now() - 36 * 3600_000).toISOString();
     const todayLocal = localParts(new Date(), req.tz)?.day;
     const rows = await db.q(
-      `SELECT c.id, u.name,
+      `SELECT c.id, COALESCE(u.name, c.display_name) AS name,
               (SELECT MIN(s.entered_at) FROM gym_presence_sessions s
                 WHERE s.client_id = c.id AND s.org_id = c.org_id AND s.is_demo = 0 AND s.status = 'OPEN') AS inside_since,
               (SELECT MAX(s.entered_at) FROM gym_presence_sessions s
                 WHERE s.client_id = c.id AND s.org_id = c.org_id AND s.is_demo = 0 AND s.entered_at >= ?) AS last_entry
-         FROM clients c JOIN users u ON u.id = c.user_id
+         FROM clients c LEFT JOIN users u ON u.id = c.user_id
         WHERE c.org_id = ? AND c.trainer_id = ?
-        ORDER BY u.name`, [since, req.orgId, req.user.sub]);
+        ORDER BY COALESCE(u.name, c.display_name)`, [since, req.orgId, req.user.sub]);
     res.json({
       enabled: true,
       clients: rows.map((r) => ({
@@ -96,8 +96,9 @@ export default function trainerRoutes(db) {
 
     // ---- 1. Resolve client with trainer + org check ----
     const client = await db.q1(
-      `SELECT c.*, u.name, u.email, u.avatar, u.phone
-         FROM clients c JOIN users u ON u.id = c.user_id
+      `SELECT c.*, COALESCE(u.name, c.display_name) AS name, COALESCE(u.email, c.email) AS email, u.avatar,
+              COALESCE(u.phone, c.phone) AS phone
+         FROM clients c LEFT JOIN users u ON u.id = c.user_id
         WHERE c.id = ?`, [clientId]);
     if (!client) {
       return res.status(404).json({ error: 'Client not found' });
