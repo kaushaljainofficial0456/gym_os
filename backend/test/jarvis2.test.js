@@ -640,7 +640,7 @@ test("chat: a misheard name is found by sound, and the recogniser's other guesse
 test('chat: close but unsure becomes "did you mean", and outside Gym OS says so', async (t) => {
   const w = await world(t);
   let r = await w.say('A', "what's the weather like today", { fresh: true });
-  assert.match(r.text, /outside what I can do in Gym OS/);
+  assert.match(r.text, /can't|out of my hands|switched on/, 'said plainly, without a list of commands');
   assert.ok(!r.pending);
   // vague: the close readings are offered, and only ones that just look things up
   r = await w.say('A', 'trainer stuff', { fresh: true });
@@ -761,7 +761,7 @@ import { smallTalkKind, smallTalk, adviceFor, looksConversational, spokenAnswer,
 test('talk: small talk is answered like a person, aware of the time and the owner', () => {
   assert.equal(smallTalkKind('Hey Jarvis, good morning!'), 'greeting');
   assert.equal(smallTalkKind('how are you doing today?'), 'how_are_you');
-  assert.equal(smallTalkKind('kya haal hai'), 'greeting');
+  assert.equal(smallTalkKind('kya haal hai'), 'how_are_you');
   assert.equal(smallTalkKind('tell me a joke'), 'joke');
   assert.equal(smallTalkKind('what time is it'), 'time');
   assert.equal(smallTalkKind('show pending payments'), null);
@@ -811,9 +811,9 @@ test('talk: "yes" runs the offered request; a model answer never becomes one', a
   r = await w.say('A', 'yes');
   assert.notEqual(r.items[0].actionId, 'payments.pending');
 
-  // with no model: says plainly what it can talk about
+  // with no model: a fitness basic is known, anything wider is said plainly
   r = await w.say('A', 'what is creatine?');
-  assert.match(r.items[0].text, /local AI model/);
+  assert.match(r.items[0].text, /Three to five grams/);
 
   // with a local model: it gets the owner's words only, its reasoning is
   // dropped, and "yes" afterwards runs nothing it said

@@ -548,6 +548,8 @@ const UNSUPPORTED = [
   [/^(?!.*\b(?:message|msg|text|tell|inform|announce|whatsapp|let (?:\w+ )?know|broadcast)\b).*(?:\b(discount|coupon|offer code)\b|\b\d+\s*(?:%|percent|per cent)\s*off\b|\b(?:create|make|run|start|launch)\s+(?:an?\s+)?(?:\w+\s+)?offer\b)/, 'I cannot apply discounts yet. Sell a discounted membership from the member\'s page in the Manager Portal.'],
   [/^(?!.*\b(member|client|customer|assign|note|lead|enquiry|inquiry|prospect|walk-?in)\b).*\b(add|create|invite|hire)\b.*\b(trainer|manager|staff)\b/,'Adding staff needs their consent through an invite. Open Manager Portal → Staff or Front desk → Join QR codes for that.'],
 ];
+/** What Barbell can't do yet, each said plainly with what to do instead: also given to the cloud brain, so it never promises one. */
+export const CANT_DO = [...new Set(UNSUPPORTED.map(([, message]) => message))];
 
 /**
  * Each rule: a test and a builder returning { action, params } or an array

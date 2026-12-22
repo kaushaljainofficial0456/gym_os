@@ -9,7 +9,8 @@ const num = (v, d, lo, hi) => {
   return Math.min(hi, Math.max(lo, Math.round(n)));
 };
 
-export const LLM_PROVIDERS = ['rules', 'ollama', 'openai_compat', 'groq', 'gemini', 'openrouter', 'openai'];
+// 'cloud': the chain of hosted models in brain.js, whichever have a key.
+export const LLM_PROVIDERS = ['rules', 'cloud', 'ollama', 'openai_compat', 'groq', 'gemini', 'openrouter', 'openai'];
 
 /** ElevenLabs stock ("premade") voices: usable by any API key, never cloned. */
 // ElevenLabs' own stock ("premade") voices, which every plan may use over
@@ -33,6 +34,7 @@ export const ELEVEN_FAST = 'eleven_flash_v2_5';
 
 export function jarvisConfig(env = process.env) {
   const provider = String(env.JARVIS_LLM_PROVIDER || 'rules').trim().toLowerCase();
+  const groqStt = String(env.JARVIS_STT_PROVIDER || '').trim().toLowerCase() === 'groq' && !!String(env.GROQ_API_KEY || '').trim() && env.ALLOW_PAID_AI === 'true';
   const cfg = {
     enabled: String(env.JARVIS_ENABLED ?? 'true').trim().toLowerCase() !== 'false',
     llmProvider: LLM_PROVIDERS.includes(provider) ? provider : 'rules',
@@ -47,6 +49,19 @@ export function jarvisConfig(env = process.env) {
     // fallback: the model is asked only when the rules can't place the
     // request. primary: the model plans first, the rules catch failures.
     llmMode: String(env.JARVIS_LLM_MODE || '').trim().toLowerCase() === 'primary' ? 'primary' : 'fallback',
+    // ── the cloud brain (brain.js), JARVIS_LLM_PROVIDER=cloud ──
+    // Which provider is asked first, then second...: "groq,anthropic".
+    cloudOrder: String(env.JARVIS_CLOUD_ORDER || '').toLowerCase().split(/[\s,]+/).filter(Boolean),
+    cloudTimeoutMs: num(env.JARVIS_CLOUD_TIMEOUT_MS, 9000, 2000, 30_000),
+    // none: hosted models never see a figure from the gym. totals: a few
+    // totals (members, money this month), never a name or a record.
+    cloudData: String(env.JARVIS_CLOUD_DATA || '').trim().toLowerCase() === 'totals' ? 'totals' : 'none',
+    // Turns one gym may send to a hosted model in a day; after that Jarvis
+    // answers from what is built in until tomorrow.
+    dailyModelCalls: num(env.JARVIS_DAILY_MODEL_CALLS, 300, 0, 20_000),
+    // Weather, news, scores, prices: about a rupee each, so on a daily limit.
+    webSearch: !['off', 'false', '0', 'no'].includes(String(env.JARVIS_WEB_SEARCH || '').trim().toLowerCase()),
+    webSearchDaily: num(env.JARVIS_WEB_SEARCH_DAILY, 40, 0, 5000),
     undoWindowMin: num(env.JARVIS_UNDO_WINDOW_MIN, 15, 1, 120),
     maxSteps: num(env.JARVIS_MAX_STEPS, 6, 1, 10),
     stepTimeoutMs: num(env.JARVIS_STEP_TIMEOUT_MS, 15_000, 2000, 60_000),
@@ -56,9 +71,12 @@ export function jarvisConfig(env = process.env) {
     // request and every staff member. A runaway loop or a mistaken "remind
     // everyone" repeated ten times stops here.
     dailyMessageCap: num(env.JARVIS_DAILY_MESSAGE_CAP, 300, 10, 5000),
-    sttUrl: String(env.JARVIS_STT_URL || '').trim(),
-    sttKey: String(env.JARVIS_STT_KEY || '').trim(),
-    sttModel: String(env.JARVIS_STT_MODEL || 'whisper-1').trim(),
+    // JARVIS_STT_PROVIDER=groq: the mic button's speech goes to Groq's
+    // Whisper with the GROQ_API_KEY already there. Chosen on purpose, never
+    // switched on by the key alone: it sends the owner's voice out.
+    sttUrl: String(env.JARVIS_STT_URL || (groqStt ? 'https://api.groq.com/openai/v1/audio/transcriptions' : '')).trim(),
+    sttKey: String(env.JARVIS_STT_KEY || (groqStt ? env.GROQ_API_KEY : '')).trim(),
+    sttModel: String(env.JARVIS_STT_MODEL || (groqStt ? 'whisper-large-v3-turbo' : 'whisper-1')).trim(),
     ttsUrl: String(env.JARVIS_TTS_URL || '').trim(),
     ttsKey: String(env.JARVIS_TTS_KEY || '').trim(),
     ttsModel: String(env.JARVIS_TTS_MODEL || 'kokoro').trim(),

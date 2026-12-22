@@ -25,6 +25,7 @@ import { callProviderRaw, isProviderConfigured, parseJSON } from '../intelligenc
 import { getAction, catalogue, permitted } from './registry.js';
 import { parse, parseRange, parseDay, parseMethod, toInt } from './parser.js';
 import { NAV_IDS } from './nav.js';
+import { coloursIn } from './colours.js';
 
 /** Reasoning models: Qwen3 without "instruct", DeepSeek-R1, anything named "thinking". */
 export const isThinkingModel = (m) => /deepseek-r1|thinking|qwq/i.test(m) || (/^qwen3(?::|$)/i.test(m) && !/instruct/i.test(m));
@@ -38,7 +39,8 @@ export function isLocalUrl(url) {
 /** Is the configured model usable without spending money? */
 export function llmAvailable(cfg, env = process.env) {
   const p = cfg.llmProvider;
-  if (!p || p === 'rules') return false;
+  // 'cloud' has its own way in (brain.js, consult.js), after all of this
+  if (!p || p === 'rules' || p === 'cloud') return false;
   if (p === 'openai_compat') {
     if (!cfg.llmBaseUrl) return false;
     return isLocalUrl(cfg.llmBaseUrl) || env.ALLOW_PAID_AI === 'true';
@@ -159,6 +161,7 @@ export function coerceSlot(slot, v, env) {
     case 'page': return NAV_IDS.includes(v) ? v : undefined;
     case 'bool': return typeof v === 'boolean' ? v : undefined;
     case 'text': case 'name': case 'phone': case 'email': return str(String(v), slot.type === 'text' ? 1500 : 160);
+    case 'colours': { const c = coloursIn((Array.isArray(v) ? v : [v]).join(' and ')).map((x) => x.hex).slice(0, 2); return c.length ? c : undefined; }
     default: return undefined;
   }
 }

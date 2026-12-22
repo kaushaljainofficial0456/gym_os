@@ -127,7 +127,7 @@ const isChange = (id) => { const a = getAction(id); return !!a && a.risk !== 'L1
 const DEFINE = /^(?:what(?:'s| is| are)|whats|define|explain|meaning of)\s+(?:a |an |the )?(?!.*\b(?:with|about|for|of|to|from|in|on|status|deal|up)\b)[a-z][\w-]*(?:\s+[a-z][\w-]*){0,2}\??$/i;
 // The trained tier's eight closest actions, handed to the model as a hint
 // (JARVIS_LLM_SHORTLIST=0 leaves it out).
-function likelyFor(text) {
+export function likelyFor(text) {
   if (process.env.JARVIS_LLM_SHORTLIST === '0') return undefined;
   try {
     const ids = classify(text).ranked.filter((r) => r.label !== 'none').flatMap((r) => r.label.split('>'));
@@ -346,14 +346,16 @@ export async function plan(text, opts) {
 }
 
 async function planSaid(text, opts) {
+  // before anything else is read into it
+  if (smallTalkKind(text) === 'crisis') return { chit: 'crisis', brain: 'talk' };
   const said = tidyRequest(text);
   // "Yes, proceed" reaching the planner means nothing is waiting for it
   // (a pending Confirm, an offer and a question are all answered first)
   const reply = confirmReply(said);
-  if (reply === 'yes') return { noted: "There's nothing waiting for a yes right now. Tell me what you'd like to do.", brain: 'rules' };
+  if (reply === 'yes') return { noted: "There's nothing waiting for a yes right now. Tell me what you'd like to do.", bare: 'yes', brain: 'rules' };
   // ...and "no no, don't don't send": the verb is the one being refused
   if (reply === 'no' && (!/\b(?:send|renew|extend|freeze|add|remove|delete|cancel|mark|record|assign|remind|message|charge)\b/i.test(said)
-    || /\b(?:don'?t|dont|do not)\s+(?:(?:don'?t|dont|do not)\s+)*(?:send|renew|extend|freeze|add|remove|delete|cancel|mark|record|assign|remind|message|charge)\s*(?:it|that|this|anything|them)?\s*[.!]*$/i.test(said))) return { noted: 'Okay.', brain: 'rules' };
+    || /\b(?:don'?t|dont|do not)\s+(?:(?:don'?t|dont|do not)\s+)*(?:send|renew|extend|freeze|add|remove|delete|cancel|mark|record|assign|remind|message|charge)\s*(?:it|that|this|anything|them)?\s*[.!]*$/i.test(said))) return { noted: 'Okay.', bare: 'no', brain: 'rules' };
   if (reply === 'wait') return { noted: "Sure, I'm here when you're ready.", brain: 'rules' };
   // "do one thing", "listen", "ek kaam karo" on their own: the owner is about
   // to say what -- not a request Jarvis failed to catch

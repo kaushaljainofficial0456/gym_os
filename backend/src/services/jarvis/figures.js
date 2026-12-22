@@ -8,7 +8,8 @@
 //
 //  - Totals only: no member names, phones, notes or single payments.
 //  - Only to a model the gym runs itself (Ollama, or a local OpenAI-style
-//    server). A hosted provider gets none of it.
+//    server). A hosted provider gets none of it, unless the operator
+//    allows totals with JARVIS_CLOUD_DATA=totals.
 //  - Numbers made by this code, labelled as data: there is no free text in
 //    them for a model to take as an instruction.
 // ============================================================
@@ -17,6 +18,7 @@ import { inr, dayText, pct } from './text.js';
 
 /** May the gym's totals go to this conversation model? */
 export function figuresAllowed(cfg) {
+  if (cfg?.llmProvider === 'cloud') return cfg.cloudData === 'totals';
   return cfg?.llmProvider === 'ollama' || (cfg?.llmProvider === 'openai_compat' && isLocalUrl(cfg.llmBaseUrl));
 }
 

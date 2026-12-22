@@ -30,7 +30,9 @@ import { isLocalUrl } from '../services/jarvis/llm.js';
 import { guideTopic, SPECIFIC } from '../services/jarvis/appGuide.js';
 import { confirmReply, closingKind } from '../services/jarvis/replies.js';
 import { amendStep, valuesIn } from '../services/jarvis/amend.js';
-import { smallTalk, modelTalk, warmModel, figuresFor, needsFigures, NO_MODEL_TALK } from '../services/jarvis/talk.js';
+import { smallTalk, modelTalk, warmModel, figuresFor, needsFigures, offTopic } from '../services/jarvis/talk.js';
+import { consult } from '../services/jarvis/consult.js';
+import { activeProviders, canSearch, PROVIDERS, modelOf } from '../services/jarvis/brain.js';
 import { gymFigures } from '../services/jarvis/figures.js';
 import * as memory from '../services/jarvis/memory.js';
 import * as briefing from '../services/jarvis/briefing.js';
@@ -119,8 +121,6 @@ function cardChange(text, run, penv) {
   }
   return null;
 }
-const OUT_OF_SCOPE = "That's outside what I can do in Gym OS. I run the gym with you: members, renewals, payments, attendance, staff, enquiries and reports.";
-
 /** "Did you mean …?" options from the trained tier's closest intents: each sends a request the rules understand. */
 const SUGGEST_TEXT = {
   'payments.pending>messages.remind': ['Remind everyone who owes', 'remind everyone who owes money'],
@@ -141,7 +141,13 @@ function suggestions(labels, portal) {
   }
   return out.slice(0, 3);
 }
-const UNKNOWN = 'I didn\'t catch an action in that. Try "who expires tomorrow?", "today\'s revenue", "show pending payments" or "renew Rahul for 3 months".';
+// Not followed: asked again the way a person would, never a list of commands.
+const AGAIN = [
+  "Sorry, I didn't follow that. Can you say it another way?",
+  "I didn't quite get that one. Tell me again, a little differently?",
+  "Hmm, I'm not sure what you meant there. Say it once more for me?",
+];
+const askAgain = (t) => AGAIN[[...String(t)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AGAIN.length];
 
 function refuse(res, e) {
   const status = [403, 404, 409, 422, 429].includes(e?.status) ? e.status : 422;
@@ -238,12 +244,15 @@ export default function jarvisRoutes(db) {
   /* ─────────────── status ─────────────── */
   r.get('/status', (req, res) => {
     const cfg = req.jarvisCfg;
-    const model = llmAvailable(cfg);
+    const cloud = activeProviders(cfg);
+    const model = llmAvailable(cfg) || cloud.length > 0;
     const groups = {};
     for (const a of catalogue(req.portal)) (groups[a.module] ||= []).push({ id: a.id, title: a.title, risk: a.risk, example: a.examples[0] || null });
     res.json({
       enabled: cfg.enabled,
-      brain: { mode: model ? 'model' : 'rules', provider: model ? cfg.llmProvider : 'rules', model: model ? (cfg.llmModel || null) : null, fallback: 'rules', configured: cfg.llmProvider, llmMode: cfg.llmMode },
+      brain: { mode: model ? 'model' : 'rules', provider: model ? cfg.llmProvider : 'rules', model: cloud.length ? modelOf(cloud[0], cfg) : model ? (cfg.llmModel || null) : null, fallback: 'rules', configured: cfg.llmProvider, llmMode: cfg.llmMode,
+        // the hosted models answering here, in order; names only, never a key
+        ...(cloud.length ? { providers: cloud.map((id) => PROVIDERS[id].label), web: canSearch(cfg), data: cfg.cloudData } : {}) },
       voice: {
         stt: cfg.sttUrl ? 'server' : 'browser',
         tts: cfg.ttsEngine === 'browser' ? 'browser' : 'server',
@@ -525,6 +534,15 @@ export default function jarvisRoutes(db) {
       if (!out) {
         const alts = ['voice', 'wake'].includes(req.body.source) ? (req.body.alts || []) : [];
         const planOf = (t, a) => plan(t, { cfg: env.cfg, env: penv, portal: req.portal, context: c, log, alts: a });
+        // What the cloud brain may be told, read only if it is asked at all
+        const chat = {
+          db, orgId: req.orgId, day: env.ctx.today, tz: req.tz, owner: req.user?.name, overheard: unaddressed,
+          voice: ['voice', 'wake'].includes(req.body.source),
+          gym: async () => (await db.q1('SELECT name FROM organizations WHERE id = ?', [req.orgId]).catch(() => null))?.name || '',
+          messages: () => store.listMessages(db, conv, { limit: 14 }),
+          figures: async (t) => (needsFigures(t) ? gymFigures(env.ctx, env.cfg) : []),
+          get notes() { return c.notes || []; },
+        };
         // Words the owner taught Jarvis come first: their meaning wins over
         // the built-in one. A learned phrase only rewrites the words; a
         // change it leads to always waits for Confirm.
@@ -540,12 +558,20 @@ export default function jarvisRoutes(db) {
             extra.push(`I took that as ${quote(learned.meaning)}, the way you taught me.`);
           }
         }
-        if (!p) p = await planOf(text, alts);
+        if (!p) p = await consult(await planOf(text, alts), text, { cfg: env.cfg, env: penv, portal: req.portal, context: c, chat, log });
+        // "send it to all members", after Jarvis wrote something: those words
+        if (c.draft && Date.now() - c.draft.at < 30 * 60_000 && /\b(?:send|share|forward|whatsapp|bhej\w*)\b/i.test(text) && /\b(?:it|this|that|the (?:message|text|same)|same|ye|yeh|isko|ise)\b/i.test(text)) {
+          for (const st of p.steps || []) if (['messages.whatsapp', 'messages.remind', 'messages.trainer_note'].includes(st.action) && !st.params?.text) st.params = { ...st.params, text: c.draft.text };
+        }
+        if (p.answer?.draft) c.draft = { text: p.answer.text.slice(0, 900), at: Date.now() };
         // Said without "Jarvis" just after a reply: a change waits for Confirm.
         if (unaddressed) for (const st of p.steps || []) if (getAction(st.action)?.risk !== 'L1') st.guessed = true;
         brain = p.brain;
         env.brain = brain;
         brainNote = p.brainNote;
+        // "yes" or "why?" after an answer continues that conversation; after
+        // a look-up or a change, it doesn't
+        if (p.talk === 'answer') c.brainTalk = Date.now(); else if (p.steps?.length) delete c.brainTalk;
         if (heldAsk && !(p.steps?.length && p.steps.every((st) => getAction(st.action)?.risk === 'L1') && !p.unsupported?.length) && !p.chit && !p.talk) {
           // a new change: the half-asked one is set aside, and said so
           if (p.steps?.length) extra.unshift(`I've left ${lower1(getAction(heldAsk.step.action)?.title || 'the earlier request')} for now -- nothing was changed.`);
@@ -607,13 +633,15 @@ export default function jarvisRoutes(db) {
           c.unclear = { text: String(text).slice(0, 200), at: Date.now() };
           // Not addressed to Jarvis, and not understood: likely not for Jarvis at all.
           if (unaddressed) quiet = true;
+          // not a gym request at all ("who won the match"): answered as talk
+          const off = !p.unsupported && !options.length ? offTopic(text, { none: p.none, down: !!p.brainDown }) : null;
           // "make it 6 months" with nothing waiting: say so, don't guess what "it" was
           const nothingToChange = !heldRun && !p.unsupported && /^(?:(?:no|actually|sorry|ok|okay)[,\s]+)*(?:make|change|switch|set)\s+(?:it|that)\s+(?:to\s+)?\S/i.test(text.trim()) && !options.length;
           const msg = nothingToChange ? 'Nothing is waiting for a change right now. Say the whole request -- like "renew Rahul for 6 months".'
             : p.unsupported ? (Array.isArray(p.unsupported) ? p.unsupported[0] : p.unsupported)
             : options.length ? `I'm not sure what you meant. Did you mean ${options.length > 1 ? 'one of these' : 'this'}?`
-              : p.none ? OUT_OF_SCOPE : UNKNOWN;
-          out = { items: [{ status: options.length ? 'unclear' : 'unsupported', actionId: null, title: options.length ? 'Not sure' : 'Not understood', text: msg }] };
+              : off || askAgain(text);
+          out = { items: [off ? { status: 'ok', actionId: null, title: 'Jarvis', text: off, talk: 'built-in' } : { status: options.length ? 'unclear' : 'unsupported', actionId: null, title: options.length ? 'Not sure' : 'Not understood', text: msg }] };
           if (options.length) out.ask = { question: msg, options };
         }
       }
@@ -836,7 +864,8 @@ export default function jarvisRoutes(db) {
     const history = (c.talkLog || []).filter((h) => Date.now() - (h.at || 0) < TALK_TTL_MS).map((h) => h.text);
     c.talkLog = [...(c.talkLog || []).filter((h) => Date.now() - (h.at || 0) < TALK_TTL_MS), { text: said, at: Date.now() }].slice(-3);
     let r = null;
-    if (p.chit) r = smallTalk(p.chit, { tz: req.tz, name: req.user?.name, said: text });
+    if (p.talk === 'answer') r = { text: p.answer.text, offer: p.answer.offer, model: true, cloud: true, sources: p.answer.sources, web: p.answer.web, saw: p.answer.saw, chat: p.answer.chat, options: p.answer.options };
+    else if (p.chit) r = smallTalk(p.chit, { tz: req.tz, name: req.user?.name, said: text });
     else if (p.talk === 'advice') r = { text: p.advice.text, offer: p.advice.offer };
     else if (p.talk === 'guide') r = { text: p.guide.text, offer: p.guide.offer };
     else if (p.talk === 'model') {
@@ -849,10 +878,15 @@ export default function jarvisRoutes(db) {
         if (answer) r = { text: answer, model: true, saw: figuresFor(text, figures).length ? 'totals' : undefined };
       } catch (e) { log('jarvis_talk_failed', e.message); }
       if (!r) r = { text: "I couldn't reach the AI model just now, so I can't talk that through. Ask me about your members, money or attendance instead." };
-    } else r = { text: NO_MODEL_TALK };
-    const item = { status: 'ok', actionId: null, title: 'Jarvis', text: r.text, talk: r.model ? 'model' : 'built-in', ...(r.saw ? { saw: r.saw } : {}) };
+    } else r = { text: offTopic(text, { down: !!p.brainDown, talk: true }) };
+    const item = { status: 'ok', actionId: null, title: 'Jarvis', text: r.text, talk: r.model ? 'model' : 'built-in', ...(r.saw ? { saw: r.saw } : {}), ...(r.web ? { web: true } : {}), ...(r.chat ? { chat: true } : {}), ...(r.sources?.length ? { sources: r.sources } : {}) };
     const out = { items: [item] };
-    if (r.offer) {
+    if (r.options?.length) {
+      out.ask = { question: r.text, options: r.options };
+    } else if (r.offer && r.cloud) {
+      // the model wrote the answer; this button is ours, a fixed request
+      out.ask = { question: '', options: [{ label: r.offer.label, value: r.offer.text }] };
+    } else if (r.offer) {
       c.offer = { text: r.offer.text, at: Date.now() };
       out.ask = { question: r.text, options: [{ label: r.offer.label, value: r.offer.text }] };
     } else if (r.ask) out.ask = r.ask;

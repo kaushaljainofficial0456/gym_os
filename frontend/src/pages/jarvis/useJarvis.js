@@ -23,7 +23,7 @@ import { configureSpeech, holdOn } from './speech.js';
    (a cold start is several seconds). At most every ten minutes. */
 let warmedAt = 0;
 function warmModel(s) {
-  if (s?.brain?.mode !== 'model' || Date.now() - warmedAt < 10 * 60_000) return;
+  if (s?.brain?.mode !== 'model' || s.brain.providers || Date.now() - warmedAt < 10 * 60_000) return;
   warmedAt = Date.now();
   api('/jarvis/warm', { method: 'POST' }).catch(() => { /* warming is a nicety */ });
 }

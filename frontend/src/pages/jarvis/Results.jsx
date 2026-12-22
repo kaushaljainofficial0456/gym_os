@@ -193,6 +193,18 @@ function Display({ d, nested = false }) {
   return <div className={`jv-display${nested ? ' jv-display--nested' : ''}`}>{body}<Basis basis={d.basis} /></div>;
 }
 
+/** Where an answer from the web came from. Only real web links, opened apart from the app. */
+export function Sources({ list }) {
+  const ok = (list || []).filter((s) => /^https?:\/\//i.test(s?.url || ''));
+  if (!ok.length) return null;
+  return (
+    <p className="jv-sources">
+      <span>From</span>
+      {ok.map((s) => <a key={s.url} href={s.url} target="_blank" rel="noreferrer noopener" title={s.title}>{s.host || s.title}</a>)}
+    </p>
+  );
+}
+
 export function ResultCard({ item, moduleOf, onUndo, busy }) {
   const st = STATUS[item.status] || null;
   const mod = moduleOf(item.actionId);
@@ -210,7 +222,8 @@ export function ResultCard({ item, moduleOf, onUndo, busy }) {
       </header>
       {item.text && <p className="jv-card-text">{item.text}</p>}
       {item.retried && <p className="jv-card-note">The first try failed on the server, so I asked again.</p>}
-      {item.talk === 'model' && <p className="jv-card-note">{item.saw === 'totals' ? "An answer from the AI model, given only your gym's totals (no names). It may be wrong." : "A general answer from the AI model. It can't see your gym's data and may be wrong."}</p>}
+      <Sources list={item.sources} />
+      {item.talk === 'model' && !item.chat && <p className="jv-card-note">{item.web ? 'Looked up on the web just now by the AI model. Check the source for anything that matters.' : item.saw === 'totals' ? "An answer from the AI model, given only your gym's totals (no names). It may be wrong." : "A general answer from the AI model. It can't see your gym's data and may be wrong."}</p>}
       <Display d={item.display} />
       {(href || item.undo) && (
         <div className="jv-card-actions">

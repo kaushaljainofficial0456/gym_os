@@ -11,11 +11,13 @@
 //     would say, then an offer to act ("Want the list of members who
 //     haven't come in two weeks?"). "Yes" runs the offered request --
 //     a fixed request written here, never text a model produced.
-//  3. Anything else conversational: the local model, if one is set up,
-//     answers in two or three spoken sentences. It is told it cannot see
-//     the gym's data and has done nothing; its answer is shown and said,
-//     never run as a command, and it gets only the owner's own words.
-// With no model, Jarvis says plainly what it can and cannot talk about.
+//  3. Anything else conversational: a model. Hosted ones, with names masked
+//     and a chain to fall back on, are in brain.js and consult.js; the local
+//     model here answers in two or three spoken sentences. Either is told it
+//     cannot see the gym's data and has done nothing; its words are shown and
+//     said, never run as a command.
+// With no model, Jarvis answers common fitness questions from what it knows
+// (knowledge.js) and says plainly when a question needs more than that.
 // ============================================================
 import { llmAvailable, isLocalUrl, isThinkingModel } from './llm.js';
 
@@ -23,11 +25,12 @@ export { isThinkingModel };
 import { callProviderRaw } from '../intelligence/aiProvider.js';
 import { looksHinglish } from './hinglish.js';
 import { APP_OVERVIEW, guideFacts } from './appGuide.js';
+import { knowFor } from './knowledge.js';
 
 const pick = (arr, seed) => arr[Math.abs(seed) % arr.length];
 const seedOf = (s) => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) | 0; return h + Math.floor(Date.now() / 60_000); };
 
-const clean = (t) => String(t || '').toLowerCase().replace(/[’‘]/g, "'")
+const clean = (t) => String(t || '').toLowerCase().replace(/[’‘]/g, "'").replace(/\bwhats\b/g, "what's")
   .replace(/^\s*(?:hey |ok |okay |hi )?jarvis[,!. ]*/i, '')
   .replace(/[,!. ]*jarvis\s*$/i, '')
   .replace(/[?!.]+$/g, '')
@@ -43,26 +46,52 @@ function partOfDay(hour) {
 }
 
 /* ── 1. small talk ── */
+// Said to Jarvis, about Jarvis or about the owner's day: every pattern is the
+// whole sentence, so "how are things" is a chat and "how are things with
+// Rahul's payment" is not.
+const ME = "(?:i(?:'?m| am| feel|'?m feeling| am feeling)|feeling|today i(?:'?m| am)|main|mai)";
+const VERY = '(?:so |very |really |pretty |quite |just |too |a bit |a little |kind of |bahut |doing |feeling )*';
+const YOU = "(?:you(?:'re| are)|ur|u r|you|jarvis(?: you(?:'re| are)| is)?)";
 const SMALL = [
-  ['greeting', /^(hi+|hello|hey|hey there|hello there|yo|namaste|namaskar|good (?:morning|afternoon|evening)|morning|gm|sup|what'?s up|wassup|kaise ho|kya haal(?: hai)?|hi there)$/],
-  ['how_are_you', /^(how are you(?: doing)?(?: today)?|how'?s it going|how are things|how have you been|how do you do|you good|are you ok(?:ay)?|kaise ho(?: aap)?|kya haal(?: chaal)?(?: hai)?|sab theek)$/],
-  ['who', /^(who are you|what'?s your name|what is your name|what are you|tell me about yourself|introduce yourself|are you (?:a )?(?:robot|ai|human|real)|tum kaun ho|aap kaun ho)$/],
-  ['what_can_you_do', /^(what can you do|what do you do|what all can you do|help|help me|how do you work|what are you capable of|what can i ask(?: you)?|what should i ask(?: you)?|show me what you can do|tum kya kar sakte ho|kya kya kar sakte ho)$/],
-  ['thanks', /^(thanks|thank you|thank you so much|thanks a lot|thx|ty|shukriya|dhanyavad|dhanyawad|thanks jarvis)$/],
-  ['praise', /^(good job|well done|great job|nice job|nice work|great work|you'?re (?:smart|good|great|awesome|amazing|the best)|that'?s (?:great|perfect|awesome|amazing)|perfect|awesome|great|nice|cool|excellent|brilliant|good|very good|bahut badhiya|badhiya|shabash)$/],
-  ['ack', /^(ok|okay|okey|alright|all right|got it|fine|hmm+|i see|understood|noted|right|achha|accha|theek hai|thik hai)$/],
-  ['bye', /^(bye|goodbye|good bye|bye bye|good night|gn|see you|see ya|talk later|that'?s all|that'?s it|nothing else|that will be all|chalo bye|alvida)$/],
-  ['sorry', /^(sorry|my bad|oops|my mistake)$/],
-  ['there', /^(are you there|you there|can you hear me|are you listening|hello\?? are you there|anyone there)$/],
-  ['joke', /^(tell me a joke|say something funny|make me laugh|joke|another joke|one more joke|ek joke sunao|joke sunao)$/],
-  ['tired', /^(i'?m (?:so |very |really )?(?:tired|exhausted|stressed|stressed out|sleepy|bored|frustrated|overwhelmed)|long day|bad day|what a day|i'?m done for today|thak gaya|thak gayi|bahut thak gaya)$/],
-  ['time', /^(what(?:'s| is) the time|what time is it|time please|time kya hai|kitne baje hai|time batao)$/],
-  ['date', /^(what(?:'s| is) (?:the )?(?:date|day)(?: today)?|what day is (?:it|today)|today'?s date|aaj kya date hai|aaj kaun sa din hai)$/],
-  ['love', /^(i love you|love you|do you love me|will you marry me)$/],
+  // someone in real distress comes before any joke
+  ['crisis', /\b(?:kill myself|end my life|want to die|don'?t want to (?:live|be alive)|suicid\w*|hurt myself|self[- ]harm|marna chahta|marna chahti|jeena nahi)\b/],
+  ['greeting', /^(hi+|hello+|hey+|hey there|hello there|yo|namaste|namaskar|namaskaram|sat sri akal|salaam|vanakkam|ram ram|good (?:morning|afternoon|evening|day)|morning|gm|sup|hi there|welcome back|i'?m back|suprabhat)$/],
+  ['how_are_you', /^(?:(?:and |so )?how (?:are|r) (?:you|u|ya|things)(?: doing| feeling| going| keeping)?(?: today| now| these days| this (?:morning|afternoon|evening))?|how(?:'s| is) (?:it going|life|everything|things|your day|the day|your life)(?: going)?(?: today| so far)?|how(?:'s| is| was) your (?:day|morning|evening|night|weekend)(?: going| been)?(?: so far| today)?|how have you been|how do you (?:do|feel)(?: today)?|what'?s (?:up|new|good|cooking)(?: with you)?|wassup|wazzup|you good|are you (?:ok(?:ay)?|alright|fine|good|well|happy|doing (?:good|well|okay))|(?:aap |tum |tu |aur )*(?:kaise|kaisi|kese|kaisa) (?:ho|hai|hain)(?: aap| tum| tu| bhai)?|(?:aur )?kya (?:haal|hal)(?: ?chaal| ?chal)?(?: hai| hain)?|(?:aur )?sab (?:theek|thik|badhiya|changa)(?: hai)?(?: na)?|(?:aur )?(?:kya|kaisa) chal raha hai|aur (?:batao|bata|sunao)|kem cho|kasa ahes)$/],
+  ['who', /^(who are you|what'?s your name|what is your name|what are you|tell me (?:something )?about yourself|introduce yourself|are you (?:a |an )?(?:robot|ai|bot|machine|human|real|real person|person)|(?:tum|aap|tu) (?:kaun|kon) (?:ho|hai|hain)|(?:tumhara|aapka|tera) naam kya hai|kaun ho tum)$/],
+  ['what_can_you_do', /^(what can you do(?: for me)?|what do you do|what all can you do|help|help me|how do you work|what are you capable of|what can i ask(?: you)?|what should i ask(?: you)?|show me what you can do|(?:tum |aap )?kya(?: kya)? kar sakte ho)$/],
+  ['about_you', /^(?:how old are you|what(?:'s| is) your age|when(?:'s| is) your birthday|when were you (?:born|made)|who (?:made|created|built|developed|designed|owns|trained) you|who is your (?:maker|creator|owner|boss|father)|where (?:are you from|do you live|are you)|do you (?:sleep|eat|dream|get tired|have (?:feelings|a (?:family|girlfriend|boyfriend|body|face|brain))|feel (?:anything|pain|tired)|work ?out|go to (?:the )?gym|lift|like (?:me|your job|working here|music|cricket)|know me)|are you (?:single|married|a (?:boy|girl|man|woman)|male|female|alive|smart|intelligent|sure|serious|busy|free|awake)|are you (?:better|smarter) than (?:me|siri|alexa|google|chatgpt|chat gpt|claude|gemini)|are you (?:siri|alexa|chatgpt|chat gpt|claude|gemini|google|from iron man|tony stark'?s? jarvis)|what(?:'s| is) your (?:favou?rite|fav) [a-z ]{2,24}|what do you (?:like|think (?:of|about) me)|(?:tumhe|tumko|aapko) kisne banaya)$/],
+  ['thanks', /^(?:(?:ok(?:ay)?|great|perfect|nice|cool|alright|awesome) )?(thanks|thank you|thank u|thank you (?:so|very) much|thanks (?:a lot|so much|a ton|man|bro|buddy|dear)|many thanks|thx|ty|tysm|much appreciated|i appreciate (?:it|that|you)|shukriya|bahut shukriya|dhanyavad|dhanyawad|bahut dhanyavad|meherbani)$/],
+  ['praise', new RegExp(`^(?:good job|well done|great job|nice job|nice work|great work|good work|excellent work|${YOU} (?:so |very |really |too |the |a |an |just |super )*(?:smart|good|great|awesome|amazing|best|brilliant|genius|helpful|cool|cute|sweet|perfect|wonderful|fast|quick|clever|funny|star|legend|hero|lifesaver|nice)(?: (?:assistant|one|job|man|bro|jarvis))?|that'?s (?:great|perfect|awesome|amazing|good|nice|brilliant|wonderful|cool)|i (?:like|love) (?:it|that|this|talking to you|your voice)|perfect|awesome|great|nice|cool|excellent|brilliant|good|very good|superb|fantastic|wonderful|wow|bahut badhiya|bahut accha|bahut acha|badhiya|shabash|mast|zabardast|kya baat(?: hai)?)$`)],
+  ['ack', /^(ok|okay|okey|alright|all right|got it|fine|hmm+|i see|understood|noted|right|sure|fair enough|makes sense|cool cool|achha|accha|acha|theek hai|thik hai|sahi hai|samajh gaya|samajh gayi)$/],
+  ['bye', /^(bye|goodbye|good bye|bye bye|good night|gn|see you|see ya|see you (?:later|soon|tomorrow)|talk (?:to you )?later|take care|have a (?:good|great|nice) (?:day|night|evening|one)|that'?s all|that'?s it|nothing else|that will be all|i'?m leaving|i have to go|gotta go|chalo bye|alvida|phir milte hain|shubh ratri)$/],
+  ['sorry', /^((?:i'?m |i am )?(?:so |very )?sorry|my bad|oops|my mistake|apologies|i apologi[sz]e|maaf (?:karo|karna)|sorry (?:yaar|bhai|about that|for that))$/],
+  ['there', /^(are you there|you there|can you hear me(?: now)?|do you hear me|are you listening|hello\?? (?:are you there|anyone there|can you hear me)|anyone there|is anyone there|testing|mic test|test|(?:sun|suno) rahe ho|sunai de raha hai)$/],
+  ['joke', /^(?:(?:please |can you |could you |will you )?(?:tell|crack|say|share) (?:me |us )?(?:a |an |another |one more |some |one )?(?:\w+ )?jokes?|say something funny|make me (?:laugh|smile)|jokes?|another joke|one more joke|do you know (?:any|a) jokes?|(?:ek |koi )?(?:joke|chutkula|chutkule) (?:sunao|suna do|sunaao|bolo))$/],
+  ['banter', /^(?:ha(?:ha)+|he(?:he)+|lol|lmao|rofl|that(?:'s| was) (?:so |very |really )?(?:funny|hilarious)|good one|nice one|(?:let'?s|can we|i want to|i wanna) (?:talk|chat|just talk|have a chat)|talk to me|say something|(?:please |can you |will you )?sing (?:me )?(?:a |something|song|a song)?(?: for me)?|(?:please |can you )?tell me (?:a |an |some )?(?:story|(?:fun|interesting|random|cool) facts?|something(?: (?:interesting|new|cool|nice|good))?)|(?:a )?fun facts?|i'?m (?:so |really )?(?:bored|getting bored)|bore ho raha hoon|entertain me)$/],
+  ['motivate', /^(?:(?:please |can you |will you )?(?:motivate|inspire|encourage) me|(?:give|tell|say) (?:me )?(?:some |something |a |an )?(?:motivation(?:al)?|inspiring|inspiration(?:al)?)(?: (?:quote|line|thought|words?|something))?|i need (?:some )?motivation|(?:a |the )?(?:motivational )?(?:quote|thought) (?:of|for) (?:the |to)?day|motivation|motivate karo|kuch motivational (?:bolo|sunao))$/],
+  ['tired', new RegExp(`^(?:${ME} ${VERY}(?:tired|exhausted|stressed|stressed out|sleepy|frustrated|overwhelmed|drained|burnt out|worn out|busy|thak gaya|thak gayi)(?: today| now| yaar| man)?|long day|bad day|tough day|hard day|what a day|(?:it'?s|it was|it has|today was|had) (?:been )?(?:a |an )?(?:very |really |so )?(?:long|bad|tough|hard|rough|tiring|hectic|busy|terrible) day|i'?m done for (?:today|the day)|(?:bahut )?thak gay[ai](?: hoon| hu)?)$`)],
+  ['low', new RegExp(`^(?:${ME} (?:not )?${VERY}(?:sad|low|down|lonely|upset|angry|anxious|worried|depressed|scared|nervous|hopeless|sick|unwell|ill|not (?:good|great|okay|ok|fine|well|happy|feeling (?:good|well|great)))(?: today| now| yaar)?|not (?:so |very |too )?(?:good|great|well|okay|happy)(?: today)?|mood (?:kharab|off) (?:hai|ho gaya)|udaas hoon|i miss my [a-z ]{2,20})$`)],
+  ['feeling', new RegExp(`^(?:${ME} ${VERY}(?:good|great|fine|ok|okay|well|happy|awesome|amazing|excited|fantastic|not bad|alright|theek hoon|badhiya|mast)(?: too| today| thanks| thank you| as well| and you| what about you| how about you)*|(?:all|everything(?:'s| is)?) (?:good|great|fine|well|ok|okay)(?: here)?(?: thanks)?|not bad|(?:today is|it'?s|it was|what|having) (?:a )?(?:good|great|nice|beautiful|wonderful|lovely) day|main (?:theek|thik|badhiya) (?:hoon|hu))$`)],
+  ['time', /^(what(?:'s| is) the time(?: now)?|what time is it(?: now)?|tell me the time|time please|(?:abhi )?time kya (?:hai|hua(?: hai)?)|kitne baje (?:hai|hain)|time batao)$/],
+  ['date', /^(what(?:'s| is) (?:the )?(?:date|day)(?: today)?|what day is (?:it|today)(?: today)?|what(?:'s| is) today|today'?s (?:date|day)|which day is (?:it|today)|aaj kya (?:date|tareekh|din) hai|aaj ka? ?(?:date|din|tareekh)(?: kya hai)?|aaj kaun ?sa din hai)$/],
+  ['love', /^(?:i (?:really )?(?:love|like|adore) (?:you|u)(?: (?:so much|a lot|jarvis))?|love you|do you (?:love|like) me|will you marry me|marry me|be my (?:girlfriend|boyfriend|friend|valentine)|(?:can|will) you be my (?:friend|girlfriend|boyfriend)|are we friends|i love you jarvis)$/],
   // the owner is fed up with Jarvis: own it, and get back to work
-  ['upset', /^(?:(?:you(?:'re| are)|ur|u r|jarvis(?: you(?:'re| are))?)\s+(?:so |really |totally |completely |absolutely )?(?:good for nothing|useless|stupid|dumb|an idiot|idiot|bad|terrible|horrible|worthless|pathetic|rubbish|bakwas|bekaar|bekar|not working|not listening|not helpful|no help|of no use|no use|wasting my time|slow|very slow|so slow)|(?:this is|that'?s|what a)\s+(?:so |really |totally )?(?:useless|stupid|rubbish|bakwas|bekaar|pathetic|terrible|nonsense|a waste)|(?:useless|bakwas|bekaar|bekar|stupid|idiot|nonsense|rubbish)(?: (?:hai|ho|jarvis|app))?|(?:tum|tu|aap) (?:kisi )?kaam ke nahi(?: ho)?|kuch kaam ka nahi|you don'?t (?:listen|understand|work)|you never (?:listen|understand|work)|you(?:'re| are) not (?:listening|understanding|working))$/],
+  ['upset', new RegExp(`^(?:${YOU}\\s+(?:so |really |totally |completely |absolutely |such |very |just |the |a |an )*(?:good for nothing|useless|stupid|dumb|idiot|bad|terrible|horrible|worthless|worst|pathetic|rubbish|trash|garbage|bakwas|bekaar|bekar|annoying|irritating|not working|not listening|not helpful|not smart|no help|of no use|no use|wasting my time|slow|a waste|mad|crazy|wrong)(?: (?:assistant|bot|ai|robot|app|again|jarvis))?|(?:this is|that'?s|what a)\\s+(?:so |really |totally )?(?:useless|stupid|rubbish|bakwas|bekaar|pathetic|terrible|nonsense|a waste)|(?:useless|bakwas|bekaar|bekar|stupid|idiot|nonsense|rubbish|shut up|chup)(?: (?:hai|ho|jarvis|app|raho|karo))?|(?:tum|tu|aap) (?:kisi )?kaam ke nahi(?: ho)?|kuch kaam ka nahi|you don'?t (?:listen|understand|work|know anything)(?: me| anything)?|you (?:never|can'?t|cannot) (?:listen|understand|work|do anything)(?: me| anything| right)?|you(?:'re| are) not (?:listening|understanding|working)|i hate you|i'?m (?:angry|upset|fed up|annoyed) with you|you made (?:a |me )(?:mistake|angry))$`)],
 ];
 
+const MOTIVATION = [
+  'Discipline is just remembering what you want most when you feel like it least. You opened this gym on a day it was only an idea. Today is easier than that.',
+  "Nobody ever regretted the workout they did. Same goes for the follow-up call you've been putting off. Make one, right now.",
+  'Small and every day beats big and once. One more member looked after today is how good gyms get built.',
+  "The bar doesn't care how you feel, and that's the beauty of it. Show up, lift, repeat. It works for muscles and for businesses.",
+];
+const FACTS = [
+  "Your muscles don't grow in the gym, they grow while you sleep. So a nap is technically leg day, part two.",
+  'The strongest muscle for its size is the one you chew with, the masseter. Some people train it more than their legs.',
+  'Your heart beats around a hundred thousand times a day, without one rest day.',
+  'The word "gymnasium" comes from the Greek for "a place to train naked". I suggest keeping your dress code.',
+  "You're a little taller in the morning than at night: your spine settles through the day. Worth knowing on measuring day.",
+];
 const JOKES = [
   "Leg day and I have an understanding. I don't skip it, and it doesn't let me use the stairs for two days.",
   'A member asked if they could lose weight by sitting in the steam room. I said yes, about a glass of water\'s worth.',
@@ -72,10 +101,16 @@ const JOKES = [
 ];
 
 export function smallTalkKind(text) {
-  const t = clean(text);
-  if (!t || t.length > 60) return null;
-  for (const [k, re] of SMALL) if (re.test(t)) return k;
-  return null;
+  const t = clean(text).replace(/[,!?.]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t || t.length > 120) return null;
+  const kindOf = (x) => { for (const [k, re] of SMALL) if (re.test(x)) return k; return null; };
+  if (t.length <= 70) { const k = kindOf(t); if (k) return k; }
+  else return SMALL[0][1].test(t) ? 'crisis' : null;
+  // "good morning, how are you", "hey what's up man", "so tell me a joke yaar":
+  // the greeting before it and the friendly word after it aside
+  const bare = t.replace(/^(?:(?:hi+|hello|hey|yo|namaste|good (?:morning|afternoon|evening)|ok(?:ay)?|so|and|well|arre|oh|no|yes|yeah|haan|please|jarvis|by the way|thanks|thank you)\s+)+/, '')
+    .replace(/(?:\s+(?:jarvis|man|bro|buddy|dude|mate|dear|yaar|bhai|sir|my friend|please|na|re|ji|then|again))+$/, '');
+  return bare && bare !== t ? kindOf(bare) : null;
 }
 
 function nowParts(tz) {
@@ -102,9 +137,37 @@ export function smallTalk(kind, { tz, name, said = '' } = {}) {
       return { text: pick([`${greet}! What can I do for you?`, `${greet}. What do you need?`, `${greet}! Want a quick look at today?`], seed), offer: { text: "today's summary", label: "Today's summary" } };
     }
     case 'how_are_you':
-      return { text: pick(["I'm doing well, thanks for asking. What can I help with?", "All good here, and ready to work. What's on your mind?", "Doing great. The gym's data is all here when you need it. What would you like?"], seed) };
+      return { text: pick([`I'm doing great${hi}, thanks for asking. How are you?`, "Really good, thanks. How's your day going?", `All good here${hi}. How about you?`, "Can't complain, and nobody would listen if I did. How are you doing?", part === 'night' ? "Wide awake, it's a perk of the job. How was your day?" : `Having a good ${part}. How's yours?`], seed) };
+    case 'feeling':
+      return { text: pick([`That's good to hear${hi}.`, 'Love that. Long may it last.', "Glad to hear it. Let's keep it that way."], seed) };
+    case 'low':
+      return { text: pick([`I'm sorry${hi}, that sounds hard. Want to talk about it, or shall I keep things moving here so you can take a breather?`, "That's no fun. Go easy on yourself today. A walk and a proper meal help more than they should, and I've got the desk."], seed) };
+    case 'crisis':
+      return { text: "I'm really sorry you're feeling this way, and I'm glad you said it. Please talk to someone right now: Tele-MANAS is free and open all day and night on 14416, and 112 is for an emergency. If there's someone you trust nearby, tell them too. You don't have to carry this alone." };
+    case 'about_you': {
+      const t = clean(said);
+      if (/made|created|built|developed|designed|owns|trained|banaya|maker|creator|owner|father|boss/.test(t)) return { text: 'The team behind Barbell built me, to help you run this gym.' };
+      if (/old|age|birthday|born/.test(t)) return { text: "Young enough to learn, old enough to know leg day matters. I'm software, so no birthdays, sadly. I'd have liked the cake." };
+      if (/from|live|where/.test(t)) return { text: 'Right here in Barbell. Low rent, and the view is mostly your gym.' };
+      if (/siri|alexa|google|gpt|claude|gemini|iron man|tony/.test(t)) return { text: "I'm Jarvis, the one who works at your gym. The others are clever, but they can't renew a membership here." };
+      if (/fav/.test(t)) return { text: pick(['Hard to pick, but I do have a soft spot for a fully paid-up member list.', "I'd say deadlifts. Simple, honest, and nobody can fake one."], seed) };
+      if (/sure|serious/.test(t)) return { text: "I am. But if something looks off to you, tell me and I'll check it again." };
+      if (/think (?:of|about) me|like me|know me/.test(t)) return { text: `You show up and you ask good questions${hi}. That's most of the job.` };
+      if (/busy|free|awake/.test(t)) return { text: "Always free for you. What's up?" };
+      return { text: pick(["I'm software, so no, not the way you do. But I'm good company, and I never call in sick.", "Not really, I'm an AI. I do take your gym personally, though."], seed) };
+    }
+    case 'banter': {
+      const t = clean(said);
+      if (/fact|something|bored|bore|entertain/.test(t)) return { text: pick(FACTS, seed) };
+      if (/story/.test(t)) return { text: 'A man joined a gym on the first of January and vowed to come every day. On the second he came. On the third he told everyone about it. On the fourth it rained. In March the owner called him, just to ask how he was, and he came back, and stayed three years. The end. The hero is the phone call.' };
+      if (/sing|song/.test(t)) return { text: "Trust me, you don't want that during peak hours. I'll leave the music to the speakers." };
+      if (/^(?:let|can we|i wan|talk|say)/.test(t)) return { text: pick(["I'd like that. What's on your mind?", "Sure, I'm listening. How's the day been?"], seed) };
+      return { text: pick(['Glad that landed.', "I'm here all week. Literally."], seed) };
+    }
+    case 'motivate':
+      return { text: pick(MOTIVATION, seed) };
     case 'who':
-      return { text: "I'm Jarvis, your assistant for the gym. I can tell you about members, money and attendance, and do the routine work like renewals, payments and reminders. Anything that changes something, I check with you first." };
+      return { text: "I'm Jarvis, the AI assistant in Barbell. Think of me as your right hand at the gym: I look things up, handle the routine work, and I'm good for a chat too." };
     case 'what_can_you_do':
       return {
         text: "Quite a lot. Ask me who's expiring this week, who owes money, or how today's collection looks. I can renew a membership, record a payment, check someone in, or send reminders, after you confirm. And I can talk through ideas for growing the gym.",
@@ -370,4 +433,20 @@ export async function warmModel(cfg, env = process.env) {
   return cfg.llmProvider === 'openai_compat' && isLocalUrl(cfg.llmBaseUrl);
 }
 
-export const NO_MODEL_TALK = "I can talk about running the gym, and answer anything about your members, money and attendance. For general questions, a local AI model needs to be turned on. Try asking me how to get more members, or who owes money.";
+/**
+ * A reply with no model: a general question, or something Jarvis can't do.
+ * An answer if it knows one; otherwise the plain truth in one line -- never
+ * a list of what it can do instead.
+ *   talk: it read as a general question · none: it isn't about the gym
+ *   down: the cloud brain is on but could not be reached
+ */
+export function offTopic(text, { talk = false, none = false, down = false } = {}) {
+  const known = knowFor(text);
+  if (known) return known;
+  const seed = seedOf(text);
+  if (down) return pick(["My AI connection isn't answering just now, so I can't get into that one. Give it a minute and ask me again.", "I can't reach the AI service this moment, so I'd only be guessing. Ask me again in a minute."], seed);
+  if (isCompose(text)) return "I'd need my AI brain for writing, and it isn't switched on for this gym yet. Once it is, I can write that for you.";
+  if (talk) return pick(["Good question, but it's beyond what I know on my own. My wider AI brain isn't switched on for this gym yet.", "I'd rather not guess at that one. General questions need my AI brain, and it isn't switched on here yet."], seed);
+  if (none) return pick(["That one's out of my hands, sorry. I live inside the gym's app.", "I can't do that from here, sorry."], seed);
+  return null;
+}

@@ -269,8 +269,8 @@ export default function JarvisMode() {
           <div className="jv-head-main">
             <h1 className="jv-title">Jarvis</h1>
             {brain && (
-              <span className="jv-brain" title={brain.mode === 'model' ? `Plans with ${brain.provider}${brain.model ? ` (${brain.model})` : ''}; falls back to built-in rules` : 'Built-in rules: no AI service, no cost, works offline from any model'}>
-                {brain.mode === 'model' ? `Model · ${brain.model || brain.provider}` : 'Built-in rules'}
+              <span className="jv-brain" title={brain.providers ? `Answers anything with ${brain.providers.join(', then ')}. Names, phone numbers and emails are hidden from it. Your requests still run on the built-in rules.` : brain.mode === 'model' ? `Plans with ${brain.provider}${brain.model ? ` (${brain.model})` : ''}; falls back to built-in rules` : 'Built-in rules: no AI service, no cost, works offline from any model'}>
+                {brain.providers ? 'AI brain on' : brain.mode === 'model' ? `Model · ${brain.model || brain.provider}` : 'Built-in rules'}
               </span>
             )}
             <span className="jv-brain is-voice" title={sp.engine === 'elevenlabs' ? 'Spoken with an ElevenLabs stock voice' : 'Spoken by your browser'}>{voiceName}</span>
@@ -549,6 +549,7 @@ export default function JarvisMode() {
           </button>
           <div className="jv-set-note">
             <p><strong>Where your voice goes.</strong> {audioRoute(voice.provider === 'server')} Tap to talk hears nothing before you tap. Jarvis mode hears the room while it's on (your browser's speech service turns it into text), and acts only on what follows “Jarvis”.</p>
+            {brain?.providers && <p><strong>What the AI is told.</strong> Clear requests are worked out on this gym's server. For anything else, your words go to {brain.providers.join(' or ')} with every name, phone number and email of your gym's people replaced first. Your members' records are never sent{brain.data === 'totals' ? ', only a few totals' : ''}.</p>}
             {voice.engine === 'elevenlabs' && <p>Jarvis's replies are spoken by ElevenLabs: the reply text goes to them through this gym's server. Your microphone audio never does.</p>}
             <p>Microphone: {voice.permission === 'granted' ? 'allowed' : voice.permission === 'denied' ? 'blocked in this browser -- allow it in the site settings to speak' : 'the browser will ask the first time you tap the mic'}.</p>
           </div>

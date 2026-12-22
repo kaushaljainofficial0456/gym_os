@@ -20,7 +20,7 @@ import useJarvis from './useJarvis.js';
 import { wakeStore, turnOn, turnOff, setNavigator, summon, attachHost } from './wake.js';
 import { speechStore, setMuted, stopSpeaking } from './speech.js';
 import Orb, { STATE_LABEL } from './Orb.jsx';
-import { ResultCard } from './Results.jsx';
+import { ResultCard, Sources } from './Results.jsx';
 import ConfirmSheet from './ConfirmSheet.jsx';
 import JIcon from './icons.jsx';
 import { hrefFor } from './navRegistry.js';
@@ -94,6 +94,7 @@ export default function JarvisHost() {
           </header>
           {/* the summary, unless the cards below already say all of it */}
           {(items.length === 0 || (reply.items || []).length > items.length) && <p className="jv-hud-text">{reply.text}</p>}
+          {items.length === 0 && <Sources list={reply.items?.[0]?.sources} />}
           {items.length > 0 && (
             <div className="jv-hud-results">
               {items.map((it, i) => <ResultCard key={`${last.at}-${i}`} item={it} moduleOf={(id) => (id ? id.split('.')[0] : 'help')} onUndo={(id) => j.undo(id, { origin: 'mode' })} busy={j.busy} />)}
