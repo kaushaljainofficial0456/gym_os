@@ -18,6 +18,7 @@ Install (about 10 minutes)
        powershell -ExecutionPolicy Bypass -File .\install.ps1
      Answer the questions. The script tests the terminal and Barbell,
      installs the "Barbell Connector (Hikvision)" service and starts it.
+     Mistyped something? Run it again with -Reconfigure at the end.
   4. Run the terminal test to get its serial number, then in Barbell:
      Access -> Devices -> Add device, identifier = that serial number,
      connection = the Hikvision connection.

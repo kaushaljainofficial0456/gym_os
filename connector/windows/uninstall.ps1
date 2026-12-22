@@ -18,7 +18,7 @@ if (-not (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Securit
 $exe = Join-Path $InstallDir 'BarbellConnector.exe'
 if (Get-Service -Name BarbellConnector -ErrorAction SilentlyContinue) {
   if (Test-Path $exe) {
-    & $exe stop
+    Stop-Service BarbellConnector -ErrorAction SilentlyContinue   # waits, so no file is still in use below
     & $exe uninstall
   } else {
     Stop-Service BarbellConnector -ErrorAction SilentlyContinue
@@ -34,6 +34,11 @@ if ($RemoveFiles) {
   if ((Test-Path $node) -and (Test-Path (Join-Path $InstallDir 'config.json'))) {
     & $node --disable-warning=ExperimentalWarning $cli status --config (Join-Path $InstallDir 'config.json')
   }
+  # Credentials first, so nothing below can leave them behind. Then step out:
+  # Windows does not delete the folder this script is being run from.
+  Remove-Item -Force (Join-Path $InstallDir 'config.json') -ErrorAction SilentlyContinue
+  Set-Location $env:SystemRoot
+  [Environment]::CurrentDirectory = $env:SystemRoot
   Remove-Item -Recurse -Force $InstallDir
   Write-Host "Deleted $InstallDir (including credentials and any undelivered events)."
 } else {

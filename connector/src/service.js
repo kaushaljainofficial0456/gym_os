@@ -8,8 +8,13 @@
 // Delivery rules, per event Barbell answers for:
 //   accepted | duplicate | ignored        -> delivered (done)
 //   rejected, retryable:false             -> failed (kept for diagnosis)
-//   rejected, retryable:true | error      -> retried with backoff
-//   no answer (network, 5xx, 401, 429)    -> whole batch retried with backoff
+//   terminal not registered               -> that terminal held, then retried
+//   rejected, retryable:true | error      -> that event retried with backoff
+//   no answer (network, 5xx, 401, 429)    -> whole batch retried with backoff,
+//                                            at once after a good heartbeat
+// Batches and held terminals keep their order: Barbell works out arriving or
+// leaving from the order scans come in. A single event it cannot process
+// holds back only the same person's later scans, and not for ever.
 // A 401 never drops events: a rotated secret is fixed by updating the
 // config, and everything queued meanwhile is delivered afterwards.
 //
@@ -23,7 +28,8 @@ import { EventQueue } from './queue.js';
 import { CloudClient } from './cloud.js';
 import { DeviceWorker } from './device.js';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.1';
+const UNREGISTERED_HOLD_MS = 60_000;
 
 const sleep = (ms, signal) => new Promise((resolve) => {
   if (signal?.aborted) return resolve();
@@ -45,6 +51,7 @@ export class ConnectorService {
     }));
     this.abort = new AbortController();
     this.wake = null;
+    this.endBackoff = null;          // set while delivery waits after a failure
     this.startedAt = new Date().toISOString();
     this.stats = {
       lastDeliveryAt: null, lastDeliveryError: null, deliveryFailures: 0,
@@ -58,6 +65,8 @@ export class ConnectorService {
 
   async start() {
     this.log.info('connector starting', { version: VERSION, devices: this.cfg.devices.length, pid: process.pid });
+    // A restart is a fresh try for everything waiting.
+    try { this.queue.retryNow(); } catch (e) { this.log.error('local queue error; will try again', { error: e?.message }); }
     this.workerPromises = this.workers.map((w) => w.start());
     this.deliveryPromise = this.deliveryLoop();
     this.heartbeatPromise = this.heartbeatLoop();
@@ -90,15 +99,28 @@ export class ConnectorService {
     let lastPrune = 0;
     while (!signal.aborted) {
       if (Date.now() - lastPrune > 3600_000) { try { this.queue.prune(); } catch { /* best effort */ } lastPrune = Date.now(); }
-      const batch = this.queue.due(this.batchSize);
-      if (!batch.length) {
-        await new Promise((resolve) => { this.wake = resolve; setTimeout(resolve, this.cfg.idlePollMs || 5_000).unref?.(); });
-        continue;
+      let ok = false;
+      try {
+        const batch = this.queue.due(this.batchSize);
+        if (!batch.length) {
+          await new Promise((resolve) => { this.wake = resolve; setTimeout(resolve, this.cfg.idlePollMs || 5_000).unref?.(); });
+          continue;
+        }
+        ok = await this.deliverBatch(batch);
+      } catch (e) {
+        // The local queue could not be read or written (disk full, file
+        // locked). Without this the loop would end and nothing would ever
+        // be delivered again, while the heartbeat still looked healthy.
+        if (signal.aborted) break;
+        this.stats.lastDeliveryError = `local queue: ${e?.message || e}`.slice(0, 200);
+        this.log.error('local queue error; will try again', { error: e?.message || String(e) });
       }
-      const ok = await this.deliverBatch(batch);
       if (ok) { failures = 0; continue; }
       failures += 1;
-      await sleep(Math.min(300_000, (this.cfg.deliveryRetryBaseMs || 2_000) * 2 ** Math.min(failures, 8)), signal);
+      const backoff = new AbortController();
+      this.endBackoff = () => backoff.abort();
+      await sleep(Math.min(300_000, (this.cfg.deliveryRetryBaseMs || 2_000) * 2 ** Math.min(failures, 8)), AbortSignal.any([signal, backoff.signal]));
+      this.endBackoff = null;
     }
   }
 
@@ -113,7 +135,7 @@ export class ConnectorService {
       if (e.code === 'too_large') { this.batchSize = Math.max(1, Math.floor(this.batchSize / 2)); }
       this.stats.deliveryFailures += 1;
       this.stats.lastDeliveryError = e.message;
-      for (const b of batch) this.queue.markRetry(b.id, e.message);
+      for (const b of batch) this.queue.markRetry(b.id, e.message, { wait: false });
       this.log.warn('delivery failed; events kept for retry', { error: e.message, count: batch.length });
       return false;
     }
@@ -123,6 +145,7 @@ export class ConnectorService {
     this.stats.lastDeliveryError = null;
     const byId = new Map((res.results || []).map((r) => [r.clientEventId, r]));
     let accepted = 0;
+    const unregistered = new Set();
     for (const b of batch) {
       const r = byId.get(b.id);
       if (!r) { this.queue.markRetry(b.id, 'no result for this event'); continue; }
@@ -133,13 +156,18 @@ export class ConnectorService {
         this.queue.markFailed(b.id, r.reason);
         this.stats.failedRejected += 1;
         this.log.warn('event rejected by Barbell', { reason: r.reason, serialNo: b.event.serialNo });
+      } else if (r.reason === 'waiting_for_earlier_scan') {
+        this.queue.markRetry(b.id, r.reason, { wait: false });     // goes out with the scan it waits for
+      } else if (r.reason === 'device_not_registered') {
+        this.queue.markRetry(b.id, r.reason, { wait: false });
+        unregistered.add(b.event.deviceSerial);
       } else {
         this.queue.markRetry(b.id, r.reason || r.status);
-        if (r.reason === 'device_not_registered') {
-          this.log.warn('Barbell does not know this terminal yet: add it under Access -> Devices with its serial number',
-            { serial: b.event.deviceSerial });
-        }
       }
+    }
+    for (const serial of unregistered) {
+      this.queue.holdDevice(serial, UNREGISTERED_HOLD_MS);
+      this.log.warn('Barbell does not know this terminal yet: add it under Access -> Devices with its serial number', { serial });
     }
     this.log.info('delivered', { sent: batch.length, accepted, duplicates: res.duplicates, ignored: res.ignored, rejected: res.rejected });
     return true;
@@ -181,9 +209,8 @@ export class ConnectorService {
   }
 
   async heartbeatOnce() {
-    const snap = this.snapshot();
     try {
-      const r = await this.cloud.heartbeat(snap);
+      const r = await this.cloud.heartbeat(this.snapshot());
       const wasDown = this.stats.cloudReachable === false || this.stats.cloudAuthOk === false;
       this.stats.cloudReachable = true;
       this.stats.cloudAuthOk = true;
@@ -193,6 +220,7 @@ export class ConnectorService {
           { serials: r.unregisteredDevices });
       }
       if (wasDown) { this.queue.retryNow(); this.nudge(); }
+      this.endBackoff?.();           // Barbell answers again: do not sit out the rest of the wait
     } catch (e) {
       this.stats.cloudReachable = e.code !== 'network';
       if (e.code === 'auth') this.stats.cloudAuthOk = false;

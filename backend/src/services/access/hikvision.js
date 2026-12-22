@@ -628,14 +628,21 @@ export async function unregisteredSerials(db, provider, reported) {
   return serials.filter((s) => !known.has(s));
 }
 
-/** Process a batch in order. */
+/** Process a batch in order. When one scan fails, the same person's later
+ *  scans wait for its retry: in or out is worked out from their order. */
 export async function processConnectorBatch(db, { provider, config, events, now = Date.now() }) {
   return withProviderLock(provider.id, async () => {
     const tz = await getOrgTzCached(db, provider.org_id);
     const devicesBySerial = await loadDevices(db, provider);
     const settings = (await db.q1('SELECT * FROM gym_settings WHERE org_id = ?', [provider.org_id])) || {};
     const results = [];
+    const failedFor = new Set();
     for (const raw of events.slice(0, MAX_BATCH)) {
+      const person = raw?.employeeNo == null ? null : String(raw.employeeNo).trim();
+      if (person && failedFor.has(person)) {
+        results.push({ clientEventId: typeof raw.clientEventId === 'string' ? raw.clientEventId.slice(0, 80) : null, status: 'error', retryable: true, reason: 'waiting_for_earlier_scan' });
+        continue;
+      }
       try {
         results.push({
           clientEventId: typeof raw?.clientEventId === 'string' ? raw.clientEventId.slice(0, 80) : null,
@@ -644,6 +651,7 @@ export async function processConnectorBatch(db, { provider, config, events, now 
       } catch (e) {
         // One bad event must not lose the rest; the connector retries this one.
         console.error('[hikvision] event processing failed:', e?.message || e);
+        if (person) failedFor.add(person);
         results.push({ clientEventId: raw?.clientEventId || null, status: 'error', retryable: true, reason: 'server_error' });
       }
     }

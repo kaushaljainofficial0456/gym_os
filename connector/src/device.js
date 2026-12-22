@@ -166,7 +166,13 @@ export class DeviceWorker extends EventEmitter {
     const cls = classify(c.event, this.eventsCfg);
     if (cls.kind === 'ignored') { this.count(cls.reason); return; }
     if (isHistorical(c.event, this.eventsCfg.historicalWindowMs)) { this.count('historical_replay'); return; }
-    const r = this.queue.enqueue(eventKey(c.event), c.event);
+    let r;
+    try { r = this.queue.enqueue(eventKey(c.event), c.event); } catch (e) {
+      // Nowhere to keep it: say so loudly, a silent gap looks like a no-show.
+      this.count('queue_write_failed');
+      this.log.error('a scan could not be saved on this PC and is lost; check free disk space', { device: this.device.name, serialNo: c.event.serialNo, error: e?.message });
+      return;
+    }
     if (r.queued) {
       this.counts.queued += 1;
       this.state.lastEventAt = receivedAt;

@@ -178,7 +178,7 @@ The server checks a mapping before it is used: the mapped client must belong to 
 
 ## 9. Offline handling
 
-* **Cloud unreachable:** events stay in the SQLite queue (they survive reboots and power loss, thanks to WAL and `synchronous=FULL`). Delivery retries with jittered backoff. When the cloud comes back, the backlog is delivered in time order. The server accepts events held for up to 7 days, then rejects them as `held_offline_too_long`.
+* **Cloud unreachable:** events stay in the SQLite queue (they survive reboots and power loss, thanks to WAL and `synchronous=FULL`). Delivery is retried with a growing wait (at most 5 min), which ends at the first good heartbeat. The backlog is delivered in the order the scans happened, because in/out is worked out from that order; a single scan Barbell fails to process is retried on its own and holds back only the same person's later scans, for at most 8 tries (roughly 10-20 minutes). The server accepts events held for up to 7 days, then rejects them as `held_offline_too_long`.
 * **Terminal unreachable / stream drop:** the connector reconnects with jittered backoff, capped at 5 min. The backoff grows only while the terminal keeps failing: after a stream that stayed up for `stableAfterSeconds`, the next reconnect is 1–2 s, however many times that has happened. If the stream is silent for longer than the idle timeout, it reconnects. Events the terminal replays on reconnect are de-duplicated. Scans made while the stream is down are not fetched from the terminal's log afterwards; whether the terminal resends them is not yet confirmed.
 * **PC restart:** the service starts automatically (delayed start) and continues from the queue.
 
@@ -211,7 +211,7 @@ npm test
 node scripts/build-windows.mjs
 ```
 
-Output: `connector/dist/BarbellConnector-1.0.0-win-x64.zip` plus a `.sha256` file. The zip is self-contained (portable Node.js 22, the WinSW service wrapper and the connector). Nothing needs to be installed on the gym PC first.
+Output: `connector/dist/BarbellConnector-1.0.1-win-x64.zip` plus a `.sha256` file. The zip is self-contained (portable Node.js 22, the WinSW service wrapper and the connector). Nothing needs to be installed on the gym PC first.
 
 At the gym:
 
@@ -228,6 +228,8 @@ At the gym:
    2. writes and ACL-locks `config.json`;
    3. runs `check-config`, `test-device` and `test-cloud`;
    4. installs and starts the `BarbellConnector` service.
+
+   To correct an answer later, run it again with `-Reconfigure`. Queued scans are kept.
 4. Note the **serial number** that `test-device` prints. In Barbell → Access → **Devices** → Add device, set the identifier to that serial, choose the Hikvision connection, and set the branch and direction.
 5. Map members (§6). Do a test scan and check that it appears in Barbell → Access → Events / Who's in.
 
@@ -263,7 +265,7 @@ node src/cli.js run --config ./config.json
 | `test-device`: timeout / unreachable | IP, port, same subnet/VLAN, Windows firewall outbound rules, `"https"` setting. |
 | `test-cloud`: 401 | Wrong or rotated secret, or the PC clock is more than 5 min off (enable Windows time sync). |
 | `test-cloud`: 404 | Wrong Connection ID, or the connection was disconnected. |
-| Panel: events stuck, `device_not_registered` | Add the terminal under Access → Devices with **exactly** the serial from `test-device`. Events are retried, not lost. |
+| Panel: events stuck, `device_not_registered` | Add the terminal under Access → Devices with **exactly** the serial from `test-device`. Events are retried every minute, not lost. |
 | Scans appear as Unmatched | Map the Employee No. under Access → Members. |
 | No scans arrive, connector online | Check the `test-device` output. If events show `ignored: unsupported_event`, your firmware uses different minor codes. Set `pass_minor_codes` / `deny_minor_codes` on the connection **and** `events.passMinorCodes` / `events.denyMinorCodes` in the connector's config.json, then restart the service. |
 | Every scan rejected `historical_replay` | The terminal clock is far behind. Set the time/NTP on the terminal. |

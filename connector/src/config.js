@@ -19,11 +19,20 @@ export function loadConfig(file, env = process.env) {
   return normalizeConfig(raw, { env, baseDir: path.dirname(path.resolve(file)) });
 }
 
+/** The same rule CloudClient enforces when the service starts. */
+function usableUrl(url, allowHttp) {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'https:' || (allowHttp && protocol === 'http:');
+  } catch { return false; }
+}
+
 export function normalizeConfig(raw, { env = process.env, baseDir = process.cwd() } = {}) {
   const errors = [];
   const cloud = raw.barbell || {};
   const secret = env.BARBELL_CONNECTOR_SECRET || cloud.connectorSecret;
   if (!cloud.url) errors.push('barbell.url is required (e.g. https://your-barbell-domain)');
+  else if (!usableUrl(cloud.url, !!cloud.allowInsecureHttp)) errors.push('barbell.url must be the full address, starting with https://');
   if (!cloud.connectionId) errors.push('barbell.connectionId is required (shown in Barbell when you connect Hikvision)');
   if (!secret) errors.push('barbell.connectorSecret (or BARBELL_CONNECTOR_SECRET) is required');
   else if (!HEX64.test(secret)) errors.push('the connector secret must be the 64-character code Barbell showed you');

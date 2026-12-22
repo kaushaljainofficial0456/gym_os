@@ -14,13 +14,17 @@
   Secrets are typed hidden and written only to config.json, which is then
   locked so only SYSTEM and Administrators can read it.
 
+  To answer the questions again (a mistyped secret, a new terminal
+  password), run it with -Reconfigure. Queued scans are kept.
+
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\install.ps1
 #>
 [CmdletBinding()]
 param(
   [string]$InstallDir = "$env:ProgramFiles\BarbellConnector",
-  [switch]$SkipDeviceTest
+  [switch]$SkipDeviceTest,
+  [switch]$Reconfigure
 )
 $ErrorActionPreference = 'Stop'
 
@@ -38,6 +42,11 @@ function Read-Secret([string]$prompt) {
   $s = Read-Host $prompt -AsSecureString
   $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)
   try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }
+}
+# Only SYSTEM and Administrators may read it. Stops if Windows refuses.
+function Lock-Path([string]$path, [string]$inherit = '') {
+  & icacls $path /inheritance:r /grant:r "*S-1-5-18:${inherit}F" "*S-1-5-32-544:${inherit}F" | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "Could not restrict access to $path. Nothing was started; do not leave credentials in it." }
 }
 
 Assert-Admin
@@ -59,11 +68,17 @@ $cli = Join-Path $InstallDir 'app\src\cli.js'
 $config = Join-Path $InstallDir 'config.json'
 
 # 2. Configuration.
+if ($Reconfigure -and (Test-Path $config)) { Remove-Item -Force $config }
 if (-not (Test-Path $config)) {
   Write-Host "`nBarbell connection (from Barbell: Access -> Connections -> Hikvision)" -ForegroundColor Cyan
-  $url = Read-Plain 'Barbell address (https://...)'
+  while ($true) {
+    $url = Read-Plain 'Barbell address (https://...)'
+    $u = $null
+    if ([Uri]::TryCreate($url, [UriKind]::Absolute, [ref]$u) -and $u.Scheme -eq 'https' -and $u.Host) { break }
+    Write-Warning 'Enter the full address, starting with https://'
+  }
   $cid = Read-Plain 'Connection ID'
-  $sec = Read-Secret 'Connector secret (64 characters, input hidden)'
+  $sec = (Read-Secret 'Connector secret (64 characters, input hidden)').Trim()
   Write-Host "`nHikvision terminal on this network" -ForegroundColor Cyan
   $dhost = Read-Plain 'Terminal IP address' '192.168.1.64'
   $dport = [int](Read-Plain 'HTTP port' '80')
@@ -74,19 +89,22 @@ if (-not (Test-Path $config)) {
     devices = @([ordered]@{ name = 'Reception terminal'; host = $dhost; port = $dport; https = $false; username = $duser; password = $dpass })
     heartbeatSeconds = 60; batchSize = 50; dataDir = 'data'; logDir = 'logs'; logLevel = 'info'
   }
+  # Locked while still empty, so the secrets are never readable by others.
+  New-Item -ItemType File -Force -Path $config | Out-Null
+  try { Lock-Path $config } catch { Remove-Item -Force $config; throw }
   $cfg | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 $config
   $sec = $null; $dpass = $null
   Write-Host "Wrote $config"
 }
 
 # 3. Lock the config: SYSTEM and Administrators only.
-& icacls $config /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' | Out-Null
+Lock-Path $config
 New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir 'data'), (Join-Path $InstallDir 'logs') | Out-Null
-& icacls (Join-Path $InstallDir 'data') /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+foreach ($d in 'data', 'logs') { Lock-Path (Join-Path $InstallDir $d) '(OI)(CI)' }
 
 # 4. Checks before installing (read-only against the terminal).
 & $node --disable-warning=ExperimentalWarning $cli check-config --config $config
-if ($LASTEXITCODE -ne 0) { throw 'config.json has problems (see above). Fix it and run install.ps1 again.' }
+if ($LASTEXITCODE -ne 0) { throw 'config.json has problems (see above). Run install.ps1 -Reconfigure to answer the questions again.' }
 if (-not $SkipDeviceTest) {
   Write-Host "`nTesting the terminal (10 s)..." -ForegroundColor Cyan
   & $node --disable-warning=ExperimentalWarning $cli test-device --config $config --seconds 10
@@ -102,6 +120,10 @@ try {
   if (-not (Get-Service -Name BarbellConnector -ErrorAction SilentlyContinue)) { & .\BarbellConnector.exe install; if ($LASTEXITCODE -ne 0) { throw 'service install failed' } }
   & .\BarbellConnector.exe start
 } finally { Pop-Location }
-Start-Sleep 3
-Get-Service BarbellConnector | Format-Table -AutoSize Name, Status, StartType
+$svc = Get-Service BarbellConnector
+try { $svc.WaitForStatus('Running', [TimeSpan]::FromSeconds(30)) } catch { Write-Warning 'The service is slow to start.' }
+Start-Sleep 5          # long enough for a connector that starts and stops again to show it
+$svc.Refresh()
+$svc | Format-Table -AutoSize Name, Status, StartType
+if ($svc.Status -ne 'Running') { throw "The service is installed but not running (status: $($svc.Status)). See $InstallDir\logs." }
 Write-Host "Installed. Logs: $InstallDir\logs\connector.log   Status: node app\src\cli.js status --config config.json" -ForegroundColor Green

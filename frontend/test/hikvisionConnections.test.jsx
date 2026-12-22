@@ -85,7 +85,7 @@ describe('Hikvision in the Connections panel', () => {
     const block = (await screen.findByText(/^"barbell": \{/)).textContent;
     const pasted = JSON.parse(`{ ${block}, "devices": [{ "host": "192.0.2.10", "password": "x" }] }`);
     // The page's test address is http; a real one is https and needs no override.
-    const { config, errors } = normalizeConfig(pasted, { env: {} });
+    const { config, errors } = normalizeConfig({ ...pasted, barbell: { ...pasted.barbell, allowInsecureHttp: true } }, { env: {} });
     expect(errors).toEqual([]);
     expect(config.barbell.url).toBe(window.location.origin);
     expect(config.barbell.connectionId).toBe(PID);
