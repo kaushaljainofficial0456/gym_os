@@ -57,9 +57,7 @@ export default function Setup() {
       <PageHeader title="Set up your gym" sub={data.launched ? `Launched ${fmtDate(data.launchedAt)}. Anything left can be finished any time.` : 'Do these in any order. Your progress is saved as you go.'} />
       <div className="card p-4" role="status">
         <div className="flex items-center justify-between text-sm font-semibold"><span>{progress.done} of {progress.total} done</span><span>{pct}%</span></div>
-        <div style={{ height: 8, borderRadius: 4, background: 'rgba(0,0,0,.08)', overflow: 'hidden', marginTop: 6 }}>
-          <div style={{ width: `${pct}%`, height: '100%', background: 'var(--accent)' }} />
-        </div>
+        <div className="mp-bar mt-2"><span style={{ width: `${pct}%` }} /></div>
       </div>
       {err && <Notice tone="bad" onClose={() => setErr('')}>{err}</Notice>}
 

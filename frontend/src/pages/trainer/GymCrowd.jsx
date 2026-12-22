@@ -25,9 +25,9 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ChevronDown } from 'lucide-react';
 import { api } from '../../api.js';
 import { PageHeader, ErrorState, PageSkeleton, Empty, Modal } from '../../components/UI.jsx';
-import InfoDot from '../../components/InfoDot.jsx';
 import { AlertList } from '../../components/access/OpsPanels.jsx';
 import { Field, ErrorLine, When, useToast } from '../../components/access/shared.jsx';
 
@@ -84,7 +84,7 @@ function Ring({ pct, tone, centre, sub, size = 168 }) {
       </svg>
       <div className="absolute inset-0 grid place-content-center text-center">
         <div className="font-black tabular-nums leading-none" style={{ fontSize: 40, color: 'var(--ink)' }}>{centre}</div>
-        {sub && <div className="text-[10px] uppercase tracking-[.16em] mt-2" style={{ color: 'var(--faint)' }}>{sub}</div>}
+        {sub && <div className="mt-1.5" style={{ fontSize: 14, color: 'var(--mute)' }}>{sub}</div>}
       </div>
     </div>
   );
@@ -96,23 +96,26 @@ function Freshness({ freshness }) {
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full px-2.5" style={{ minHeight: 28, border: `1px solid ${tone}` }}>
       <span className="rounded-full" style={{ width: 6, height: 6, background: tone }} aria-hidden="true" />
-      <span className="text-[10px] font-grotesk font-bold uppercase tracking-[.12em]" style={{ color: tone }}>{freshness.label}</span>
+      <span className="font-semibold" style={{ fontSize: 13, color: tone }}>{freshness.label}</span>
     </span>
   );
 }
 
-function Metric({ label, value, sub, tone, info }) {
-  return (
-    <div className="card p-3.5">
-      <div className="flex items-center gap-1">
-        <div className="text-[9.5px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>{label}</div>
-        {info && <InfoDot label={label} size={26}>{info}</InfoDot>}
-      </div>
-      <div className="font-black text-[22px] tabular-nums mt-1" style={{ color: tone || 'var(--ink)' }}>{value}</div>
-      {sub && <div className="text-[10px] mt-0.5" style={{ color: 'var(--mute)' }}>{sub}</div>}
-    </div>
-  );
-}
+/** A number with a word under it, on the main card. */
+const Fact = ({ value, label }) => (
+  <div className="min-w-0">
+    <div className="font-bold tabular-nums" style={{ fontSize: 22, letterSpacing: '-.02em', color: 'var(--ink)' }}>{value}</div>
+    <div style={{ fontSize: 14, color: 'var(--mute)' }}>{label}</div>
+  </div>
+);
+
+const Line = ({ label, sub, value, tone, children }) => (
+  <div className="ws-row ws-row--static ws-row--plain">
+    <span className="ws-row-main"><span className="ws-row-title">{label}</span>{sub && <span className="ws-row-sub">{sub}</span>}</span>
+    {value != null && <b className="tabular-nums" style={{ fontSize: 15.5, color: tone || 'var(--ink)' }}>{value}</b>}
+    {children}
+  </div>
+);
 
 /**
  * Entries per hour, today as bars and yesterday as a line, both in the
@@ -139,12 +142,12 @@ function HourlyChart({ today, yesterday, nowHour }) {
           ))}
           <path d={line} fill="none" stroke="var(--ink)" strokeWidth="1.5" strokeOpacity="0.55" strokeDasharray="3 3" />
           {[0, 6, 12, 18, 23].map((h) => (
-            <text key={h} x={h * 14 + 7} y={H + 12} fontSize="8" textAnchor="middle" fill="var(--faint)">{hourLabel(h)}</text>
+            <text key={h} x={h * 14 + 7} y={H + 12} fontSize="9.5" textAnchor="middle" fill="var(--mute)">{hourLabel(h)}</text>
           ))}
         </svg>
       </div>
-      <div className="flex gap-4 mt-1 text-[10px]" style={{ color: 'var(--faint)' }}>
-        <span className="flex items-center gap-1"><span style={{ width: 8, height: 8, background: 'var(--accent)', borderRadius: 2 }} /> Entries today</span>
+      <div className="flex gap-4 mt-2 text-[13px]" style={{ color: 'var(--mute)' }}>
+        <span className="flex items-center gap-1"><span style={{ width: 8, height: 8, background: 'var(--accent)', borderRadius: 2 }} /> Today</span>
         <span className="flex items-center gap-1"><span style={{ width: 12, height: 0, borderTop: '1.5px dashed var(--ink)', opacity: 0.55 }} /> Yesterday</span>
       </div>
     </div>
@@ -157,7 +160,7 @@ function WeeklyHeat({ weekly }) {
   const max = Math.max(1, ...weekly.grid.flatMap((d) => d.hours.map((v) => v || 0)));
   return (
     <div className="overflow-x-auto">
-      <table className="text-[9px]" style={{ borderCollapse: 'separate', borderSpacing: 2, minWidth: 520 }}>
+      <table className="text-[11px]" style={{ borderCollapse: 'separate', borderSpacing: 2, minWidth: 520 }}>
         <thead>
           <tr>
             <th />
@@ -195,10 +198,8 @@ function CloseSessionSheet({ session, onClose, onDone }) {
   return (
     <Modal open onClose={onClose} title={`Mark ${session.name} as left`}>
       <div className="space-y-3">
-        <p className="text-[12px]" style={{ color: 'var(--mute)' }}>
-          Exit time is recorded as unknown and the visit is marked estimated.
-        </p>
-        <Field label="Reason" help="Recorded in the audit log.">
+        <p className="t-sub">Use this when somebody left without scanning out.</p>
+        <Field label="Reason" help="Kept in the door history.">
           <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Seen leaving, forgot to scan out" />
         </Field>
         <ErrorLine>{error}</ErrorLine>
@@ -225,7 +226,8 @@ export default function GymCrowd() {
     return { analytics: a, alerts: al?.alerts || [], events: e?.events || [] };
   }, SIDE_REFRESH_MS);
   const analytics = side.data?.analytics || null;
-  const alerts = side.data?.alerts || null;
+  // Ones already seen stay in Door access; here only what is new.
+  const alerts = side.data?.alerts?.filter((a) => a.status !== 'ACKNOWLEDGED') || null;
   const events = side.data?.events || null;
   const [view, setView] = useState('aggregate');
   const [sessions, setSessions] = useState(null);
@@ -257,9 +259,9 @@ export default function GymCrowd() {
     setBusy(true);
     try {
       const r = await api('/admin/access/reconciliation/run', { method: 'POST', body: JSON.stringify({ maxHours: 12 }) });
-      showToast(r.closed === 0 ? 'Nothing needed closing.' : `Closed ${r.closed} session${r.closed === 1 ? '' : 's'} left open.`);
+      showToast(r.closed === 0 ? 'Everyone inside is still inside.' : `${r.closed} ${r.closed === 1 ? 'person' : 'people'} marked as left.`);
       refreshAll();
-    } catch (e) { showToast(e.message || 'Could not run reconciliation.'); }
+    } catch (e) { showToast(e.message || 'That did not work. Try again.'); }
     setBusy(false);
   };
 
@@ -272,249 +274,138 @@ export default function GymCrowd() {
   if (live.error && !d) return <ErrorState error={live.error} onRetry={live.refresh} />;
 
   const unresolved = (d?.unresolved?.unmatched || 0) + (d?.unresolved?.rejected || 0) + (d?.unresolved?.staleSessions || 0);
-  const cmp = analytics?.comparison;
+
+  const devices = d?.devices;
+  // Nothing has ever scanned in and no door is connected: one card that says
+  // what to do, instead of eight that say zero.
+  const notConnected = !devices?.total && !d?.inside && !d?.entriesToday && (!analytics || analytics.source === 'none') && !events?.length;
+  const free = d?.capacity ? Math.max(0, d.capacity - (d.inside || 0)) : null;
+
+  if (side.data && notConnected) {
+    return (
+      <div className="space-y-5">
+        <PageHeader title="Live crowd" sub="Who is in the gym right now." />
+        <div className="card p-6">
+          <Empty title="Connect your door first" hint="When members scan in, you see how full the gym is, and so do they."
+            action={<Link className="btn-primary" to="/app/trainer/access">Connect a door</Link>} />
+        </div>
+        {toast}
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-4">
-      <PageHeader title="Live crowd" sub="Who is in the gym right now."
-                  right={<Freshness freshness={d?.freshness} />} />
+    <div className="space-y-5">
+      <PageHeader title="Live crowd" sub="Who is in the gym right now." right={<Freshness freshness={d?.freshness} />} />
 
       {/* ── now ── */}
-      <div className="card p-5">
-        <div className="flex flex-col sm:flex-row items-center gap-6">
-          <Ring pct={crowd?.occupancyPercentage} tone={tone}
-                centre={crowd?.occupancyPercentage != null ? `${crowd.occupancyPercentage}%` : (d?.inside ?? '—')}
-                sub={crowd?.occupancyPercentage != null ? 'Occupied' : 'Inside'} />
-          <div className="flex-1 min-w-0 w-full">
-            <div className="font-grotesk font-bold text-xl" style={{ color: tone }}>{crowd?.label || '—'}</div>
-            <div className="text-[13px] mt-1" style={{ color: 'var(--mute)' }}>{crowd?.description}</div>
-            {d?.simulatedInside > 0 && (
-              <div className="text-[11.5px] mt-1" style={{ color: 'var(--warn)' }}>
-                Plus {d.simulatedInside} simulated {d.simulatedInside === 1 ? 'person' : 'people'} from the demo connection — not counted, never shown to members.
-              </div>
+      <div className="card p-5 sm:p-6 flex flex-col sm:flex-row items-center gap-6">
+        <Ring pct={crowd?.occupancyPercentage} tone={tone}
+              centre={d?.inside ?? '—'} sub={d?.capacity ? `of ${d.capacity} inside` : 'inside'} />
+        <div className="flex-1 min-w-0 w-full text-center sm:text-left">
+          <div className="font-bold" style={{ fontSize: 24, letterSpacing: '-.025em', color: tone }}>{crowd?.label || '—'}</div>
+          <p className="t-sub mt-1">{crowd?.description}</p>
+          <div className="grid grid-cols-3 gap-3 mt-5">
+            <Fact value={d?.entriesToday ?? 0} label="came today" />
+            <Fact value={d?.exitsToday ?? 0} label="left today" />
+            {free != null ? <Fact value={free} label="places free" /> : (
+              <Link to="/app/trainer/access?tab=settings" className="self-center font-semibold" style={{ fontSize: 14, color: 'var(--accent)' }}>Set how many fit</Link>
             )}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-4">
-              <Metric label="Inside" value={d?.inside ?? '—'} />
-              <Metric label="Entries today" value={d?.entriesToday ?? 0}
-                      sub={cmp?.pctChange != null ? `${cmp.pctChange >= 0 ? '+' : ''}${cmp.pctChange}% vs yesterday by now` : null}
-                      info="From door events, compared with yesterday at this hour." />
-              <Metric label="Exits today" value={d?.exitsToday ?? 0} />
-              <Metric label="Capacity" value={d?.capacity || 'Not set'}
-                      info={d?.capacity ? 'Set in Access control → Settings.' : 'Set a capacity to show how full the gym is.'} />
-            </div>
           </div>
+          {d?.simulatedInside > 0 && <p className="mt-3" style={{ fontSize: 13.5, color: 'var(--warn)' }}>Plus {d.simulatedInside} pretend {d.simulatedInside === 1 ? 'person' : 'people'} from the demo door. Members never see them.</p>}
         </div>
       </div>
 
-      {/* ── needs attention ── */}
       {alerts && alerts.length > 0 && (
-        <div className="card p-4">
-          <div className="text-[10px] uppercase tracking-[.14em] font-grotesk mb-2.5" style={{ color: 'var(--faint)' }}>Needs attention</div>
+        <section className="ws-group-wrap">
+          <h2 className="ws-group-title">Needs a look</h2>
           <AlertList alerts={alerts} onAcknowledge={ack} />
-        </div>
+        </section>
       )}
 
-      {/* ── can I trust it ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-        <div className="card p-4">
-          <div className="flex items-center gap-1 mb-2.5">
-            <div className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>Device health</div>
-            <InfoDot label="device health" title="What online means" size={26}>
-              Online means it sent data in the last 30 minutes.
-            </InfoDot>
-          </div>
-          {d?.devices?.total ? (
-            <>
-              <div className="font-black text-[22px] tabular-nums" style={{ color: d.devices.online === d.devices.total ? 'var(--good)' : 'var(--warn)' }}>
-                {d.devices.online} of {d.devices.total}
-              </div>
-              <div className="text-[11px] mt-0.5" style={{ color: 'var(--mute)' }}>
-                {d.devices.online === d.devices.total ? 'All devices reporting' : 'Some devices have gone quiet'}
-              </div>
-            </>
-          ) : (
-            <div className="text-[12px]" style={{ color: 'var(--mute)' }}>
-              {/* Underlined, not just tinted: a link inside a sentence that
-                  is only distinguished by colour fails WCAG 1.4.1, and in
-                  the light theme the accent against muted body text is
-                  genuinely hard to pick out. */}
-              No devices yet. <Link to="/app/trainer/access?tab=devices"
-                                    style={{ color: 'var(--accent)', textDecoration: 'underline' }}>Add one</Link>.
-            </div>
-          )}
+      {/* ── who is inside ── */}
+      {d?.inside > 0 && <section className="ws-group-wrap">
+        <div className="ws-group-head">
+          <h2 className="ws-group-title">Who is inside</h2>
+          {/* Names are asked for, not shown: each look is written to the door history. */}
+          <button type="button" className="btn-ghost btn-sm" aria-expanded={view === 'detail'} onClick={() => setView((v) => (v === 'detail' ? 'aggregate' : 'detail'))}>{view === 'detail' ? 'Hide names' : 'Show names'}</button>
         </div>
-
-        <div className="card p-4">
-          <div className="flex items-center gap-1 mb-2.5">
-            <div className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>Unresolved</div>
-            <InfoDot label="unresolved events" title="What ends up here" size={26}>
-              Unmatched scans, unreadable events and people still marked inside.
-            </InfoDot>
+        {view === 'detail' && (
+          <div className="ws-group">
+            {!sessions ? <Line label="Loading…" /> : !sessions.length ? <Line label="Nobody right now" /> : sessions.map((s) => (
+              <Line key={s.id} label={<>{s.name}{s.demo && <span style={{ color: 'var(--warn)' }}> · demo</span>}</>}
+                sub={<>Since <When at={s.enteredAt} />{s.branch ? ` · ${s.branch}` : ''}</>}>
+                <button type="button" className="btn-secondary btn-sm" onClick={() => setClosing(s)}>Left</button>
+              </Line>
+            ))}
           </div>
-          <div className="font-black text-[22px] tabular-nums" style={{ color: unresolved ? 'var(--warn)' : 'var(--good)' }}>{unresolved}</div>
-          {unresolved > 0 && (
-            <div className="text-[11px] mt-1 space-y-0.5" style={{ color: 'var(--mute)' }}>
-              {d.unresolved.unmatched > 0 && <div>{d.unresolved.unmatched} unrecognised scan{d.unresolved.unmatched === 1 ? '' : 's'}</div>}
-              {d.unresolved.staleSessions > 0 && <div>{d.unresolved.staleSessions} still marked inside</div>}
-              {d.unresolved.rejected > 0 && <div>{d.unresolved.rejected} unreadable event{d.unresolved.rejected === 1 ? '' : 's'}</div>}
-            </div>
-          )}
-          {d?.unresolved?.staleSessions > 0 && (
-            <button className="btn btn-sm w-full mt-3" onClick={runReconcile} disabled={busy}>{busy ? 'Closing…' : 'Close sessions left open'}</button>
-          )}
-        </div>
-
-        <div className="card p-4">
-          <div className="text-[10px] uppercase tracking-[.14em] font-grotesk mb-2.5" style={{ color: 'var(--faint)' }}>Today so far</div>
-          <div className="space-y-1 text-[12px]" style={{ color: 'var(--mute)' }}>
-            {/* A recorded peak of zero is not a peak. "0 inside around 2a"
-                dresses up "nobody has been in yet" as a finding. */}
-            <div>Busiest: <span style={{ color: 'var(--ink)' }}>{analytics?.peakToday?.occupancy
-              ? `${analytics.peakToday.occupancy} inside around ${hourLabel(analytics.peakToday.hour)}`
-              : 'nobody in yet today'}</span></div>
-            <div>Average visit: <span style={{ color: 'var(--ink)' }}>{analytics?.avgVisitMin != null ? `${analytics.avgVisitMin} min` : '—'}</span>
-              {analytics?.visitsMeasured ? <span> ({analytics.visitsMeasured} measured)</span> : null}</div>
-            <div>Last event: <span style={{ color: 'var(--ink)' }}><When at={d?.freshness?.lastEventAt} fallback="none today" /></span></div>
-          </div>
-        </div>
-      </div>
+        )}
+      </section>}
 
       {/* ── hourly ── */}
-      <div className="card p-4">
-        <div className="flex items-center justify-between gap-2 mb-2.5">
-          <div className="flex items-center gap-1">
-            <div className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>Arrivals by hour</div>
-            <InfoDot label="arrivals by hour" title="How this is counted" size={26}>
-              Entries per hour, local time. Dashed line: yesterday.
-            </InfoDot>
-          </div>
-          <button className="btn btn-sm" onClick={refreshAll}>Refresh</button>
-        </div>
-        {!analytics ? <div className="h-28" /> : analytics.source === 'none' ? (
-          <Empty title="No arrivals recorded yet" hint="Once people scan in, their arrivals appear here hour by hour." />
-        ) : (
+      <div className="card p-5">
+        <h2 className="ws-section-title mb-1">Busy hours today</h2>
+        <p className="t-sub mb-3" style={{ fontSize: 14 }}>
+          {analytics?.peakToday?.occupancy ? `Busiest around ${hourLabel(analytics.peakToday.hour)}m, with ${analytics.peakToday.occupancy} inside.` : 'Nobody has come in yet today.'}
+        </p>
+        {!analytics ? <div className="h-28" /> : analytics.source === 'none' ? null : (
           <HourlyChart today={analytics.today} yesterday={analytics.yesterday} nowHour={nowHour} />
         )}
       </div>
 
-      {analytics?.weekly && (
-        <div className="card p-4">
-          <div className="flex items-center justify-between gap-3 mb-2.5">
-            <div className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>Typical week</div>
-            {analytics.week && (
-              /* Monday to now against last Monday to this time a week ago --
-                 never a part-week against a whole one. */
-              <div className="text-right">
-                <span className="font-grotesk font-bold text-[13px] tabular-nums" style={{ color: 'var(--ink)' }}>
-                  {analytics.week.thisWeekSoFar} visits this week
-                </span>
-                {analytics.week.pctChange != null && (
-                  <span className="font-grotesk text-[11.5px] ml-1.5 tabular-nums"
-                        style={{ color: analytics.week.pctChange >= 0 ? 'var(--good)' : 'var(--warn)' }}>
-                    {analytics.week.pctChange >= 0 ? '+' : '−'}{Math.abs(analytics.week.pctChange)}% vs last week by now
-                  </span>
-                )}
-              </div>
-            )}
+      {d?.branches?.length > 1 && (
+        <section className="ws-group-wrap">
+          <h2 className="ws-group-title">By branch</h2>
+          <div className="ws-group">
+            {[...d.branches].sort((x, y) => y.occupancy - x.occupancy).map((b) => <Line key={b.id} label={b.name} value={`${b.occupancy} inside`} />)}
           </div>
-          {analytics.weekly.sufficient ? <WeeklyHeat weekly={analytics.weekly} /> : (
-            <div className="text-[12px]" style={{ color: 'var(--mute)' }}>
-              Weekly pattern appears after {analytics.weekly.daysRequired} days of arrivals ({analytics.weekly.daysWithData} so far).
+        </section>
+      )}
+
+      {/* ── everything else, for whoever wants it ── */}
+      <details className="ws-more-info">
+        <summary>More details<ChevronDown size={20} strokeWidth={2} aria-hidden="true" /></summary>
+        <div className="grid gap-5 mt-5">
+          <div className="ws-group">
+            {analytics?.avgVisitMin != null && <Line label="Average visit" value={`${analytics.avgVisitMin} min`} />}
+            {analytics?.week && <Line label="Visits this week" sub={analytics.week.pctChange != null ? `${Math.abs(analytics.week.pctChange)}% ${analytics.week.pctChange >= 0 ? 'more' : 'fewer'} than last week by now` : null} value={analytics.week.thisWeekSoFar} />}
+            <Line label="Door devices" sub={devices?.total ? (devices.online === devices.total ? 'All working' : 'Some have stopped sending') : 'None added yet'}
+              value={devices?.total ? `${devices.online} of ${devices.total}` : null} tone={devices?.total && devices.online < devices.total ? 'var(--warn)' : undefined}>
+              {!devices?.total && <Link className="btn-secondary btn-sm" to="/app/trainer/access?tab=devices">Add one</Link>}
+            </Line>
+            {unresolved > 0 && (
+              <Line label="Scans we could not match" value={unresolved} tone="var(--warn)"
+                sub={[d.unresolved.unmatched > 0 && `${d.unresolved.unmatched} not recognised`, d.unresolved.staleSessions > 0 && `${d.unresolved.staleSessions} never scanned out`, d.unresolved.rejected > 0 && `${d.unresolved.rejected} not readable`].filter(Boolean).join(' · ')} />
+            )}
+            {d?.unresolved?.staleSessions > 0 && <button type="button" className="ws-row ws-row--plain" onClick={runReconcile} disabled={busy}><span className="ws-row-main"><span className="ws-row-title" style={{ color: 'var(--accent)' }}>{busy ? 'Saving…' : 'Mark them all as left'}</span></span></button>}
+          </div>
+
+          {analytics?.weekly && (
+            <div className="card p-5">
+              <h2 className="ws-section-title mb-3">Busy times in a week</h2>
+              {analytics.weekly.sufficient ? <WeeklyHeat weekly={analytics.weekly} /> : (
+                <p className="t-sub">Shows after {analytics.weekly.daysRequired} days of scans. {analytics.weekly.daysWithData} so far.</p>
+              )}
             </div>
           )}
-        </div>
-      )}
 
-      {/* ── branches ── */}
-      {d?.branches?.length > 1 && (
-        <div className="card p-4">
-          <div className="text-[10px] uppercase tracking-[.14em] font-grotesk mb-3" style={{ color: 'var(--faint)' }}>By branch</div>
-          <div className="space-y-2.5">
-            {[...d.branches].sort((a, b) => b.occupancy - a.occupancy).map((b) => {
-              const max = Math.max(1, d.capacity || 0, ...d.branches.map((x) => x.occupancy));
-              return (
-                <div key={b.id}>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-[12px] font-grotesk font-semibold truncate" style={{ color: 'var(--ink)' }}>{b.name}</span>
-                    <span className="text-[11px] tabular-nums shrink-0" style={{ color: 'var(--mute)' }}>{b.occupancy} inside</span>
-                  </div>
-                  <div className="h-2 rounded-full mt-1 overflow-hidden" style={{ background: 'var(--line)' }}>
-                    <div style={{ width: `${(b.occupancy / max) * 100}%`, height: '100%', background: 'var(--accent)', borderRadius: 999 }} />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* ── who is inside ── */}
-      <div className="card p-4">
-        <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
-          <div className="flex items-center gap-1">
-            <div className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>People inside</div>
-            <InfoDot label="people inside" title="Why names are opt-in" size={26}>
-              Names are shown only on request, and each view is logged.
-            </InfoDot>
-          </div>
-          <div className="flex gap-1" role="radiogroup" aria-label="People inside view">
-            {[['aggregate', 'Count'], ['detail', 'Names']].map(([k, l]) => (
-              <button key={k} role="radio" aria-checked={view === k} onClick={() => setView(k)} className={`tab ${view === k ? 'tab-active' : ''}`}>{l}</button>
-            ))}
-          </div>
-        </div>
-        {view === 'aggregate' ? (
-          <div className="text-[13px]" style={{ color: 'var(--mute)' }}>
-            <span className="font-black text-[20px] tabular-nums" style={{ color: 'var(--ink)' }}>{d?.inside ?? 0}</span> inside now.
-          </div>
-        ) : !sessions ? <div className="text-[12px]" style={{ color: 'var(--faint)' }}>Loading…</div> : sessions.length === 0 ? (
-          <div className="text-[12px]" style={{ color: 'var(--mute)' }}>Nobody is marked inside.</div>
-        ) : (
-          <div>
-            {sessions.map((s) => (
-              <div key={s.id} className="flex items-center gap-2.5 py-2" style={{ borderTop: '1px solid var(--line)' }}>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[12.5px] font-grotesk truncate" style={{ color: 'var(--ink)' }}>
-                    {s.name}{s.demo && <span style={{ color: 'var(--warn)' }}> · demo</span>}
-                  </div>
-                  <div className="text-[10.5px]" style={{ color: 'var(--faint)' }}>
-                    In since <When at={s.enteredAt} /> · {s.minutesInside >= 60 ? `${Math.floor(s.minutesInside / 60)}h ${s.minutesInside % 60}m` : `${s.minutesInside}m`}
-                    {s.branch ? ` · ${s.branch}` : ''}
-                  </div>
-                </div>
-                <button className="btn btn-sm" onClick={() => setClosing(s)}>Mark as left</button>
+          {events?.length > 0 && (
+            <section className="ws-group-wrap">
+              <div className="ws-group-head">
+                <h2 className="ws-group-title">Latest scans</h2>
+                <Link to="/app/trainer/access?tab=events" className="btn-ghost btn-sm">See all</Link>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* ── activity ── */}
-      <div className="card p-4">
-        <div className="flex items-center justify-between gap-2 mb-1">
-          <div className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>Recent activity</div>
-          <Link to="/app/trainer/access?tab=events" className="text-[11px] inline-flex items-center min-h-[32px] px-2 -mr-2" style={{ color: 'var(--accent)' }}>All events</Link>
+              <div className="ws-group">
+                {events.slice(0, 8).map((e) => (
+                  <Line key={e.id} label={e.member || 'Not recognised'}
+                    sub={<>{e.type === 'EXIT' ? 'Left' : e.type === 'ENTRY' ? 'Came in' : e.type.toLowerCase()} · <When at={e.occurredAt} />{e.source === 'demo' ? ' · demo' : ''}</>}
+                    value={e.status === 'PROCESSED' ? null : e.status === 'IGNORED_DUPLICATE' ? 'Repeat' : e.status === 'UNMATCHED' ? 'Unknown' : 'Problem'} tone={e.status === 'IGNORED_DUPLICATE' ? 'var(--mute)' : 'var(--warn)'} />
+                ))}
+              </div>
+            </section>
+          )}
         </div>
-        {events == null ? <div className="py-6 text-center text-[12px]" style={{ color: 'var(--faint)' }} role="status">Loading…</div>
-          : events.length === 0 ? <Empty title="No door events yet" hint="Once an access device is connected, every entry and exit appears here." />
-            : events.map((e) => {
-              const c = e.status === 'PROCESSED' ? 'var(--good)' : e.status === 'IGNORED_DUPLICATE' ? 'var(--faint)' : e.status === 'UNMATCHED' ? 'var(--warn)' : 'var(--bad)';
-              return (
-                <div key={e.id} className="flex items-center gap-2.5 py-2" style={{ borderBottom: '1px solid var(--line)' }}>
-                  <span className="rounded-full shrink-0" style={{ width: 7, height: 7, background: c }} aria-hidden="true" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[12px] font-grotesk truncate" style={{ color: 'var(--ink)' }}>
-                      {e.member || 'Unrecognised'}<span style={{ color: 'var(--mute)' }}> · {e.type.toLowerCase()}</span>
-                    </div>
-                    <div className="text-[10px] truncate" style={{ color: 'var(--faint)' }}>
-                      <When at={e.occurredAt} />{e.device ? ` · ${e.device}` : ''}{e.source === 'demo' ? ' · demo' : ''}
-                      {e.status !== 'PROCESSED' ? ` · ${e.status.toLowerCase().replace(/_/g, ' ')}` : ''}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-      </div>
+      </details>
 
       {closing && (
         <CloseSessionSheet session={closing} onClose={() => setClosing(null)}

@@ -78,7 +78,7 @@ export default function CommandPalette({ onClose, items }) {
               {row.type === 'member' && (
                 <>
                   <span className="mp-pal-kind">Member</span>
-                  <span className="flex-1 min-w-0 truncate"><b>{row.m.name}</b> <span className="t-sub">{row.m.phone} · {row.m.planName || 'No plan'}{row.m.endDate ? ` · ends ${fmtDate(row.m.endDate)}` : ''}</span></span>
+                  <span className="flex-1 min-w-0 truncate"><b>{row.m.name}</b> <span className="t-sub">{[row.m.phone, row.m.planName || 'No plan', row.m.endDate && `ends ${fmtDate(row.m.endDate)}`].filter(Boolean).join(' · ')}</span></span>
                   {row.m.outstanding > 0 && <span className="t-sub" style={{ color: 'rgb(var(--warn-rgb))' }}>owes {inr(row.m.outstanding)}</span>}
                   <MemberStatus status={row.m.status} />
                   {portal.can('checkin.record') && <button className="btn-secondary btn-sm" onClick={(e) => checkIn(row.m, e)}>Check in</button>}

@@ -101,7 +101,7 @@ export default function SettingsHub() {
         <Row to="/app/trainer/enterprise/brand" icon="palette" tint={TINT.pink} title="Branding"
           sub={brand?.primary ? 'Your colours and logo, on every screen' : 'Give the app your gym’s colours and logo'}
           value={brand?.primary ? '' : 'Barbell look'} />
-        <Row to="/app/trainer/enterprise/qr" icon="qr" tint={TINT.graphite} title="Join QR codes"
+        <Row to="/app/trainer/enterprise/qr" icon="qr" tint={TINT.graphite} title="Join codes"
           sub="New members and trainers scan one to join" />
         <Row to="/manager" icon="users" tint={TINT.blue} title="Manager Portal"
           sub="Front desk: register members, take payments, receipts; add managers" />

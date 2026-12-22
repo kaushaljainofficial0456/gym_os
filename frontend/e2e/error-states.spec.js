@@ -14,10 +14,10 @@ import { storageFor } from './fixtures.js';
 const REASON = 'The server could not load this right now';
 const FAILURE = { status: 500, contentType: 'application/json', body: JSON.stringify({ error: REASON }) };
 
-async function expectErrorThenRecovery(page, matcher, emptyClaim) {
+async function expectErrorThenRecovery(page, matcher, emptyClaim, where = page) {
   const alert = page.getByRole('alert').filter({ hasText: REASON });
   await expect(alert).toBeVisible();
-  await expect(page.getByText(emptyClaim)).toHaveCount(0);
+  await expect(where.getByText(emptyClaim)).toHaveCount(0);
   await page.unroute(matcher);
   await alert.getByRole('button', { name: 'Try again' }).click();
   await expect(alert).toHaveCount(0);
@@ -68,7 +68,7 @@ test.describe('owner, dashboard and roster', () => {
   test('a member roster that fails to load is not "No members yet"', async ({ page }) => {
     const matcher = (url) => url.pathname === '/api/admin/members';
     await page.route(matcher, (route) => route.fulfill(FAILURE));
-    await page.goto('/app/trainer/business');
+    await page.goto('/app/trainer/business?tab=memberships');
     await expectErrorThenRecovery(page, matcher, 'No members yet');
   });
 
@@ -91,10 +91,20 @@ test.describe('owner', () => {
     const matcher = (url) => url.pathname === '/api/messages' && url.searchParams.has('client_id');
     await page.route(matcher, (route) => route.fulfill(FAILURE));
     await page.goto('/app/trainer/messages');
-    // The workspace's own picker (components/Select.jsx), not a native <select>.
-    await page.getByRole('combobox', { name: 'Choose a client thread' }).click();
-    await page.getByRole('listbox').getByRole('option').first().click();
+    // An inbox: the people are the list, and picking one opens the thread.
+    await page.getByRole('region', { name: 'People' }).getByRole('button').first().click();
+    // The people beside it may truthfully have no messages; the thread may not say so.
+    await expectErrorThenRecovery(page, matcher, 'No messages yet', page.getByRole('region', { name: /^Conversation with/ }));
+  });
+
+  test('an inbox that fails to load does not claim nobody has written', async ({ page }) => {
+    const matcher = (url) => url.pathname === '/api/messages/threads';
+    await page.route(matcher, (route) => route.fulfill(FAILURE));
+    await page.goto('/app/trainer/messages');
+    // The names still load, so the owner can still write to somebody.
+    await expect(page.getByRole('region', { name: 'People' }).getByRole('button', { name: /Rahul Sharma/ })).toBeVisible();
     await expectErrorThenRecovery(page, matcher, 'No messages yet');
+    await expect(page.getByText('No messages yet').first()).toBeVisible();
   });
 
   test('receipts that fail to load are not shown as "No receipts yet"', async ({ page }) => {

@@ -4,132 +4,159 @@
  * membership sold at the desk becomes active.
  */
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Check, ChevronRight } from 'lucide-react';
 import { api } from '../../api.js';
-import { Card, PageHeader, PasswordInput, Button } from '../../components/UI.jsx';
+import { Avatar, Button, Modal, PasswordInput, Toast } from '../../components/UI.jsx';
+import Icon from '../../components/Icon.jsx';
+import Switch from '../../components/trainer/Switch.jsx';
+import { TINT, tileStyle } from '../../components/trainer/workspaceNav.js';
 import { usePortal, Field, Notice, errText } from './portal.jsx';
 
 const POLICIES = [
-  ['ON_CREATE', 'As soon as it is registered', 'Members can train straight away; any balance shows as outstanding.'],
-  ['ON_ANY_PAYMENT', 'Once any payment is recorded', 'An unpaid membership waits as "awaiting payment".'],
-  ['ON_FULL_PAYMENT', 'Only when fully paid', 'Partly paid and unpaid memberships wait until the balance is cleared.'],
+  ['ON_CREATE', 'Straight away', 'They can train now. Anything unpaid shows as owed.'],
+  ['ON_ANY_PAYMENT', 'After the first payment', 'It waits until they pay something.'],
+  ['ON_FULL_PAYMENT', 'Only when fully paid', 'It waits until nothing is owed.'],
 ];
+
+const NavRow = ({ to, icon, tint, title, sub }) => (
+  <Link to={to} className="ws-row">
+    <span className="ws-tile ws-row-icon" style={{ ...tileStyle(tint), '--s': '36px' }}><Icon name={icon} size={18} strokeWidth={1.8} /></span>
+    <span className="ws-row-main"><span className="ws-row-title">{title}</span><span className="ws-row-sub">{sub}</span></span>
+    <ChevronRight className="ws-row-chev" size={18} strokeWidth={2} aria-hidden="true" />
+  </Link>
+);
 
 export default function Settings() {
   const portal = usePortal();
+  const [changing, setChanging] = useState(false);
+  const [saved, setSaved] = useState('');
   return (
-    <div className="grid gap-5 max-w-2xl">
-      <PageHeader title="Profile & settings" />
-      <Card>
-        <div className="mp-section-title">Your profile</div>
-        <dl className="mp-dl">
-          <dt>Name</dt><dd>{portal.user?.name}</dd>
-          <dt>Email</dt><dd>{portal.user?.email}</dd>
-          {portal.user?.phone && (<><dt>Phone</dt><dd>{portal.user.phone}</dd></>)}
-          <dt>Role</dt><dd>{portal.isOwner ? 'Gym owner' : 'Manager'} at {portal.gym?.name}</dd>
-        </dl>
-        {!portal.isOwner && <p className="t-sub mt-3" style={{ fontSize: '.78rem' }}>To change your name or email, ask the gym owner.</p>}
-      </Card>
-      <ChangePassword />
-      {portal.isOwner && <ActivationPolicy />}
-      {portal.isOwner && <HealthFormSetting />}
+    <div className="ws-settings">
+      <Toast message={saved} onDone={() => setSaved('')} />
+      <h1 className="t-title">Settings</h1>
+      {portal.isOwner && (
+        <section className="ws-group-wrap">
+          <h2 className="ws-group-title">Front desk</h2>
+          <div className="ws-group">
+            <NavRow to="/manager/staff" icon="shield" tint={TINT.purple} title="Managers" sub="Add people, and choose what each may do" />
+            <NavRow to="/manager/setup" icon="clipboard" tint={TINT.green} title="Set up your gym" sub="The checklist for getting started" />
+          </div>
+        </section>
+      )}
+      {portal.isOwner && <ActivationPolicy onSaved={setSaved} />}
+      {portal.isOwner && <HealthFormSetting onSaved={setSaved} />}
+      <section className="ws-group-wrap">
+        <h2 className="ws-group-title">You</h2>
+        <div className="ws-group">
+          <div className="ws-row ws-row--static">
+            <Avatar name={portal.user?.name} size={36} />
+            <span className="ws-row-main">
+              <span className="ws-row-title">{portal.user?.name}</span>
+              <span className="ws-row-sub">{portal.isOwner ? 'Gym owner' : 'Manager'} · {portal.user?.email}</span>
+            </span>
+          </div>
+          <button type="button" className="ws-row" onClick={() => setChanging(true)}>
+            <span className="ws-tile ws-row-icon" style={{ ...tileStyle(TINT.gray), '--s': '36px' }}><Icon name="lock" size={18} strokeWidth={1.8} /></span>
+            <span className="ws-row-main"><span className="ws-row-title">Change password</span></span>
+            <ChevronRight className="ws-row-chev" size={18} strokeWidth={2} aria-hidden="true" />
+          </button>
+        </div>
+        {!portal.isOwner && <p className="t-sub px-1.5" style={{ fontSize: 14 }}>To change your name or email, ask the gym owner.</p>}
+      </section>
+      {changing && <ChangePassword onClose={() => setChanging(false)} onDone={() => { setChanging(false); setSaved('Password changed'); }} />}
     </div>
   );
 }
 
-function ChangePassword() {
+function ChangePassword({ onClose, onDone }) {
   const [f, setF] = useState({ current: '', next: '', confirm: '' });
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState(null);
+  const [problem, setProblem] = useState('');
   const save = async () => {
-    setMsg(null);
-    if (!f.current) { setMsg({ tone: 'bad', text: 'Enter your current password.' }); return; }
-    if (f.next.length < 8) { setMsg({ tone: 'bad', text: 'Use at least 8 characters for the new password.' }); return; }
-    if (f.next !== f.confirm) { setMsg({ tone: 'bad', text: "The new passwords don't match." }); return; }
+    setProblem('');
+    if (!f.current) { setProblem('Enter your current password.'); return; }
+    if (f.next.length < 8) { setProblem('Use at least 8 characters for the new password.'); return; }
+    if (f.next !== f.confirm) { setProblem("The new passwords don't match."); return; }
     setBusy(true);
     try {
       await api('/auth/change-password', { method: 'POST', body: JSON.stringify({ current_password: f.current, new_password: f.next }) });
-      setF({ current: '', next: '', confirm: '' });
-      setMsg({ tone: 'good', text: 'Password changed.' });
-    } catch (e) { setMsg({ tone: 'bad', text: errText(e) }); } finally { setBusy(false); }
+      onDone();
+    } catch (e) { setProblem(errText(e)); setBusy(false); }
   };
   return (
-    <Card>
-      <div className="mp-section-title">Change password</div>
+    <Modal open onClose={onClose} title="Change password"
+      footer={<div className="flex gap-2 justify-end"><button className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button><Button loading={busy} onClick={save}>Save</Button></div>}>
       <div className="grid gap-4">
         <Field label="Current password"><PasswordInput autoComplete="current-password" value={f.current} onChange={(e) => setF({ ...f, current: e.target.value })} /></Field>
         <Field label="New password" hint="At least 8 characters."><PasswordInput autoComplete="new-password" value={f.next} onChange={(e) => setF({ ...f, next: e.target.value })} /></Field>
-        <Field label="Confirm new password"><PasswordInput autoComplete="new-password" value={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} /></Field>
-        {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
-        <div><Button loading={busy} onClick={save}>Change password</Button></div>
+        <Field label="New password again"><PasswordInput autoComplete="new-password" value={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} /></Field>
+        {problem && <Notice tone="bad">{problem}</Notice>}
       </div>
-    </Card>
+    </Modal>
   );
 }
 
-function ActivationPolicy() {
+/** Saves the moment a choice is tapped, like a phone's settings. */
+function ActivationPolicy({ onSaved }) {
   const portal = usePortal();
   const [value, setValue] = useState(portal.settings?.activationPolicy || 'ON_CREATE');
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState(null);
-  const save = async () => {
-    setBusy(true); setMsg(null);
+  const [problem, setProblem] = useState('');
+  const pick = async (next) => {
+    if (next === value || busy) return;
+    const before = value;
+    setValue(next); setBusy(true); setProblem('');
     try {
-      await api('/manager/settings', { method: 'PUT', body: JSON.stringify({ activationPolicy: value }) });
-      setMsg({ tone: 'good', text: 'Saved. Applies to memberships sold from now on.' });
+      await api('/manager/settings', { method: 'PUT', body: JSON.stringify({ activationPolicy: next }) });
+      onSaved('Saved for memberships sold from now on');
       portal.reload({ silent: true });
-    } catch (e) { setMsg({ tone: 'bad', text: errText(e) }); } finally { setBusy(false); }
+    } catch (e) { setValue(before); setProblem(errText(e)); } finally { setBusy(false); }
   };
   return (
-    <Card>
-      <div className="mp-section-title">When does a new membership become active?</div>
-      <div className="grid gap-3" role="radiogroup">
+    <section className="ws-group-wrap">
+      <h2 className="ws-group-title" id="mp-activation">When does a new membership start working?</h2>
+      <div className="ws-group" role="radiogroup" aria-labelledby="mp-activation">
         {POLICIES.map(([v, label, hint]) => (
-          <label key={v} className="flex items-start gap-3 text-sm cursor-pointer">
-            <input type="radio" name="activation" className="mt-1" checked={value === v} onChange={() => setValue(v)} />
-            <span><b>{label}</b><span className="block t-sub" style={{ fontSize: '.78rem' }}>{hint}</span></span>
-          </label>
+          <button key={v} type="button" role="radio" aria-checked={value === v} className="ws-row ws-row--plain" onClick={() => pick(v)}>
+            <span className="ws-row-main"><span className="ws-row-title">{label}</span><span className="ws-row-sub">{hint}</span></span>
+            <span className="mp-tick">{value === v && <Check size={20} strokeWidth={2.4} aria-hidden="true" />}</span>
+          </button>
         ))}
       </div>
-      {msg && <div className="mt-3"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
-      <div className="mt-4"><Button loading={busy} disabled={value === portal.settings?.activationPolicy} onClick={save}>Save</Button></div>
-    </Card>
+      {problem && <Notice tone="bad">{problem}</Notice>}
+    </section>
   );
 }
 
 /** Whether members are asked for the health declaration and waiver in
  *  their own Barbell app. The desk can always take it on the gym's device
  *  from a member's profile, whatever this says. */
-function HealthFormSetting() {
+function HealthFormSetting({ onSaved }) {
   const portal = usePortal();
   const [on, setOn] = useState(!!portal.settings?.healthFormInApp);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState(null);
-  const save = async (next) => {
-    setBusy(true); setMsg(null);
+  const [problem, setProblem] = useState('');
+  const save = async () => {
+    const next = !on;
+    setOn(next); setBusy(true); setProblem('');
     try {
       await api('/manager/settings', { method: 'PUT', body: JSON.stringify({ healthFormInApp: next }) });
-      setOn(next);
-      setMsg({ tone: 'good', text: next ? 'On. Members who have not signed are asked the next time they open the app.' : 'Off. Members are no longer asked in the app.' });
+      onSaved(next ? 'Members will be asked in the app' : 'Members are no longer asked');
       portal.reload({ silent: true });
-    } catch (e) { setMsg({ tone: 'bad', text: errText(e) }); } finally { setBusy(false); }
+    } catch (e) { setOn(!next); setProblem(errText(e)); } finally { setBusy(false); }
   };
   return (
-    <Card>
-      <div className="mp-section-title">Health declaration and waiver</div>
-      <p className="t-sub mb-4" style={{ fontSize: '.86rem' }}>
-        Eight yes/no health questions and a liability waiver, signed by typing their name. A "yes" puts a health flag on the member's profile.
-        It lasts a year. You can always take it at the desk from a member's profile.
-      </p>
-      <label className="flex items-start gap-3" style={{ cursor: busy ? 'wait' : 'pointer' }}>
-        <input type="checkbox" checked={on} disabled={busy} onChange={(e) => save(e.target.checked)}
-          style={{ marginTop: 3, width: 18, height: 18, accentColor: 'var(--accent)' }} />
-        <span>
-          <span className="font-semibold">Ask members in the Barbell app</span>
-          <span className="t-sub block" style={{ fontSize: '.8rem' }}>Members who have not signed, or whose form is over a year old, are asked when they open the app. They can choose "Later".</span>
-        </span>
-      </label>
-      {msg && <div className="mt-3"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
-      <p className="t-sub mt-4" style={{ fontSize: '.76rem' }}>The waiver is standard wording with your gym's name in it. Have your own lawyer check it suits your gym.</p>
-    </Card>
+    <section className="ws-group-wrap">
+      <h2 className="ws-group-title">Health form and waiver</h2>
+      <div className="ws-group">
+        <div className="ws-row ws-row--plain">
+          <span className="ws-row-main"><span className="ws-row-title" id="mp-health">Ask members in the app</span><span className="ws-row-sub">Eight health questions and a waiver they sign, once a year.</span></span>
+          <Switch on={on} busy={busy} labelledBy="mp-health" onChange={save} />
+        </div>
+      </div>
+      {problem && <Notice tone="bad">{problem}</Notice>}
+      <p className="t-sub px-1.5" style={{ fontSize: 14 }}>You can also fill it in at the desk from a member's profile. The waiver is standard wording, so have your own lawyer check it.</p>
+    </section>
   );
 }

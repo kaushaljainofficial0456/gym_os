@@ -6,6 +6,7 @@
  * on every request; `can()` here only hides controls a person cannot use,
  * so they never meet a button that is bound to fail.
  */
+import { Link } from 'react-router-dom';
 import { createContext, useContext, useMemo, useRef } from 'react';
 
 export const PortalCtx = createContext(null);
@@ -80,6 +81,20 @@ export function PayStatus({ state }) {
   if (!state) return <span className="t-sub">—</span>;
   const [label, tone] = PAY_STATUS[state] || [state, 'mute'];
   return <Chip tone={tone}>{label}</Chip>;
+}
+
+/** One number in a tile, the same as the owner's Home. Links or filters when given. */
+export function Stat({ label, value, sub, delta, to, onClick, tone }) {
+  const body = (
+    <>
+      <span className="mp-stat-label">{label}</span>
+      <span className="mp-stat-value" style={tone ? { color: tone } : undefined}>{typeof value === 'number' ? value.toLocaleString('en-IN') : value}</span>
+      {(delta || sub) && <span className="mp-stat-say">{delta}{sub && <span>{sub}</span>}</span>}
+    </>
+  );
+  if (to) return <Link to={to} className="mp-stat">{body}</Link>;
+  if (onClick) return <button type="button" className="mp-stat" onClick={onClick}>{body}</button>;
+  return <div className="mp-stat">{body}</div>;
 }
 
 /* ── forms ── */
@@ -177,7 +192,7 @@ const ACTION_LABEL = {
   'payment.recorded': 'recorded a payment from', 'payment.refunded': 'refunded', 'payment.corrected': 'corrected a payment of',
   'receipt.downloaded': 'downloaded a receipt for',
   'plan.created': 'created a plan', 'plan.updated': 'edited a plan', 'plan.archived': 'archived a plan', 'plan.unarchived': 'restored a plan',
-  'manager.created': 'added a manager', 'member.health_viewed': 'read the health declaration', 'manager.invite_sent': 'sent a setup link to', 'manager.permissions_changed': "changed a manager's permissions",
+  'manager.created': 'added a manager', 'member.health_viewed': 'read the health declaration', 'manager.permissions_changed': "changed a manager's permissions",
   'manager.deactivated': 'deactivated a manager', 'manager.reactivated': 'reactivated a manager', 'manager.invite_sent': 'sent a manager invite',
   'settings.updated': 'changed portal settings',
   'member.imported': 'imported', 'member.claimed': 'joined Barbell as', 'member.invite_created': 'sent a Barbell invite to', 'member.invite_declined': 'declined the invite for',
@@ -245,7 +260,7 @@ export function ContactButtons({ phone, text, size = 'sm' }) {
   return (
     <span className="inline-flex gap-1.5">
       {tel && <a className={cls} href={tel} aria-label="Call">Call</a>}
-      {wa && <a className={cls} href={wa} target="_blank" rel="noopener noreferrer" aria-label="Message on WhatsApp" style={{ color: '#25D366' }}>WhatsApp</a>}
+      {wa && <a className={cls} href={wa} target="_blank" rel="noopener noreferrer" aria-label="Message on WhatsApp">WhatsApp</a>}
     </span>
   );
 }

@@ -9,16 +9,28 @@
  */
 import { useMemo, useState } from 'react';
 import { api } from '../../../api.js';
-import { Card, ErrorState, Modal, PageSkeleton, Toast } from '../../UI.jsx';
+import { Card, ErrorState, Modal, PageSkeleton, Spinner, Toast } from '../../UI.jsx';
+import { localDateKey } from '../../../utils.js';
 import Select from '../../Select.jsx';
 import Icon from '../../Icon.jsx';
-import { CHANNEL, OUTCOME, STATUS, Field, Pill, SectionHead, Tag, statusTone, when, useApi } from './shared.jsx';
+import { CHANNEL, OUTCOME, STATUS, Field, Pill, Tag, statusTone, when, useApi } from './shared.jsx';
+import { recordAgreed } from './quick.js';
 
 export default function People({ view }) {
   return view === 'callbacks' ? <Callbacks /> : <Members />;
 }
 
 const CH = [['call', 'Calls'], ['sms', 'SMS'], ['whatsapp', 'WhatsApp']];
+
+/** One word for where a member stands; the three channels are in their detail. */
+const reachText = (x) => {
+  if (!x.phone_ok) return 'No mobile number';
+  const on = CH.filter(([k]) => x.reach[k]);
+  if (on.length === CH.length) return 'Can be contacted';
+  if (on.length) return `${on.map(([, l]) => l).join(' and ')} only`;
+  return x.human_only || CH.some(([k]) => x.opted_out[k]) ? 'Asked to stop' : 'Not agreed yet';
+};
+const reachTone = (x) => (CH.some(([k]) => x.reach[k]) ? 'good' : x.phone_ok && !x.human_only && !CH.some(([k]) => x.opted_out[k]) ? 'warn' : 'mute');
 
 function Members() {
   const m = useApi('/followups/members');
@@ -45,16 +57,14 @@ function Members() {
 
   return (
     <div className="space-y-4">
-      <SectionHead title="Members" action={<button type="button" className="btn-primary" disabled={!picked.size} onClick={() => setConsent(true)}>Record permission{picked.size ? ` (${picked.size})` : ''}</button>} />
-      <p className="text-[14px] -mt-1" style={{ color: 'var(--mute)' }}>Only members who agreed are contacted, separately for calls, SMS and WhatsApp. Members can also switch each one on or off in their own app.</p>
       <input className="input w-full" type="search" placeholder="Search members" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search members" />
       <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-        {[['all', 'Everyone'], ['reachable', 'Can be reached'], ['none', 'No permission yet'], ['stopped', 'Asked to stop'], ['nophone', 'No mobile number']].map(([k, l]) => <Pill key={k} on={filter === k} onClick={() => setFilter(k)}>{l}</Pill>)}
+        {[['all', 'Everyone'], ['none', 'Not agreed yet'], ['reachable', 'Can be contacted'], ['stopped', 'Asked to stop'], ['nophone', 'No mobile number']].map(([k, l]) => <Pill key={k} on={filter === k} onClick={() => setFilter(k)}>{l}</Pill>)}
       </div>
       <Card>
         <label className="cm-row cursor-pointer" style={{ minHeight: 48 }}>
           <input type="checkbox" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(list.map((x) => x.id)))} aria-label="Select all shown" />
-          <span className="text-[14px]" style={{ color: 'var(--mute)' }}>{list.length} shown{picked.size ? ` · ${picked.size} selected` : ''}</span>
+          <span className="text-[14px]" style={{ color: 'var(--mute)' }}>{picked.size ? `${picked.size} selected` : `Select all ${list.length}`}</span>
         </label>
         {list.slice(0, 300).map((x) => (
           <div key={x.id} className="cm-row">
@@ -62,20 +72,16 @@ function Members() {
             <button type="button" className="flex-1 min-w-0 text-left" onClick={() => setDetail(x)}>
               <div className="font-semibold truncate" style={{ color: 'var(--ink)' }}>{x.name}</div>
               <div className="text-[13px] truncate" style={{ color: 'var(--mute)' }}>
-                {!x.phone_ok ? 'No valid mobile number' : x.human_only ? 'Wants a person, not automated contact' : x.paused_until ? `Paused until ${x.paused_until}` : x.branch || ' '}
+                {x.human_only ? 'Wants a person, not automatic calls' : x.paused_until ? `Paused until ${x.paused_until}` : x.branch || ' '}
               </div>
             </button>
-            <div className="flex gap-1">
-              {CH.map(([k, l]) => (
-                <span key={k} title={`${l}: ${x.opted_out[k] ? 'asked to stop' : x.reach[k] ? 'can be reached' : 'no permission'}`}
-                  className="w-8 h-8 rounded-full grid place-items-center" style={x.reach[k] ? { background: `var(--m-${CHANNEL[k].hue}-bg)`, color: `var(--m-${CHANNEL[k].hue})` } : { background: 'rgb(var(--tint-rgb) / .05)', color: 'var(--faint)', opacity: x.opted_out[k] ? 0.4 : 1 }}>
-                  <Icon name={k === 'call' ? 'phone' : 'chat'} size={14} />
-                </span>
-              ))}
-            </div>
+            <Tag tone={reachTone(x)}>{reachText(x)}</Tag>
           </div>
         ))}
       </Card>
+      {picked.size > 0 && (
+        <div className="cm-bar-foot"><button type="button" className="btn-primary w-full" onClick={() => setConsent(true)}>They agreed to be contacted ({picked.size})</button></div>
+      )}
       {consent && <ConsentModal ids={[...picked]} onClose={() => setConsent(false)} onDone={(r) => { setConsent(false); setPicked(new Set()); m.reload(); setToast({ msg: `Recorded for ${r.changed}${r.kept_member_choice ? `. ${r.kept_member_choice} had turned it off themselves and were left as they chose.` : '.'}` }); }} />}
       {detail && <MemberDetail member={detail} languages={settings.data?.languages || []} onClose={() => setDetail(null)} onChanged={() => m.reload()} />}
       {toast.msg && <Toast message={toast.msg} onDone={() => setToast({ msg: '' })} />}
@@ -88,12 +94,14 @@ function ConsentModal({ ids, onClose, onDone }) {
   const [evidence, setEvidence] = useState('Signed the membership form, which includes reminder calls and messages');
   const [attest, setAttest] = useState(false);
   const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(0);
   const save = async () => {
-    try { onDone(await api('/followups/members/consent', { method: 'POST', body: JSON.stringify({ client_ids: ids, channels: [...channels], action: 'granted', evidence, attest: true }) })); } catch (e) { setErr(e.message); }
+    setErr(''); setBusy(1);
+    try { onDone(await recordAgreed(ids, { evidence, channels: [...channels], onProgress: (n) => setBusy(n) })); } catch (e) { setErr(e.message); setBusy(0); }
   };
   return (
-    <Modal open onClose={onClose} title={`Record permission for ${ids.length} member${ids.length === 1 ? '' : 's'}`}
-      footer={<div className="flex justify-end gap-2 w-full"><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn-primary" disabled={!attest || !channels.size || evidence.trim().length < 5} onClick={save}>Record</button></div>}>
+    <Modal open onClose={onClose} title={`${ids.length} member${ids.length === 1 ? '' : 's'} agreed`}
+      footer={<div className="flex justify-end gap-2 w-full"><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn-primary" disabled={!attest || !channels.size || !!busy || evidence.trim().length < 5} onClick={save}>{busy ? (ids.length > 50 ? `Saving ${busy} of ${ids.length}…` : 'Saving…') : 'Save'}</button></div>}>
       <div className="space-y-4">
         <Field label="They agreed to">
           <div className="flex gap-1.5 flex-wrap">{CH.map(([k, l]) => <Pill key={k} on={channels.has(k)} onClick={() => setChannels((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; })}>{l}</Pill>)}</div>
@@ -117,7 +125,7 @@ function MemberDetail({ member, languages, onClose, onChanged }) {
   };
   const pauseFor = (days) => {
     const d = new Date(Date.now() + days * 86_400_000);
-    patch({ paused_until: days ? d.toISOString().slice(0, 10) : null });
+    patch({ paused_until: days ? localDateKey(d) : null });
   };
   return (
     <Modal open onClose={onClose} title={member.name} wide>
@@ -140,6 +148,8 @@ function MemberDetail({ member, languages, onClose, onChanged }) {
           </Field>
         </div>
         {msg && <div className="text-[13px]" style={{ color: 'var(--mute)' }} role="status">{msg}</div>}
+        {/* "Not contacted yet" is only said once the history has loaded. */}
+        {h.error ? <ErrorState error={h.error} onRetry={h.reload} /> : !h.data ? <Spinner /> : <>
         <section>
           <div className="font-semibold mb-2" style={{ color: 'var(--ink)' }}>Contact history</div>
           {(h.data?.jobs || []).length === 0 ? <p className="text-[14px]" style={{ color: 'var(--mute)' }}>Not contacted yet.</p> : (
@@ -164,6 +174,7 @@ function MemberDetail({ member, languages, onClose, onChanged }) {
             </div>
           )}
         </section>
+        </>}
       </div>
     </Modal>
   );
@@ -185,10 +196,8 @@ function Callbacks() {
   const list = c.data.callbacks;
   return (
     <div className="space-y-4">
-      <SectionHead title="Call backs" />
-      <p className="text-[14px] -mt-1" style={{ color: 'var(--mute)' }}>Members who asked to talk to a person. Automated calls and messages pause for them until you close their call back.</p>
-      <div className="flex gap-1.5">{[['open', 'Open'], ['completed', 'Done'], ['unreachable', 'Could not reach']].map(([k, l]) => <Pill key={k} on={show === k} onClick={() => setShow(k)}>{l}</Pill>)}</div>
-      {list.length === 0 ? <Card className="p-5 text-[15px]" style={{ color: 'var(--mute)' }}>{show === 'open' ? 'Nobody is waiting for a call back.' : 'Nothing here.'}</Card> : (
+      <div className="flex gap-1.5">{[['open', 'Waiting'], ['completed', 'Done'], ['unreachable', 'Could not reach']].map(([k, l]) => <Pill key={k} on={show === k} onClick={() => setShow(k)}>{l}</Pill>)}</div>
+      {list.length === 0 ? <Card className="p-5 text-[15px]" style={{ color: 'var(--mute)' }}>{show === 'open' ? 'Nobody is waiting to talk to you.' : 'Nothing here.'}</Card> : (
         <div className="space-y-3">
           {list.map((cb) => (
             <Card key={cb.id} className="p-4 space-y-3">
@@ -204,7 +213,7 @@ function Callbacks() {
               {show === 'open' && (
                 <div className="flex items-center gap-2 flex-wrap">
                   <div className="w-52"><Select aria-label="Assign to" value={cb.assigned_to || ''} onChange={(v) => update(cb, { assigned_to: v || null })} placeholder="Assign to" options={(c.data.staff || []).map((s) => ({ value: s.id, label: s.name }))} /></div>
-                  <button type="button" className="btn btn-sm" onClick={() => update(cb, { status: 'completed', note: window.prompt('What happened? (optional)') || undefined })}>Done</button>
+                  <button type="button" className="btn btn-sm" onClick={() => update(cb, { status: 'completed' })}>Done</button>
                   <button type="button" className="btn btn-sm" onClick={() => update(cb, { status: 'unreachable' })}>Could not reach</button>
                 </div>
               )}

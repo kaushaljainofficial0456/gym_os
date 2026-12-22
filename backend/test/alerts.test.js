@@ -242,3 +242,36 @@ test('dismissing an alert files it under Dismissed, and the open count ignores t
   const openTab = await call('GET', '/?status=open', { token });
   assert.equal(openTab.json.counts.open, dismissed.json.counts.open);
 });
+
+test('a warning somebody dealt with stays away, and comes back when its time is up or it gets worse', async () => {
+  // It used to be raised again by the very next look at the list: the member
+  // is still inactive a second after the owner marks them as done.
+  const { evaluateOrg, QUIET_DAYS } = await import('../src/services/atRisk.js');
+  const db = await memDb();
+  const a = await seedOrgWithClient(db, 'a');
+  const longAgo = new Date(Date.now() - 21 * 86400000).toISOString().slice(0, 10);
+  await db.run('INSERT INTO workout_logs (id, client_id, date) VALUES (?, ?, ?)', [idp('wl'), a.clientId, longAgo]);
+  await evaluateOrg(db, a.orgId, a.trainerId);
+  const open = async () => (await db.q("SELECT type FROM alerts WHERE org_id = ? AND status = 'open' ORDER BY type", [a.orgId])).map((r) => r.type);
+  const raised = await open();
+  assert.ok(raised.includes('NO_WORKOUT'));
+
+  for (const status of ['followed_up', 'dismissed']) {
+    const handled = (daysAgo) => db.run("UPDATE alerts SET status = ?, resolved_at = ? WHERE org_id = ? AND status != 'resolved'",
+      [status, new Date(Date.now() - daysAgo * 86400000).toISOString(), a.orgId]);
+    await handled(0);
+    await evaluateOrg(db, a.orgId, a.trainerId);
+    assert.deepEqual(await open(), [], `${status}: nothing comes straight back`);
+    await handled(QUIET_DAYS[status] - 1);
+    await evaluateOrg(db, a.orgId, a.trainerId);
+    assert.deepEqual(await open(), [], `${status}: still quiet the day before`);
+    await handled(QUIET_DAYS[status] + 1);
+    await evaluateOrg(db, a.orgId, a.trainerId);
+    assert.deepEqual(await open(), raised, `${status}: back once the time is up`);
+  }
+
+  // Dealt with while it was mild, and now it is serious.
+  await db.run("UPDATE alerts SET status = 'followed_up', severity = 'low', resolved_at = ? WHERE org_id = ?", [new Date().toISOString(), a.orgId]);
+  await evaluateOrg(db, a.orgId, a.trainerId);
+  assert.deepEqual(await open(), raised);
+});
