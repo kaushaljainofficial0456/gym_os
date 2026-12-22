@@ -1,14 +1,18 @@
-// The marketing landing page (public/landing.html) is served at "/" by
-// vercel.json. It is plain HTML whose only code is one same-origin file for its
-// interactions (public/landing/motion.js), under the same strict CSP as the
-// app, so these checks read the file as text: no DOM needed.
+// The marketing landing page (landing.html, with its code and styles in site/)
+// is served at "/" on Vercel by scripts/landing-swap.mjs. Every word and image
+// is in the HTML and the page works without its script, under the same strict
+// CSP as the app, so these checks read the file as text: no DOM needed.
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const html = readFileSync(join(publicDir, 'landing.html'), 'utf8');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const publicDir = join(root, 'public');
+const html = readFileSync(join(root, 'landing.html'), 'utf8');
+const css = readFileSync(join(root, 'site', 'landing.css'), 'utf8');
+/** A path the page uses: a file in public/, or one of its own in site/. */
+const isFile = (path) => existsSync(join(publicDir, path)) || (path.startsWith('/site/') && existsSync(join(root, path)));
 
 const SITE = 'https://www.barbell.co.in';
 // Public routes of the React app (src/App.jsx) the page may link to.
@@ -27,17 +31,17 @@ describe('landing.html', () => {
     expect(html).toContain(`<link rel="canonical" href="${SITE}/">`);
   });
 
-  it('has no script other than valid JSON-LD and the interactions file', () => {
+  it('has no script other than valid JSON-LD and its own module', () => {
     const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
     expect(scripts.length).toBeGreaterThan(0);
-    // The one external script: same origin, deferred, empty body, file exists.
-    const MOTION = 'src="/landing/motion.js" defer';
-    const external = scripts.filter(([, attrsText]) => attrsText.trim() === MOTION);
+    // The one external script: same origin, a module (so deferred), empty body, file exists.
+    const MAIN = 'type="module" src="/site/main.js"';
+    const external = scripts.filter(([, attrsText]) => attrsText.trim() === MAIN);
     expect(external).toHaveLength(1);
     expect(external[0][2]).toBe('');
-    expect(existsSync(join(publicDir, 'landing', 'motion.js'))).toBe(true);
+    expect(existsSync(join(root, 'site', 'main.js'))).toBe(true);
     for (const [, attrsText, body] of scripts) {
-      if (attrsText.trim() === MOTION) continue;
+      if (attrsText.trim() === MAIN) continue;
       expect(attrsText.trim()).toBe('type="application/ld+json"');
       expect(() => JSON.parse(body)).not.toThrow();
     }
@@ -55,11 +59,12 @@ describe('landing.html', () => {
     }
     // og/twitter image and JSON-LD URLs must stay on our own site too.
     for (const [, url] of html.matchAll(/content="(https?:[^"]*)"/g)) expect(url.startsWith(SITE), url).toBe(true);
-    for (const [, url] of html.matchAll(/url\('([^']*)'\)/g)) expect(url.startsWith('/'), url).toBe(true);
+    for (const [, url] of css.matchAll(/url\('?([^')]*)'?\)/g)) expect(url.startsWith('/'), url).toBe(true);
+    expect(css).not.toMatch(/@import|https?:/);
   });
 
   it('every local link is an anchor, a public file or a known app route', () => {
-    const local = [...attrs('href'), ...attrs('src'), ...[...html.matchAll(/url\('([^']*)'\)/g)].map((m) => m[1])];
+    const local = [...attrs('href'), ...attrs('src'), ...attrs('poster'), ...attrs('data-src'), ...[...css.matchAll(/url\('?([^')]*)'?\)/g)].map((m) => m[1])];
     for (const url of local) {
       if (url.startsWith('#')) {
         expect(html, url).toContain(`id="${url.slice(1)}"`);
@@ -67,7 +72,7 @@ describe('landing.html', () => {
       }
       if (!url.startsWith('/')) continue;
       const path = url.split(/[?#]/)[0];
-      const ok = APP_ROUTES.includes(path) || existsSync(join(publicDir, path));
+      const ok = APP_ROUTES.includes(path) || isFile(path);
       expect(ok, url).toBe(true);
     }
   });
@@ -79,6 +84,35 @@ describe('landing.html', () => {
       expect(img, img).toMatch(/\salt="[^"]+"/);
       expect(img, img).toMatch(/\swidth="\d+"/);
       expect(img, img).toMatch(/\sheight="\d+"/);
+    }
+  });
+
+  it('the sample figures for owners add up', () => {
+    const rupees = (n) => `₹${n.toLocaleString('en-IN')}`;
+    const due = attrs('data-amt').map(Number).reduce((a, b) => a + b, 0);
+    expect(html).toContain(`<b>${rupees(due)}</b> still to come in`);
+    // The calculator's starting answer, as written for a visitor without scripts.
+    const start = (id) => Number(html.match(new RegExp(`id="${id}"[^>]*\\svalue="(\\d+)"`))[1]);
+    const [fee, leave, keep] = ['wFee', 'wLeave', 'wKeep'].map(start);
+    expect(html).toContain(`<p class="worth__keep"><b>${rupees(keep * fee * 12)}</b>`);
+    expect(html).toContain(`<p class="worth__lose"><b>${rupees((leave - keep) * fee * 12)}</b>`);
+  });
+
+  it('the film exists in every language and size, with subtitles for each', () => {
+    const captions = JSON.parse(readFileSync(join(root, 'site', 'captions.json'), 'utf8'));
+    const langs = attrs('data-lang');
+    expect(langs).toEqual(['en', 'hi', 'kn']);
+    for (const lang of langs) {
+      for (const size of [1080, 720]) expect(existsSync(join(publicDir, 'landing', `film-${lang}-${size}.mp4`)), `${lang} ${size}`).toBe(true);
+      expect(captions[lang].length).toBeGreaterThan(10);
+      let end = 0;
+      for (const [from, to, text] of captions[lang]) {
+        expect(from, text).toBeGreaterThanOrEqual(end);
+        expect(to, text).toBeGreaterThan(from);
+        expect(text.trim()).not.toBe('');
+        end = to;
+      }
+      expect(end).toBeLessThanOrEqual(72.5);
     }
   });
 });
