@@ -110,7 +110,25 @@ export function smallTalkKind(text) {
   // the greeting before it and the friendly word after it aside
   const bare = t.replace(/^(?:(?:hi+|hello|hey|yo|namaste|good (?:morning|afternoon|evening)|ok(?:ay)?|so|and|well|arre|oh|no|yes|yeah|haan|please|jarvis|by the way|thanks|thank you)\s+)+/, '')
     .replace(/(?:\s+(?:jarvis|man|bro|buddy|dude|mate|dear|yaar|bhai|sir|my friend|please|na|re|ji|then|again))+$/, '');
-  return bare && bare !== t ? kindOf(bare) : null;
+  const found = bare && bare !== t ? kindOf(bare) : null;
+  if (found) return found;
+  // "thnaks jrvis", "good mornnig": the same few words with a slip in them
+  const fixed = t.split(' ').length <= 5 ? t.split(' ').map(chatWord).join(' ') : t;
+  return fixed !== t ? smallTalkKind(fixed) : null;
+}
+
+const CHAT_WORDS = ['thanks', 'thank', 'morning', 'evening', 'afternoon', 'night', 'hello', 'jarvis', 'joke', 'doing', 'great', 'welcome'];
+/** The greeting word this one is a single slip from (a letter missing,
+ *  doubled, wrong or swapped with its neighbour), else the word itself. */
+function chatWord(w) {
+  if (w.length < 4 || CHAT_WORDS.includes(w) || ['things', 'think', 'than', 'mourning', 'might', 'light', 'right', 'eight', 'sight', 'fight', 'going', 'greet', 'treat', 'hell', 'poke', 'tank', 'tanks'].includes(w)) return w;
+  return CHAT_WORDS.find((c) => c[0] === w[0] && Math.abs(c.length - w.length) <= 1 && oneSlip(w, c)) || w;
+}
+function oneSlip(a, b) {
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i += 1;
+  const x = a.slice(i); const y = b.slice(i);
+  return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
 }
 
 function nowParts(tz) {

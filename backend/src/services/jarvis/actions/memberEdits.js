@@ -65,11 +65,11 @@ export default [
     id: 'members.invite',
     module: 'members',
     title: 'Send a member their app invite',
-    description: 'Email a member the link to set up their Gym OS app account (again).',
+    description: 'Send a member the link to set up their Barbell app account (again): by email, or a WhatsApp message ready to send when there is no email.',
     risk: 'L2',
     confirm: false,
     permissions: ['members.edit'],
-    routes: ['POST /manager/members/:id/invite', 'GET /manager/members/:id'],
+    routes: ['POST /manager/members/:id/invite', 'POST /manager/onboarding/invites', 'GET /manager/members/:id'],
     nav: 'member',
     output: 'done',
     slots: { member: { type: 'member', required: true, ask: 'Who should get the invite?' } },
@@ -80,13 +80,30 @@ export default [
       if (ask) return { ask };
       const d = await memberDetail(ctx, p.member.id);
       if (d.member?.account?.claimed) throw new ActionError(`${p.member.name} has already set up their app account.`, { status: 409, code: 'already_claimed' });
-      if (!d.member?.email) throw new ActionError(`${p.member.name} has no email address on record. Add one first.`, { status: 422, code: 'no_email' });
-      return { preview: { title: `Send ${p.member.name} the app invite`, lines: [['Member', p.member.name]] } };
+      // a member the gym imported can get the link on WhatsApp instead; one
+      // registered at the desk already has a login waiting on their email
+      const phone = String(d.member?.phone || '').replace(/\D/g, '').length >= 10;
+      p.via = d.member?.email ? 'email' : !d.member?.account?.hasAccount && phone ? 'whatsapp' : null;
+      if (!p.via) throw new ActionError(`${p.member.name} has no email address on record. Add one first.`, { status: 422, code: 'no_email' });
+      return { preview: { title: `Send ${p.member.name} the app invite`, lines: [['Member', p.member.name], ['By', p.via === 'email' ? 'Email' : 'WhatsApp: ready for you to send']] } };
     },
-    async run(ctx, p) { return send(ctx, 'POST', `/manager/members/${encodeURIComponent(p.member.id)}/invite`, {}, 'The invite could not be sent.'); },
-    async verify(ctx, p) { const d = await memberDetail(ctx, p.member.id); return { ok: !!d.member?.account?.invite }; },
-    summarize(ctx, p) {
-      return { text: `Sent ${p.member.name} the link to set up their app.`, display: { type: 'done', items: [['Member', p.member.name], ['Invite', 'Sent by email']] }, member: { id: p.member.id, name: p.member.name } };
+    async run(ctx, p) {
+      if (p.via !== 'whatsapp') return send(ctx, 'POST', `/manager/members/${encodeURIComponent(p.member.id)}/invite`, {}, 'The invite could not be sent.');
+      const r = await send(ctx, 'POST', '/manager/onboarding/invites', { memberIds: [p.member.id], channel: 'whatsapp' }, 'The invite could not be made.');
+      return { whatsappUrl: r.results?.[0]?.whatsappUrl || null, reason: r.results?.[0]?.reason || null };
+    },
+    async verify(ctx, p) { if (p.via === 'whatsapp') return { ok: true }; const d = await memberDetail(ctx, p.member.id); return { ok: !!d.member?.account?.invite }; },
+    summarize(ctx, p, r) {
+      const member = { id: p.member.id, name: p.member.name };
+      if (p.via === 'whatsapp') {
+        return r.whatsappUrl
+          ? { text: `${p.member.name}'s app invite is ready on WhatsApp. Tap Send to send it from your phone.`, display: { type: 'whatsapp', sent: [], links: [{ id: p.member.id, name: p.member.name, url: r.whatsappUrl }], message: null }, member }
+          : { text: `I couldn't make ${p.member.name}'s invite${r.reason ? `: ${r.reason}` : '.'}`, member };
+      }
+      // only "sent" when the email really left
+      return r.invite?.delivered
+        ? { text: `Sent ${p.member.name} the link to set up their app.`, display: { type: 'done', items: [['Member', p.member.name], ['Invite', 'Sent by email']] }, member }
+        : { text: `The invite for ${p.member.name} didn't go out: the email could not be sent. You can share a link or QR code from Members, On Barbell.`, display: { type: 'done', items: [['Member', p.member.name], ['Invite', 'Not sent']] }, member, navigate: { page: 'onboarding', params: {} } };
     },
   },
 

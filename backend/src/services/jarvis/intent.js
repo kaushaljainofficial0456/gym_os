@@ -19,7 +19,7 @@
 // same registry checks as a rule's plan, and a write it proposes is always
 // shown for confirmation first (executor: step.guessed).
 // ============================================================
-import { TRAINING, FILLERS } from './training.js';
+import { TRAINING, TRAINING_LATER, FILLERS } from './training.js';
 import { benchTraining } from './bench.js';
 import { LEARNED } from './learned.js';
 import { normalizeHinglish } from './hinglish.js';
@@ -137,8 +137,14 @@ export const asksAbout = (text) => asksQuestion(text) || TELL.test(String(text))
 export function expandTraining({ perPattern = PER_PATTERN, seed = 1234 } = {}) {
   const rand = rng(seed);
   const out = [];
-  const sets = [[TRAINING, perPattern], [benchTraining(), Math.min(perPattern, BENCH_PER)]];
-  for (const [set, per] of sets) for (const [label, patterns] of Object.entries(set)) {
+  const bench = Object.entries(benchTraining());
+  const benchPer = Math.min(perPattern, BENCH_PER);
+  const sets = [
+    [Object.entries(TRAINING), perPattern], [bench.filter(([l]) => !TRAINING_LATER[l]), benchPer],
+    // drawn last, so the examples above stay the ones the model was tuned on
+    [Object.entries(TRAINING_LATER), perPattern, true], [bench.filter(([l]) => TRAINING_LATER[l]), benchPer, true],
+  ];
+  for (const [set, per, later] of sets) for (const [label, patterns] of set) {
     for (const p of patterns) {
       const items = parsePattern(p);
       const n = Math.min(per, Math.max(4, count(items)));
@@ -147,7 +153,7 @@ export function expandTraining({ perPattern = PER_PATTERN, seed = 1234 } = {}) {
         const s = sample(items, rand).replace(/\s+/g, ' ').replace(/\s+([,.?!])/g, '$1').trim();
         if (s) seen.add(s);
       }
-      for (const s of seen) out.push({ text: s, label });
+      for (const s of seen) out.push(later ? { text: s, label, later } : { text: s, label });
     }
   }
   // Whole sentences from used held-out sets (learned.js): wording nobody on
@@ -236,7 +242,7 @@ let MODEL = null;
 function build() {
   const t0 = Date.now();
   const examples = expandTraining();
-  const docs = examples.map((e) => ({ label: e.label, tokens: words(e.text), learned: !!e.learned }));
+  const docs = examples.map((e) => ({ label: e.label, tokens: words(e.text), learned: !!e.learned, later: !!e.later }));
   // Learned sentences (learned.js) are matched as nearest examples only.
   // Their words are known words, so "nahi" or "kiya" is not taken for a
   // name, but they weigh nothing of their own (idf comes from training.js
@@ -250,8 +256,12 @@ function build() {
   nameVocab.delete(NAME);
   const feats = docs.map((d) => rawFeatures(d.tokens, null));
   const df = new Map();
-  feats.forEach((f, i) => { if (!docs[i].learned) for (const k of f.keys()) df.set(k, (df.get(k) || 0) + 1); });
-  const N = docs.filter((d) => !d.learned).length;
+  feats.forEach((f, i) => { if (!docs[i].learned && !docs[i].later) for (const k of f.keys()) df.set(k, (df.get(k) || 0) + 1); });
+  const N = docs.filter((d) => !d.learned && !d.later).length;
+  // A later intent's words weigh only where the model had none.
+  const dfLater = new Map();
+  feats.forEach((f, i) => { if (docs[i].later) for (const k of f.keys()) if (!df.has(k)) dfLater.set(k, (dfLater.get(k) || 0) + 1); });
+  for (const [k, n] of dfLater) df.set(k, n);
   const idf = new Map();
   for (const [k, n] of df) idf.set(k, Math.log((N + 1) / (n + 1)) + 1);
   const vec = (f) => {

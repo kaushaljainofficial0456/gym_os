@@ -48,7 +48,7 @@ const HEARD = [
  * Jarvis knows: "stuff" is not a slip for "staff", nor "one" for "owe", and
  * a member's name must never be pulled toward an everyday word.
  */
-const TARGETS = `pending payment payments attendance membership memberships member members renew renewal renewals
+const TARGETS = `weather pending payment payments attendance membership memberships member members renew renewal renewals
 freeze frozen unfreeze trainer trainers enquiry enquiries inquiry revenue collection collected refund refunds reminder
 reminders remind expiring expired expiry received record today todays yesterday tomorrow quarterly monthly annual
 yearly active inactive report reports leads cancel extend deactivate reactivate balance balances outstanding overdue

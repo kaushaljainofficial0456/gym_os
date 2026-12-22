@@ -218,7 +218,7 @@ export function tidyRequest(text) {
 // "Sneha is travelling, pause her plan", "Imran wants to cancel his plan":
 // the person the sentence is about, said first, is who "her" or "his" means.
 const SUBJECT = /^([a-z][a-z'-]+)(?: ([a-z][a-z'-]+))?\s+(?:is|has|was|wants|wanna|will|just|came|got|had|needs|left|quit|rejoined|asked)\b/i;
-const NOT_A_NAME = /^(?:he|she|they|it|this|that|everyone|everybody|someone|somebody|nobody|anyone|the|my|our|who|what|which|there|here|i|we|you|today|now|gym|attendance|revenue|collection)$/i;
+const NOT_A_NAME = /^(?:he|she|they|it|this|that|everyone|everybody|someone|somebody|nobody|anyone|the|my|our|who|whose|what|which|any|all|some|members?|people|clients?|there|here|i|we|you|today|now|gym|attendance|revenue|collection)$/i;
 function subjectNamed(text, r) {
   if (r?.steps?.length !== 1) return r;
   const st = r.steps[0];
@@ -385,7 +385,7 @@ const TAKE_BACK = /(?:^|[\s,.;!-]+)(?:(?:no|nahi|wait|actually|sorry|arre|okay|o
    not a member called Branding, "send a broadcast about the diwali offer"
    is not a reminder to Broadcast and Diwali. Found on 2026-12-13 by asking
    for every part of the app in an owner's words. */
-const APP_NOUN = /^(?:barbell|branding|brand|theme|logo|colou?rs?|referrals?|loyalty|points?|lockers?|templates?|broadcasts?|announcements?|diwali|holi|eid|christmas|festival|offers?|coupons?|invoices?|receipts?|bills?|billing|subscriptions?|pipeline|crm|tournaments?|workouts?|nutrition|diet|meals?|qr|doors?|crowd|community|feed|reports?|settings|pages?|app|excel|pdf|sheets?|csv|photos?|measurements?|progress|class(?:es)?|sessions?|tasks?|alarms?|weather|timings?|payouts?|dashboard|insights?|analytics|inbox|alerts?|notifications?|everyone|everybody|all)$/i;
+const APP_NOUN = /^(?:barbell|branding|brand|theme|logo|colou?rs?|referrals?|loyalty|points?|lockers?|templates?|broadcasts?|announcements?|diwali|holi|eid|christmas|festival|offers?|coupons?|invoices?|receipts?|bills?|billing|subscriptions?|pipeline|crm|tournaments?|workouts?|nutrition|diet|meals?|qr|doors?|crowd|community|feed|reports?|settings|pages?|app|waivers?|concerns?|complaints?|setup|imports?|excel|pdf|sheets?|csv|photos?|measurements?|progress|class(?:es)?|sessions?|tasks?|alarms?|weather|timings?|payouts?|dashboard|insights?|analytics|inbox|alerts?|notifications?|everyone|everybody|all)$/i;
 const namesIn = (st) => [st.params?.member?.name, ...(st.params?.members?.names || []), st.params?.trainer?.name, typeof st.params?.lead === 'string' ? st.params.lead : st.params?.lead?.name].filter(Boolean);
 /* "Don't renew Rahul's membership", "never deactivate Amit", "Rahul ka
    membership renew mat karna": a prohibition. Before this, each one planned
@@ -461,8 +461,8 @@ function appNounsAreNotNames(text, r) {
    invoice" is not an app invite, "show the CRM pipeline" is not the expiry
    outlook): it gives way to the guide or a plain "I can't do that yet". */
 const SETUP = /^(?:set ?up|setup|connect|configure|integrate|link (?:my|the|a)|export)\b|\bgive (?:my |the |our )?(?:managers?|staff|desk|receptionists?)\w* (?:access|permission)|\b(?:to|in|as|into) (?:an? )?(?:excel|csv|pdf|spreadsheet|google sheets?)\b/;
-const FEATURE_WORD = /\b(?:barbell|branding|logo|theme|templates?|broadcast|announce\w*|tournaments?|workouts?|diet|nutrition|meal plans?|photos?|measurements?|pipeline|crm|community|feed|qr|payouts?|bank account|invoices?|receipts?|excel|pdf|csv|dark mode)\b/;
-const FEATURE_OWN = [[/\b(?:branding|logo|theme)\b/, /^(?:settings\.branding|nav\.open)$/], [/\b(?:pipeline|crm)\b/, /^(?:leads\.|nav\.open$)/]];
+const FEATURE_WORD = /\b(?:barbell|branding|logo|theme|templates?|broadcast|announce\w*|tournaments?|workouts?|diet|nutrition|meal plans?|photos?|measurements?|pipeline|crm|community|feed|qr|waivers?|health (?:form|declaration)|complaints?|concerns?|payouts?|bank account|invoices?|receipts?|excel|pdf|csv|dark mode)\b/;
+const FEATURE_OWN = [[/\b(?:branding|logo|theme)\b/, /^(?:settings\.branding|nav\.open)$/], [/\b(?:pipeline|crm)\b/, /^(?:leads\.|nav\.open$)/], [/\b(?:waivers?|health (?:form|declaration))\b/, /^(?:members\.no_waiver|nav\.open|messages\.)/], [/\b(?:complaints?|concerns?)\b/, /^(?:concerns\.|nav\.open|members\.note|messages\.)/]];
 function trainedFitsFeatures(text, steps) {
   const t = String(text).toLowerCase();
   if (!FEATURE_WORD.test(t)) return true;

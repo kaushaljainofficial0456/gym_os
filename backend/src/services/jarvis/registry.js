@@ -34,13 +34,15 @@ import lists from './actions/lists.js';
 import workflows from './actions/workflows.js';
 import gym from './actions/gym.js';
 import workouts from './actions/workouts.js';
+import onboarding from './actions/onboarding.js';
+import concerns from './actions/concerns.js';
 
 export const RISKS = ['L1', 'L2', 'L3'];
 export const SLOT_TYPES = ['member', 'members', 'trainer', 'plan', 'text', 'name', 'int', 'amount', 'method', 'enum', 'day', 'range', 'phone', 'email', 'page', 'bool', 'campaign', 'colours'];
 
 const ALL = [
   ...members, ...memberships, ...payments, ...finance, ...trainers, ...attendance, ...messages, ...insights, ...misc,
-  ...analytics, ...staff, ...leads, ...plans, ...memberEdits, ...notifications, ...lists, ...workflows, ...gym, ...workouts,
+  ...analytics, ...staff, ...leads, ...plans, ...memberEdits, ...notifications, ...lists, ...workflows, ...gym, ...workouts, ...onboarding, ...concerns,
 ];
 
 function check(a) {

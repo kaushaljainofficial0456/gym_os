@@ -303,6 +303,32 @@ export const BENCH = {
     ['(mark|move|set) {name}s (enquiry|lead) (as|to) (contacted|lost|trial)', P('leads.update')],
     ['{name}s lead (is|went) (cold|lost)[,] (update|mark) it', P('leads.update')],
   ],
+  'members.app_status': [
+    ['(who|which members) (is|are) (not on|still not on|not using) (the|our) app [yet]', P('members.app_status')],
+    ['how many (members|people) (use|are on|have) the app', P('members.app_status')],
+    ['kitne members app par hai', P('members.app_status')],
+  ],
+  'members.invite_many': [
+    ['invite (everyone|everybody|all members) to [use ]the app', P('members.invite_many')],
+    ['send [the ]app (invite|link) to (everyone|all members)', P('members.invite_many')],
+  ],
+  'members.no_waiver': [
+    ['(who|which members) (has not|have not|did not) sign[ed] the (waiver|health form)', P('members.no_waiver')],
+    ['(pending|unsigned) (waivers|health forms) [list]', P('members.no_waiver')],
+  ],
+  'gym.setup': [
+    ['what (is|all is) (left|pending) in [the ][gym ](setup|set up)', P('gym.setup')],
+    ['(is|has) (my|our) gym (been fully|fully|been) set up', P('gym.setup')],
+  ],
+  'concerns.list': [
+    ['(any|are there any) [new ](complaints|concerns) [(today|this week|from members)]', P('concerns.list')],
+    ['(show|read) me the (private concerns|member complaints)', P('concerns.list')],
+    ['kisi ne complaint ki kya', P('concerns.list')],
+  ],
+  'concerns.update': [
+    ['(mark|set) the (treadmill|shower|ac) (complaint|concern) (as|to) (resolved|in progress)', P('concerns.update')],
+    ['(close|resolve) the (cleaning|locker) (complaint|concern)', P('concerns.update')],
+  ],
   'insights.at_risk': [
     ['(who|which members) (might|may|are likely to|could) (leave|quit|drop out|not renew)', P('insights.at_risk')],
     ['[members ]at risk of (leaving|churning|quitting)', P('insights.at_risk')],

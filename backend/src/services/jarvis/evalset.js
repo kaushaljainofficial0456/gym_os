@@ -404,4 +404,13 @@ export const EVALSET_BATCH6 = [
   { text: 'show me members on the monthly plan', plan: ['members.list'] },
   { text: 'whos my newest member', plan: ['members.joined'] },
   { text: 'make a new plan called student plan for 900 a month', plan: ['plans.create'] },
+  // the newest pages: the app, the health form, set-up, private concerns
+  { text: 'which of my members are still not using the app', plan: ['members.app_status'], params: { status: 'NOT_ON_BARBELL' } },
+  { text: 'send the app invite to everybody who has not joined yet', plan: ['members.invite_many'] },
+  { text: 'who all are training without signing the waiver', plan: ['members.no_waiver'] },
+  { text: 'how much of the gym setup is still pending', plan: ['gym.setup'] },
+  { text: 'did any member complain this week', plan: ['concerns.list'] },
+  { text: 'mark the locker room complaint as in progress', plan: ['concerns.update'], params: { status: 'in_progress' } },
+  { text: 'open my concerns inbox', plan: ['nav.open'] },
+  { text: 'take me to import members', plan: ['nav.open'] },
 ];

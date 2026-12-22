@@ -693,3 +693,50 @@ export const TRAINING = {
     'how do i (lose weight|build muscle|get abs)',
   ],
 };
+
+// Intents taught after the model was tuned. They are added on top: their
+// words weigh in only where the model had none, and the examples above are
+// drawn exactly as before, so teaching a new feature never changes how an
+// older request is read (see build() in intent.js).
+export const TRAINING_LATER = {
+  'members.app_status': [
+    '(who|which members) (is|are) (not|yet to be) on (the|our) app [yet]',
+    'how many (members|people) (use|are on|have) (the|our) app',
+    '(who|which members) (has|have) not (joined|downloaded|installed) the app',
+    '(members|people) without the app',
+    'whose (app invite|invite|invitation) (expired|ran out)',
+    'kitne members app (pe|par) hain',
+    'app (pe|par) kaun nahi hai',
+  ],
+  'members.invite_many': [
+    'invite (everyone|everybody|all members|all the members) (to|on) the app',
+    'invite (everyone|everybody|the ones|the people) who (is not|are not|isnt|arent) on the app',
+    'send app invites to (everyone|all members|the rest)',
+    'sabko app (pe|par) invite karo',
+    'get (everyone|all my members) on the app',
+  ],
+  'members.no_waiver': [
+    '(who|which members) (has not|have not|hasnt|havent) signed the (waiver|health form|health declaration)',
+    '(pending|missing|unsigned) (waivers|health forms|health declarations)',
+    'members without a (waiver|health form)',
+    'kisne health form nahi bhara',
+  ],
+  'gym.setup': [
+    'what is (left|remaining|pending) (to|in the) (set up|setup)',
+    'is (my|the|our) gym (fully|completely) set up',
+    '(show|open) the (setup|set up) (checklist|steps|progress)',
+    'can we launch [now]',
+  ],
+  'concerns.list': [
+    '(any|show|list) [(new|open|pending)] (complaints|concerns) [(from members|today|this week)]',
+    '(has|did) (anyone|any member|somebody) (complained|complain) [(about|this week)]',
+    'what are (members|people|they) complaining about',
+    'koi (complaint|shikayat) (hai|aayi hai)',
+    'show me the private concerns',
+  ],
+  'concerns.update': [
+    '(mark|set) the (treadmill|ac|washroom|shower|music|machine) (concern|complaint) (as|to) (resolved|in progress|done|fixed)',
+    '(close|resolve) the (hygiene|equipment|trainer|latest|last) (concern|complaint)',
+    'the (treadmill|ac|washroom|locker) (complaint|concern) is (fixed|sorted|resolved) now',
+  ],
+};

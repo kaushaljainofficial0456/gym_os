@@ -21,7 +21,7 @@ const CHATTY = new Set(['how_are_you', 'joke', 'tired', 'love', 'upset', 'feelin
 // how-to answers written for one job in the app, from the page itself. The
 // broader ones ("diet", "workouts", "revenue") often match a question that
 // isn't about the app at all.
-const SURE_GUIDE = new Set(['jarvis_learning', 'jarvis_mode', 'jarvis_voice', 'add_member', 'import_members', 'renew', 'freeze', 'record_payment', 'refund', 'today_page', 'checkin', 'managers', 'activation', 'trainer_add', 'trainer_assign', 'staff_attendance', 'access', 'qr', 'app_invite', 'branding', 'online_pay', 'billing', 'ai_comm', 'deactivate', 'edit_member', 'manager_portal', 'settings', 'security', 'health', 'concerns']);
+const SURE_GUIDE = new Set(['jarvis_learning', 'jarvis_mode', 'jarvis_voice', 'add_member', 'import_members', 'renew', 'freeze', 'record_payment', 'refund', 'today_page', 'checkin', 'managers', 'activation', 'trainer_add', 'trainer_assign', 'staff_attendance', 'access', 'qr', 'app_invite', 'branding', 'online_pay', 'billing', 'ai_comm', 'deactivate', 'edit_member', 'manager_portal', 'settings', 'security', 'health', 'concerns', 'on_app', 'setup']);
 const ASKS_TO_KNOW = /^(?:(?:please|so|ok(?:ay)?|jarvis|can you|could you)[,\s]+)*(?:explain|what(?:'s| is| are| does)|tell me (?:about|what)|teach me|define|why|how (?:does|do) .+ work|(?:what(?:'s| is) the )?difference between|(?:mujhe )?samjhao)\b(?! my\b)/i;
 const WRITES = /^(?:(?:please|can you|could you|jarvis|help me)[,\s]+)*(?:write|draft|compose|make|create|give me)\s+(?:me\s+)?(?:an?\s+|the\s+|some\s+)?(?:[\w-]+\s+){0,3}(?:messages?|msg|texts?|reply|replies|e?mails?|invites?|invitations?|notices?)\b/i;
 // offered when a model kept guessing at what is in the gym's own records

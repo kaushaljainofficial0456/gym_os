@@ -23,10 +23,10 @@ const lower = (t) => String(t || '').toLowerCase().replace(/[’‘]/g, "'")
   .trim();
 
 /** A question about using the app, not a request to do something now. */
-const HOW = /^(?:(?:so|ok|okay|and|but|um|hey|please|tell me|bata(?:o|ana)?)[, ]+)?(?:how (?:do|can|should|would|could|will) (?:i|we|you|my (?:staff|manager|desk|trainers?|members?))|how to|how does|how do (?:\w+ ){1,3}work|how is|how are|where (?:do|can|is|are|will|should|would)|where'?s|what(?:'s| is| are| does| do)|which (?:page|screen|section|menu|tab)|can (?:i|we|my|members|clients|trainers|managers|the desk|staff|it)|is there|is it possible|does (?:barbell|the app|this app|it|jarvis)|do (?:i|we) (?:have|need|get)|explain|tell me (?:about|how)|show me how|teach me|help me (?:with|to|understand)|i (?:want|need) to (?:know|learn|understand) how|what happens (?:when|if))\b/;
+const HOW = /^(?:(?:so|ok|okay|and|but|um|hey|please|tell me|bata(?:o|ana)?)[, ]+)?(?:how (?:do|can|should|would|could|will) (?:i|we|you|they|(?:my |our |the |a |new |existing )?(?:staff|managers?|desk|trainers?|members?|clients?|people))|how to|how does|how do (?:\w+ ){1,3}work|how is|how are|where (?:do|can|is|are|will|should|would)|where'?s|what(?:'s| is| are| does| do)|which (?:page|screen|section|menu|tab)|can (?:i|we|my|members|clients|trainers|managers|the desk|staff|it)|is there|is it possible|does (?:barbell|the app|this app|it|jarvis)|do (?:i|we) (?:have|need|get)|explain|tell me (?:about|how)|show me how|teach me|help me (?:with|to|understand)|i (?:want|need) to (?:know|learn|understand) how|what happens (?:when|if))\b/;
 const HOW_HI = /\b(?:kaise|kaisey|kese|kahan|kaha|kidhar|kya hai|kya hota|kya karta|kya kar sakta|kaam kaise)\b/;
 /** Business questions belong to advice ("how do I get members to renew?"). */
-const ADVICE_LIKE = /\b(?:get (?:more|new)|more (?:members|people|clients|sales|money)|grow|increase|improve|boost|motivate|retain|keep (?:members|people)|convince|encourage|persuade|attract|stop (?:losing|members))\b|\b(?:get|make) (?:members|people|clients|them) (?:to )?(?:renew|pay|come|stay|join)\b/;
+const ADVICE_LIKE = /\bhow (?:should|much should|would you) (?:i|we)? ?(?:price|charge|set (?:my |our |the )?(?:prices?|fees))\b|\b(?:get (?:more|new)|more (?:members|people|clients|sales|money)|grow|increase|improve|boost|motivate|retain|keep (?:members|people)|convince|encourage|persuade|attract|stop (?:losing|members))\b|\b(?:get|make) (?:members|people|clients|them) (?:to )?(?:renew|pay|come|stay|join)\b/;
 
 /**
  * Each: key, re (tested against the lower-cased question), text (said and
@@ -53,6 +53,12 @@ export const GUIDE = [
     re: /\b(?:what can (?:you|jarvis) do|what (?:are|is) (?:you|jarvis)|what do you do)\b/,
     text: "I run the gym with you: members, renewals, payments, attendance, trainers, enquiries, reports and reminders. Ask me anything about them, or tell me what to change, and I'll ask before anything important.",
     offer: { text: 'what can you do', label: 'Everything I can do' },
+  },
+  {
+    key: 'import_members',
+    re: /\b(?:import|upload|bring in|migrate|move)\b.*\b(?:members?|clients?|data|list|excel|csv|sheet|register|software)\b|\bbring\b.*\b(?:members?|clients?)\b.*\bin\b|\b(?:excel|csv|spreadsheet)\b.*\b(?:members?|import|upload)\b|\bexisting members\b/,
+    text: 'To bring your existing members in, go to Members, Import. Upload an Excel or CSV file, or type them in; match the columns; and Barbell checks every row before anything is added: ready, already a member, a duplicate, or needs fixing. It is safe to run again, and nobody gets a login until they accept an invite.',
+    offer: { text: 'open import members', label: 'Import members' },
   },
   {
     key: 'add_member',
@@ -177,6 +183,36 @@ export const GUIDE = [
     offer: { text: 'open door access', label: 'Access control' },
   },
   {
+    key: 'on_app',
+    re: /\b(?:on barbell|invit\w+ (?:members?|people|everyone)|members? (?:join|get on|use|download|install) (?:the )?app|link (?:an? )?(?:existing )?(?:barbell )?account)\b/,
+    text: 'Members, On Barbell shows who has their own app account and who doesn\'t yet, and sends invites by email, WhatsApp, a link or a QR code. An invite works for 14 days; the member confirms their email with a 6-digit code, or links the Barbell account they already have. Or tell me: "invite everyone who isn\'t on the app".',
+    offer: { text: 'who is not on the app yet', label: 'Who is not on the app' },
+  },
+  {
+    key: 'setup',
+    re: /\b(?:set ?-?up (?:my|the|our|a) gym|setup checklist|set-?up (?:checklist|page|steps?)|get(?:ting)? started|start using barbell|launch (?:my|the) gym)\b/,
+    text: 'Set up your gym, in the Manager Portal, is a checklist: gym details and plans are needed; trainers, managers, your existing members, check-in and online payments can come later. Steps tick themselves off as the data goes in, and then you launch.',
+    offer: { text: 'what is left to set up', label: "What's left to set up" },
+  },
+  {
+    key: 'health',
+    re: /\b(?:health (?:declaration|form|questions?)|waivers?|disclaimer|medical (?:form|history|conditions?)|par-?q)\b/,
+    text: "Each member signs a health declaration and waiver, in their app or on your device from their page. You see who has signed, while the answers themselves are only for people you give the health permission. Ask me \"who hasn't signed the health form\", and choose in the Manager Portal's Settings whether members are asked in their app.",
+    offer: { text: "who hasn't signed the health form", label: "Who hasn't signed" },
+  },
+  {
+    key: 'concerns',
+    re: /\b(?:private concerns?|concerns?|complaints?|complain|report an? (?:issue|problem))\b/,
+    text: 'Members and trainers can raise a private concern with you: equipment, hygiene, trainer feedback or something else, with a photo if they like. Feedback about a trainer can be anonymous, and trainers see only the equipment and hygiene ones. You mark each one in progress or resolved, and the person is told.',
+    offer: { text: 'show open concerns', label: 'Open concerns' },
+  },
+  {
+    key: 'security',
+    re: /\b(?:two[- ]?(?:step|factor)|2fa|authenticator|recovery codes?|secure my account|sign[- ]?in codes?|security)\b/,
+    text: 'Two-step sign-in is in Settings. After your password you also enter a code from an authenticator app on your phone, so a stolen password is not enough. Keep the recovery codes somewhere safe for a lost phone; turning it on signs out every other device.',
+    offer: { text: 'open two-step sign-in', label: 'Two-step sign-in' },
+  },
+  {
     key: 'qr',
     re: /\b(?:qr|join (?:link|code)|sign ?up link|gym code|invite (?:members?|people|clients?))\b/,
     text: 'Join QR codes lets people join your gym by scanning, as a member or a trainer. Your join link opens a sign-up screen in your gym\'s colours with your gym code already filled in.',
@@ -295,7 +331,7 @@ export const GUIDE = [
   {
     key: 'settings',
     re: /\bsettings?\b/,
-    text: "Settings is one list: the gym and member app, branding, getting paid, and your Barbell plan and billing. Each row says what's inside and opens it.",
+    text: "Settings is one list: the gym and member app, branding, getting paid, two-step sign-in, and your Barbell plan and billing. Each row says what's inside and opens it.",
     offer: { text: 'open settings', label: 'Settings' },
   },
 ];
@@ -310,7 +346,7 @@ export function guideFor(text) {
   // "How do I…", "how does X work", "explain…", "kaise": the owner wants to
   // know how, not the data -- this beats a plain look-up. "Where is…" and
   // "what are…" may want the data itself, so a look-up wins those.
-  const strong = /^(?:how (?:do|can|should) (?:i|we)|how to|how does|how do (?:\w+ ){1,3}work|explain|teach me|show me how|what (?:is|does) (?:the |a |an )?[\w ]{2,30}(?:page|screen|tab|section|portal|feature|for|mean)\b)/.test(t)
+  const strong = /^(?:how (?:do|can|should) (?:i|we)|how (?:do|does|can) (?:my |the |our |a |existing |new )?(?:members?|clients?|people|trainers?|managers?|staff|they)\b|how to|how does|how do (?:\w+ ){1,3}work|explain|teach me|show me how|what (?:is|does) (?:the |a |an )?[\w ]{2,30}(?:page|screen|tab|section|portal|feature|for|mean)\b)/.test(t)
     // "kitne plans hai aur unka price kya hai" asks for the data, not how the page works
     || (HOW_HI.test(t) && !/^(?:kitne|kitna|kitni|kaun|kon|kisne|kis kis|kab)\b/.test(t));
   return g ? { key: g.key, text: g.text, offer: g.offer || null, strong } : null;
@@ -324,7 +360,7 @@ export function guideFor(text) {
  */
 // A topic that names one part of the app beats a general one: "make a
 // workout plan" is Workouts, not membership plans.
-export const SPECIFIC = ['workouts', 'nutrition', 'client_progress', 'tournaments', 'client_reports', 'crowd', 'access', 'qr', 'branding', 'online_pay', 'billing', 'gym_settings', 'ai_comm', 'app_invite', 'managers'];
+export const SPECIFIC = ['workouts', 'nutrition', 'client_progress', 'tournaments', 'client_reports', 'crowd', 'access', 'qr', 'branding', 'online_pay', 'billing', 'gym_settings', 'ai_comm', 'app_invite', 'managers', 'import_members', 'on_app', 'setup', 'health', 'concerns', 'security'];
 export function guideTopic(text) {
   const t = lower(text);
   if (!t || t.length > 200 || ADVICE_LIKE.test(t)) return null;
@@ -353,4 +389,4 @@ export function guideFacts(text, n = 2) {
 }
 
 /** One paragraph about the whole app, always given to the local model. */
-export const APP_OVERVIEW = 'About the app: Barbell is the gym management app this gym uses. The owner\'s workspace has Home, Members (with Needs attention), Front desk (Attendance, Live crowd, Access control, Join QR codes), Payments, Messages (with AI Communication), Coaching (Workouts, Nutrition, Client reports, Tournaments), Trainers, Insights and Settings. The Manager Portal is the front desk\'s screen: Today, Check-in, Members, Enquiries, Payments, Plans, Reports, Managers and Settings. Members have their own app for workouts, nutrition, progress, their membership and the gym community. Jarvis, you, can look things up and make changes in the app when the owner asks, checked against their permissions, and asks before the bigger changes.';
+export const APP_OVERVIEW = 'About the app: Barbell is the gym management app this gym uses. The owner\'s workspace has Home, Members (with Needs attention), Concerns (private concerns raised with the owner), Front desk (Attendance, Live crowd, Access control, Join QR codes), Payments, Messages (with AI Communication), Coaching (Workouts, Nutrition, Client reports, Tournaments), Trainers, Insights and Settings. The Manager Portal is the front desk\'s screen: Today, Check-in, Members, Enquiries, Payments, Plans, Reports, Managers and Settings, plus Import (bring existing members in from Excel or CSV), On Barbell (who has the app, and inviting the rest) and Set up your gym (the checklist). Members have their own app for workouts, nutrition, progress, their membership and the gym community. Jarvis, you, can look things up and make changes in the app when the owner asks, checked against their permissions, and asks before the bigger changes.';

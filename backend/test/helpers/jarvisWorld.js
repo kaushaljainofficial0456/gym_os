@@ -7,7 +7,9 @@ import jwt from 'jsonwebtoken';
 import { config } from '../../src/config.js';
 import { memDb } from './followupsDb.js';
 import { applyManagerPortalSqlite, applyManagerPortalPg } from '../../scripts/lib/managerPortalSchema.js';
+import { applyMemberOnboardingSqlite, applyMemberOnboardingPg } from '../../scripts/lib/memberOnboardingSchema.js';
 import managerRoutes from '../../src/routes/manager.js';
+import concernRoutes from '../../src/routes/concerns.js';
 import adminRoutes from '../../src/routes/admin.js';
 import clientRoutes from '../../src/routes/clients.js';
 import messageRoutes from '../../src/routes/messages.js';
@@ -34,10 +36,12 @@ const GYM_PROFILE = ['contact_email TEXT', 'contact_phone TEXT', 'address TEXT',
 export async function prepareDb(db) {
   if (db.driver === 'sqlite') {
     applyManagerPortalSqlite(db.raw);
+    applyMemberOnboardingSqlite(db.raw);
     for (const ddl of GYM_PROFILE) { try { db.raw.exec(`ALTER TABLE gym_settings ADD COLUMN ${ddl}`); } catch { /* */ } }
     try { db.raw.exec('ALTER TABLE organizations ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0'); } catch { /* */ }
   } else {
     await applyManagerPortalPg((s) => db.exec(s));
+    await applyMemberOnboardingPg((s) => db.exec(s));
     for (const ddl of GYM_PROFILE) await db.exec(`ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS ${ddl}`);
     await db.exec('ALTER TABLE organizations ADD COLUMN IF NOT EXISTS is_demo INTEGER NOT NULL DEFAULT 0');
   }
@@ -78,6 +82,7 @@ export async function world(t) {
   app.use('/api/alerts', alertRoutes(db));
   app.use('/api/dashboard', dashboardRoutes(db));
   app.use('/api/followups', followupRoutes(db));
+  app.use('/api/concerns', concernRoutes(db)); // private concerns, as index.js mounts it
   app.use('/api/workouts', workoutRoutes(db)); // workout templates by voice
   app.use('/api/jarvis', jarvisRoutes(db));
   app.use((err, _req, res, _next) => { res.status(500).json({ error: String(err?.message || err) }); });

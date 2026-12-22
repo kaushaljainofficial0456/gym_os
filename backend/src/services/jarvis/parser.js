@@ -528,14 +528,14 @@ const UNSUPPORTED = [
   [/\b(salary|salaries|payroll|wages)\b/, 'Payroll is not part of Gym OS yet, so I cannot pay or calculate salaries.'],
   [/\b(expense|expenses|rent|electricity(?: bill)?|(?:spend|spent|spending) (?:on|for)|how much (?:did|do|have) (?:we|i) (?:spend|spent)|profit and loss|p ?& ?l|profits?|margins?|net (?:income|earnings|revenue)|after (?:costs?|expenses|salaries)|costs? of running)\b/, 'Gym OS records money coming in, not expenses, so I cannot work out profit. I can show revenue, refunds and dues.'],
   [/\b(gst|tax return|file tax|itr)\b/, 'Tax filing is outside Gym OS. Your reports and receipts can be exported from Reports for your accountant.'],
-  [/\b(password|reset login|change my (?:email|login))\b/, "I don't change passwords or sign-in details. Use Settings or the member's own app for that."],
+  [/\b(password|reset login|change my (?:email|login))\b/, "I don't change passwords or sign-in details. You change your own on the sign-in page, with \"Forgot password\", and members do it in their own app."],
   [/^(?!.*\b(?:who|which|what) (?:leads?|enquir\w*|prospects?)\b)(?!.*\b(?:got a call|had a call|received a call|call from|phone call|missed call|called (?:in|us|me|today|yesterday))\b)(?!.*\b(?:who|which (?:people|members?))\b[^.?]*\b(?:(?:should|sould|shud|shld|do|shall|must) (?:i|we)|need(?:s)?(?: a)?|to)\b)(?:.*?)\b(call|ring|dial)\s+(?!campaigns?\b)(them|him|her|everyone|all|members?|\w+)\b(?!.*\bcampaign)|\bphone\s+(them|him|her|everyone|all|members)\b/, "I don't place calls myself. Calls run through AI Communication campaigns, with consent and calling hours. Say \"open AI Communication\" to set one up, or I can send an in-app reminder instead."],
   [/^(?!.*\b(?:follow[- ]?ups?|campaigns?)\b.*\b(?:running|on|active|paused|status|working|chal\w*|band)\b)(?!.*\b(?:running|active|paused|status|working)\b.*\b(?:follow[- ]?ups?|campaigns?)\b).*\b(sms|text message)\b/, 'I send reminders in the app or on WhatsApp. SMS goes out through AI Communication campaigns, which handle DLT templates and TRAI rules. Say "open AI Communication" to manage them.'],
   // what Barbell doesn't have (2026-12-13): said plainly, with what Jarvis can do instead
   [/\b(?:loyalty|reward)\s+points?\b|\bpoints?\s+(?:to|for)\s+\w+\s+for\s+(?:coming|attendance|referring)\b/, "Barbell doesn't have loyalty points yet. To reward a member, I can add free days to their membership -- say \"give Rahul 7 free days\"."],
   [/\b(?:who|how many (?:people|members)?)\s+(?:has |have )?referred\b|\breferral(?:s| list| program(?:me)?| bonus| reward)\b|\brefer(?:\s+a)?\s+friend\b/, "Barbell doesn't track referrals yet. Each member's profile keeps how they heard about the gym, and I can show how enquiries are converting."],
   [/\b(?:book|schedule|create|add|cancel)\s+(?:a\s+|an\s+|the\s+)?(?:pt|personal training|yoga|zumba|crossfit|hiit|spin|dance|group|batch)?\s*(?:session|class|classes|slot)\b|\b(?:today'?s|tomorrow'?s|show|list)\s+(?:the\s+)?(?:classes|class schedule|sessions|timetable)\b/, "Classes and session booking aren't in Barbell yet. I can check members in, or add a note to a member's profile."],
-  [/\blockers?\b/, "Lockers aren't tracked in Barbell yet. I can add a note to the member's profile instead, like \"note on Rahul: locker 12\"."],
+  [/^(?!.*\b(?:complaints?|concerns?|complain\w*)\b).*\blockers?\b/, "Lockers aren't tracked in Barbell yet. I can add a note to the member's profile instead, like \"note on Rahul: locker 12\"."],
   [/\b(?:approve|grant|apply|reject|mark)\s+(?:a\s+|the\s+)?leave\b|\bleave (?:for|of|request)\b|\bon leave (?:today|tomorrow)\b.*\b(?:mark|put)\b|\bmark\s+\w+(?:\s+\w+)?\s+(?:absent|on leave)\b/, "Staff leave isn't tracked in Barbell yet. Staff attendance comes from their check-ins, and you can approve their attendance corrections -- say \"show staff corrections\"."],
   [/\b(?:lock|unlock|open|close|shut)\s+(?:the\s+)?(?:main\s+|front\s+|gym\s+)?(?:door|gate|turnstile|shutter)\b(?!\s+(?:access|logs?|events?|devices?|settings|page|entr\w*))/, "I can't open or lock doors. Door access shows who came in through the door and which devices are connected -- say \"open door access\"."],
   [/\b(?:change|switch|set)\s+(?:the\s+)?(?:app(?:'s)?\s+)?language\b|\blanguage\s+to\s+(?:hindi|english|marathi|gujarati|tamil|telugu|bengali|punjabi)\b/, "The app is in English for now. You can talk to me in Hindi or Hinglish, and I'll understand."],
@@ -676,6 +676,8 @@ const RULES = [
       if (/^(?:please\s+)?(?:show me the|show the)\s+/.test(t) && !/\b(page|screen|tab|section)\b/.test(t)) return null;
       const page = navTarget(t.replace(/^(?:please\s+)?(?:open|go to|goto|take me to|navigate to|switch to|bring up|jump to|show me the|show the)\s+/, ''));
       if (!page) return null;
+      // "open up ritika jain's profile" is about her, not the page
+      if (page === 'member' && t.replace(/^(?:please\s+)?(?:open|go to|goto|take me to|navigate to|switch to|bring up|jump to)\s+/, '').replace(/\b(?:up|the|my|our|a|this|that|member|client|trainer|profile|page|screen|tab|please)\b|[^a-z]/g, '')) return null;
       const params = {};
       const st = statusOf(t, null);
       if (page === 'members' && st && st !== 'ALL') params.status = st;
@@ -932,6 +934,47 @@ const RULES = [
       const raw = to ? to[1].trim() : null;
       const value = field === 'email' ? parseEmail(o) : field === 'phone' ? parsePhone(raw || o) : raw ? raw.replace(/[.!]+$/, '').slice(0, 80) : null;
       return { action: 'members.update', params: { member: member || undefined, field, value: value || undefined } };
+    },
+  },
+  // "is Rahul on the app", "did Priya accept her invite", "has Aman signed the waiver"
+  {
+    test: /^(?:is|has|did|does|was)\s+(?!(?:every|any|some|no)(?:one|body)\b|(?:my|our|the|all|it|there|this|that|members?|people|clients?|trainers?|staff)\b)[a-z][a-z'-]*(?:\s+[a-z][a-z'-]+)?\s+(?:(?:yet |already |still )?(?:on|using|use|have|has|got|joined?|installed?|downloaded?|registered on)\s+(?:the |our |her |his |their )?(?:member |gym |barbell )?(?:app|barbell)|accept(?:ed)?\s+(?:the |our |her |his |their |my )?(?:app )?(?:invite|invitation)|sign(?:ed)?\s+(?:the |our |her |his |their |a )?(?:waiver|health (?:form|declaration)|disclaimer|form))\b[\w\s]*\??$/,
+    build: (t, o) => {
+      const name = o.replace(/^\s*(?:is|has|did|does|was)\s+/i, '').replace(/\s+(?:yet |already |still )?(?:on|using|use|have|has|got|join(?:ed)?|install(?:ed)?|download(?:ed)?|registered|accept(?:ed)?|sign(?:ed)?)\b.*$/i, '').trim();
+      const member = PRONOUN_ONE.test(name) || /^(?:he|she|they)$/i.test(name) ? { ref: true } : { name };
+      return { action: /\bsign(?:ed)?\b/.test(t) ? 'members.no_waiver' : 'members.app_status', params: { member } };
+    },
+  },
+  // "open up ritika jain's profile": her page, not the Members page
+  {
+    test: /^(?:please\s+)?(?:open|pull|bring|show)(?:\s+(?:up|me))?\s+(?!(?:the|my|our|a|an|gym|member|client|trainer|this|that|his|her|their|owner)s?\b)[a-z][a-z'’-]+(?:\s+[a-z][a-z'’-]+)?\s+(?:member\s+)?profile\s*\??$/,
+    build: (t, o) => {
+      const name = o.replace(/^\s*(?:please\s+)?(?:open|pull|bring|show)(?:\s+(?:up|me))?\s+/i, '').replace(/\s+(?:member\s+)?profile\s*\??$/i, '').replace(/['’]?s$/i, (m, at, all) => (/['’]/.test(m) || all.trim().split(/\s+/).length > 1 ? '' : m)).trim();
+      return name ? { action: 'members.profile', params: { member: { name } } } : null;
+    },
+  },
+  // "upload my member list", "import members": the import page, not the list
+  {
+    test: /^(?:(?:please|can you|could you|i (?:want|need|would like) to|i'?d like to|let'?s|help me)\s+)*(?:import|upload|migrate|bring in)\s+(?:all |my |our |the |some |old |existing |a )*(?:members?|clients?|customers?|data|excel|csv|spreadsheet|sheet|list)\b(?!.*\b(?:plans?|payments?|photo|logo|receipts?|trainers?)\b)/,
+    build: () => ({ action: 'nav.open', params: { page: 'import_members', params: {} } }),
+  },
+  // "tell everyone to download the app", "send everyone the app link": the invite does that
+  {
+    test: /\b(?:tell|ask|get|remind|message|send|give|help)\b.*\b(?:every ?one|every ?body|all|them|members|people|clients|the rest)\b.*\b(?:(?:to )?(?:download|install|join|get|start using|sign up (?:on|for|to)) (?:the |our )?(?:member |gym |barbell )?(?:app|barbell)\b|(?:the |our |an? )?(?:app|barbell) (?:link|invite|invitation)s?\b)/,
+    build: (t) => ({ action: 'members.invite_many', params: { members: /\b(?:them|those|these)\b/.test(t) ? { ref: true } : undefined } }),
+  },
+  // "invite everyone who isn't on the app": many at once, by email or WhatsApp
+  {
+    test: /\binvite\b.*\b(?:every ?one|every ?body|all|them|those|these|the rest|members|people|clients)\b.*\b(?:app|barbell)\b|\b(?:send|resend|email|bhej\w*)\b.*\b(?:invites?|invitations?|app links?)\b.*\b(?:every ?one|every ?body|all|them|those|these|the rest|members (?:who|that|not)|people (?:who|that|not)|sab(?:ko|hi)?)\b|\bsab(?:ko|hi)?\b.*\b(?:app|barbell)\b.*\binvite\b/,
+    build: (t) => ({ action: 'members.invite_many', params: { members: /\b(?:them|those|these)\b/.test(t.replace(/\b(?:them|those|these) (?:who|that)\b/g, '')) ? { ref: true } : undefined } }),
+  },
+  // "mark the treadmill complaint as resolved"
+  {
+    test: /\b(?:mark|set|move|close|resolve|change|update)\b.*\b(?:concerns?|complaints?)\b|\b(?:concerns?|complaints?)\b.*\b(?:is|are|has been|have been|as|to)\s+(?:now\s+)?(?:resolved|fixed|sorted|closed|done|in progress|being)\b/,
+    build: (t, o) => {
+      const status = /\b(?:in progress|working on|being (?:looked|fixed|sorted|handled))\b/.test(t) ? 'in_progress' : /\b(?:re-?open|open again)\b/.test(t) ? 'open' : /\b(?:resolv\w*|fixed|sorted|clos\w*|done)\b/.test(t) ? 'resolved' : null;
+      const about = o.replace(/^.*?\b(?:mark|set|move|close|resolve|change|update)\b\s*/i, '').replace(/\b(?:as|is|are|to|has been|have been)\s+(?:now\s+)?(?:resolved|fixed|sorted|closed|done|in progress|being .*|open)\b.*$/i, '').replace(/\b(?:the|a|an|that|this|about|from|private|open|concerns?|complaints?|issue)\b/gi, ' ').replace(/[^\p{L}\d\s'-]/gu, ' ').replace(/\s+/g, ' ').trim();
+      return { action: 'concerns.update', params: { status: status || undefined, about: about || undefined } };
     },
   },
   {
@@ -1224,8 +1267,11 @@ const RULES = [
     },
   },
   {
-    test: /\b(add|write|put|leave|make)\s+(?:a\s+)?note\b|\bnote (?:to|on|for)\b|^(?:(?:and|also|then|plus)\s+)*note(?:\s+down)?\s+(?:that\s+|:\s*)(?:he|she|they|his|her|their)\b/,
+    test: /\b(add|write|put|leave|make)\s+(?:a\s+)?note\b|\bnote (?:to|on|for)\b|^(?:(?:and|also|then|plus|please)\s+)*note(?:\s+down)?\s+(?:that\s+|:\s*)(?:he|she|they|his|her|their|[a-z][a-z'-]+(?:\s+[a-z][a-z'-]+)?\s+(?:has|have|had|is|was|will|can(?:'?t|not)?|complained|said|says|wants?|asked|prefers?|likes?|needs?|hurt|injured|told|trains?|comes?|came))\b/,
     build: (t, o) => {
+      // "note that priya complained about the shower": on her profile, in these words
+      const named = /^\s*(?:(?:and|also|then|plus|please)\s+)*note(?:\s+down)?\s+(?:that\s+|:\s*)(?!(?:he|she|they|his|her|their|the|we|i|it|there|all|every\w*|some\w*|any\w*|this|that|my|our|a|an)\b)([a-z][a-z'-]+(?:\s+(?!(?:has|have|had|is|was|will|can|said|says|told|came|hurt)\b)[a-z][a-z'-]+)??)\s+((?:has|have|had|is|was|will|can(?:'?t|not)?|complained|said|says|wants?|asked|prefers?|likes?|needs?|hurt|injured|told|trains?|comes?|came)\b.*)$/i.exec(o);
+      if (named) return { action: 'members.note', params: { member: { name: named[1] }, text: named[2].replace(/[.!]+$/, '') } };
       // "check in Neha and note that she hurt her back": a note on the member just named
       if (/^(?:(?:and|also|then|plus)\s+)*note(?:\s+down)?\s+(?:that\s+|:\s*)(?:he|she|they|his|her|their)\b/.test(t)) {
         return { action: 'members.note', params: { member: { ref: true }, text: o.replace(/^(?:(?:and|also|then|plus)\s+)*note(?:\s+down)?\s+(?:that\s+|:\s*)/i, '').replace(/[.!]+$/, '') } };
@@ -1385,6 +1431,34 @@ const RULES = [
     // "which trainer's clients haven't come in" is about members, not staff.
     build: (t, o, env) => (/\b(clients?|members?|trainees?)\b/.test(t.replace(/\b(?:staff|team) members?\b/g, 'staff')) ? null : { action: 'staff.attendance_today', params: { day: parseDay(t, env.today, { future: false }) || undefined } }),
   },
+  // private concerns: what members and trainers raised with the owner
+  {
+    test: /\b(?:members?|people|clients?|they|anyone|any ?body|trainers?)\b.*\b(?:unhappy|upset|annoyed|angry|frustrated|dissatisfied)\b|\b(?:issues?|problems?)\b.*\b(?:raised|reported)\b|\bfeedback\b.*\b(?:about|on|for|regarding) (?:my |the |our |any )?(?:trainers?|coach\w*|staff|gym|equipment)\b/,
+    build: (t) => (/\b(?:member's|his|her|payments?|bugs?)\b/.test(t) ? null : { action: 'concerns.list', params: { category: /\bfeedback\b/.test(t) && /\b(?:trainers?|coach\w*)\b/.test(t) ? 'trainer_feedback' : /\bequipment\b/.test(t) ? 'equipment_issue' : undefined } }),
+  },
+  {
+    test: /^(?!.*\b(?:note|message|tell|remind|whatsapp|write|reply|handle|deal with)\b).*(?:\b(?:complaints?|complain(?:ed|ing|s)?|shikayat\w*)\b|\b(?:private|open|new|any|pending|unresolved|resolved|members?'?|show|list|all)\b.*\bconcerns?\b|\bconcerns?\s+(?:raised|from|about|by|inbox)\b)/,
+    build: (t) => ({ action: 'concerns.list', params: {
+      status: /\b(?:unresolved|not resolved)\b/.test(t) ? undefined : /\bresolved\b/.test(t) ? 'resolved' : /\bin progress\b/.test(t) ? 'in_progress' : undefined,
+      category: /\b(?:equipment|machines?|treadmills?|broken)\b/.test(t) ? 'equipment_issue' : /\b(?:hygiene|clean\w*|dirty|washrooms?|toilets?|smell\w*)\b/.test(t) ? 'hygiene' : /\b(?:trainers?|coach\w*)\b/.test(t) && !/\b(?:from|by) (?:my |the |our )?trainers?\b/.test(t) ? 'trainer_feedback' : undefined,
+    } }),
+  },
+  // the health form
+  { test: /\bhow many\b.*\bsigned\b.*\b(?:waivers?|health (?:forms?|declarations?)|disclaimers?)\b|\b(?:waivers?|health (?:forms?|declarations?)|medical forms?|disclaimers?)\b.*\b(?:pending|missing|left|remaining|unsigned|not signed|baaki|baki)\b|\b(?:who|which|how many|list|show|members?|kis\w*|kaun)\b.*\b(?:no|not|without|missing|pending|unsigned|hasn'?t|haven'?t|have not|has not|didn'?t|yet to|nahi)\b.*\b(?:waivers?|health (?:forms?|declarations?)|medical forms?|disclaimers?)\b|\b(?:pending|missing|unsigned) (?:waivers?|health (?:forms?|declarations?))\b|\b(?:waivers?|health (?:forms?|declarations?))\b.*\bnahi\b/, build: () => ({ action: 'members.no_waiver', params: {} }) },
+  // the set-up checklist
+  { test: /\b(?:set ?-?up|onboarding) (?:checklist|progress|status|steps?)\b|\b(?:left|remaining|pending|baaki|baki|still)\b.*\b(?:to|in|for|of) (?:the |my |our )?(?:gym )?set ?-?up\b|\bset ?-?up\b.*\b(?:left|remaining|pending|complete|done|finished|baaki|baki)\b|\bis (?:my|the|our) gym (?:fully |completely |all )?(?:set ?-?up|ready to launch)\b|\bcan (?:i|we) launch\b/, build: () => ({ action: 'gym.setup', params: {} }) },
+  // who has the app
+  {
+    test: /^(?!.*\b(?:how (?:do|can|to)|open|install (?:the )?app on)\b).*(?:\b(?:who|whose|which|how many|list|show|members?|people|every ?one|every ?body|any ?one|any ?body|kitne|kaun|kis\w*)\b.*\b(?:on|using|uses?|joined|installed|downloaded|have|has|got|registered on|signed up (?:on|for|to)|pe|par)\s+(?:the |our |their )?(?:member |gym |barbell )?(?:app|barbell)\b|\b(?:app|barbell)\b.*\b(?:pe|par) (?:nahi|kitne|kaun)\b|\b(?:who|whose|which|how many|show|list|pending|expired|unaccepted)\b.*\b(?:app )?(?:invites?|invitations?)\b)/,
+    build: (t) => {
+      if (/\b(?:trainers?|managers?|staff|leads?|enquir\w*)\b/.test(t)) return null;
+      const inv = /\binvit\w+\b/.test(t);
+      const no = /\b(?:not|isn'?t|aren'?t|hasn'?t|haven'?t|don'?t|doesn'?t|didn'?t|never|without|yet to|nahi|no)\b/.test(t);
+      const status = inv && /\b(?:expired?|ran out|lapsed)\b/.test(t) ? 'INVITATION_EXPIRED' : /\b(?:declin\w*|said no|refus\w*|reject\w*)\b/.test(t) ? 'DECLINED'
+        : inv && /\b(?:pending|waiting|accept\w*|opened)\b/.test(t) ? 'PENDING' : inv && no ? 'IMPORTED' : no ? 'NOT_ON_BARBELL' : /\bhow many\b|\bkitne\b|\bevery ?(?:one|body)\b/.test(t) ? null : inv ? 'PENDING' : 'ACTIVE';
+      return { action: 'members.app_status', params: { status: status || undefined } };
+    },
+  },
   // "show the leads we haven't called back yet": the follow-ups that are
   // due, not every enquiry (and not the "contacted" stage).
   // "who should I call back today": the enquiries due a call
@@ -1513,10 +1587,11 @@ const RULES = [
         : { action: 'members.count', params: { status: statusOf(t, 'ACTIVE') } }),
   },
   {
-    test: /\b(list|show|who are|which|give me)\b.*\b(members|clients)\b/,
+    test: /\b(list|show|who are|which|give me)\b.*\b(members|clients)\b|^who (?:all )?(?:has|have|is on|are on|took|bought) (?:the |a |an |our )?[\w-]+(?: [\w-]+)? (?:plan|package|membership)s?\??$/,
     build: (t, o, env) => {
       const st = statusOf(t, null);
-      const plan = parsePlan(t, o);
+      const has = /^(who (?:all )?)(?:has|have|took|bought)\b/i;
+      const plan = parsePlan(t.replace(has, '$1on'), o.replace(has, '$1on'));
       if (!st && !plan) return null;
       return { action: 'members.list', params: { status: st && st !== 'ALL' && st !== 'EXPIRING' ? st : undefined, plan: plan || undefined } };
     },
