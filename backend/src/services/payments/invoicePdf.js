@@ -10,7 +10,6 @@
 // serverless, where a native/headless-browser PDF renderer would need
 // a binary this environment can't ship.
 // ============================================================
-import PDFDocument from 'pdfkit';
 
 /** Resolves a human-readable description of what an order actually
  *  paid for, from whatever's still resolvable today. A subject row that
@@ -115,6 +114,13 @@ function money(n) {
   return 'Rs ' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+// Loaded for the first invoice, not at start-up: pdfkit alone was a fifth of
+// the time a sleeping server took to answer whoever woke it.
+async function newDoc(options) {
+  const { default: PDFDocument } = await import('pdfkit');
+  return new PDFDocument(options);
+}
+
 function paintBackground(doc) {
   doc.rect(0, 0, doc.page.width, doc.page.height).fill(BG);
 }
@@ -181,7 +187,7 @@ export async function renderInvoicePdf(db, { invoiceId, orgId }) {
   if (cached && cached.key === cacheKey) return cached.buf;
 
   const margin = 50;
-  const doc = new PDFDocument({ size: 'A4', margin });
+  const doc = await newDoc({ size: 'A4', margin });
   doc.on('pageAdded', () => paintBackground(doc));
   const chunks = [];
   doc.on('data', (c) => chunks.push(c));
@@ -407,7 +413,7 @@ export async function renderInvoicePdf(db, { invoiceId, orgId }) {
  */
 export async function renderPlanReceiptPdf({ number, customer, paidOn, description, detail, amount, reference, originalAmount = null, coupons = [] }) {
   const margin = 50;
-  const doc = new PDFDocument({ size: 'A4', margin });
+  const doc = await newDoc({ size: 'A4', margin });
   doc.on('pageAdded', () => paintBackground(doc));
   const chunks = [];
   doc.on('data', (c) => chunks.push(c));

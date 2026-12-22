@@ -37,11 +37,11 @@ const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 export default function Analytics() {
   const [months, setMonths] = useState(6);
   const { data, loading, error, reload } = useFetch(
-    () => api(`/admin/analytics?months=${months}`), [months]);
+    () => api(`/admin/analytics?months=${months}`), [months], { keep: `/admin/analytics?months=${months}` });
   /* The membership mix and 30 days of check-ins, which owner Home used to
      carry (GymPulse.jsx). Its own fetch, so a failure here costs this one
      block, never the rest of the page. */
-  const pulse = useFetch(() => api('/dashboard/pulse'));
+  const pulse = useFetch(() => api('/dashboard/pulse'), [], { keep: '/dashboard/pulse' });
 
   if (loading) return <PageSkeleton variant="dashboard" label="Loading reports" />;
   if (error) return <ErrorState error={error} onRetry={reload} />;

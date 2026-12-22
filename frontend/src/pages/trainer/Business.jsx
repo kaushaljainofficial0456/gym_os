@@ -65,8 +65,8 @@ function ExportButton({ path, filename, label }) {
 
 export default function Business() {
   const nav = useNavigate();
-  const ov = useFetch(() => api('/admin/overview'));
-  const members = useFetch(() => api('/admin/members'));
+  const ov = useFetch(() => api('/admin/overview'), [], { keep: '/admin/overview' });
+  const members = useFetch(() => api('/admin/members'), [], { keep: '/admin/members' });
   const [toast, setToast] = useState('');
   const [pkgOpen, setPkgOpen] = useState(false);
   const [subOpen, setSubOpen] = useState(false);

@@ -12,7 +12,7 @@ const TYPES = [
 
 export default function Messages() {
   const { user } = useAuth();
-  const clients = useFetch(() => api('/clients?sort=name'));
+  const clients = useFetch(() => api('/clients?sort=name'), [], { keep: '/clients?sort=name' });
   const [clientId, setClientId] = useState('');
   const [type, setType] = useState('message');
   const [body, setBody] = useState('');

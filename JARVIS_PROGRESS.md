@@ -2,7 +2,38 @@
 
 Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
 
-## A strict score, and a stranger's words (2026-12-15, latest)
+## Cloud answers, new features, and speed (2026-12-23, latest; NOT finished)
+
+Done and committed:
+- `main` merged in (c783225). Jarvis answers anything through hosted models by key (9f60e41), and knows
+  the newest Barbell features (5813183). New intents go in `TRAINING_LATER` (training.js), so they do
+  not shift older readings.
+- Speed. The teammates' release did not slow the app: database trips per call, download sizes and load
+  times match the version before it. The waits found, and what was done:
+  - Reopening a screen started from nothing. Main screens now show their last answer at once and
+    refresh behind (`frontend/src/readCache.js`; any change in the app empties it). Not Workout: it
+    restores a live session from what it reads.
+  - The first screen's code and reads start with the session check, not after it (`tabs.js`); the other
+    tabs' code is fetched while idle (`warmTabs.js`).
+  - The live site sent every code file as "do not cache". `vercel.json` now keeps `/assets` and `/fonts`
+    for a week. Takes effect on deploy.
+  - A sleeping server took over a second to wake. The PDF, S3 and Google libraries load when first
+    needed: start-up here went from about 0.8 s to 0.5 s.
+  - A member's home and the coach's reads run together instead of one after another.
+
+Remaining, in order:
+1. `backend/test/mfaAudit.test.js` fails: "every session-issuing call site is known". It found
+   `signShortToken` (auth.js, 48e8abe, the morning briefing's in-process token), which its audited list
+   does not have. Review it against A-12 before touching the list.
+2. `npm run check:bundle` fails by about 0.1 kB (first download 95.1 kB, budget 95.0). Trim it; do not just
+   raise the number.
+3. Measure the new build's page loads: the only run was on a busy machine and proves nothing.
+4. Full backend suite, all e2e (only auth and performance were run), benchmark, sealed totals, public
+   sets, conversations, and a browser look at the new pages.
+5. Real cloud and ElevenLabs keys have never been tried: only stand-ins and the local model.
+6. Docs: `.env.example`, a go-live guide (keys, Vercel settings), the other JARVIS_*.md files, PR #34's body.
+
+## A strict score, and a stranger's words (2026-12-15)
 
 The owner asked for a score "according to strict market standards", then for 90+.
 

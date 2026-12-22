@@ -10,6 +10,8 @@
 // state on first paint before /auth/me's cookie-authenticated response
 // comes back; even a full XSS reading it gains only display data, not a
 // way to authenticate as this user anywhere.
+import { forgetReads, isChange } from './readCache.js';
+
 const USER_KEY = 'pos_user';
 const RETURN_TO_KEY = 'pos_return_to';
 
@@ -47,6 +49,7 @@ export const getStoredUser = () => {
 // this app just no longer does anything with it, the cookie already set
 // alongside it is what matters now.
 export const setSession = ({ user }) => {
+  forgetReads();
   localStorage.setItem(USER_KEY, JSON.stringify(user));
 };
 export const setStoredUser = (user) => { localStorage.setItem(USER_KEY, JSON.stringify(user)); };
@@ -83,7 +86,7 @@ export const clearSession = () => {
 // on top of the one api()'s own 401 branch already sent -- that pair was
 // visible in the server log as two POST /auth/logout per anonymous page
 // load, one of them pure waste.
-export const clearStoredUser = () => { localStorage.removeItem(USER_KEY); };
+export const clearStoredUser = () => { forgetReads(); localStorage.removeItem(USER_KEY); };
 
 // Downloads a binary response (e.g. an invoice PDF) -- same pattern as
 // admin/'s own downloadCsv() helper. api()'s JSON-only parsing can't be
@@ -191,10 +194,39 @@ async function send(url, init, timeoutMs) {
   }
 }
 
+/**
+ * The first screen's reads, sent while the session check is still on its way
+ * (tabs.js) instead of after it. Each is handed to the first caller that asks
+ * for the same path; one that failed, or that nobody asked for in time, is
+ * dropped and the caller asks for itself. A 401 here is a probe's: it signs
+ * nobody out of the server and redirects nowhere -- /auth/me decides that.
+ */
+const AHEAD_MS = 15_000;
+const ahead = new Map();
+export function readAhead(paths) {
+  for (const path of paths) {
+    const answer = api(path, { probe: true });
+    answer.catch(() => {});
+    ahead.set(path, { at: Date.now(), answer });
+  }
+}
+
 export async function api(path, opts = {}) {
   const { probe, timeoutMs, ...fetchOpts } = opts;
+  const changing = isChange(path, fetchOpts.method);
+  if (changing) { forgetReads(); ahead.clear(); }
+  if (ahead.size && !probe && !fetchOpts.method && ahead.has(path)) {
+    const early = ahead.get(path);
+    ahead.delete(path);
+    if (Date.now() - early.at < AHEAD_MS) {
+      try { return await early.answer; } catch { /* asked again below */ }
+    }
+  }
   const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
   const res = await send('/api' + path, { ...fetchOpts, headers, credentials: 'include' }, timeoutMs);
+  // Again once it is done: a read answered while the change was on its way
+  // may have seen the time before it.
+  if (changing) forgetReads();
   if (res.status === 401) {
     // A DEMO that has ended is not an expired login, and must not be
     // treated as one. The backend answers `demo_session_ended` (see

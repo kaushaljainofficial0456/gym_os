@@ -45,7 +45,7 @@ export default function CommunityHub() {
   const { isClient, isIndependent } = useAuth();
   const canRaise = isClient && !isIndependent;
 
-  const hub = useFetch(() => api('/communities'));
+  const hub = useFetch(() => api('/communities'), [], { keep: '/communities' });
   const highlightInvite = params.get('invite');
 
   // A notification deep-link (?invite=…) should not stay in the URL after it

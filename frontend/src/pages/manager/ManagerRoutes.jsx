@@ -7,23 +7,28 @@
  * included -- and tipped it over its size budget. Here they load only for
  * the front desk. Paths are unchanged: /manager, /manager/members/:id, …
  */
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { ErrorBoundary } from '../../components/ErrorBoundary.jsx';
 import { Spinner } from '../../components/UI.jsx';
 import ManagerLayout from './ManagerLayout.jsx';
+import { warmAll } from '../../warmTabs.js';
 
 const Dashboard = lazy(() => import('./Dashboard.jsx'));
-const Members = lazy(() => import('./Members.jsx'));
+const loadMembers = () => import('./Members.jsx');
+const Members = lazy(loadMembers);
 const MemberNew = lazy(() => import('./MemberNew.jsx'));
-const MemberDetail = lazy(() => import('./MemberDetail.jsx'));
+const loadMemberDetail = () => import('./MemberDetail.jsx');
+const MemberDetail = lazy(loadMemberDetail);
 const Plans = lazy(() => import('./Plans.jsx'));
 const Payments = lazy(() => import('./Payments.jsx'));
 const Reports = lazy(() => import('./Reports.jsx'));
 const Staff = lazy(() => import('./Staff.jsx'));
 const Settings = lazy(() => import('./Settings.jsx'));
-const Today = lazy(() => import('./Today.jsx'));
-const CheckIn = lazy(() => import('./CheckIn.jsx'));
+const loadToday = () => import('./Today.jsx');
+const Today = lazy(loadToday);
+const loadCheckIn = () => import('./CheckIn.jsx');
+const CheckIn = lazy(loadCheckIn);
 const Leads = lazy(() => import('./Leads.jsx'));
 const ImportMembers = lazy(() => import('./ImportMembers.jsx'));
 const Onboarding = lazy(() => import('./Onboarding.jsx'));
@@ -34,6 +39,8 @@ const fallback = <div className="py-20 grid place-items-center"><Spinner /></div
 const page = (El) => <ErrorBoundary><Suspense fallback={fallback}><El /></Suspense></ErrorBoundary>;
 
 export default function ManagerRoutes() {
+  // What a front desk opens all day, fetched while the first screen sits idle.
+  useEffect(() => warmAll([loadToday, loadMembers, loadMemberDetail, loadCheckIn], { delay: 3000 }), []);
   return (
     <Routes>
       <Route element={<ManagerLayout />}>

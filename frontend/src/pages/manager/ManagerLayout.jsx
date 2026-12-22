@@ -57,7 +57,7 @@ export default function ManagerLayout() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
-  const { data, loading, error, reload } = useFetch(() => api('/manager/session'), []);
+  const { data, loading, error, reload } = useFetch(() => api('/manager/session'), [], { keep: '/manager/session' });
   const portal = useMemo(() => (data ? makePortal(data, reload) : null), [data, reload]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [counts, setCounts] = useState({});

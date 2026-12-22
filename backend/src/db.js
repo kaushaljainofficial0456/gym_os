@@ -124,6 +124,11 @@ async function createPg() {
     console.error('[sk-os] Postgres pool error on idle client:', err.message);
   });
 
+  // Start connecting now, while the app is still being put together, so the
+  // request that woke a sleeping server does not also wait for the handshake.
+  // A failure here is nobody's answer: the first real query reports it.
+  if (config.nodeEnv === 'production') pool.query('SELECT 1').catch(() => {});
+
   // Opt-in diagnostic mode (PG_POOL_METRICS=1, staging/local only -- never
   // enable in production, it adds a connect()/release() round trip to every
   // query instead of pool.query()'s single call). Exists to answer one

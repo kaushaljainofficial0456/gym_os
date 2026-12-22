@@ -10,6 +10,7 @@ import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 import App from './App.jsx';
 import IntroSplash from './components/IntroSplash.jsx';
 import { reloadForNewVersion } from './lazyWithReload.js';
+import { warming } from './tabs.js';
 import { registerNotificationWorker } from './reminders.js';
 // MONITORING (Grafana Faro) starts once the app has drawn and the browser
 // is idle. Imported first, it was 72 kB (gzipped) of the first download --
@@ -27,6 +28,10 @@ if (import.meta.env.PROD && !navigator.webdriver) {
 // Vite reports a failed preload of a screen's code here. After a deploy that
 // means this tab is running the previous version: reload into the new one.
 window.addEventListener('vite:preloadError', (event) => {
+  // A tab's code being fetched ahead of time (tabs.js): nobody is waiting for
+  // it, so a dropped connection must not reload the page under someone's
+  // hands. If they do open that tab, lazyWithReload deals with it there.
+  if (warming.now) return;
   if (reloadForNewVersion()) event.preventDefault();
 });
 import './theme.css';

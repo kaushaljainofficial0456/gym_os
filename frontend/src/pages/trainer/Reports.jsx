@@ -7,7 +7,7 @@ import Icon from '../../components/Icon.jsx';
 import Select from '../../components/Select.jsx';
 
 export default function Reports() {
-  const clients = useFetch(() => api('/clients?sort=name'));
+  const clients = useFetch(() => api('/clients?sort=name'), [], { keep: '/clients?sort=name' });
   const [clientId, setClientId] = useState('');
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);

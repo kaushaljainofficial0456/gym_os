@@ -19,7 +19,7 @@ export default function Plans() {
   const portal = usePortal();
   const canEdit = portal.can('plans.manage');
   const [showArchived, setShowArchived] = useState(false);
-  const { data, loading, error, reload } = useFetch(() => api(`/manager/plans${showArchived ? '?archived=1' : ''}`), [showArchived]);
+  const { data, loading, error, reload } = useFetch(() => api(`/manager/plans${showArchived ? '?archived=1' : ''}`), [showArchived], { keep: `/manager/plans:${showArchived}` });
   const [editing, setEditing] = useState(null);
   const [toast, setToast] = useState('');
   const [problem, setProblem] = useState('');

@@ -321,15 +321,19 @@ export default function trackingRoutes(db) {
     // the CURRENT plan) is what the response actually uses. Verified via
     // a full-body grep before removing, not assumed: a wasted query on
     // the app's single most-loaded endpoint, now gone.
-    const latestPlan = plan ? await db.q('SELECT * FROM meals WHERE plan_id = ? ORDER BY position', [plan.id]) : [];
+    // After the adherence above, not beside it: todaySession may write today's
+    // workout, which adherence counts.
+    const tz = await getOrgTzCached(db, client.org_id);
+    const [latestPlan, session, coachMessage] = await Promise.all([
+      plan ? db.q('SELECT * FROM meals WHERE plan_id = ? ORDER BY position', [plan.id]) : [],
+      todaySession(db, client.id, tz),
+      generateCoachMessage(db, client.id, adherence),
+    ]);
     const logMap = new Map(logs.map(l => [l.meal_id, l]));
     const eaten = logs.filter(l => l.eaten).reduce((s, l) => ({
       calories: s.calories + l.calories, protein: s.protein + l.protein,
       carbs: s.carbs + l.carbs, fat: s.fat + l.fat
     }), { calories: 0, protein: 0, carbs: 0, fat: 0 });
-
-    const tz = await getOrgTzCached(db, client.org_id);
-    const session = await todaySession(db, client.id, tz);
 
     res.json({
       client: {
@@ -359,7 +363,7 @@ export default function trackingRoutes(db) {
       },
       water: { litres: water?.litres ?? 0, target: profile?.water_target_l ?? 3 },
       sleep: sleep || null,
-      coachMessage: await generateCoachMessage(db, client.id)
+      coachMessage
     });
   });
 

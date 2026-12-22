@@ -20,7 +20,7 @@ export default function Leads() {
   const [params, setParams] = useSearchParams();
   const [tab, setTab] = useState('DUE');
   const [q, setQ] = useState('');
-  const { data, loading, error, reload } = useFetch(() => api(`/manager/leads?status=${tab}&q=${encodeURIComponent(q)}`), [tab, q]);
+  const { data, loading, error, reload } = useFetch(() => api(`/manager/leads?status=${tab}&q=${encodeURIComponent(q)}`), [tab, q], { keep: `/manager/leads:${tab}:${q}` });
   const [dialog, setDialog] = useState(null);
   const [toast, setToast] = useState('');
 

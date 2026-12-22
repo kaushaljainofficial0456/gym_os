@@ -31,7 +31,7 @@ export default function Alerts() {
   // Owners open anyone; a trainer opens their own clients.
   const canOpen = (a) => isOwner || a.client_trainer_id === user?.id;
   const [filter, setFilter] = useState('all');
-  const alerts = useFetch(() => api(`/alerts${filter === 'all' ? '' : `?status=${filter}`}`), [filter]);
+  const alerts = useFetch(() => api(`/alerts${filter === 'all' ? '' : `?status=${filter}`}`), [filter], { keep: `/alerts:${filter}` });
 
   if (alerts.loading) return <PageSkeleton variant="list" label="Loading alerts" />;
   if (alerts.error) return <ErrorState error={alerts.error} onRetry={alerts.reload} />;

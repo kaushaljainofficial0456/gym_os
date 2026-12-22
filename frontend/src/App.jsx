@@ -6,6 +6,7 @@ import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { useAuth, isTrainerRole } from './auth.jsx';
 import { getStoredUser, peekReturnTo } from './api.js';
 import { Spinner } from './components/UI.jsx';
+import { TAB, startScreen } from './tabs.js';
 import ClickSparkLazy from './components/ClickSparkLazy.jsx';
 import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 // Login/SignUp stay eager: they're the first thing an unauthenticated visitor
@@ -37,7 +38,11 @@ const TrainerMore = lazy(() => import('./pages/trainer/More.jsx'));
 const AttendanceHub = lazy(() => import('./pages/trainer/AttendanceHub.jsx'));
 const ClientLayout = lazy(loadClientLayout);
 const storedRole = getStoredUser()?.role;
-if (storedRole && storedRole !== 'MANAGER') (isTrainerRole(storedRole) ? loadTrainerLayout : loadClientLayout)();
+if (storedRole && storedRole !== 'MANAGER') {
+  (isTrainerRole(storedRole) ? loadTrainerLayout : loadClientLayout)();
+  // ...and the screen being opened: its code and its first reads (tabs.js).
+  startScreen(storedRole);
+}
 
 // Every other page is route-split: previously all of these were static
 // imports, so the entry bundle (the one thing every visitor downloads
@@ -54,8 +59,8 @@ const ClaimMembership = lazy(() => import('./pages/ClaimMembership.jsx'));
 const IndependentLogin = lazy(() => import('./pages/IndependentLogin.jsx'));
 const TrainerSignUp = lazy(() => import('./pages/TrainerSignUp.jsx'));
 const JoinGym = lazy(() => import('./pages/JoinGym.jsx'));
-const Dashboard = lazy(() => import('./pages/trainer/Dashboard.jsx'));
-const Clients = lazy(() => import('./pages/trainer/Clients.jsx'));
+const Dashboard = lazy(TAB['/app/trainer']);
+const Clients = lazy(TAB['/app/trainer/clients']);
 const ClientProfile = lazy(() => import('./pages/trainer/ClientProfile.jsx'));
 const WorkoutBuilder = lazy(() => import('./pages/trainer/WorkoutBuilder.jsx'));
 const NutritionBuilder = lazy(() => import('./pages/trainer/NutritionBuilder.jsx'));
@@ -75,11 +80,11 @@ const SettingsGym = lazy(() => import('./pages/trainer/SettingsGym.jsx'));
 const SettingsPayouts = lazy(() => import('./pages/trainer/SettingsPayouts.jsx'));
 const SettingsSecurity = lazy(() => import('./pages/trainer/SettingsSecurity.jsx'));
 const EnterpriseBilling = lazy(() => import('./pages/trainer/EnterpriseBilling.jsx'));
-const Home = lazy(() => import('./pages/client/Home.jsx'));
-const Workout = lazy(() => import('./pages/client/Workout.jsx'));
-const Nutrition = lazy(() => import('./pages/client/Nutrition.jsx'));
+const Home = lazy(TAB['/app/client']);
+const Workout = lazy(TAB['/app/client/workout']);
+const Nutrition = lazy(TAB['/app/client/nutrition']);
 const NutritionTracker = lazy(() => import('./pages/client/NutritionTracker.jsx'));
-const Progress = lazy(() => import('./pages/client/Progress.jsx'));
+const Progress = lazy(TAB['/app/client/progress']);
 const Profile = lazy(() => import('./pages/client/Profile.jsx'));
 const Settings = lazy(() => import('./pages/client/Settings.jsx'));
 const Help = lazy(() => import('./pages/client/Help.jsx'));

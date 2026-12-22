@@ -46,13 +46,14 @@ export default function Dashboard() {
   const isTrainerOnly = user?.role === 'TRAINER';
 
   // Trainers use the scoped endpoint; owners/admins use the org-wide overview.
-  const ov = useFetch(() => api(isTrainerOnly ? '/dashboard/trainer' : '/dashboard/overview'));
-  const att = useFetch(() => (isTrainerOnly ? Promise.resolve(null) : api('/dashboard/attention')));
+  const ovPath = isTrainerOnly ? '/dashboard/trainer' : '/dashboard/overview';
+  const ov = useFetch(() => api(ovPath), [], { keep: ovPath });
+  const att = useFetch(() => (isTrainerOnly ? Promise.resolve(null) : api('/dashboard/attention')), [], { keep: isTrainerOnly ? null : '/dashboard/attention' });
   // The adherence trend is a coaching view; an owner's Home is the gym.
-  const trend = useFetch(() => (isTrainerOnly ? api('/dashboard/adherence-trend') : Promise.resolve(null)));
+  const trend = useFetch(() => (isTrainerOnly ? api('/dashboard/adherence-trend') : Promise.resolve(null)), [], { keep: isTrainerOnly ? '/dashboard/adherence-trend' : null });
   /* Gym-wide numbers: money, check-ins, roster. Owner-only here and on the
      server -- a trainer has no business reading the gym's takings. */
-  const pulse = useFetch(() => (isTrainerOnly ? Promise.resolve(null) : api('/dashboard/pulse')));
+  const pulse = useFetch(() => (isTrainerOnly ? Promise.resolve(null) : api('/dashboard/pulse')), [], { keep: isTrainerOnly ? null : '/dashboard/pulse' });
   /* The floor right now, and which of this trainer's clients are on it.
      Failures are swallowed to null: a crowd hiccup must not take the
      dashboard down; the card simply does not render. */

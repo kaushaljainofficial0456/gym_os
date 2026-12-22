@@ -1,3 +1,4 @@
+import { warmTabs } from '../../warmTabs.js';
 import { useEffect, useState } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -118,6 +119,9 @@ export default function TrainerLayout() {
     return () => window.removeEventListener('sk-os:start-tour', startTour);
   }, []);
 
+  // The other tabs' code while the first screen sits idle (warmTabs.js).
+  useEffect(() => warmTabs(user?.role, { delay: 3000 }), [user?.role]);
+
   /* One unread count for the whole workspace. Silent on failure: a badge
      is a convenience, never a reason the navigation fails to render. */
   const unread = useFetch(() => api('/messages/unread'));
@@ -158,7 +162,7 @@ export default function TrainerLayout() {
   /* One assistant for the owner. 'sk-os:open-assistant' used to open Ask
      Barbell's sheet; it opens Jarvis, which answers all of the same and
      does the work too. (Ask Barbell stays behind Jarvis's own page, for a
-     server where Jarvis is switched off -- see pages/trainer/Jarvis.jsx.) */
+     server where Jarvis is switched off -- see pages/jarvis/JarvisMode.jsx.) */
   useEffect(() => {
     if (!isOwner) return undefined;
     const openAsk = () => nav(JARVIS.to, { state: { jarvisFocus: true } });

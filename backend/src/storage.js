@@ -37,7 +37,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { sniffImageType } from './imageSniff.js';
-import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+
+// The S3 SDK, loaded with the first photo rather than at start-up: most
+// requests never touch storage, and every one that woke a sleeping server
+// waited for it.
+const s3Sdk = () => import('@aws-sdk/client-s3');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UPLOAD_ROOT = path.resolve(__dirname, '..', 'data', 'uploads');
@@ -76,7 +80,7 @@ if (config.nodeEnv === 'production' && STORAGE_DRIVER === 'local') {
 // underlying driver.
 let _s3Client = null;
 let _s3Bucket = null;
-function getS3() {
+async function getS3() {
   if (_s3Client) return { client: _s3Client, bucket: _s3Bucket };
   const bucket = process.env.STORAGE_S3_BUCKET;
   const accessKeyId = process.env.STORAGE_S3_ACCESS_KEY_ID;
@@ -84,6 +88,7 @@ function getS3() {
   if (!bucket || !accessKeyId || !secretAccessKey) {
     throw new Error('STORAGE_DRIVER=s3 requires STORAGE_S3_BUCKET, STORAGE_S3_ACCESS_KEY_ID, and STORAGE_S3_SECRET_ACCESS_KEY (plus STORAGE_S3_ENDPOINT for R2/Supabase, STORAGE_S3_REGION if not using the default).');
   }
+  const { S3Client } = await s3Sdk();
   _s3Client = new S3Client({
     region: process.env.STORAGE_S3_REGION || 'auto',
     endpoint: process.env.STORAGE_S3_ENDPOINT || undefined, // unset -> real AWS S3; set -> R2/Supabase/any S3-compatible endpoint
@@ -161,7 +166,8 @@ export async function saveImage({ dataUrl, clientId, scope = 'photos', fileId })
   const key = `${scope}/${clientId}/${fileId || Date.now()}.${parsed.ext}`;
 
   if (STORAGE_DRIVER === 's3') {
-    const { client, bucket } = getS3();
+    const { client, bucket } = await getS3();
+    const { PutObjectCommand } = await s3Sdk();
     await client.send(new PutObjectCommand({
       Bucket: bucket,
       Key: key,
@@ -192,7 +198,8 @@ export async function deleteObject(storageKey) {
   if (!storageKey) return;
   if (STORAGE_DRIVER === 's3') {
     try {
-      const { client, bucket } = getS3();
+      const { client, bucket } = await getS3();
+      const { DeleteObjectCommand } = await s3Sdk();
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: storageKey }));
     } catch (e) {
       console.error('[sk-os] deleteObject (s3) failed (best-effort, ignored):', e?.message || e);
@@ -227,7 +234,8 @@ export function objectUrl(storageKey) {
  *  local driver -- that path still uses res.sendFile directly. */
 export async function getObjectStream(storageKey) {
   if (STORAGE_DRIVER !== 's3' || !storageKey) return null;
-  const { client, bucket } = getS3();
+  const { client, bucket } = await getS3();
+  const { GetObjectCommand } = await s3Sdk();
   try {
     const out = await client.send(new GetObjectCommand({ Bucket: bucket, Key: storageKey }));
     return { body: out.Body, contentType: out.ContentType || 'application/octet-stream' };

@@ -152,7 +152,9 @@ export async function ping() {
   const now = Date.now();
   if (now - pingCache.at < 8000) return pingCache;
   try {
-    const res = await fetch(`${OLLAMA_BASE}/api/tags`, { method: 'GET' });
+    // Bounded: a home screen waits for this answer (coach/brief), so an
+    // address that never replies must not hold it.
+    const res = await fetch(`${OLLAMA_BASE}/api/tags`, { method: 'GET', signal: AbortSignal.timeout(1500) });
     if (!res.ok) throw new Error(`status ${res.status}`);
     const data = await res.json();
     const models = (data.models || []).map((m) => m.name || '');

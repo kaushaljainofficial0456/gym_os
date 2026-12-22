@@ -3,7 +3,6 @@ import { brandingForOrg } from '../services/branding.js';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { newPasswordSchema } from '../passwordPolicy.js';
-import { OAuth2Client } from 'google-auth-library';
 import { hashPassword, verifyPassword, verifyLoginPassword, needsRehash, signToken, setAuthCookie, clearAuthCookie, requireAuth, reissueToken, carriedAuthTime, invalidateUserActive, isMissingColumnError } from '../auth.js';
 import { clearMfaLock, isEnrolled } from '../services/mfa/mfa.js';
 import { isMfaRequiredForRole } from '../services/mfa/policy.js';
@@ -382,10 +381,16 @@ export default function authRoutes(db) {
   // to call Google APIs later); this app never does that, it only needs to
   // know who signed in, once, at login time.
   const googleClientId = process.env.GOOGLE_CLIENT_ID || '';
+  // Built for the first Google sign-in, not at start-up (its library is slow
+  // to load, and nearly every request that wakes a sleeping server is not one).
   let googleClient = null;
-  if (googleClientId) {
-    googleClient = new OAuth2Client(googleClientId);
-  }
+  const getGoogleClient = async () => {
+    if (!googleClient) {
+      const { OAuth2Client } = await import('google-auth-library');
+      googleClient = new OAuth2Client(googleClientId);
+    }
+    return googleClient;
+  };
 
   // Who Google says just signed in -- or null, once the request has been
   // answered. Shared by every Google route below so they verify the same
@@ -395,13 +400,13 @@ export default function authRoutes(db) {
   // it to whoever typed the address. Only the routes know whether an
   // existing account is involved, so they decide what `verified` gates.
   async function googleIdentity(req, res) {
-    if (!googleClient) {
+    if (!googleClientId) {
       res.status(503).json({ error: 'Google sign-in is not configured on this server yet.' });
       return null;
     }
     let payload;
     try {
-      const ticket = await googleClient.verifyIdToken({ idToken: req.body.credential, audience: googleClientId });
+      const ticket = await (await getGoogleClient()).verifyIdToken({ idToken: req.body.credential, audience: googleClientId });
       payload = ticket.getPayload();
     } catch {
       res.status(401).json({ error: 'Could not verify Google sign-in. Please try again.' });
