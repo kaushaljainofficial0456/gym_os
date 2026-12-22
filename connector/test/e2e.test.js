@@ -133,7 +133,8 @@ test('a real verification event becomes attendance; everything else does not', {
   assert.ok(diag.ignoredByReason.malformed_json >= 1);
   assert.equal((await be.db.q1('SELECT status FROM access_providers')).status, 'ACTIVE');
   assert.ok((await be.db.q1("SELECT last_seen_at FROM access_devices WHERE id = 'd1'")).last_seen_at);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'status.json'), 'utf8')).devices[0].serial, SERIAL);
+  // The first heartbeat can go out before the terminal has given its serial.
+  await until(() => JSON.parse(fs.readFileSync(path.join(dataDir, 'status.json'), 'utf8')).devices[0].serial === SERIAL, { what: 'serial in status.json' });
 });
 
 test('offline cloud: events wait on disk and are delivered exactly once when it returns', { skip: !hasBackend && 'backend dependencies not installed' }, async (t) => {
@@ -203,7 +204,8 @@ test('a wrong connector secret keeps events queued (never dropped) and reports a
   t.after(() => svc.stop({ timeoutMs: 3_000 }));
   await svc.start();
   await until(() => svc.stats.cloudAuthOk === false, { what: 'auth failure noticed' });
-  assert.equal(svc.queue.stats().pending, 1);
+  // The heartbeat can be refused before the scan has been read and queued.
+  await until(() => svc.queue.stats().pending === 1, { what: 'scan kept in the queue' });
   assert.equal(svc.queue.stats().failed, 0);
   assert.equal(await count(be.db, 'SELECT COUNT(*) AS n FROM access_events'), 0);
   assert.ok(await count(be.db, "SELECT COUNT(*) AS n FROM access_audit_logs WHERE action = 'access.webhook.rejected'") >= 1);
