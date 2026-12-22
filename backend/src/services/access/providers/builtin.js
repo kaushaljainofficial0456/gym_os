@@ -42,6 +42,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { registerProvider } from './index.js';
 import { readSecret } from '../secrets.js';
 import { safeFetch } from '../safeUrl.js';
+import { isDeviceOnline } from '../health.js';
+import { admsConfigSchema } from '../adms.js';
 import { hikConfigSchema, unregisteredSerials } from '../hikvision.js';
 
 /* ── demo ──────────────────────────────────────────────────────────── */
@@ -363,13 +365,17 @@ export function normalizeWithFieldMap(ctx, payload) {
  * Built to ZKTeco's published Push protocol and labelled beta until a
  * gym's own terminal has handshaked: firmware varies between models.
  */
-const isAdmsDeviceOnline = (lastSeenAt) => !!lastSeenAt && Date.now() - Date.parse(lastSeenAt) < 5 * 60 * 1000;
+const isAdmsDeviceOnline = (lastSeenAt) => isDeviceOnline(lastSeenAt, 'essl');
 
 registerProvider({
   key: 'essl',
   name: 'eSSL / ZKTeco terminal (beta)',
   kind: 'vendor',
   authType: 'none',
+  // It numbers its own people: see identity.js.
+  terminal: true,
+  // Validates this connection's settings on connect and on save.
+  configSchema: admsConfigSchema,
   description:
     'Fingerprint and face terminals with a "Cloud Server" (ADMS) setting push every punch to Barbell. '
     + 'Add each terminal\'s serial number under Devices, then point the terminal at this server. '
@@ -383,6 +389,12 @@ registerProvider({
         ['status', 'Members press In / Out keys'],
       ],
       help: 'In and out: each punch alternates — arriving, then leaving. Most gyms with one terminal at reception want this.' },
+    { key: 'ineligible_policy', label: 'Lapsed or blocked members', secret: false, optional: true,
+      options: [
+        ['record', 'Record the visit and alert me'],
+        ['deny', 'Do not count the visit'],
+      ],
+      help: 'The terminal decides whether the door opens. This decides whether Barbell counts a scan by someone whose membership has lapsed.' },
   ],
   capabilities: {
     supportsDeviceStatus: true,
@@ -440,6 +452,7 @@ registerProvider({
   authType: 'hmac',
   // Tells the connect route to generate a connector secret.
   connectorSecret: true,
+  terminal: true,
   // Validates this connection's settings on connect and on save.
   configSchema: hikConfigSchema,
   description:

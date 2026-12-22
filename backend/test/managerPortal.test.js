@@ -27,7 +27,7 @@ import { dayKey, shiftDayKey } from '../src/utils/time.js';
 import {
   membershipEndDate, settleRegistration, validateAdditionalPayment, toPaise, activationSatisfied, membershipView, pickCurrent,
 } from '../src/services/manager/memberships.js';
-import { parseStoredPermissions, sanitizePermissions, DEFAULT_MANAGER_PERMISSIONS } from '../src/services/manager/permissions.js';
+import { parseStoredPermissions, storedPermissions, sanitizePermissions, DEFAULT_MANAGER_PERMISSIONS } from '../src/services/manager/permissions.js';
 import { _mockOutbox as outbox } from '../src/services/notifications/emailProvider.js';
 
 const TZ = 'Asia/Kolkata';
@@ -95,7 +95,10 @@ test('permissions: defaults exclude money corrections; staff.manage is never gra
   assert.ok(!DEFAULT_MANAGER_PERMISSIONS.includes('reports.financial'));
   assert.ok(!DEFAULT_MANAGER_PERMISSIONS.includes('plans.manage'));
   assert.deepEqual(sanitizePermissions(['staff.manage', 'members.view', '*', 'nope']), ['members.view']);
-  assert.deepEqual(parseStoredPermissions(JSON.stringify(['staff.manage', 'reports.financial'])), ['reports.financial']);
+  // A list saved before the biometric keys existed gets their defaults; one saved since is exact.
+  assert.deepEqual(parseStoredPermissions(JSON.stringify(['staff.manage', 'reports.financial'])), ['reports.financial', 'access.view', 'access.manage']);
+  assert.deepEqual(parseStoredPermissions(storedPermissions(['reports.financial'])), ['reports.financial'], 'the owner took them away');
+  assert.ok(!DEFAULT_MANAGER_PERMISSIONS.includes('access.connect'), 'connecting devices is granted, never assumed');
   assert.deepEqual(parseStoredPermissions('not json'), [...DEFAULT_MANAGER_PERMISSIONS]);
 });
 

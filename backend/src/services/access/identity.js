@@ -2,23 +2,26 @@
 // WHO HOLDS WHICH EMPLOYEE NO. -- mapping rules shared by the Access
 // screens (routes/access.js), the member import and account claiming.
 //
-// A "connector connection" is one whose provider uses the Barbell Connector
-// (today: Hikvision). Two things are allowed ONLY on those, so every other
-// provider (eSSL/ZKTeco, webhooks, REST) keeps its rules untouched:
+// A "terminal connection" is one to a fingerprint / face / card terminal,
+// which numbers its own people: Hikvision, eSSL, ZKTeco (`terminal: true` in
+// providers/builtin.js). The same two rules hold for all of them:
 //
-//   1. mapping a member who has no login yet. Such a member is a clients
-//      row with user_id NULL; the mapping carries client_id alone;
-//   2. using a number that a DIFFERENT person holds on ANOTHER connection.
-//      Each terminal numbers its own people, so "1001" on the Hikvision and
-//      "1001" on the eSSL are two people. Scans are resolved by connection
-//      (ingest.resolveMember), so neither is ever read as the other.
+//   1. a member who has no login yet can be mapped. Such a member is a
+//      clients row with user_id NULL; the mapping carries client_id alone;
+//   2. a number may be held by a DIFFERENT person on ANOTHER connection:
+//      "1001" on the Hikvision and "1001" on the eSSL are two people. Scans
+//      are resolved by connection (ingest.resolveMember), so neither is ever
+//      read as the other.
+//
+// Webhook, REST and CSV connections name people by whatever ID the gym's own
+// software uses, so there one ID stays one person.
 //
 // A mapping for "any connection" (provider_id NULL) claims its number
 // everywhere and therefore still conflicts with everything.
 // ============================================================
 import { randomUUID } from 'node:crypto';
 import { getProvider } from './providers/index.js';
-import './providers/builtin.js';   // registers the adapters: the import must know a connector connection without the Access routes loaded
+import './providers/builtin.js';   // registers the adapters: the import must know a terminal connection without the Access routes loaded
 import { writeAudit } from './audit.js';
 import { closeSession } from './presence.js';
 
@@ -28,13 +31,15 @@ const safeParse = (s) => { try { return s ? JSON.parse(s) : null; } catch { retu
 /** What a terminal accepts as an Employee No. (hikvision.js PERSON). */
 export const EMPLOYEE_NO = /^[A-Za-z0-9._-]{1,64}$/;
 
+/** Reached through the Barbell Connector on a gym PC (today: Hikvision). */
 export const usesConnector = (provider) => !!getProvider(provider?.provider_key)?.connectorSecret;
+export const isTerminal = (provider) => !!getProvider(provider?.provider_key)?.terminal;
 
-/** This gym's live connector connections, oldest first. */
-export async function connectorConnections(db, orgId) {
+/** This gym's live terminal connections, oldest first. */
+export async function terminalConnections(db, orgId) {
   const rows = await db.q(
     "SELECT * FROM access_providers WHERE org_id = ? AND status != 'DISABLED' ORDER BY created_at, id", [orgId]);
-  return rows.filter(usesConnector);
+  return rows.filter(isTerminal);
 }
 
 const samePerson = (m, { userId, clientId }) => (!!userId && m.user_id === userId) || (!!clientId && m.client_id === clientId);
@@ -54,7 +59,7 @@ const mappingRows = (db, orgId, externalUserId = null) => db.q(
  *  (an access_providers row, or null = any connection)? */
 function blocks(m, provider) {
   const separate = provider && m.provider_id && m.provider_id !== provider.id;
-  return !(separate && (usesConnector(provider) || usesConnector(m)));
+  return !(separate && (isTerminal(provider) || isTerminal(m)));
 }
 
 /** The mapping that stops this person taking this number, or null. */
@@ -72,10 +77,10 @@ export async function takenNumbers(db, { orgId, provider }) {
   return out;
 }
 
-/** Map a member on a connector connection. Never throws on a conflict (a
+/** Map a member on a terminal connection. Never throws on a conflict (a
  *  failed INSERT would poison the caller's Postgres transaction).
  *  Returns { status: 'mapped' | 'already' | 'conflict', holder? }. */
-export async function mapOnConnector(db, { orgId, provider, externalUserId, userId = null, clientId = null, actorUserId = null, actorRole = null, via }) {
+export async function mapOnTerminal(db, { orgId, provider, externalUserId, userId = null, clientId = null, actorUserId = null, actorRole = null, via }) {
   const mine = await db.q1(
     'SELECT id FROM access_member_mappings WHERE org_id = ? AND provider_id = ? AND (user_id = ? OR client_id = ?)',
     [orgId, provider.id, userId, clientId]);
@@ -120,17 +125,17 @@ export async function savedEmployeeNumbers(db, orgId) {
   return [...out.values()];
 }
 
-/** Saved numbers whose member is not mapped on any live connector connection. */
+/** Saved numbers whose member is not mapped on any live terminal connection. */
 export async function pendingSavedNumbers(db, orgId) {
   const saved = await savedEmployeeNumbers(db, orgId);
   if (!saved.length) return [];
-  const live = (await mappingRows(db, orgId)).filter((m) => usesConnector(m) && m.provider_status !== 'DISABLED');
+  const live = (await mappingRows(db, orgId)).filter((m) => isTerminal(m) && m.provider_status !== 'DISABLED');
   const users = new Set(live.map((m) => m.user_id).filter(Boolean));
   const clients = new Set(live.map((m) => m.client_id).filter(Boolean));
   return saved.filter((p) => !clients.has(p.clientId) && !(p.userId && users.has(p.userId)));
 }
 
-/** Map the saved numbers on one connector connection, up to `limit` a call
+/** Map the saved numbers on one terminal connection, up to `limit` a call
  *  (a big gym takes several short requests). Safe to repeat. */
 export async function applySavedNumbers(db, { orgId, provider, actorUserId, actorRole, limit = 200 }) {
   const pending = await pendingSavedNumbers(db, orgId);
@@ -141,7 +146,7 @@ export async function applySavedNumbers(db, { orgId, provider, actorUserId, acto
   for (const p of pending) {
     if (taken.has(p.employeeNo)) { conflicts.push({ name: p.name, employeeNo: p.employeeNo, heldBy: taken.get(p.employeeNo) }); continue; }
     if (mapped >= limit) { remaining += 1; continue; }
-    const r = await mapOnConnector(db, {
+    const r = await mapOnTerminal(db, {
       orgId, provider, externalUserId: p.employeeNo, userId: p.userId, clientId: p.clientId, actorUserId, actorRole, via: 'member_import',
     });
     if (r.status === 'mapped') { mapped += 1; taken.set(p.employeeNo, p.name); }

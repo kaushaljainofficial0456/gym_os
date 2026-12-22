@@ -27,7 +27,7 @@ import {
 import { signConnectorRequest, connectorStringToSign } from '../src/routes/accessConnector.js';
 import { encryptSecret } from '../src/services/access/secrets.js';
 import { reprocessUnmatched } from '../src/services/access/ingest.js';
-import { isStaleVisit } from '../src/services/access/hikvision.js';
+import { isStaleVisit } from '../src/services/access/scan.js';
 import { dayKey } from '../src/utils/time.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -639,5 +639,5 @@ test('reconciliation never attributes a scan to a person outside the gym', async
   assert.equal(row.user_id, null);
   assert.equal(row.processing_status, 'UNMATCHED');
   assert.equal((await db.q1('SELECT COUNT(*) AS n FROM gym_presence_sessions')).n, 0);
-  assert.equal((await db.q1("SELECT COUNT(*) AS n FROM access_audit_logs WHERE action = 'access.hikvision.mapping_rejected'")).n, 1);
+  assert.equal((await db.q1("SELECT COUNT(*) AS n FROM access_audit_logs WHERE action = 'access.mapping.rejected'")).n, 1);
 });

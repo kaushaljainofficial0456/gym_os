@@ -7,8 +7,8 @@
 // checked in at the desk and then scanning at the door is ONE visit, and
 // whichever happens first creates the row.
 //
-// Called by the Hikvision path only (hikvision.js). Other access providers
-// do not go through here and behave exactly as before.
+// Called for every brand: ingest.js for a live scan, scan.js for one that is
+// matched to its member later. Simulated (demo) scans never get here.
 //
 //   * the day is the GYM's day, from the time of the scan (not of arrival
 //     here: a scan held offline overnight belongs to yesterday);
@@ -37,7 +37,7 @@ export async function markPresentFromScan(db, { orgId, clientId, occurredAt, tz,
      SELECT ?, ?, ?, ?, 1
       WHERE NOT EXISTS (SELECT 1 FROM attendance WHERE org_id = ? AND client_id = ? AND date = ?)
      ON CONFLICT (id) DO NOTHING`,
-    [`att_hik_${clientId}_${date}`, orgId, clientId, date, orgId, clientId, date]);
+    [`att_scan_${clientId}_${date}`, orgId, clientId, date, orgId, clientId, date]);
   return date;
 }
 

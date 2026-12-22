@@ -62,7 +62,7 @@ async function start(t) {
   return { db, api, connect, heartbeat, snapshot, withoutKey };
 }
 
-test('only the owner connects, tests, edits, rotates or disconnects; manager and staff see status, never the secret', async (t) => {
+test('only the owner connects, edits, rotates or disconnects; a manager may test; manager and staff see status, never the secret', async (t) => {
   const { api, connect, heartbeat, snapshot } = await start(t);
   const made = await connect('owner');
   assert.equal(made.status, 201, made.json?.error);
@@ -70,7 +70,7 @@ test('only the owner connects, tests, edits, rotates or disconnects; manager and
   const before = await snapshot();
   for (const who of ['manager', 'staff', 'trainer']) {
     assert.equal((await connect(who, `By ${who}`)).status, 403, `${who} connect`);
-    assert.equal((await api(who, 'POST', `/providers/${id}/test`)).status, 403, `${who} test`);
+    if (who !== 'manager') assert.equal((await api(who, 'POST', `/providers/${id}/test`)).status, 403, `${who} test`);
     assert.equal((await api(who, 'POST', `/providers/${id}/rotate-secret`, {})).status, 403, `${who} rotate`);
     assert.equal((await api(who, 'PATCH', `/providers/${id}`, { config: { direction_mode: 'toggle' } })).status, 403, `${who} edit`);
     assert.equal((await api(who, 'DELETE', `/providers/${id}`)).status, 403, `${who} disconnect`);
@@ -87,14 +87,15 @@ test('only the owner connects, tests, edits, rotates or disconnects; manager and
   await heartbeat(id, secret);   // still the owner's working secret
 });
 
-test('adding a terminal and mapping members: a manager may, front-desk staff may not', async (t) => {
+test('mapping members: a manager may, front-desk staff may not; adding a terminal is for the owner', async (t) => {
   const { api, connect } = await start(t);
   const id = (await connect('owner')).json.connector.providerId;
   const device = { name: 'Reception', deviceIdentifier: 'SN-1', deviceType: 'fingerprint', direction: 'both', providerId: id };
   const mapping = { userId: 'trainer', providerId: id, externalUserId: '1001' };
   assert.equal((await api('staff', 'POST', '/devices', device)).status, 403);
   assert.equal((await api('staff', 'POST', '/mappings', mapping)).status, 403);
-  assert.equal((await api('manager', 'POST', '/devices', device)).status, 201);
+  assert.equal((await api('manager', 'POST', '/devices', device)).status, 403);
+  assert.equal((await api('owner', 'POST', '/devices', device)).status, 201);
   assert.equal((await api('manager', 'POST', '/mappings', mapping)).status, 201);
 });
 

@@ -40,6 +40,10 @@ export const PERMISSION_CATALOGUE = [
   // not. Neither is a default -- the owner grants them person by person.
   { key: 'health.view', label: "Read members' health declarations (medical answers)", group: 'Health' },
   { key: 'health.record', label: 'Take a health declaration at the desk (the member fills it in)', group: 'Health' },
+  { key: 'access.view', label: 'See biometric devices, mappings and scans', group: 'Biometric' },
+  { key: 'access.manage', label: 'Map members, and edit or test biometric devices', group: 'Biometric' },
+  // Not a default: whoever holds this can point the gym at another machine.
+  { key: 'access.connect', label: 'Connect and disconnect biometric devices, and issue new connector codes', group: 'Biometric' },
   // Owner-only. Listed so the UI can explain it; never grantable.
   { key: 'staff.manage', label: 'Invite and manage managers', group: 'Staff', ownerOnly: true },
 ];
@@ -53,8 +57,16 @@ export const GRANTABLE = new Set(PERMISSION_CATALOGUE.filter((p) => !p.ownerOnly
 export const DEFAULT_MANAGER_PERMISSIONS = Object.freeze([
   'dashboard.view', 'members.view', 'members.create', 'members.edit',
   'memberships.manage', 'payments.record', 'receipts.generate', 'attendance.view',
-  'checkin.record', 'leads.manage',
+  'checkin.record', 'leads.manage', 'access.view', 'access.manage',
 ]);
+
+/* The biometric permissions came later than the stored lists. A list saved
+   before them cannot say "no" to them, so it gets the two defaults; every
+   list saved since carries this marker and is taken exactly as written. */
+const BIOMETRIC_AWARE = 'v:biometric';
+const LATER_DEFAULTS = ['access.view', 'access.manage'];
+/** What goes into gym_memberships.permissions_json. */
+export const storedPermissions = (list) => JSON.stringify([...list, BIOMETRIC_AWARE]);
 
 /** Parse a stored permissions_json, keeping only grantable keys. */
 export function parseStoredPermissions(json) {
@@ -62,7 +74,9 @@ export function parseStoredPermissions(json) {
   let arr;
   try { arr = JSON.parse(json); } catch { return [...DEFAULT_MANAGER_PERMISSIONS]; }
   if (!Array.isArray(arr)) return [...DEFAULT_MANAGER_PERMISSIONS];
-  return [...new Set(arr.filter((k) => typeof k === 'string' && GRANTABLE.has(k)))];
+  const known = arr.filter((k) => typeof k === 'string' && GRANTABLE.has(k));
+  if (!arr.includes(BIOMETRIC_AWARE) && !known.some((k) => k.startsWith('access.'))) known.push(...LATER_DEFAULTS);
+  return [...new Set(known)];
 }
 
 /** Clean a permission list an owner submitted: grantable keys only. */

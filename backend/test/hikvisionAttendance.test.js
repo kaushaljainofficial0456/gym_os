@@ -4,8 +4,7 @@
 // Real routes end to end: the owner imports members, connects a terminal and
 // maps Employee Nos.; the connector's own client sends signed scans; the
 // Attendance page, front desk, dashboard and member record are then read
-// through their own endpoints. eSSL (ADMS) runs beside it to prove it is
-// unchanged. SQLite by default, PostgreSQL under RLS with TEST_DATABASE_URL.
+// through their own endpoints. eSSL (ADMS) runs beside it: same rules. SQLite by default, PostgreSQL under RLS with TEST_DATABASE_URL.
 // ============================================================
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -264,7 +263,7 @@ test('two servers recording the same visit at once write one row', async (t) => 
   assert.equal((await register(db, 'c_asha')).length, 1);
 });
 
-test('scans from before the member was mapped become visits when reprocessed', async (t) => {
+test('scans from before the member was mapped become visits when they are mapped', async (t) => {
   const { db, ok, connect, imported } = await start(t);
   const hik = await connect();
   await imported('c_new', 'Nisha Imported');
@@ -274,21 +273,21 @@ test('scans from before the member was mapped become visits when reprocessed', a
   const send = (at) => processConnectorBatch(db, { provider, config: {}, events: [scan({ employeeNo: '2001', occurredAt: at, receivedAt: at })], now: Date.parse(at) + 1000 });
   for (const at of [past(3), past(3, 70), past(2), past(2, 70)]) assert.equal((await send(at))[0].outcome, 'unmatched');
   assert.equal((await register(db, 'c_new')).length, 0);
-  await ok('POST', '/admin/access/mappings', { clientId: 'c_new', providerId: hik.id, externalUserId: '2001' });
-  const s = await ok('POST', '/admin/access/events/reprocess-unmatched');
-  assert.equal(s.matched, 4);
+  const s = await ok('POST', '/admin/access/mappings', { clientId: 'c_new', providerId: hik.id, externalUserId: '2001' });
+  assert.equal(s.matchedEarlier, 4, 'mapping matches them by itself');
   assert.deepEqual((await register(db, 'c_new')).map((a) => a.date), [dayKey(new Date(past(3)), TZ), dayKey(new Date(past(2)), TZ)]);
   assert.deepEqual((await visits(db, 'c_new')).map((v) => v.status), ['CLOSED', 'CLOSED']);
 });
 
 test('mapped and already scanning live: older unmatched scans still count their day, but nobody reappears inside', async (t) => {
-  const { db, ok, connect, map } = await start(t);
+  const { db, ok, connect } = await start(t);
   const hik = await connect();
   const provider = await db.q1('SELECT * FROM access_providers WHERE id = ?', [hik.id]);
   const at = new Date(Date.parse(`${today()}T06:30:00Z`) - 2 * 86400_000).toISOString();
   const out = new Date(Date.parse(at) + 80 * 60_000).toISOString();
   for (const x of [at, out]) await processConnectorBatch(db, { provider, config: {}, events: [scan({ occurredAt: x, receivedAt: x })], now: Date.parse(x) + 1000 });
-  await map({ userId: 'asha', providerId: hik.id, externalUserId: '1001' });
+  // Mapped without the route, so the old scans are still waiting.
+  await db.run(`INSERT INTO access_member_mappings (id, org_id, user_id, client_id, provider_id, external_user_id, created_at, updated_at) VALUES ('m1','o1','asha','c_asha',?,'1001',?,?)`, [hik.id, ts0, ts0]);
   await hik.scan('1001');
   await ok('POST', '/admin/access/events/reprocess-unmatched');
   assert.deepEqual((await register(db, 'c_asha')).map((a) => a.date), [dayKey(new Date(at), TZ), today()]);
@@ -301,7 +300,7 @@ test('an imported member with no login is mapped, scans in and out, and is named
   const { db, ok, connect, map, imported } = await start(t);
   await imported('c_new', 'Nisha Imported', { email: 'nisha@x.in' });
   const before = await ok('GET', '/admin/access/mappings');
-  assert.equal(before.unmapped.some((u) => u.noLogin), false, 'no Hikvision connection yet: nothing they could be mapped on');
+  assert.equal(before.unmapped.some((u) => u.noLogin), false, 'no device connected yet: nothing they could be mapped on');
   const hik = await connect();
   const list = await ok('GET', '/admin/access/mappings');
   const row = list.unmapped.find((u) => u.clientId === 'c_new');
@@ -331,14 +330,14 @@ test('an imported member with no login is mapped, scans in and out, and is named
 });
 
 test('mapping a member without a login is refused where it cannot work or does not belong', async (t) => {
-  const { db, connect, map, imported, essl } = await start(t);
+  const { db, ok, connect, map, imported } = await start(t);
   const hik = await connect();
-  const e = await essl();
+  const hook = await ok('POST', '/admin/access/providers', { providerKey: 'generic_webhook', displayName: 'Turnstile', config: {} });
   await imported('c_new', 'Nisha Imported');
   await imported('c_gone', 'Left Long Ago');
   await db.run("UPDATE clients SET status = 'INACTIVE' WHERE id = 'c_gone'");
   await imported('c_far', 'Other Gym', { org: 'o2' });
-  for (const providerId of [e.id, null]) {
+  for (const providerId of [hook.provider.id, null]) {
     const r = await map({ clientId: 'c_new', providerId, externalUserId: '2001' });
     assert.equal(r.status, 400); assert.equal(r.json.code, 'member_without_login');
   }
@@ -409,13 +408,13 @@ test('the same number on eSSL and Hikvision is two people, and each scan goes to
   assert.match(clash.json.error, /Vikram Jain/);
 });
 
-test('conflicts that must stay: "any connection" mappings, and two eSSL connections', async (t) => {
+test('each terminal numbers its own people; an "any connection" number is taken everywhere', async (t) => {
   const { connect, map, essl, imported } = await start(t);
   const [e1, e2] = [await essl('ESSL0001'), await essl('ESSL0002')];
   const hik = await connect();
   assert.equal((await map({ userId: 'asha', providerId: e1.id, externalUserId: '5' })).status, 201);
-  assert.equal((await map({ userId: 'vik', providerId: e2.id, externalUserId: '5' })).status, 409, 'eSSL rule unchanged');
-  assert.equal((await map({ userId: 'asha', providerId: e2.id, externalUserId: '5' })).status, 201, 'same person on two readers, as before');
+  assert.equal((await map({ userId: 'vik', providerId: e2.id, externalUserId: '5' })).status, 201, 'two eSSL machines, two people numbered 5');
+  assert.equal((await map({ userId: 'asha', providerId: e2.id, externalUserId: '5' })).status, 409, 'on ONE machine a number is one person');
   assert.equal((await map({ userId: 'asha', providerId: null, externalUserId: '6' })).status, 201);
   assert.equal((await map({ userId: 'vik', providerId: hik.id, externalUserId: '6' })).status, 409, 'an any-connection number is taken everywhere');
   await imported('c_new', 'Nisha Imported');
@@ -425,26 +424,22 @@ test('conflicts that must stay: "any connection" mappings, and two eSSL connecti
   assert.match(r.json.error, /Nisha Imported/);
 });
 
-test('eSSL is unchanged: visits as before, no daily register row, nobody without a login', async (t) => {
-  const { db, map, essl, imported, connect } = await start(t);
+test('eSSL follows the same rules: the daily register, and members without a login', async (t) => {
+  const { db, map, essl, imported } = await start(t);
   const e = await essl();
   await map({ userId: 'asha', providerId: e.id, externalUserId: '1001' });
   await e.punch('1001', 40);
   await e.punch('1001');
-  const v = await visits(db, 'c_asha');
-  assert.deepEqual(v.map((x) => x.status), ['CLOSED']);
-  assert.equal((await register(db, 'c_asha')).length, 0, 'the register is written for Hikvision only');
-  // Even a client-only row planted on eSSL is not applied there.
+  assert.deepEqual((await visits(db, 'c_asha')).map((x) => x.status), ['CLOSED']);
+  assert.equal(Number((await register(db, 'c_asha')).at(-1).present), 1);
   await imported('c_new', 'Nisha Imported');
-  await db.run(`INSERT INTO access_member_mappings (id, org_id, client_id, provider_id, external_user_id, created_at, updated_at) VALUES ('m9','o1','c_new',?,'77',?,?)`, [e.id, ts0, ts0]);
-  await e.punch('77');
-  assert.equal((await visits(db, 'c_new')).length, 0);
-  assert.equal((await db.q1("SELECT processing_status FROM access_events WHERE external_user_id = '77'")).processing_status, 'UNMATCHED');
-  await connect();
+  await e.punch('77', 3);
+  assert.equal((await visits(db, 'c_new')).length, 0, 'unmapped: kept, not counted');
+  assert.equal((await register(db, 'c_new')).length, 0);
+  assert.equal((await map({ clientId: 'c_new', providerId: e.id, externalUserId: '77' })).status, 201);
   await reprocessUnmatched(db, 'o1', { limit: 50 });
-  assert.equal((await visits(db, 'c_new')).length, 0);
-  const r = await ingestAccessEvent(db, { orgId: 'o1', providerId: e.id, externalUserId: '77', externalEventId: 'x1', eventType: 'ENTRY', occurredAt: new Date().toISOString(), source: 'webhook' });
-  assert.equal(r.outcome, 'unmatched');
+  assert.deepEqual((await visits(db, 'c_new')).map((x) => x.status), ['OPEN']);
+  assert.equal((await register(db, 'c_new')).length, 1);
 });
 
 /* ─────────────── import ─────────────── */

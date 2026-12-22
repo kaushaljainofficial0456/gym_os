@@ -26,7 +26,7 @@ import {
   issueMemberInvite, sendMemberInviteEmail, inviteMessage, onboardingStatus, ONBOARDING_STATUSES, CHANNELS,
 } from '../services/onboarding/memberInvites.js';
 import { audit } from '../services/manager/audit.js';
-import { connectorConnections } from '../services/access/identity.js';
+import { terminalConnections } from '../services/access/identity.js';
 import { computeSetup, saveStep, STEP_KEYS } from '../services/onboarding/setup.js';
 import { now } from '../ids.js';
 
@@ -49,7 +49,7 @@ export default function memberOnboardingRoutes(db, { can, scoped, write, actorOf
   /* ───────────────────────── imports ───────────────────────── */
 
   r.get('/fields', can('members.import'), async (req, res) => {
-    const connections = await scoped(req, (q) => connectorConnections(q, req.orgId));
+    const connections = await scoped(req, (q) => terminalConnections(q, req.orgId));
     res.json({
       fields: FIELDS.map(({ key, label }) => ({ key, label })), smsConfigured: smsConfigured(),
       // Where the Employee No. column can go. Names only.

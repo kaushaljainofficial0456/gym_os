@@ -26,7 +26,7 @@
 import { Router } from 'express';
 import { rateLimit } from '../rateLimit.js';
 import { getOrgTzCached } from '../utils/time.js';
-import { ingestAccessEvent, resolveMember } from '../services/access/ingest.js';
+import { processScan, withProviderLock } from '../services/access/scan.js';
 import { writeAudit } from '../services/access/audit.js';
 import {
   parseAttlog, localToUtcIso, punchDirection, handshakeResponse, clientIp, allowedIps,
@@ -34,11 +34,6 @@ import {
 } from '../services/access/adms.js';
 
 const SERIAL = /^[A-Za-z0-9._-]{1,64}$/;
-/** Two punches by one member this close together are one arrival scanned
- *  twice, not an arrival and a departure -- in toggle mode the second
- *  would otherwise check them straight back out. */
-export const DOUBLE_PUNCH_MS = 2 * 60 * 1000;
-
 const safeParse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
 const plain = (res, status, body) => res.status(status).type('text/plain').send(body);
 
@@ -85,19 +80,13 @@ export default function admsRoutes(db) {
     return { sn, row, config };
   }
 
-  /** Is this member inside right now, and since when -- for toggle mode. */
-  async function openVisit(orgId, providerId, branchId, pin) {
-    const { userId } = await resolveMember(db, { orgId, providerId, externalUserId: pin });
-    if (!userId) return null;
-    return branchId
-      ? db.q1(`SELECT entered_at FROM gym_presence_sessions
-                WHERE org_id = ? AND user_id = ? AND branch_id = ? AND status = 'OPEN'`, [orgId, userId, branchId])
-      : db.q1(`SELECT entered_at FROM gym_presence_sessions
-                WHERE org_id = ? AND user_id = ? AND branch_id IS NULL AND status = 'OPEN'`, [orgId, userId]);
-  }
-
   async function ingestAttlog({ sn, row, config }, body) {
     const { punches, bad } = parseAttlog(body);
+    // In order: in toggle mode each punch's meaning depends on the last. The
+    // wall-clock text sorts as time, and equal times keep their order.
+    const ordered = [...punches].sort((x, y) => (x.local < y.local ? -1 : x.local > y.local ? 1 : 0));
+    const settings = (await db.q1('SELECT * FROM gym_settings WHERE org_id = ?', [row.org_id])) || {};
+    const provider = { id: row.provider_id, org_id: row.org_id };
     const tz = await getOrgTzCached(db, row.org_id);
     const branchId = row.branch_id ?? row.provider_branch_id ?? null;
     // Toggle unless the owner said members press In / Out: one terminal at
@@ -106,34 +95,24 @@ export default function admsRoutes(db) {
     const mode = config.punch_mode === 'status' ? 'status' : 'toggle';
     let unreadable = bad;
     let ahead = 0;
-    // In order: in toggle mode each punch's meaning depends on the last.
-    for (const punch of punches) {
+    for (const punch of ordered) {
       const occurredAt = localToUtcIso(punch.local, tz);
       if (!occurredAt) { unreadable += 1; continue; }
       // A clock running fast writes punches "in the future", which would
       // wedge the presence state machine. Refused, and the owner told.
       if (Date.parse(occurredAt) > Date.now() + MAX_CLOCK_AHEAD_MS) { ahead += 1; continue; }
-      let eventType;
-      if (mode === 'toggle') {
-        const open = await openVisit(row.org_id, row.provider_id, branchId, punch.pin);
-        const doubleScan = open && Date.parse(occurredAt) - Date.parse(open.entered_at) < DOUBLE_PUNCH_MS;
-        eventType = doubleScan ? 'ENTRY' : punchDirection({ status: punch.status, device: row, punchMode: 'toggle', isInside: !!open });
-      } else {
-        eventType = punchDirection({ status: punch.status, device: row, punchMode: 'status' });
-      }
-      await ingestAccessEvent(db, {
-        orgId: row.org_id,
-        providerId: row.provider_id,
-        deviceId: row.id,
-        branchId,
-        externalUserId: punch.pin,
-        externalEventId: punchEventId(sn, punch),
-        eventType,
-        occurredAt,
+      await processScan(db, {
+        provider, config, device: row, branchId, tz, settings,
         verificationStatus: 'unverified',
-        source: 'webhook',
-        // The device's own codes only: PIN, wall time, state, verify method.
-        payload: { sn, pin: punch.pin, local: punch.local, status: punch.status, verify: punch.verify },
+        scan: {
+          employeeNo: punch.pin,
+          externalEventId: punchEventId(sn, punch),
+          occurredAt,
+          toggle: mode === 'toggle',
+          hint: punchDirection({ status: punch.status, device: row, punchMode: 'status' }),
+          // The device's own codes only: PIN, wall time, state, verify method.
+          payload: { sn, pin: punch.pin, local: punch.local, status: punch.status, verify: punch.verify },
+        },
       });
     }
     if (ahead) {
@@ -157,7 +136,8 @@ export default function admsRoutes(db) {
       const t = await terminal(req);
       if (t.refuse) return plain(res, ...t.refuse);
       return await fn(req, res, t);
-    } catch {
+    } catch (e) {
+      console.error('[adms] request failed', e?.message || e);
       // Plain text even on failure: the firmware retries a non-OK reply.
       return plain(res, 500, 'ERROR');
     }
@@ -169,7 +149,7 @@ export default function admsRoutes(db) {
   r.post(['/cdata', '/cdata.aspx'], handle(async (req, res, t) => {
     const table = String(req.query.table || '').toUpperCase();
     const body = typeof req.body === 'string' ? req.body : Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
-    if (table === 'ATTLOG') return plain(res, 200, `OK: ${await ingestAttlog(t, body)}`);
+    if (table === 'ATTLOG') return plain(res, 200, `OK: ${await withProviderLock(t.row.provider_id, () => ingestAttlog(t, body))}`);
     // Biometric templates and photos (BIOMETRIC_TABLES), if a device sends
     // them anyway, are acknowledged so it stops resending -- and discarded
     // unread. So is anything else we did not ask for (OPERLOG, user lists).

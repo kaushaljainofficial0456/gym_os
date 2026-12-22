@@ -57,10 +57,6 @@ export async function applyAccessEvent(db, event) {
   const {
     id, orgId, branchId = null, userId, clientId = null,
     eventType, occurredAt, isDemo = false,
-    /* The caller has checked that clientId is a member of this gym who has
-       no login yet (Hikvision only). Without it a person without a user is
-       unmatched, as always. */
-    clientOnly = false,
   } = event;
 
   const at = parseInstant(occurredAt);
@@ -73,7 +69,8 @@ export async function applyAccessEvent(db, event) {
   // No mapping yet: the event is kept for reconciliation rather than
   // dropped, because "who is this?" is answerable later and the gym's own
   // head-count depends on the answer.
-  if (!userId && !(clientOnly && clientId)) return { outcome: 'unmatched', affectedOccupancy: 0 };
+  // A member without a login is known by their client record alone.
+  if (!userId && !clientId) return { outcome: 'unmatched', affectedOccupancy: 0 };
 
   if (eventType === 'ENTRY') return enter(db, { id, orgId, branchId, userId, clientId, at, isDemo });
   if (eventType === 'EXIT') return exit(db, { id, orgId, branchId, userId, clientId, at });

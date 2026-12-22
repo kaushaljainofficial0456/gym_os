@@ -333,9 +333,9 @@ test('a device cannot be attached to another gym branch', async (t) => {
 /* ── role boundaries ───────────────────────────────────────────────── */
 
 test('only the owner holds the keys to the front door', async (t) => {
-  /* A manager runs the gym day to day and can add a device or map a
-     member. Pointing the gym at a different access system, or rotating
-     the signing secret, is a different level of trust. */
+  /* A manager runs the gym day to day: they see devices and map members.
+     Connecting a device, or rotating the signing secret, is a different
+     level of trust. */
   const { call, close } = await startApi();
   t.after(() => close());
 
@@ -347,7 +347,7 @@ test('only the owner holds the keys to the front door', async (t) => {
   // But a manager can run the floor.
   assert.equal((await call('mgr1', 'GET', '/api/admin/access/live')).status, 200);
   assert.equal((await call('mgr1', 'POST', '/api/admin/access/devices',
-    { name: 'Side', deviceIdentifier: 'SIDE' })).status, 201);
+    { name: 'Side', deviceIdentifier: 'SIDE' })).status, 403, 'adding a door is connecting one');
 
   // Front-desk staff can look, not change.
   assert.equal((await call('stf1', 'GET', '/api/admin/access/live')).status, 200);

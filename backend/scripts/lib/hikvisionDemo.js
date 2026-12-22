@@ -16,7 +16,7 @@
 import { hashPassword } from '../../src/auth.js';
 import { createBatch, validateBatch, importChunk } from '../../src/services/onboarding/importEngine.js';
 import { processConnectorBatch } from '../../src/services/access/hikvision.js';
-import { mapOnConnector } from '../../src/services/access/identity.js';
+import { mapOnTerminal } from '../../src/services/access/identity.js';
 import { evaluateOrgAccess } from '../../src/services/access/membershipSync.js';
 import { dayKey, shiftDayKey } from '../../src/utils/time.js';
 
@@ -125,8 +125,8 @@ export async function seedHikvisionDemo(db, { now = Date.now() } = {}) {
                 VALUES (?, ?, ?, 'Reception', ?, 'fingerprint', 'both', 'ACTIVE', ?, ?)`, [DEMO.deviceId, orgId, providerId, DEMO.serial, ts, ts]);
   const provider = await db.q1('SELECT * FROM access_providers WHERE id = ?', [providerId]);
   const by = { actorUserId: 'usr_hikdemo_owner', actorRole: 'GYM_OWNER', via: 'demo' };
-  for (const [key, , no] of WITH_LOGIN) await mapOnConnector(db, { orgId, provider, externalUserId: no, userId: `usr_hikdemo_${key}`, clientId: `cli_hikdemo_${key}`, ...by });
-  await mapOnConnector(db, { orgId, provider, externalUserId: TRAINER_NO, userId: 'usr_hikdemo_trainer', ...by });
+  for (const [key, , no] of WITH_LOGIN) await mapOnTerminal(db, { orgId, provider, externalUserId: no, userId: `usr_hikdemo_${key}`, clientId: `cli_hikdemo_${key}`, ...by });
+  await mapOnTerminal(db, { orgId, provider, externalUserId: TRAINER_NO, userId: 'usr_hikdemo_trainer', ...by });
 
   // The rest of the gym, through the real import.
   const headers = ['Name', 'Phone', 'Email', 'Plan', 'Start date', 'Expiry date', 'Employee No.'];

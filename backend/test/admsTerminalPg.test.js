@@ -24,7 +24,9 @@ async function start(t) {
   const { default: admsRoutes } = await import('../src/routes/adms.js');
   const { resetRateLimits } = await import('../src/rateLimit.js');
   resetRateLimits();
-  const { db, whoami } = await restrictedPgDb({ t });
+  const { db, admin, whoami } = await restrictedPgDb({ t });
+  // Added by init-db.js on every real database.
+  await admin.query('ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS lifecycle_status TEXT');
   const me = await whoami();
   assert.equal(me.super || me.bypass, false, 'runs as a role that RLS applies to');
   await db.run(`INSERT INTO organizations (id, name, slug, timezone, created_at) VALUES ('o1','o1','o1','Asia/Kolkata',?)`, [ts]);
@@ -66,6 +68,7 @@ test('eSSL on PostgreSQL: a punch in, a punch out, and a resend that changes not
   assert.equal(s.length, 1);
   assert.equal(s[0].user_id, 'u1');
   assert.equal(s[0].status, 'OPEN');
+  assert.equal((await db.q("SELECT id FROM attendance WHERE client_id = 'c1'")).length, 1, 'on the Attendance page');
 
   assert.equal((await punch('101', outAt)).status, 200);
   assert.equal((await punch('101', inAt)).status, 200, 'the firmware resends batches');

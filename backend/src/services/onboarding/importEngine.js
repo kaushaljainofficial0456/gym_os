@@ -26,7 +26,7 @@ import { id, now } from '../../ids.js';
 import { normalizeRow, detectDateOrder, FIELD_KEYS } from './normalize.js';
 import { toPaise, toRupees, planDuration, paymentStateFor, legacyPaymentStatus } from '../manager/memberships.js';
 import { audit } from '../manager/audit.js';
-import { connectorConnections, mapOnConnector, takenNumbers } from '../access/identity.js';
+import { terminalConnections, mapOnTerminal, takenNumbers } from '../access/identity.js';
 
 const CHUNK = 200;
 const parse = (s, fallback) => { try { return s ? JSON.parse(s) : fallback; } catch { return fallback; } };
@@ -83,7 +83,7 @@ async function gymContext(q, orgId) {
  * mapped once a terminal is connected (Access > Members).
  */
 async function employeeNoConnection(q, orgId, chosenId) {
-  const all = await connectorConnections(q, orgId);
+  const all = await terminalConnections(q, orgId);
   if (chosenId) return { provider: all.find((p) => p.id === chosenId) || null, bad: !all.some((p) => p.id === chosenId) };
   if (all.length > 1) return { provider: null, choose: true };
   return { provider: all[0] || null };
@@ -310,7 +310,7 @@ async function importRow(tx, { orgId, row, data, batch, actor, ip }) {
   // unmapped and the row says so.
   let note = null;
   if (data.employeeNo && batch.provider) {
-    const m = await mapOnConnector(tx, {
+    const m = await mapOnTerminal(tx, {
       orgId, provider: batch.provider, externalUserId: data.employeeNo, clientId, actorUserId: actor.id, actorRole: actor.role, via: 'member_import',
     });
     if (m.status === 'conflict') note = `Employee No. ${data.employeeNo} was given to ${m.holder} after the preview. The member was added without it: map them under Access.`;
@@ -332,7 +332,7 @@ export async function importChunk(db, { orgId, batchId, actor, ip, limit = 100 }
   const options = parse(b.options_json, {});
   const batch = { id: b.id, fileName: b.file_name, hasPaidColumn: !!mapping.amountPaid, allowSharedPhones: !!options.allowSharedPhones };
   // Looked up again: it may have been disconnected since the preview.
-  batch.provider = options.accessProviderId ? (await connectorConnections(db, orgId)).find((p) => p.id === options.accessProviderId) || null : null;
+  batch.provider = options.accessProviderId ? (await terminalConnections(db, orgId)).find((p) => p.id === options.accessProviderId) || null : null;
   if (b.status === 'VALIDATED') {
     await db.run(`UPDATE member_import_batches SET status = 'IMPORTING', updated_at = ? WHERE id = ? AND org_id = ? AND status = 'VALIDATED'`, [now(), batchId, orgId]);
   }
@@ -426,7 +426,7 @@ export async function fixRow(db, { orgId, batchId, rowNumber, raw, today, actor,
         }
         if (status !== 'DUPLICATE' && data.employeeNo) {
           const seen = new Map(others.map((o) => [parse(o.data_json, {}).employeeNo, o.row_number]));
-          const provider = options.accessProviderId ? (await connectorConnections(tx, orgId)).find((p) => p.id === options.accessProviderId) : null;
+          const provider = options.accessProviderId ? (await terminalConnections(tx, orgId)).find((p) => p.id === options.accessProviderId) : null;
           const clash = employeeNoIssue(data, seen, provider ? await takenNumbers(tx, { orgId, provider }) : new Map());
           if (clash) { status = 'ERROR'; issues.push(clash); }
         }
