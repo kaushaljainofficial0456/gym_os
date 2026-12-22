@@ -55,7 +55,7 @@ describe('owner navigation: plain sections, nothing lost', () => {
   it('shows section tabs on a section\'s own pages only', () => {
     expect(tabPageForPath('/app/trainer/attendance')?.page.label).toBe('Attendance');
     expect(tabPageForPath('/app/trainer/enterprise')?.page.label).toBe('Plan & billing');
-    expect(tabPageForPath('/app/trainer/enterprise/qr')?.page.label).toBe('Join QR codes');
+    expect(tabPageForPath('/app/trainer/enterprise/qr')?.page.label).toBe('Join codes');
     expect(tabPageForPath('/app/trainer/clients/42')).toBeNull();
     expect(tabPageForPath('/app/trainer/tournaments/abc')).toBeNull();
   });

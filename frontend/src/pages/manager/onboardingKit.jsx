@@ -13,11 +13,11 @@ import { Modal, Button } from '../../components/UI.jsx';
 import { Chip, errText, fmtDate } from './portal.jsx';
 
 export const ONBOARDING = {
-  IMPORTED: ['Imported', 'mute', 'In your gym, not invited yet'],
-  INVITATION_SENT: ['Invitation sent', 'info', 'Invite sent, not opened yet'],
-  PENDING_VERIFICATION: ['Pending verification', 'warn', 'Opened the invite, has not finished'],
-  ACTIVE: ['Active on Barbell', 'good', 'Has their own Barbell account'],
-  INVITATION_EXPIRED: ['Invitation expired', 'bad', 'The invite ran out -- send a new one'],
+  IMPORTED: ['Not invited', 'mute', 'In your gym, not invited yet'],
+  INVITATION_SENT: ['Invited', 'info', 'Invite sent, not opened yet'],
+  PENDING_VERIFICATION: ['Started', 'warn', 'Opened the invite, has not finished'],
+  ACTIVE: ['Uses the app', 'good', 'Has their own Barbell account'],
+  INVITATION_EXPIRED: ['Invite ran out', 'bad', 'The invite ran out -- send a new one'],
   DECLINED: ['Declined', 'mute', 'Said no thanks -- still your member'],
 };
 export function OnboardingChip({ status }) {

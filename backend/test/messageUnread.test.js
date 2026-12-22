@@ -165,3 +165,23 @@ test('unread counts are per client, and only your own', async (t) => {
   const other = await (await call('GET', '/api/messages/unread', tok('coach2', 'TRAINER', 'o1'))).json();
   assert.equal(other.total, 0);
 });
+
+test('the conversation list shows the last message, to the right people only', async (t) => {
+  // Messages opens as an inbox. It must reach exactly as far as opening the
+  // threads does: a trainer their own clients, an owner their own gym.
+  const { db, tok, call, close } = await startApi();
+  t.after(() => close());
+  const say = (id, from, client, org, body, at) => db.run(
+    `INSERT INTO messages (id, org_id, from_user, to_user, client_id, type, body, channel, read, created_at)
+     VALUES (?,?,?,NULL,?,'message',?,'inapp',0,?)`, [id, org, from, client, body, at]);
+  await say('m1', 'member', 'cMine', 'o1', 'Older', '2026-02-01T08:00:00Z');
+  await say('m2', 'coach', 'cMine', 'o1', 'Newest', '2026-02-02T08:00:00Z');
+  await say('m3', 'outsider', 'cOther', 'o2', 'Another gym', '2026-02-03T08:00:00Z');
+
+  const list = async (token) => (await (await call('GET', '/api/messages/threads', token)).json()).threads;
+  assert.deepEqual(await list(COACH(tok)), [{ clientId: 'cMine', preview: 'Newest', at: '2026-02-02T08:00:00Z', mine: true }]);
+  assert.deepEqual((await list(tok('owner1', 'GYM_OWNER', 'o1'))).map((x) => [x.clientId, x.mine]), [['cMine', false]]);
+  assert.deepEqual(await list(tok('coach2', 'TRAINER', 'o1')), [], "not another trainer's clients");
+  assert.equal((await call('GET', '/api/messages/threads', MEMBER(tok))).status, 403);
+  assert.equal((await call('GET', '/api/messages/threads', tok('mgr', 'MANAGER', 'o1'))).status, 403);
+});

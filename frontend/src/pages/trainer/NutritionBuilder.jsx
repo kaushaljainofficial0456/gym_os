@@ -481,7 +481,7 @@ export default function NutritionBuilder() {
             </div>
           </div>
         ) : (
-          <Card>
+          <Card className={selected ? '' : 'hidden lg:block'}>
             <Empty icon="plate" title={selected ? selected.name : 'Pick a meal plan'}
               hint={selected ? `${fmtKcal(selected.calories)} kcal · ${selected.meals?.length || 0} meals` : 'Choose one from the list to edit it, or start fresh.'}
               action={selected

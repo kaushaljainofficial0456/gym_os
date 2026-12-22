@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ChevronRight } from 'lucide-react';
 import { useQueryAction } from '../../components/trainer/useQueryAction.js';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { useFetch, GOAL_LABEL, STATUS_META, kg1 } from '../../utils.js';
-import { Card, ErrorState, Modal, StatusChip, PageSkeleton, Avatar } from '../../components/UI.jsx';
+import { ErrorState, Empty, Modal, StatusChip, PageSkeleton, Avatar, Card } from '../../components/UI.jsx';
+import Chips from '../../components/trainer/Chips.jsx';
 import Select from '../../components/Select.jsx';
 import { PASSWORD_MIN_LENGTH } from '../../passwordPolicy.js';
 
@@ -24,7 +26,7 @@ const STATUS_FILTERS = ['ALL', 'ON_TRACK', 'NEEDS_ATTENTION', 'AT_RISK', 'INACTI
  *  blank reads as a loading bug and is genuinely different from lapsed. */
 function MembershipPill({ membership }) {
   if (!membership) {
-    return <span className="text-[11px]" style={{ color: 'var(--faint)' }}>No membership</span>;
+    return <span style={{ fontSize: 13.5, color: 'var(--faint)' }}>No membership</span>;
   }
   const owing = ['pending', 'overdue', 'failed'].includes(membership.paymentStatus);
   const days = membership.endDate
@@ -45,15 +47,15 @@ function MembershipPill({ membership }) {
     : expiring ? 'var(--warn)'
       : membership.status === 'active' ? 'var(--good)' : 'var(--mute)';
   const label = owing
-    ? (membership.paymentStatus === 'overdue' ? 'Overdue' : 'Payment due')
-    : lapsed ? 'Lapsed'
-      : expiring ? `Ends in ${days}d`
+    ? 'Not paid'
+    : lapsed ? 'Ended'
+      : expiring ? days === 0 ? 'Ends today' : `Ends in ${days} day${days === 1 ? '' : 's'}`
         : membership.status.charAt(0).toUpperCase() + membership.status.slice(1);
 
   return (
     <span className="inline-flex items-center gap-1.5">
       <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: tone }} aria-hidden="true" />
-      <span className="text-[11px] font-semibold" style={{ color: tone }}>{label}</span>
+      <span className="font-semibold" style={{ fontSize: 13.5, color: tone }}>{label}</span>
     </span>
   );
 }
@@ -66,6 +68,7 @@ export default function Clients() {
   const [sort, setSort] = useState('status');
   const [trainerId, setTrainerId] = useState('ALL');
   const [money, setMoney] = useState('ALL');
+  const [showFilters, setShowFilters] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   useQueryAction('new', () => setCreateOpen(true));
   /* Home's to-do rows land on the roster already filtered: "Renew" opens
@@ -157,6 +160,11 @@ export default function Clients() {
     return out;
   }, [data, q, status, sort, trainerId, money]);
 
+  // An owner runs a gym of members; a trainer coaches clients. Same list,
+  // each in their own word.
+  const noun = isOwner ? 'member' : 'client';
+  const picked = (money !== 'ALL') + (trainerId !== 'ALL') + (sort !== 'status');
+
   if (loading) return <PageSkeleton variant="list" label="Loading clients" />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
 
@@ -164,105 +172,79 @@ export default function Clients() {
     <div className="space-y-5">
       <div className="flex items-end justify-between flex-wrap gap-3 anim-fadeUp">
         <div>
-          {/* An owner runs a gym of members; a trainer coaches clients.
-              Same list, each in their own word (the owner's section is
-              called Members). */}
           <h1 className="t-title">{isOwner ? 'Members' : 'Clients'}</h1>
           <p className="t-sub mt-1.5">{filtered.length === data.clients.length ? `${data.clients.length} ${isOwner ? 'members' : 'clients'}` : `${filtered.length} of ${data.clients.length} shown`}</p>
         </div>
-        <button className="btn-primary" onClick={() => setCreateOpen(true)} data-tour="trainer-clients-new">{isOwner ? '+ New member' : '+ New client'}</button>
+        <button className="btn-primary" onClick={() => setCreateOpen(true)} data-tour="trainer-clients-new">New {noun}</button>
       </div>
 
-      <div className="space-y-2">
-        <div className="flex flex-wrap gap-2 items-center">
-          <input className="input flex-1 min-w-[200px] sm:!w-56 sm:flex-none"
-                 placeholder="Search name or email…" aria-label="Search clients"
+      <div className="grid gap-3">
+        <div className="flex gap-2">
+          <input className="input flex-1 min-w-0" type="search" placeholder="Search name or email" aria-label={`Search ${noun}s`}
                  value={q} onChange={(e) => setQ(e.target.value)} />
-          <div className="flex-1 min-w-[150px] sm:w-44 sm:flex-none">
-            <Select aria-label="Sort clients" value={sort} onChange={setSort}
-              options={[['status', 'Sort: Status'], ['name', 'Sort: Name'], ['adherence', 'Sort: Adherence'], ['change', 'Sort: Weight change']].map(([value, label]) => ({ value, label }))} />
-          </div>
-
-          {/* WHO COACHES THEM and WHERE THE MONEY STANDS -- the two things
-              an owner filters a roster by, and neither existed. The
-              trainer list is built from the roster itself, so it never
-              offers a coach with nobody assigned. */}
-          {trainerOptions.length > 0 && (
-            <div className="flex-1 min-w-[150px] sm:w-48 sm:flex-none">
-              <Select aria-label="Filter by trainer" value={trainerId} onChange={setTrainerId}
-                options={[{ value: 'ALL', label: 'Any trainer' }, ...trainerOptions.map(([id, name]) => ({ value: id, label: name })), { value: 'NONE', label: 'No trainer' }]} />
-            </div>
-          )}
-
-          <div className="flex-1 min-w-[150px] sm:w-52 sm:flex-none">
-            <Select aria-label="Filter by membership" value={money} onChange={setMoney}
-              options={[['ALL', 'Any membership'], ['OWING', 'Payment outstanding'], ['EXPIRING', 'Expiring in 30 days'], ['NONE', 'No membership']].map(([value, label]) => ({ value, label }))} />
-          </div>
+          <button type="button" className={showFilters || picked ? 'btn-secondary' : 'btn-ghost'} aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>Filter{picked ? ` · ${picked}` : ''}</button>
         </div>
-
-        <div className="flex gap-1.5 flex-wrap">
-          {STATUS_FILTERS.map((s) => (
-            <button key={s} type="button" className="rounded-full px-3.5 text-[14px] font-semibold whitespace-nowrap"
-              style={{ minHeight: 36, background: status === s ? 'var(--ink)' : 'rgb(var(--tint-rgb) / .07)', color: status === s ? 'var(--bg)' : 'var(--mute)' }}
-              aria-pressed={status === s}
-              onClick={() => setStatus(s)}>{s === 'ALL' ? 'All' : STATUS_META[s].label}</button>
-          ))}
-        </div>
-      </div>
-
-      {/* CARDS ON A PHONE, TABLE ON A DESKTOP. This was one table at
-          min-width 820px inside a horizontal scroller, so on a 375px
-          screen you read a roster by dragging it sideways, a column at a
-          time, with the client's name scrolled off before you reached
-          their status. A table is the right shape for comparing many rows
-          at once and the wrong one for a screen that fits two columns. */}
-      <div className="sm:hidden space-y-2" data-tour="trainer-clients-list">
-        {filtered.map((c) => (
-          <Link key={c.id} to={`/app/trainer/clients/${c.id}`}
-                className="card p-3.5 block active:scale-[.99] transition-transform">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-full grid place-items-center shrink-0 font-grotesk text-xs font-bold"
-                   style={{ background: 'var(--bg2)', border: '1px solid var(--line)' }}>
-                {c.name[0]}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="font-grotesk font-semibold text-[13.5px] truncate">{c.name}</div>
-                <div className="text-[10.5px] truncate" style={{ color: 'var(--faint)' }}>
-                  {GOAL_LABEL[c.goal] || c.goal}{c.trainerName ? ` · ${c.trainerName}` : ' · Unassigned'}
-                </div>
-              </div>
-              <StatusChip status={c.status} />
-            </div>
-
-            <div className="flex items-center justify-between gap-2 mt-3 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
-              <MembershipPill membership={c.membership} />
-              <span className="text-[11px] tabular-nums" style={{ color: 'var(--mute)' }}>
-                {c.adherence == null ? 'No adherence data' : `${Math.round(c.adherence)}% adherence`}
-              </span>
-            </div>
-          </Link>
-        ))}
-        {!filtered.length && (
-          <Card className="p-6 text-center">
-            <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>No clients match</div>
-            <div className="text-[11px] mt-1" style={{ color: 'var(--faint)' }}>Try clearing a filter or searching differently.</div>
+        {showFilters && (
+          <Card className="p-4 grid gap-3 sm:grid-cols-3">
+            <div><span className="field-label block mb-1.5">Membership</span>
+              <Select aria-label="Filter by membership" value={money} onChange={setMoney}
+                options={[['ALL', 'Any'], ['OWING', 'Not paid'], ['EXPIRING', 'Ending in 30 days'], ['NONE', 'No membership']].map(([value, label]) => ({ value, label }))} /></div>
+            {/* Built from the roster itself, so it never offers a coach with nobody assigned. */}
+            {trainerOptions.length > 0 && isOwner && (
+              <div><span className="field-label block mb-1.5">Trainer</span>
+                <Select aria-label="Filter by trainer" value={trainerId} onChange={setTrainerId}
+                  options={[{ value: 'ALL', label: 'Any' }, ...trainerOptions.map(([id, name]) => ({ value: id, label: name })), { value: 'NONE', label: 'No trainer' }]} /></div>
+            )}
+            <div><span className="field-label block mb-1.5">Show first</span>
+              <Select aria-label={`Sort ${noun}s`} value={sort} onChange={setSort}
+                options={[['status', 'Who needs help'], ['name', 'Name, A to Z'], ['adherence', 'Following plan least'], ['change', 'Weight change']].map(([value, label]) => ({ value, label }))} /></div>
+            {picked > 0 && <button type="button" className="btn-ghost justify-self-start" onClick={() => { setMoney('ALL'); setTrainerId('ALL'); setSort('status'); }}>Clear filters</button>}
           </Card>
         )}
+        {/* A status nobody has is not worth a button. */}
+        <Chips label="Show" value={status} onChange={setStatus}
+          options={STATUS_FILTERS.filter((v) => v === 'ALL' || v === status || data.clients.some((c) => c.status === v)).map((v) => [v, v === 'ALL' ? 'All' : STATUS_META[v].label])} />
       </div>
 
-      <Card className="!p-0 overflow-hidden hidden sm:block">
+      {!filtered.length && (
+        <Empty title={data.clients.length ? 'Nobody matches' : `No ${noun}s yet`}
+          hint={data.clients.length ? 'Pick All, or clear the filter.' : `Add your first ${noun} to get started.`}
+          action={!data.clients.length && <button className="btn-primary" onClick={() => setCreateOpen(true)}>New {noun}</button>} />
+      )}
+
+      {/* ROWS ON A PHONE, TABLE ON A COMPUTER. A table is the right shape
+          for comparing many rows at once and the wrong one for a screen
+          that fits two columns. */}
+      <div className="sm:hidden" data-tour="trainer-clients-list">
+        {filtered.length > 0 && <div className="ws-group ws-people">
+        {filtered.map((c) => (
+          <Link key={c.id} to={`/app/trainer/clients/${c.id}`} className="ws-row">
+            <Avatar name={c.name} size={38} />
+            <span className="ws-row-main">
+              <span className="ws-row-title truncate">{c.name}</span>
+              <span className="ws-row-sub"><MembershipPill membership={c.membership} /></span>
+            </span>
+            {/* "On track" on every row is noise; the others are the point. */}
+            {c.status !== 'ON_TRACK' && <StatusChip status={c.status} />}
+            <ChevronRight className="ws-row-chev" size={18} strokeWidth={2} aria-hidden="true" />
+          </Link>
+        ))}
+        </div>}
+      </div>
+
+      <Card className={`!p-0 overflow-hidden hidden${filtered.length ? ' sm:block' : ''}`}>
         {/* Seven columns that fit a laptop. Eleven did not: Status was cut
             off at the right edge and weights wrapped onto two lines. The
             status now rides with the name, and "last workout" and "last
             check-in" are one "last active". */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left min-w-[760px]">
+          <table className="w-full text-left min-w-[680px]">
             <thead>
               <tr style={{ borderBottom: '1px solid var(--line)' }}>
-                <th className="pl-5 pr-3 py-3.5">Client</th>
-                <th className="px-3 py-3.5">Goal</th>
-                <th className="px-3 py-3.5">Weight</th>
-                <th className="px-3 py-3.5">Adherence</th>
+                <th className="pl-5 pr-3 py-3.5">{isOwner ? 'Member' : 'Client'}</th>
+                {!isOwner && <th className="px-3 py-3.5">Goal</th>}
+                {!isOwner && <th className="px-3 py-3.5">Weight</th>}
+                <th className="px-3 py-3.5 whitespace-nowrap">Following plan</th>
                 <th className="px-3 py-3.5 whitespace-nowrap">Last active</th>
                 <th className="px-3 py-3.5">Trainer</th>
                 <th className="pl-3 pr-5 py-3.5">Membership</th>
@@ -285,12 +267,12 @@ export default function Clients() {
                         </div>
                       </Link>
                     </td>
-                    <td className="px-3 py-3 text-[14px] whitespace-nowrap" style={{ color: 'var(--mute)' }}>{GOAL_LABEL[c.goal] || c.goal}</td>
-                    <td className="px-3 py-3 text-[14px] tabular-nums whitespace-nowrap">
+                    {!isOwner && <td className="px-3 py-3 text-[14px] whitespace-nowrap" style={{ color: 'var(--mute)' }}>{GOAL_LABEL[c.goal] || c.goal}</td>}
+                    {!isOwner && <td className="px-3 py-3 text-[14px] tabular-nums whitespace-nowrap">
                       <span className="font-semibold" style={{ color: 'var(--ink)' }}>{kg1(c.currentWeight)}</span>
                       {c.targetWeight != null && <span style={{ color: 'var(--faint)' }}> → {kg1(c.targetWeight)}</span>}
                       <span style={{ color: 'var(--faint)' }}> kg</span>
-                    </td>
+                    </td>}
                     {/* Absence is stated as absence, not drawn as a 0% bar. */}
                     <td className="px-3 py-3">
                       {c.adherence == null ? (
@@ -314,18 +296,15 @@ export default function Clients() {
               })}
             </tbody>
           </table>
-          {!filtered.length && (
-            <div className="text-center py-12 text-[15px]" style={{ color: 'var(--mute)' }}>No clients match. Try clearing a filter.</div>
-          )}
         </div>
       </Card>
 
-      <CreateClient open={createOpen} onClose={() => setCreateOpen(false)} onDone={() => { setCreateOpen(false); reload({ silent: true }); }} />
+      <CreateClient noun={noun} open={createOpen} onClose={() => setCreateOpen(false)} onDone={() => { setCreateOpen(false); reload({ silent: true }); }} />
     </div>
   );
 }
 
-function CreateClient({ open, onClose, onDone }) {
+function CreateClient({ open, onClose, onDone, noun }) {
   const [form, setForm] = useState({ name: '', email: '', password: '', age: '', height_cm: '', goal: 'FAT_LOSS', start_weight: '', target_weight: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -348,14 +327,14 @@ function CreateClient({ open, onClose, onDone }) {
       });
       onDone();
     } catch (ex) {
-      setErr(ex.message || 'Failed to create client');
+      setErr(ex.message || `Could not add this ${noun}`);
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Add a new client">
+    <Modal open={open} onClose={onClose} title={`New ${noun}`}>
       <form onSubmit={submit} className="space-y-4">
         {/* Labels above every field: placeholders vanish as soon as you
             type, and a half-filled form became a column of unnamed boxes. */}
@@ -366,7 +345,7 @@ function CreateClient({ open, onClose, onDone }) {
           <input className="input" type="email" placeholder="Email (login)" value={form.email} onChange={set('email')} required autoComplete="off" />
         </label>
         <label className="block"><span className="field-label block mb-1.5">Temporary password</span>
-          <input className="input" type="password" placeholder={`Password (min ${PASSWORD_MIN_LENGTH} chars)`} value={form.password} onChange={set('password')} required minLength={PASSWORD_MIN_LENGTH} autoComplete="new-password" />
+          <input className="input" type="password" value={form.password} onChange={set('password')} required minLength={PASSWORD_MIN_LENGTH} autoComplete="new-password" />
           <span className="block text-[13px] mt-1.5" style={{ color: 'var(--mute)' }}>At least {PASSWORD_MIN_LENGTH} characters, not a common one like 12345678. They can change it in Settings.</span>
         </label>
         <div className="grid grid-cols-2 gap-3">
@@ -390,7 +369,7 @@ function CreateClient({ open, onClose, onDone }) {
           </label>
         </div>
         {err && <div className="field-error" role="alert">{err}</div>}
-        <button className="btn-primary w-full" disabled={busy}>{busy ? 'Creating…' : 'Create client'}</button>
+        <button className="btn-primary w-full" disabled={busy}>{busy ? 'Saving…' : `Add ${noun}`}</button>
       </form>
     </Modal>
   );

@@ -1,5 +1,5 @@
 /**
- * PLANS & USAGE -- buy what you need, see what you used.
+ * BALANCE -- what is left, buy more, see what was used.
  *
  * Each product is bought separately, from its own shelf: AI voice calls,
  * AI conversations, SMS, WhatsApp and the gym's own numbers. Prices show
@@ -10,24 +10,25 @@ import { useState } from 'react';
 import { api } from '../../../api.js';
 import { Card, ErrorState, Modal, PageSkeleton, Seg, Toast } from '../../UI.jsx';
 import PaymentCheckout from '../../PaymentCheckout.jsx';
-import { CHANNEL, PRODUCT_HUE, SectionHead, Stepper, Tag, Tile, inr, num, when, useApi } from './shared.jsx';
+import { PRODUCT_HUE, SectionHead, Stepper, Tag, Tile, inr, num, when, useApi } from './shared.jsx';
+import { balanceLeft } from './simple.js';
 
 const SHELVES = [
-  { plan: 'voice', title: 'AI voice calls', icon: 'phone', hue: 'training', blurb: 'An AI voice reads your message; members reply on the keypad. Per connected minute.' },
-  { plan: 'agent', title: 'AI conversations', icon: 'robot', hue: 'nutrition', blurb: 'Two-way AI calls that answer from your facts and book call backs. Per connected minute.' },
-  { plan: 'sms', title: 'SMS', icon: 'chat', hue: 'strength', blurb: 'Texts from a registered sender. Per SMS part.' },
-  { plan: 'whatsapp', title: 'WhatsApp', icon: 'chat', hue: 'body', blurb: 'Approved templates with reply buttons. Per message; failed ones are refunded.' },
-  { plan: 'lines', title: 'Your own numbers', icon: 'phone', hue: 'recovery', blurb: 'Call from your gym’s own numbers. Otherwise, Barbell’s shared line is used.' },
+  { plan: 'voice', title: 'AI calls', icon: 'phone', hue: 'training', blurb: 'Only answered calls use minutes.' },
+  { plan: 'whatsapp', title: 'WhatsApp', icon: 'chat', hue: 'body', blurb: 'One message per member reached. Failed ones are given back.' },
+  { plan: 'sms', title: 'SMS', icon: 'chat', hue: 'strength', blurb: 'Long messages use more than one SMS.' },
+  { plan: 'agent', title: 'AI conversations', icon: 'robot', hue: 'nutrition', blurb: 'Two-way calls that can answer questions.' },
+  { plan: 'lines', title: 'Your own number', icon: 'phone', hue: 'recovery', blurb: 'Call from your gym’s own number instead of Barbell’s shared one.' },
 ];
+const MAIN = 3;   // calls, WhatsApp and SMS; the rest open with "More"
 
 export default function Billing() {
   const [view, setView] = useState('buy');
   return (
     <div className="space-y-5">
-      <div className="max-w-md"><Seg value={view} onChange={setView} options={[{ value: 'buy', label: 'Buy' }, { value: 'usage', label: 'Usage' }, { value: 'numbers', label: 'Numbers' }]} /></div>
+      <div className="max-w-md"><Seg value={view} onChange={setView} options={[{ value: 'buy', label: 'Top up' }, { value: 'usage', label: 'Used' }]} /></div>
       {view === 'buy' && <Buy />}
       {view === 'usage' && <Usage />}
-      {view === 'numbers' && <Numbers />}
     </div>
   );
 }
@@ -35,6 +36,8 @@ export default function Billing() {
 function Buy() {
   const cat = useApi('/followups/catalogue');
   const [shelf, setShelf] = useState('voice');
+  const [more, setMore] = useState(false);
+  const [tier, setTier] = useState('');
   const [qty, setQty] = useState(1);
   const [order, setOrder] = useState(null);
   const [toast, setToast] = useState({ msg: '' });
@@ -43,6 +46,13 @@ function Buy() {
   if (cat.error) return <ErrorState error={cat.error} onRetry={cat.reload} />;
   const s = SHELVES.find((x) => x.plan === shelf);
   const packs = cat.data.packs.filter((p) => p.plan === shelf);
+  // One quality at a time, starting with the usual one, instead of every
+  // quality's packs stacked on one page.
+  const tiers = groupByTier(packs);
+  const named = tiers.filter(([name]) => name);
+  const usual = named.find(([name, , open]) => open && /standard/i.test(name)) || named.find(([, , open]) => open) || named[0];
+  const shown = named.length ? [named.find(([name]) => name === tier) || usual] : tiers;
+  const left = balanceLeft(cat.data.wallet);
 
   const buy = async (p) => {
     setBusy(p.id);
@@ -58,15 +68,21 @@ function Buy() {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
-        {SHELVES.map((x) => (
-          <button key={x.plan} type="button" onClick={() => { setShelf(x.plan); setQty(1); }} aria-pressed={shelf === x.plan}
+      <div className="cm-left">
+        {[['Call minutes', left.call], ['WhatsApp', left.whatsapp], ['SMS', left.sms]].map(([label, n]) => (
+          <div key={label}><div className="cm-left-n" data-empty={!n}>{num(n)}</div><div className="cm-left-l">{label} left</div></div>
+        ))}
+      </div>
+      <div className="cm-shelves">
+        {SHELVES.slice(0, more ? undefined : MAIN).map((x) => (
+          <button key={x.plan} type="button" onClick={() => { setShelf(x.plan); setQty(1); setTier(''); }} aria-pressed={shelf === x.plan}
             className="flex items-center gap-2.5 p-3 rounded-2xl text-left" style={{ border: `1.5px solid ${shelf === x.plan ? 'var(--ink)' : 'var(--line)'}`, background: 'var(--panel)' }}>
             <Tile icon={x.icon} tone={x.hue} size={32} />
             <span className="text-[14px] font-semibold leading-tight" style={{ color: 'var(--ink)' }}>{x.title}</span>
           </button>
         ))}
       </div>
+      {!more && <button type="button" className="cm-link text-[14px]" onClick={() => setMore(true)}>AI conversations and your own number</button>}
       <p className="text-[14px]" style={{ color: 'var(--mute)' }}>{s.blurb}</p>
       {shelf === 'lines' && (
         <div className="flex items-center gap-3 flex-wrap">
@@ -75,11 +91,13 @@ function Buy() {
           {cat.data.lines?.lines > 0 && <Tag tone="good">{cat.data.lines.lines} active until {new Date(cat.data.lines.until).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</Tag>}
         </div>
       )}
-      {groupByTier(packs).map(([tierName, tagline, available, group]) => (
+      {named.length > 1 && (
+        <div className="max-w-md"><Seg value={shown[0][0]} onChange={setTier} options={named.map(([name]) => ({ value: name, label: name }))} /></div>
+      )}
+      {shown.map(([tierName, tagline, available, group]) => (
       <div key={tierName || 'all'} className="space-y-2">
         {tierName && (
           <div className="flex items-baseline gap-2 flex-wrap pt-1">
-            <h3 className="text-[16px] font-semibold" style={{ color: 'var(--ink)' }}>{tierName}</h3>
             <span className="text-[14px]" style={{ color: 'var(--mute)' }}>{tagline}</span>
             {!available && <Tag>Coming soon</Tag>}
           </div>
@@ -104,7 +122,7 @@ function Buy() {
       </div>
       </div>
       ))}
-      <BalanceStrip wallet={cat.data.wallet} products={cat.data.products} />
+      {shelf === 'lines' && <Numbers />}
       <Modal open={!!order} onClose={cancel} title="Pay">
         {order && <PaymentCheckout order={order} onComplete={paid} onCancel={cancel} />}
       </Modal>
@@ -129,16 +147,6 @@ const productLabel = (products, key) => {
   if (!p) return key;
   return p.product === 'voice' || p.product === 'agent' ? `${p.name.toLowerCase().replace(/s$/, '')} minutes` : p.name.toLowerCase();
 };
-
-function BalanceStrip({ wallet, products }) {
-  return (
-    <Card className="p-4 flex flex-wrap gap-x-8 gap-y-2">
-      {(products || []).filter((p) => p.available || (wallet?.[p.key] || 0) > 0).map((p) => (
-        <div key={p.key}><div className="text-[13px]" style={{ color: 'var(--mute)' }}>{p.name}</div><div className="font-bold tabular-nums" style={{ color: 'var(--ink)' }}>{num(wallet?.[p.key])} {p.short} left</div></div>
-      ))}
-    </Card>
-  );
-}
 
 const colourOf = (key) => `var(--m-${PRODUCT_HUE[String(key).split(':')[0]] || 'training'})`;
 
@@ -186,11 +194,11 @@ function Usage() {
 
       {d.byCampaign.length > 0 && (
         <section>
-          <SectionHead title="By campaign" />
+          <SectionHead title="By reminder" />
           <Card>
             {d.byCampaign.map((r, i) => (
               <div key={i} className="cm-row">
-                <span className="flex-1 font-semibold" style={{ color: 'var(--ink)' }}>{r.name || (r.rule_id ? 'Deleted campaign' : 'Tests')}</span>
+                <span className="flex-1 font-semibold" style={{ color: 'var(--ink)' }}>{r.name || (r.rule_id ? 'Deleted reminder' : 'Tests')}</span>
                 <span className="text-[14px]" style={{ color: 'var(--mute)' }}>{num(r.used)} · {(d.products || []).find((p) => p.key === r.unit)?.name || r.unit}</span>
                 <span className="w-20 text-right font-semibold tabular-nums" style={{ color: 'var(--ink)' }}>{inr(r.spent)}</span>
               </div>
@@ -238,7 +246,7 @@ function Numbers() {
       <Card className="p-4 text-[14px]" style={{ color: 'var(--ink)' }}>
         {d.capacity.lines > 0
           ? <>You have <b>{d.capacity.lines}</b> number{d.capacity.lines > 1 ? 's' : ''} paid for until {new Date(d.capacity.until).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}. {d.numbers.filter((x) => x.status === 'active').length < d.capacity.lines ? 'Barbell is setting up the rest; they appear here once registered.' : ''}</>
-          : <>No numbers of your own yet. Calls go out from Barbell’s shared business line{d.shared_line ? '' : ' (being set up)'}. Buy numbers under Buy → Your own numbers.</>}
+          : <>No numbers of your own yet. Calls go out from Barbell’s shared business line{d.shared_line ? '' : ' (being set up)'}.</>}
       </Card>
       {d.numbers.length > 0 && (
         <Card>
@@ -258,5 +266,3 @@ function Numbers() {
     </div>
   );
 }
-
-export { CHANNEL };

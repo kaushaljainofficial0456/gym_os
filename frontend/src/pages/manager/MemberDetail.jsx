@@ -19,7 +19,7 @@ import {
 } from './portal.jsx';
 import { OnboardingChip, InviteButtons, InviteHistory } from './onboardingKit.jsx';
 
-// The same words as Members > On Barbell, for a member the gym added.
+// The same words as Members > App invites, for a member the gym added.
 function unclaimedStatus(account) {
   if (account.declinedAt) return 'DECLINED';
   if (account.invite?.status !== 'AVAILABLE') return 'IMPORTED';
@@ -142,7 +142,7 @@ export default function MemberDetail() {
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <div className="flex items-start justify-between gap-3 flex-wrap mb-3">
-            <div className="mp-section-title mb-0">Current membership</div>
+            <div className="mp-section-title">Current membership</div>
             {canManage && m.active && (
               <div className="flex gap-2 flex-wrap">
                 {!live && <button className="btn-primary btn-sm" onClick={() => setDialog({ t: 'sell', kind: cur ? 'RENEWAL' : 'NEW' })}>{cur ? 'Renew' : 'Sell membership'}</button>}

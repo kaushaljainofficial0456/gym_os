@@ -65,14 +65,15 @@ export default function Members() {
       <PageHeader title="Members" sub={data ? `${data.total.toLocaleString('en-IN')} ${filtered ? 'shown' : 'in total'}` : ' '}
         right={(portal.can('members.create') || portal.can('members.import')) && (
           <div className="flex flex-wrap gap-2">
-            {portal.can('members.import') && <button className="btn-secondary" onClick={() => nav('/manager/members/import')}>Add Existing Members to Barbell</button>}
-            {portal.can('members.create') && <button className="btn-primary" onClick={() => nav('/manager/members/new')}>Add New Member</button>}
+            {portal.can('members.import') && <button className="btn-secondary" onClick={() => nav('/manager/members/import')}>Import a list</button>}
+            {portal.can('members.create') && <button className="btn-primary" onClick={() => nav('/manager/members/new')}>Add member</button>}
           </div>
         )} />
 
-      <div className="card p-4 grid gap-3">
+      <div className="grid gap-3">
         <div className="mp-tabs" role="tablist" aria-label="Membership status">
-          {TABS.map(([key, label, ck]) => (
+          {/* A status nobody has is not worth a button. */}
+          {TABS.filter(([key, , ck]) => !key || tab === key || !data || counts[ck] > 0).map(([key, label, ck]) => (
             <button key={key || 'all'} role="tab" aria-selected={tab === key} onClick={() => pickTab(key)}>
               {label}{data && <b>{counts[ck] ?? 0}</b>}
             </button>
@@ -81,7 +82,7 @@ export default function Members() {
         <div className="mp-toolbar">
           <input className="input" type="search" placeholder="Search by name, email or phone" aria-label="Search members"
             value={q} onChange={(e) => setQ(e.target.value)} />
-          <select className="input" style={{ flex: 'none', width: 'auto' }} aria-label="Sort by" value={sort} onChange={(e) => update({ sort: e.target.value, dir: SORT_DIR[e.target.value], page: '' })}>
+          <select className="input mp-sort" aria-label="Sort by" value={sort} onChange={(e) => update({ sort: e.target.value, dir: SORT_DIR[e.target.value], page: '' })}>
             {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
           <button className={showFilters || extra ? 'btn-secondary' : 'btn-ghost'} onClick={() => setShowFilters((s) => !s)} aria-expanded={showFilters}>
@@ -89,7 +90,11 @@ export default function Members() {
           </button>
         </div>
         {showFilters && (
-          <div className="mp-filter-row">
+          <div className="card p-4 mp-filter-row">
+            <label className="field sm:hidden"><span className="field-label">Sort by</span>
+              <select className="input" value={sort} onChange={(e) => update({ sort: e.target.value, dir: SORT_DIR[e.target.value], page: '' })}>
+                {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select></label>
             <label className="field"><span className="field-label">Plan</span>
               <select className="input" value={params.get('plan') || ''} onChange={(e) => update({ plan: e.target.value, page: '' })}>
                 <option value="">Any plan</option>
@@ -120,33 +125,33 @@ export default function Members() {
 
       {error ? <ErrorState error={error} onRetry={reload} /> : !data ? <Spinner /> : (
         <>
-          <Table head={['Member', 'Plan', 'Ends', 'Status', { label: 'Balance', right: true }]}
+          <Table list head={['Member', 'Plan', 'Ends', 'Status', { label: 'Balance', right: true }]}
             empty={!data.members.length && (
               <Empty title={filtered ? 'No members match' : 'No members yet'}
                 hint={filtered ? 'Try a different search or clear the filters.' : 'Already have members in your gym? Bring them onto Barbell without registering each person again.'}
                 action={!filtered && (
                   <div className="flex flex-wrap gap-2 justify-center">
-                    {portal.can('members.import') && <button className="btn-primary" onClick={() => nav('/manager/members/import')}>Add Existing Members to Barbell</button>}
-                    {portal.can('members.create') && <button className="btn-secondary" onClick={() => nav('/manager/members/new')}>Add New Member</button>}
+                    {portal.can('members.import') && <button className="btn-primary" onClick={() => nav('/manager/members/import')}>Import a list</button>}
+                    {portal.can('members.create') && <button className="btn-secondary" onClick={() => nav('/manager/members/new')}>Add member</button>}
                   </div>
                 )} />
             )}>
             {data.members.map((m) => (
               <tr key={m.id} className="mp-click" onClick={() => nav(`/manager/members/${m.id}`)} tabIndex={0}
                 onKeyDown={(e) => { if (e.key === 'Enter') nav(`/manager/members/${m.id}`); }}>
-                <td>
+                <td data-ls="primary">
                   <div className="flex items-center gap-3">
                     <Avatar name={m.name} size={34} />
                     <div className="min-w-0">
                       <div className="font-semibold truncate">{m.name}</div>
-                      <div className="t-sub truncate" style={{ fontSize: '.75rem' }}>{m.phone || m.email}</div>
+                      <div className="t-sub truncate" style={{ fontSize: 13.5 }}>{m.phone || m.email}<span className="sm:hidden">{m.plan?.name ? ` · ${m.plan.name}` : ''}</span></div>
                     </div>
                   </div>
                 </td>
-                <td>{m.plan?.name || <span className="t-sub">—</span>}</td>
-                <td className="whitespace-nowrap">{fmtDate(m.endDate)}</td>
-                <td><MemberStatus status={m.status} /></td>
-                <td className="mp-num">
+                <td className="max-sm:!hidden">{m.plan?.name || <span className="t-sub">—</span>}</td>
+                <td className="whitespace-nowrap max-sm:!hidden">{fmtDate(m.endDate)}</td>
+                <td data-ls="value"><MemberStatus status={m.status} /></td>
+                <td className={`mp-num${m.outstanding > 0 ? '' : ' max-sm:!hidden'}`} data-ls="meta">
                   {m.outstanding > 0 ? <b style={{ color: 'rgb(var(--warn-rgb))' }}>{inr(m.outstanding)} due</b>
                     : m.paymentState ? <PayStatus state={m.paymentState} /> : <span className="t-sub">—</span>}
                 </td>

@@ -9,11 +9,12 @@
  * Reports, not here.
  */
 import { lazy, Suspense, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { ChevronRight } from 'lucide-react';
 import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { Card, PageSkeleton, ErrorState, Seg } from '../../components/UI.jsx';
-import { usePortal, inr, fmtDate, fmtDateTime, METHOD_LABEL, Forbidden, actionText, addDays } from './portal.jsx';
+import { usePortal, inr, fmtDate, fmtDateTime, METHOD_LABEL, Forbidden, actionText, addDays, Stat } from './portal.jsx';
 
 // recharts stays in its own chunk: loaded only when there is a trend to draw.
 const TrendChart = lazy(() => import('../../components/charts.jsx').then((m) => ({ default: m.TrendChart })));
@@ -54,20 +55,6 @@ function Delta({ now, before }) {
   return <span className={`mp-delta ${pct > 0 ? 'is-up' : 'is-down'}`}>{pct > 0 ? '▲' : '▼'} {Math.abs(pct)}%</span>;
 }
 
-function Kpi({ label, value, sub, delta, to }) {
-  const body = (
-    <>
-      <div className="stat-label mb-2">{label}</div>
-      <div className="mp-stat-value">{value}</div>
-      <div className="flex items-center gap-2 flex-wrap mt-1.5" style={{ fontSize: '.75rem' }}>
-        {delta}
-        {sub && <span className="t-sub">{sub}</span>}
-      </div>
-    </>
-  );
-  return to ? <Link to={to} className="mp-stat h-full">{body}</Link> : <div className="mp-stat h-full">{body}</div>;
-}
-
 function Attention({ items }) {
   return (
     <Card className="h-full">
@@ -78,7 +65,7 @@ function Attention({ items }) {
             <Link key={it.key} to={it.to} className="mp-row">
               <span className="mp-dot" style={{ background: it.tone }} aria-hidden="true" />
               <span className="mp-row-main"><span className="mp-row-title block">{it.title}</span>{it.sub && <span className="mp-row-sub block">{it.sub}</span>}</span>
-              <span style={{ color: "var(--faint)" }} aria-hidden="true">›</span>
+              <ChevronRight className="mp-chev" size={18} strokeWidth={2} aria-hidden="true" />
             </Link>
           ))}
         </div>
@@ -98,8 +85,8 @@ function Visits({ days, today }) {
   return (
     <Card className="h-full">
       <div className="mp-card-head">
-        <div className="mp-section-title mb-0">Visits, last 14 days</div>
-        <span className="t-sub text-sm tabular-nums">{total} check-ins</span>
+        <div className="mp-section-title">Visits, last 14 days</div>
+        <span className="t-sub text-sm tabular-nums">{total} check-in{total === 1 ? '' : 's'}</span>
       </div>
       <div className="mp-visits" role="img" aria-label={`Check-ins per day for the last 14 days, ${total} in total`}>
         {days.map((d) => {
@@ -119,7 +106,6 @@ function Visits({ days, today }) {
 
 export default function ManagerDashboard() {
   const portal = usePortal();
-  const nav = useNavigate();
   const today = portal.today || new Date().toISOString().slice(0, 10);
   const [period, setPeriod] = useState('month');
   const [custom, setCustom] = useState(() => periodRange('month', today));
@@ -134,7 +120,6 @@ export default function ManagerDashboard() {
   const f = data.finance;
   const p = data.previous || {};
   const periodName = PERIODS.find((x) => x.value === period)?.label.toLowerCase() || 'this period';
-  const vs = 'vs previous period';
 
   const attention = [
     m.expiringSoon > 0 && { key: 'exp', tone: 'rgb(var(--warn-rgb))', title: `${m.expiringSoon} membership${m.expiringSoon === 1 ? '' : 's'} ending this week`, sub: 'Remind them to renew', to: '/manager/members?status=EXPIRING' },
@@ -148,10 +133,9 @@ export default function ManagerDashboard() {
     <div className="grid gap-5">
       <div className="flex items-end justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="t-title">Dashboard</h1>
+          <h1 className="t-title">Overview</h1>
           <p className="t-sub mt-1">{fmtDate(rg.from)} – {fmtDate(rg.to)}{loading ? ' · updating…' : ''}</p>
         </div>
-        {portal.can('members.create') && <button className="btn-primary" onClick={() => nav('/manager/members/new')}>Register member</button>}
       </div>
       <div className="flex gap-3 flex-wrap items-end">
         <Seg options={PERIODS} value={period} onChange={setPeriod} />
@@ -164,20 +148,20 @@ export default function ManagerDashboard() {
       </div>
 
       <div className="mp-grid">
-        <Kpi label="Active members" value={m.active.toLocaleString('en-IN')} sub={`of ${m.total.toLocaleString('en-IN')} registered`} to="/manager/members?status=ACTIVE" />
-        {f ? <Kpi label={`Money in, ${periodName}`} value={inr(f.collectedInRange)} delta={<Delta now={f.collectedInRange} before={p.collectedInRange} />} sub={f.refundsInRange ? `after ${inr(f.refundsInRange)} refunds` : vs} to="/manager/payments" />
-          : <Kpi label="Ending this week" value={m.expiringSoon} to="/manager/members?status=EXPIRING" />}
-        <Kpi label="New members" value={m.newInRange} delta={<Delta now={m.newInRange} before={p.newInRange} />} sub={`${m.renewalsInRange} renewal${m.renewalsInRange === 1 ? '' : 's'}`} to="/manager/members" />
+        <Stat label="Active members" value={m.active} sub={`of ${m.total.toLocaleString('en-IN')} registered`} to="/manager/members?status=ACTIVE" />
+        {f ? <Stat label={`Money in, ${periodName}`} value={inr(f.collectedInRange)} delta={<Delta now={f.collectedInRange} before={p.collectedInRange} />} sub={f.refundsInRange ? `after ${inr(f.refundsInRange)} refunds` : p.collectedInRange ? 'vs the period before' : undefined} to="/manager/payments" />
+          : <Stat label="Ending this week" value={m.expiringSoon} to="/manager/members?status=EXPIRING" />}
+        <Stat label="New members" value={m.newInRange} delta={<Delta now={m.newInRange} before={p.newInRange} />} sub={`${m.renewalsInRange} renewal${m.renewalsInRange === 1 ? '' : 's'}`} to="/manager/members" />
         {data.checkinsToday != null
-          ? <Kpi label="Checked in today" value={data.checkinsToday} sub={checkinNote(data.checkinsToday, m.active)} to="/manager/checkin" />
-          : <Kpi label="Renewals" value={m.renewalsInRange} delta={<Delta now={m.renewalsInRange} before={p.renewalsInRange} />} />}
+          ? <Stat label="Checked in today" value={data.checkinsToday} sub={checkinNote(data.checkinsToday, m.active)} to="/manager/checkin" />
+          : <Stat label="Renewals" value={m.renewalsInRange} delta={<Delta now={m.renewalsInRange} before={p.renewalsInRange} />} />}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
         {f ? (
           <Card className="lg:col-span-2">
             <div className="mp-card-head">
-              <div className="mp-section-title mb-0">Money in, last six months</div>
+              <div className="mp-section-title">Money in, last six months</div>
               <Link to="/manager/reports" className="btn-ghost btn-sm">Reports</Link>
             </div>
             {f.trend.some((x) => x.amount) ? (
@@ -195,7 +179,7 @@ export default function ManagerDashboard() {
         {f && data.visits && <Visits days={data.visits} today={data.today} />}
         <Card>
           <div className="mp-card-head">
-            <div className="mp-section-title mb-0">Ending in the next 14 days</div>
+            <div className="mp-section-title">Ending in the next 14 days</div>
             <Link to="/manager/today" className="btn-ghost btn-sm">Today</Link>
           </div>
           {data.upcomingExpirations.length ? (
@@ -212,7 +196,7 @@ export default function ManagerDashboard() {
         {f && (
           <Card>
             <div className="mp-card-head">
-              <div className="mp-section-title mb-0">Latest payments</div>
+              <div className="mp-section-title">Latest payments</div>
               <Link to="/manager/payments" className="btn-ghost btn-sm">All</Link>
             </div>
             {f.recentPayments.length ? (

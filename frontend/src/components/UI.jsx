@@ -30,8 +30,8 @@ export function PageHeader({ title, sub, right, className, eyebrow, onBack }) {
     <div className={cls('flex items-end justify-between flex-wrap gap-3', className)}>
       <div className="min-w-0">
         {onBack && (
-          <button onClick={onBack} className="btn-ghost -ml-2 mb-1" aria-label="Back">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+          <button type="button" onClick={onBack} className="ws-back">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
             Back
           </button>
         )}

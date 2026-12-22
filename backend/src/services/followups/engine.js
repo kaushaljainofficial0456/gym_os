@@ -883,7 +883,7 @@ export async function previewRule(db, orgId, rawRule, { at = new Date(), limit =
 /** A sample to the requesting owner's OWN phone -- never anyone else's. */
 export async function testContact(db, orgId, { phone, channel, rule, body, agent, language }) {
   const mode = setupStatus().mode;
-  if (mode === 'off') throw err('AI Communication is not live on this server yet', 409);
+  if (mode === 'off') throw err('Calls are not connected yet, so there is nothing to try', 409);
   const to = normalizePhone(phone);
   if (!to) throw err('Add your mobile number to your profile first');
   const settings = await getSettings(db, orgId);
