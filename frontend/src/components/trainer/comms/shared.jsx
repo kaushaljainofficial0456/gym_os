@@ -11,15 +11,16 @@ import './comms.css';
 /** useFetch for a path; a null path fetches nothing. */
 export const useApi = (path) => useFetch(() => (path ? api(path) : Promise.resolve(null)), [path]);
 
+/* In the order an owner cares about them: money first. */
 export const KIND = {
-  missed_visits: { label: 'Stopped coming', hint: 'No visit for a while', icon: 'calendar', hue: 'recovery' },
-  membership_ending: { label: 'Membership ending', hint: 'Before and after it ends', icon: 'card', hue: 'strength' },
-  payment_due: { label: 'Payment pending', hint: 'Until it is paid', icon: 'receipt', hue: 'energy' },
-  onboarding: { label: 'New member, not in yet', hint: 'A nudge after joining', icon: 'sparkle', hue: 'body' },
+  membership_ending: { label: 'Membership ending', hint: 'Reminds them to renew before it runs out', icon: 'card', hue: 'strength' },
+  payment_due: { label: 'Payment pending', hint: 'Reminds them until the fee is paid', icon: 'receipt', hue: 'energy' },
+  missed_visits: { label: 'Stopped coming', hint: 'Checks in when someone has not visited', icon: 'calendar', hue: 'recovery' },
+  onboarding: { label: 'New member, not in yet', hint: 'A nudge if a new member has not come in', icon: 'sparkle', hue: 'body' },
 };
 
 export const CHANNEL = {
-  call: { label: 'AI voice call', short: 'Call', icon: 'phone', hue: 'training', product: 'voice' },
+  call: { label: 'AI call', short: 'Call', icon: 'phone', hue: 'training', product: 'voice' },
   agent: { label: 'AI conversation', short: 'AI talk', icon: 'robot', hue: 'nutrition', product: 'agent' },
   sms: { label: 'SMS', short: 'SMS', icon: 'chat', hue: 'strength', product: 'sms' },
   whatsapp: { label: 'WhatsApp', short: 'WhatsApp', icon: 'chat', hue: 'body', product: 'whatsapp' },
@@ -42,17 +43,47 @@ export const OUTCOME = {
 
 /** Why someone was not contacted -- the engine's reason codes, in words. */
 export const REASON = {
-  no_phone: 'No valid mobile number', no_permission: 'No permission yet', refused: 'Said no', opted_out: 'Asked to stop',
+  no_phone: 'No valid mobile number', no_permission: 'Has not agreed yet', refused: 'Said no', opted_out: 'Asked to stop',
   human_only: 'Wants a person only', paused: 'Paused', wrong_number: 'Wrong number', callback_pending: 'Waiting for your call back',
   outside_hours: 'Outside calling hours', outside_member_window: 'Outside their preferred time', daily_cap: 'Daily limit reached',
   weekly_cap: 'Weekly limit reached', no_language: 'No message in their language', missing_details: 'A detail is missing',
-  campaign_ended: 'Campaign ended', not_interested: 'Said not interested', snoozed: 'Said they’re on it', step_done: 'Already contacted',
+  campaign_ended: 'Reminder ended', not_interested: 'Said not interested', snoozed: 'Said they’re on it', step_done: 'Already contacted',
   responded: 'Already responded', in_progress: 'In progress', waiting_gap: 'Waiting before the next try', waiting_to_escalate: 'Waiting before the next channel',
-  sequence_done: 'All channels tried', channel_paused: 'Channel paused', no_capacity: 'Out of capacity', budget_reached: 'Campaign budget used',
+  sequence_done: 'All channels tried', channel_paused: 'Channel paused', no_capacity: 'Balance has run out', budget_reached: 'Its budget is used up',
   no_message: 'No message picked', no_agent: 'No AI agent picked', tier_unavailable: 'That quality is not available yet', template_not_approved: 'WhatsApp template not approved', template_pending: 'WhatsApp template awaiting approval',
 };
 
 export const hue = (name) => ({ '--t': `var(--m-${name})`, '--tb': `var(--m-${name}-bg)` });
+
+export { default as Switch } from '../Switch.jsx';
+
+/** One plain line when sending is simulated or not connected yet. */
+export function ModeBanner({ setup }) {
+  if (!setup || setup.mode === 'live') return null;
+  const test = setup.mode === 'test';
+  return (
+    <div className="cm-note" data-tone={test ? 'info' : 'warn'} role="status">
+      <Icon name={test ? 'sparkle' : 'clock'} size={18} />
+      <span>{test
+        ? <><b>Practice mode.</b> Calls and messages are pretend. Nothing reaches a real phone.</>
+        : <><b>Not connected yet.</b> Set everything up now. Calls start once Barbell connects the phone line.</>}</span>
+    </div>
+  );
+}
+
+const CHANNEL_NAMES = { call: 'calls', agent: 'AI conversations', sms: 'SMS', whatsapp: 'WhatsApp' };
+
+/** Barbell paused sending for every gym (or one channel) from the admin console. */
+export function PlatformBanner({ platform }) {
+  if (!platform || (!platform.paused && !platform.channels?.length)) return null;
+  const what = platform.paused ? 'all calls and messages' : platform.channels.map((c) => CHANNEL_NAMES[c] || c).join(', ');
+  return (
+    <div className="cm-note" data-tone="warn" role="status">
+      <Icon name="clock" size={18} />
+      <span><b>Paused by Barbell.</b> {what[0].toUpperCase() + what.slice(1)} are on hold for every gym for now. Your reminders and balance are kept.</span>
+    </div>
+  );
+}
 
 export function Tile({ icon, tone = 'training', size = 40 }) {
   return (
@@ -83,7 +114,7 @@ export const statusTone = (s) => (['completed', 'delivered', 'read'].includes(s)
 export function SectionHead({ title, action }) {
   return (
     <div className="flex items-center justify-between gap-3 mb-3">
-      <h2 className="text-[17px] font-semibold" style={{ color: 'var(--ink)' }}>{title}</h2>
+      {title ? <h2 className="text-[17px] font-semibold" style={{ color: 'var(--ink)' }}>{title}</h2> : <span />}
       {action}
     </div>
   );

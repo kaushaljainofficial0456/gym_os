@@ -1235,7 +1235,7 @@ export default function accessRoutes(db) {
       if (failed) { state = state === 'healthy' ? 'degraded' : state; reasons.push(`${failed} sync job${failed === 1 ? '' : 's'} failed today.`); }
       if (p.provider_key !== 'demo' && p.provider_key !== 'csv_import' && lastAge != null && lastAge > 360) {
         state = state === 'healthy' ? 'no_recent_events' : state;
-        reasons.push(`No event for ${Math.round(lastAge / 60)} hours.`);
+        reasons.push(lastAge >= 48 * 60 ? `Nobody has scanned for ${Math.round(lastAge / 1440)} days.` : `Nobody has scanned for ${Math.round(lastAge / 60)} hours.`);
       }
       return { state, reasons };
     };

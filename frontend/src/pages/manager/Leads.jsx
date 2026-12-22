@@ -12,7 +12,7 @@ import { useFetch } from '../../utils.js';
 import { PageHeader, Spinner, ErrorState, Empty, Modal, Button, Toast, Avatar } from '../../components/UI.jsx';
 import { usePortal, Field, Notice, fmtDate, fmtDateTime, errText, Forbidden, ContactButtons, messages, LeadStatus, LEAD_SOURCE_LABEL, addDays } from './portal.jsx';
 
-const TABS = [['DUE', 'Due today'], ['OPEN', 'All open'], ['NEW', 'New'], ['CONTACTED', 'Contacted'], ['TRIAL', 'Trial'], ['CONVERTED', 'Joined'], ['LOST', 'Lost']];
+const TABS = [['DUE', 'Call today'], ['OPEN', 'All open'], ['NEW', 'New'], ['CONTACTED', 'Contacted'], ['TRIAL', 'Trial'], ['CONVERTED', 'Joined'], ['LOST', 'Lost']];
 
 export default function Leads() {
   const portal = usePortal();
@@ -46,24 +46,24 @@ export default function Leads() {
       <Toast message={toast} onDone={() => setToast('')} />
       <PageHeader title="Enquiries" sub={data ? `${(c.NEW || 0) + (c.CONTACTED || 0) + (c.TRIAL || 0)} open · ${data.conversionRate != null ? `${data.conversionRate}% join rate` : 'no closed enquiries yet'}` : ' '}
         right={<button className="btn-primary" onClick={() => setDialog({ t: 'edit' })}>Add enquiry</button>} />
-      <div className="card p-4 grid gap-3">
+      <div className="grid gap-3">
         <div className="mp-tabs" role="tablist">
-          {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}{data && <b>{k === 'OPEN' ? (c.NEW || 0) + (c.CONTACTED || 0) + (c.TRIAL || 0) : c[k] || 0}</b>}</button>)}
+          {TABS.filter(([k]) => ['DUE', 'OPEN'].includes(k) || k === tab || c[k] > 0).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}{data && <b>{k === 'OPEN' ? (c.NEW || 0) + (c.CONTACTED || 0) + (c.TRIAL || 0) : c[k] || 0}</b>}</button>)}
         </div>
         <input className="input" type="search" placeholder="Search by name, phone or email" aria-label="Search enquiries" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {error ? <ErrorState error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : !data.leads.length ? (
-        <Empty title={tab === 'DUE' ? 'Nothing due today' : 'No enquiries here'} hint="Add walk-ins, calls and Instagram messages so nobody slips through." action={<button className="btn-primary" onClick={() => setDialog({ t: 'edit' })}>Add enquiry</button>} />
+        <Empty title={tab === 'DUE' ? 'Nobody to call today' : 'No enquiries here'} hint="Add walk-ins, calls and Instagram messages so nobody slips through." action={<button className="btn-primary" onClick={() => setDialog({ t: 'edit' })}>Add enquiry</button>} />
       ) : (
-        <div className="card p-3 mp-list">
+        <div className="card px-5 py-2 mp-list">
           {data.leads.map((l) => (
-            <div key={l.id} className="mp-row flex-wrap">
+            <div key={l.id} className="mp-row mp-row--wrap">
               <button className="flex items-center gap-3 min-w-0 flex-1 text-left" onClick={() => setDialog({ t: 'edit', lead: l })}>
                 <Avatar name={l.name} size={38} />
                 <span className="mp-row-main">
                   <span className="mp-row-title block truncate">{l.name} <LeadStatus status={l.status} /></span>
                   <span className="mp-row-sub block truncate">
-                    {l.phone} · {LEAD_SOURCE_LABEL[l.source] || l.source}{l.interest ? ` · ${l.interest}` : ''}
+                    {[l.phone, LEAD_SOURCE_LABEL[l.source] || l.source, l.interest].filter(Boolean).join(' · ')}
                     {l.status === 'LOST' && l.lostReason ? ` · ${l.lostReason}` : ''}
                     {['NEW', 'CONTACTED', 'TRIAL'].includes(l.status) && l.nextFollowUp ? ` · follow up ${l.nextFollowUp <= data.today ? (l.nextFollowUp < data.today ? `overdue (${fmtDate(l.nextFollowUp)})` : 'today') : fmtDate(l.nextFollowUp)}` : ''}
                   </span>

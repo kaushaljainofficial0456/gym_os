@@ -67,7 +67,7 @@ export function ConnectorSecretOnce({ connectionId, secret, fresh, onDone }) {
             <Step n={1}>On a Windows PC on the <b>same network as the terminal</b>, put these values into the connector: the installer (<b>install.ps1</b>) asks for them, or paste the block above into <b>config.json</b>.</Step>
             <Step n={2}>The connector&apos;s terminal test prints the terminal&apos;s <b>serial number</b>. Under <b>Devices</b>, add a device with that serial as its identifier and choose this connection.</Step>
             <Step n={3}>Under <b>Members</b>, map each member to their <b>Employee No.</b> on the terminal. Scans by unmapped people are kept for review, not counted.</Step>
-            <Step n={4}>Press <b>Test connection</b>. It turns green once the connector reports in and can reach the terminal.</Step>
+            <Step n={4}>Press <b>Test it</b>. It turns green once the connector reports in and can reach the terminal.</Step>
           </ol>
         )}
         <p className="text-[11px] leading-relaxed" style={{ color: 'var(--faint)' }}>

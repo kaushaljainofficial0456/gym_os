@@ -16,28 +16,29 @@
  * every call regardless; hiding a tab is a convenience, not the control.
  */
 import { useState } from 'react';
-import { PageHeader } from '../../components/UI.jsx';
+import { PageHeader, Seg } from '../../components/UI.jsx';
+import Chips from '../../components/trainer/Chips.jsx';
 import { useToast } from '../../components/access/shared.jsx';
 import ConnectionsPanel from '../../components/access/ConnectionsPanel.jsx';
 import DevicesPanel from '../../components/access/DevicesPanel.jsx';
 import MembersPanel from '../../components/access/MembersPanel.jsx';
 import { EventsPanel, SyncPanel, HealthPanel, SettingsPanel, AuditPanel } from '../../components/access/OpsPanels.jsx';
 
-const TABS = [
-  ['connections', 'Connections'],
-  ['devices', 'Devices'],
-  ['members', 'Members'],
-  ['events', 'Events'],
-  ['sync', 'Sync'],
-  ['health', 'Health'],
-  ['settings', 'Settings'],
-  ['audit', 'Audit log'],
+/* Four places, in the order they are needed. The eight panels are the same;
+   a section with several shows them as smaller choices under its name. The
+   ?tab= links keep the panel names they always had. */
+const SECTIONS = [
+  ['doors', 'Doors', [['connections', 'Connected systems'], ['devices', 'Devices']]],
+  ['people', 'Members', [['members', 'Members']]],
+  ['activity', 'Who came in', [['events', 'Who came in']]],
+  ['more', 'Settings', [['settings', 'Rules'], ['health', 'Problems'], ['sync', 'Updates'], ['audit', 'Change history']]],
 ];
+const PANELS = SECTIONS.flatMap(([, , panels]) => panels.map(([k]) => k));
 
 export default function AccessControl() {
   const [tab, setTab] = useState(() => {
     const fromUrl = new URLSearchParams(window.location.search).get('tab');
-    return TABS.some(([k]) => k === fromUrl) ? fromUrl : 'connections';
+    return PANELS.includes(fromUrl) ? fromUrl : 'connections';
   });
   const [toast, showToast] = useToast();
   const [syncKey, setSyncKey] = useState(0);
@@ -50,21 +51,17 @@ export default function AccessControl() {
     window.history.replaceState(null, '', u);
   };
 
-  // A job started from a connection is followed in Sync.
+  const section = SECTIONS.find(([, , panels]) => panels.some(([k]) => k === tab));
+
+  // A job started from a connection is followed in Updates.
   const onJob = () => setSyncKey((n) => n + 1);
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Access control" sub="Doors, devices and who they let in." />
-      <div className="flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Access control sections">
-        {TABS.map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={tab === k} onClick={() => choose(k)}
-                  className={`tab ${tab === k ? 'tab-active' : ''}`}>
-            {label}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel">
+      <PageHeader title="Door access" sub="Connect your door, and see who comes in." />
+      <Seg value={section[0]} onChange={(k) => choose(SECTIONS.find(([key]) => key === k)[2][0][0])} options={SECTIONS.map(([value, label]) => ({ value, label }))} />
+      {section[2].length > 1 && <Chips label={section[1]} value={tab} onChange={choose} options={section[2]} />}
+      <div role="tabpanel" aria-label={section[2].find(([k]) => k === tab)[1]}>
         {tab === 'connections' && <ConnectionsPanel onToast={showToast} onJob={onJob} />}
         {tab === 'devices' && <DevicesPanel onToast={showToast} canManage />}
         {tab === 'members' && <MembersPanel onToast={showToast} canManage />}

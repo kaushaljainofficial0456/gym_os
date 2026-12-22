@@ -6,7 +6,7 @@
  *
  * The owner sidebar lists sections, not pages (workspaceNav.js), so the
  * pages of a section with more than one -- Front desk is Attendance, Live
- * crowd, Access control and Join QR codes -- sit here, at the top of each
+ * crowd, Door access and Join codes -- sit here, at the top of each
  * of them. Settings is a list, not tabs (SettingsHub.jsx), so it has none.
  *
  * Shown only on a section's own pages: a client's profile or a
@@ -20,9 +20,11 @@ import { motion } from 'framer-motion';
 import { tabPageForPath } from './workspaceNav.js';
 import { GLIDE } from './wsMotion.jsx';
 
-export default function SectionTabs({ badges = {} }) {
+/* `at` ({ hub, page }) lets the Manager Portal use the same tabs over its
+   own sections; without it the owner workspace's map decides. */
+export default function SectionTabs({ badges = {}, at: given }) {
   const { pathname } = useLocation();
-  const at = tabPageForPath(pathname);
+  const at = given === undefined ? tabPageForPath(pathname) : given;
   const track = useRef(null);
   const show = !!at && at.hub.pages.length > 1 && at.hub.tabs !== false;
 
@@ -43,7 +45,7 @@ export default function SectionTabs({ badges = {} }) {
               <>
                 {isActive && <motion.span layoutId={`ws-seg-${at.hub.key}`} className="ws-seg-thumb" transition={GLIDE} aria-hidden="true" />}
                 <span className="ws-seg-label">{p.label}</span>
-                {p.badgeKey && badges[p.badgeKey] > 0 && <span className="ws-badge">{badges[p.badgeKey]}</span>}
+                {(p.badgeKey || p.badge) && badges[p.badgeKey || p.badge] > 0 && <span className="ws-badge">{badges[p.badgeKey || p.badge]}</span>}
               </>
             )}
           </NavLink>

@@ -19,7 +19,7 @@ import { KIND, Field, SectionHead, Tag, PlaceholderChips, insertAtCursor, smsSeg
 const PURPOSES = [...Object.entries(KIND).map(([value, v]) => ({ value, label: v.label })), { value: 'general', label: 'Something else' }];
 
 export default function Studio() {
-  const [kind, setKind] = useState('voice');
+  const [kind, setKind] = useState('whatsapp');
   const settings = useApi('/followups/settings');
   const [toast, setToast] = useState({ msg: '', tone: 'success' });
   if (settings.loading) return <PageSkeleton label="Loading messages" />;
@@ -27,7 +27,7 @@ export default function Studio() {
   const ctx = { languages: settings.data.languages, placeholders: settings.data.placeholders, settings: settings.data.settings, notify: (msg, tone = 'success') => setToast({ msg, tone }) };
   return (
     <div className="space-y-5">
-      <div className="max-w-md"><Seg value={kind} onChange={setKind} options={[{ value: 'voice', label: 'Voice messages' }, { value: 'sms', label: 'SMS' }, { value: 'whatsapp', label: 'WhatsApp' }]} /></div>
+      <div className="max-w-md"><Seg value={kind} onChange={setKind} options={[{ value: 'whatsapp', label: 'WhatsApp' }, { value: 'sms', label: 'SMS' }, { value: 'voice', label: 'Calls' }]} /></div>
       {kind === 'voice' && <VoiceScripts ctx={ctx} />}
       {kind === 'sms' && <SmsTemplates ctx={ctx} />}
       {kind === 'whatsapp' && <WhatsAppTemplates ctx={ctx} />}

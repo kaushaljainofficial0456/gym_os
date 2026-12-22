@@ -8,10 +8,11 @@
  * Plans are archived, never deleted, because past memberships refer to them.
  */
 import { useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { PageHeader, Spinner, ErrorState, Empty, Modal, Button, Toast } from '../../components/UI.jsx';
-import { usePortal, Field, Notice, inr, Table, Chip, errText, Forbidden } from './portal.jsx';
+import { usePortal, Field, Notice, inr, Chip, errText, Forbidden } from './portal.jsx';
 
 const UNITS = [['day', 'Days'], ['week', 'Weeks'], ['month', 'Months'], ['year', 'Years']];
 
@@ -37,37 +38,42 @@ export default function Plans() {
   return (
     <div className="grid gap-5">
       <Toast message={toast} onDone={() => setToast('')} />
-      <PageHeader title="Membership plans" sub="What members can buy, and for how long."
+      <PageHeader title="Plans" sub="What members can buy, and for how long."
         right={(
-          <div className="flex gap-2 items-center">
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show archived</label>
-            {canEdit && <button className="btn-primary" onClick={() => setEditing({})}>New plan</button>}
-          </div>
+          canEdit && <button className="btn-primary" onClick={() => setEditing({})}>New plan</button>
         )} />
       {problem && <Notice tone="bad" onClose={() => setProblem('')}>{problem}</Notice>}
       {error ? <ErrorState error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : (
-        <Table head={['Plan', 'Duration', { label: 'Price', right: true }, ...(data.plans.some((p) => p.benefits.length) ? ['Benefits'] : []), '']}
-          empty={!data.plans.length && <Empty title="No plans yet" hint="Create the memberships your gym sells." action={canEdit && <button className="btn-primary" onClick={() => setEditing({})}>New plan</button>} />}>
-          {data.plans.map((p) => (
-            <tr key={p.id}>
-              <td><div className="font-semibold">{p.name} {p.archived && <Chip>Archived</Chip>}</div>{p.description && <div className="t-sub" style={{ fontSize: '.75rem' }}>{p.description}</div>}</td>
-              <td className="whitespace-nowrap">{p.durationLabel}</td>
-              <td className="mp-num"><b>{inr(p.price)}</b></td>
-              {data.plans.some((x) => x.benefits.length) && <td>{p.benefits.length ? <span className="t-sub" style={{ fontSize: '.8rem' }}>{p.benefits.join(' · ')}</span> : <span className="t-sub">—</span>}</td>}
-              <td className="whitespace-nowrap text-right">
-                {canEdit && <button className="btn-ghost btn-sm" onClick={() => setEditing(p)}>Edit</button>}
-                {canEdit && <button className="btn-ghost btn-sm" onClick={() => toggleArchive(p)}>{p.archived ? 'Restore' : 'Archive'}</button>}
-              </td>
-            </tr>
-          ))}
-        </Table>
+        !data.plans.length ? <Empty title="No plans yet" hint="Create the memberships your gym sells." action={canEdit && <button className="btn-primary" onClick={() => setEditing({})}>New plan</button>} /> : (
+          <div className="ws-group">
+            {data.plans.map((p) => (
+              <PlanRow key={p.id} plan={p} onEdit={canEdit ? () => setEditing(p) : null} />
+            ))}
+          </div>
+        )
       )}
-      {editing && <PlanModal plan={editing.id ? editing : null} onClose={() => setEditing(null)} onDone={() => { setEditing(null); setToast('Plan saved'); reload({ silent: true }); }} />}
+      <button type="button" className="btn-ghost btn-sm justify-self-start" aria-pressed={showArchived} onClick={() => setShowArchived((v) => !v)}>{showArchived ? 'Hide archived plans' : 'Show archived plans'}</button>
+      {editing && <PlanModal plan={editing.id ? editing : null} onArchive={() => { toggleArchive(editing); setEditing(null); }} onClose={() => setEditing(null)} onDone={() => { setEditing(null); setToast('Plan saved'); reload({ silent: true }); }} />}
     </div>
   );
 }
 
-function PlanModal({ plan, onClose, onDone }) {
+/** A plan. Tapping it opens everything that can be changed, archiving included. */
+function PlanRow({ plan: p, onEdit }) {
+  const body = (
+    <>
+      <span className="ws-row-main">
+        <span className="ws-row-title">{p.name} {p.archived && <Chip>Archived</Chip>}</span>
+        <span className="ws-row-sub">{[p.durationLabel, p.description, p.benefits.join(', ')].filter(Boolean).join(' · ')}</span>
+      </span>
+      <b className="tabular-nums" style={{ fontSize: 17 }}>{inr(p.price)}</b>
+    </>
+  );
+  if (!onEdit) return <div className="ws-row ws-row--plain ws-row--static">{body}</div>;
+  return <button type="button" className="ws-row ws-row--plain" aria-label={`Edit ${p.name}, ${inr(p.price)}`} onClick={onEdit}>{body}<ChevronRight className="ws-row-chev" size={18} strokeWidth={2} aria-hidden="true" /></button>;
+}
+
+function PlanModal({ plan, onClose, onDone, onArchive }) {
   const [f, setF] = useState({
     name: plan?.name || '', description: plan?.description || '', price: plan ? String(plan.price) : '',
     durationCount: plan ? String(plan.durationCount) : '1', durationUnit: plan?.durationUnit || 'month',
@@ -95,7 +101,7 @@ function PlanModal({ plan, onClose, onDone }) {
   };
   return (
     <Modal open onClose={onClose} title={plan ? 'Edit plan' : 'New plan'}
-      footer={<div className="flex gap-2 justify-end"><button className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button><Button loading={busy} onClick={save}>Save plan</Button></div>}>
+      footer={<div className="flex gap-2 justify-end flex-wrap">{plan && <button className="btn-ghost mr-auto" onClick={onArchive} disabled={busy}>{plan.archived ? 'Restore' : 'Archive'}</button>}<button className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button><Button loading={busy} onClick={save}>Save plan</Button></div>}>
       <div className="grid gap-4">
         <Field label="Name"><input className="input" maxLength={80} value={f.name} onChange={on('name')} placeholder="e.g. Monthly" /></Field>
         <Field label="Price (₹)" hint={plan ? 'Applies to memberships sold from now on. Existing members keep their price.' : null}>

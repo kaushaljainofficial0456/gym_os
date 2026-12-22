@@ -640,7 +640,7 @@ export default function managerRoutes(db) {
           status: memberStatus({ active, current }),
           account: {
             // No Barbell account yet: a member the gym imported. They join
-            // by claiming this record (Members > On Barbell).
+            // by claiming this record (Members > App invites).
             hasAccount: !!m.user_id,
             declinedAt: m.onboarding_declined_at || null,
             claimed: !!Number(m.email_verified),

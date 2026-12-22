@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { Card, Empty, ErrorState, Modal, PageSkeleton, Seg, Toast, Avatar } from '../../components/UI.jsx';
+import Chips from '../../components/trainer/Chips.jsx';
 import { ConcernStatusChip, ConcernPhoto, concernDate, concernError, STATUS_OPTIONS } from '../../components/concerns/concernsShared.jsx';
 
 const STATUS_FILTERS = [{ value: '', label: 'All' }, ...STATUS_OPTIONS];
@@ -54,23 +55,22 @@ export default function Concerns() {
       <div className="flex items-end justify-between flex-wrap gap-3">
         <div>
           <h1 className="t-title">Concerns</h1>
-          <p className="t-sub mt-1.5">Raised privately by your members and trainers. Only you see all of them.</p>
+          <p className="t-sub mt-1.5">Private notes from your members and trainers. Only you see them all.</p>
         </div>
-        <div className="chip">{openCount} open</div>
+        {openCount > 0 && <span className="ws-tag is-warn">{openCount} open</span>}
       </div>
 
-      <div className="space-y-2">
-        <div className="overflow-x-auto no-scrollbar">
-          <Seg options={STATUS_FILTERS} value={status} onChange={(v) => { setStatus(v); setLimit(PAGE); }} />
-        </div>
-        <label className="block">
-          <span className="sr-only">Category</span>
-          <select value={category} onChange={(e) => { setCategory(e.target.value); setLimit(PAGE); }}
-            className="input w-full sm:w-auto rounded-xl px-3 text-[13px]"
-            style={{ minHeight: 42, background: 'var(--panel)', border: '1px solid var(--line)', color: 'var(--ink)' }}>
-            {CATEGORY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
-        </label>
+      <div className="flex gap-3 flex-wrap items-center justify-between">
+        <Chips label="Status" value={status} onChange={(v) => { setStatus(v); setLimit(PAGE); }} options={STATUS_FILTERS.map((o) => [o.value, o.label])} />
+        {/* A handful of concerns does not need sorting into kinds. */}
+        {(category || concerns.length > 8) && (
+          <label>
+            <span className="sr-only">Category</span>
+            <select value={category} onChange={(e) => { setCategory(e.target.value); setLimit(PAGE); }} className="input !w-auto">
+              {CATEGORY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+        )}
       </div>
 
       {concerns.length === 0 ? (
@@ -80,24 +80,22 @@ export default function Concerns() {
             hint={filtered ? 'Try another status or category.' : 'When a member or trainer raises something privately, it lands here.'} />
         </Card>
       ) : (
-        <div className="space-y-2">
-          {concerns.map((c) => (
-            <button key={c.id} type="button" onClick={() => setSelected(c)}
-              className="w-full card p-4 text-left flex items-start gap-3 transition-transform active:scale-[.99]">
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-semibold text-[14px]" style={{ color: 'var(--ink)' }}>{c.category_label}</span>
-                  {c.has_photo && <span className="t-sub" style={{ fontSize: 11 }}>· photo</span>}
-                </div>
-                <p className="text-[13px] mt-1 line-clamp-2 break-words" style={{ color: 'var(--mute)' }}>{c.message}</p>
-                <p className="text-[11px] mt-1.5" style={{ color: 'var(--faint)' }}>{c.author_label} · {concernDate(c.created_at)}</p>
-              </div>
-              <ConcernStatusChip status={c.status} />
-            </button>
-          ))}
+        <div className="grid gap-3">
+          <div className="ws-group">
+            {concerns.map((c) => (
+              <button key={c.id} type="button" onClick={() => setSelected(c)} className="ws-row ws-row--plain">
+                <span className="ws-row-main">
+                  <span className="ws-row-title">{c.category_label}{c.has_photo && <span style={{ fontWeight: 400, color: 'var(--mute)' }}> · photo</span>}</span>
+                  <span className="ws-row-sub line-clamp-2">{c.message}</span>
+                  <span style={{ fontSize: 13, color: 'var(--faint)' }}>{c.author_label} · {concernDate(c.created_at)}</span>
+                </span>
+                <ConcernStatusChip status={c.status} />
+              </button>
+            ))}
+          </div>
           {list.data?.has_more && (
             <button type="button" className="btn-secondary w-full" onClick={() => setLimit((l) => Math.min(l + PAGE, 50))} disabled={limit >= 50}>
-              {limit >= 50 ? 'Showing the latest 50 — narrow with a filter' : 'Show more'}
+              {limit >= 50 ? 'Showing the latest 50' : 'Show more'}
             </button>
           )}
         </div>
@@ -133,22 +131,22 @@ function ConcernDetail({ concern, onClose, onChanged }) {
         <div className="flex items-center gap-3">
           <Avatar name={a?.name || '?'} src={a?.avatar || undefined} size={36} />
           <div className="min-w-0">
-            <div className="font-semibold text-[13.5px] truncate" style={{ color: 'var(--ink)' }}>{a ? a.name : concern.author_label}</div>
-            {a && (a.phone || a.email) && <div className="text-[11.5px] truncate" style={{ color: 'var(--mute)' }}>{[a.phone, a.email].filter(Boolean).join(' · ')}</div>}
-            {!a && concern.is_anonymous && <div className="text-[11.5px]" style={{ color: 'var(--mute)' }}>Sent anonymously</div>}
+            <div className="font-semibold text-[16px] truncate" style={{ color: 'var(--ink)' }}>{a ? a.name : concern.author_label}</div>
+            {a && (a.phone || a.email) && <div className="text-[14px] truncate" style={{ color: 'var(--mute)' }}>{[a.phone, a.email].filter(Boolean).join(' · ')}</div>}
+            {!a && concern.is_anonymous && <div className="text-[14px]" style={{ color: 'var(--mute)' }}>Sent anonymously</div>}
           </div>
         </div>
 
-        <p className="text-[14px] leading-relaxed whitespace-pre-wrap break-words" style={{ color: 'var(--ink)' }}>{concern.message}</p>
+        <p className="text-[16px] leading-relaxed whitespace-pre-wrap break-words" style={{ color: 'var(--ink)' }}>{concern.message}</p>
         <ConcernPhoto src={concern.photo_url} />
 
         <div>
-          <div className="text-[11px] font-bold uppercase tracking-[.14em] mb-2" style={{ color: 'var(--mute)' }}>Status</div>
+          <div className="text-[14px] font-semibold mb-2" style={{ color: 'var(--mute)' }}>Status</div>
           <div aria-busy={busy || undefined} style={{ opacity: busy ? 0.6 : 1 }}>
             <Seg options={STATUS_OPTIONS} value={concern.status} onChange={setStatus} />
           </div>
-          {err && <p role="alert" className="text-[12.5px] mt-2" style={{ color: 'var(--bad)' }}>{err}</p>}
-          <p className="text-[11px] mt-2" style={{ color: 'var(--faint)' }}>The person who raised it sees the new status in their app.</p>
+          {err && <p role="alert" className="text-[14px] mt-2" style={{ color: 'var(--bad)' }}>{err}</p>}
+          <p className="text-[13.5px] mt-2" style={{ color: 'var(--mute)' }}>The person who raised it sees the new status in their app.</p>
         </div>
       </div>
     </Modal>

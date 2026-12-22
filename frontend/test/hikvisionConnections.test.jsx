@@ -61,7 +61,7 @@ describe('Hikvision in the Connections panel', () => {
   it('connecting shows the address, connection id and secret once, with the install steps', async () => {
     routeApi({ providers: [] });
     render(<ConnectionsPanel onToast={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Connect an access system' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect a door' }));
     fireEvent.click(await screen.findByText(HIK_CATALOGUE.name));
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
 
@@ -79,7 +79,7 @@ describe('Hikvision in the Connections panel', () => {
   it('the config block it shows is one the Windows connector accepts', async () => {
     routeApi({ providers: [] });
     render(<ConnectionsPanel onToast={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Connect an access system' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect a door' }));
     fireEvent.click(await screen.findByText(HIK_CATALOGUE.name));
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     const block = (await screen.findByText(/^"barbell": \{/)).textContent;
@@ -99,7 +99,7 @@ describe('Hikvision in the Connections panel', () => {
     apiMock.mockImplementation(async (path, opts) => (path === '/admin/access/providers/catalogue'
       ? { providers: [{ ...HIK_CATALOGUE, implemented: false }] } : base(path, opts)));
     render(<ConnectionsPanel onToast={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Connect an access system' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect a door' }));
     expect((await screen.findByText(HIK_CATALOGUE.name)).closest('button')).toBeNull();
   });
 
@@ -125,7 +125,8 @@ describe('Hikvision in the Connections panel', () => {
     const base = apiMock.getMockImplementation();
     apiMock.mockImplementation(async (path, opts = {}) => (opts.method === 'DELETE' ? { ok: true } : base(path, opts)));
     render(<ConnectionsPanel onToast={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
     const dialog = await screen.findByRole('dialog');
     expect(calls(`/admin/access/providers/${PID}`, 'DELETE')).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }));
@@ -136,12 +137,13 @@ describe('Hikvision in the Connections panel', () => {
     routeApi();
     render(<ConnectionsPanel onToast={() => {}} />);
     await screen.findByText('Front desk');
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
     expect(screen.getByRole('button', { name: 'Connector' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Rotate secret' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Test connection' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Test it' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Configure' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Webhook' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Terminal setup' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set up machine' })).toBeNull();
   });
 
   it('the Connector sheet shows live status and saves the two settings', async () => {
@@ -166,7 +168,8 @@ describe('Hikvision in the Connections panel', () => {
   it('rotating asks first, requests a new connector (hmac) secret and shows it once', async () => {
     routeApi();
     render(<ConnectionsPanel onToast={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Rotate secret' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate secret' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Rotate secret' }));
     await screen.findByText('New connector secret');

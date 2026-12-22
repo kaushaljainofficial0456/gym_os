@@ -14,7 +14,7 @@
  * they accept an invitation and verify their email.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, downloadFile } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { PageHeader, Button, Spinner, ErrorState, Modal } from '../../components/UI.jsx';
@@ -40,19 +40,15 @@ function toBase64(file) {
 
 function StepBar({ at }) {
   return (
-    <ol className="flex flex-wrap gap-2 text-sm" aria-label="Import steps">
-      {STEPS.map((s, i) => (
-        <li key={s} aria-current={i === at ? 'step' : undefined}
-          className="px-3 py-1 rounded-full"
-          style={{ background: i === at ? 'var(--accent)' : 'var(--surface-2, rgba(0,0,0,.05))', color: i === at ? 'var(--on-accent, #fff)' : undefined, fontWeight: i === at ? 700 : 500, opacity: i > at ? 0.6 : 1 }}>
-          {i + 1}. {s}
-        </li>
-      ))}
-    </ol>
+    <div>
+      <div className="flex items-baseline justify-between gap-3 mb-2" style={{ fontSize: 15 }}><b>{STEPS[at]}</b><span className="t-sub">Step {at + 1} of {STEPS.length}</span></div>
+      <div className="mp-bar" role="progressbar" aria-label="Import steps" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={at + 1} aria-valuetext={`Step ${at + 1} of ${STEPS.length}: ${STEPS[at]}`}><span style={{ width: `${((at + 1) / STEPS.length) * 100}%` }} /></div>
+    </div>
   );
 }
 
 export default function ImportMembers() {
+  const nav = useNavigate();
   const portal = usePortal();
   const [params, setParams] = useSearchParams();
   const batchId = params.get('batch');
@@ -74,8 +70,7 @@ export default function ImportMembers() {
 
   return (
     <div className="grid gap-5">
-      <PageHeader title="Add Existing Members to Barbell" sub="Already have members in your gym? Bring them onto Barbell without registering each person again."
-        right={<Link className="btn-ghost" to="/manager/members">Back to members</Link>} />
+      <PageHeader title="Import a list" sub="Bring in all your members at once from Excel." onBack={() => nav('/manager/members')} />
       <StepBar at={{ choose: 0, map: 1, check: 2, importing: 3, done: 3 }[stage]} />
       {err && <Notice tone="bad" onClose={() => setErr('')}>{err}</Notice>}
       {stage === 'choose' && <Choose busy={busy} setBusy={setBusy} setErr={setErr} onStarted={started} />}
@@ -349,12 +344,12 @@ function CheckAndImport({ batchId, stage, setStage, setErr, onRestart, onRemap }
         </div>
       ) : (
         <div className="card p-5 grid gap-3">
-          <div className="mp-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
-            <Count label="Ready to add" value={(by.READY || 0) + (by.WARNING || 0)} tone="good" onClick={() => { setFilter(''); setPage(1); }} />
-            <Count label="Already members" value={by.EXISTING} onClick={() => { setFilter('EXISTING'); setPage(1); }} />
-            <Count label="Duplicates in file" value={by.DUPLICATE} onClick={() => { setFilter('DUPLICATE'); setPage(1); }} />
-            <Count label="Need fixing" value={by.ERROR} tone={by.ERROR ? 'bad' : undefined} onClick={() => { setFilter('ERROR'); setPage(1); }} />
-            {(by.IMPORTED || 0) > 0 && <Count label="Already imported" value={by.IMPORTED} />}
+          <div className="mp-grid">
+            <Stat label="Ready to add" value={(by.READY || 0) + (by.WARNING || 0)} tone="rgb(var(--good-rgb))" onClick={() => { setFilter(''); setPage(1); }} />
+            <Stat label="Already members" value={by.EXISTING || 0} onClick={() => { setFilter('EXISTING'); setPage(1); }} />
+            <Stat label="Duplicates in file" value={by.DUPLICATE || 0} onClick={() => { setFilter('DUPLICATE'); setPage(1); }} />
+            <Stat label="Need fixing" value={by.ERROR || 0} tone={by.ERROR ? 'rgb(var(--bad-rgb))' : undefined} onClick={() => { setFilter('ERROR'); setPage(1); }} />
+            {(by.IMPORTED || 0) > 0 && <Stat label="Already imported" value={by.IMPORTED || 0} />}
           </div>
           <p className="t-sub text-sm">
             {c.withMembership || 0} with membership dates{c.expired ? ` (${c.expired} expired)` : ''} · {c.withPayment || 0} with a payment · {c.noEmail || 0} without email (invite by WhatsApp or link)
@@ -364,8 +359,8 @@ function CheckAndImport({ batchId, stage, setStage, setErr, onRestart, onRemap }
           {stage === 'importing' && progress ? (
             <div role="status" aria-live="polite">
               <div className="text-sm font-semibold">Adding members… {progress.done} of {progress.total}</div>
-              <div style={{ height: 8, borderRadius: 4, background: 'rgba(0,0,0,.08)', overflow: 'hidden', marginTop: 6 }}>
-                <div style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 100}%`, height: '100%', background: 'var(--accent)', transition: 'width .3s' }} />
+              <div className="mp-bar mt-1.5">
+                <span style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 100}%`, transition: 'width .3s' }} />
               </div>
               <div className="t-sub text-xs mt-1">You can keep this page open; it carries on in batches.</div>
             </div>
@@ -462,12 +457,3 @@ function FixRow({ batch, row, onClose, onFixed }) {
   );
 }
 
-function Count({ label, value, tone, onClick }) {
-  const color = tone === 'good' ? 'rgb(var(--good-rgb))' : tone === 'bad' ? 'rgb(var(--bad-rgb))' : 'var(--ink)';
-  return (
-    <button type="button" className="card p-3 text-left" onClick={onClick} disabled={!onClick}>
-      <div className="t-sub" style={{ fontSize: '.75rem' }}>{label}</div>
-      <div className="font-grotesk" style={{ fontSize: '1.4rem', fontWeight: 800, color }}>{Number(value || 0)}</div>
-    </button>
-  );
-}

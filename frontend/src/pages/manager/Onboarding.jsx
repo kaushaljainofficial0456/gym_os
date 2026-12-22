@@ -9,30 +9,20 @@
  * member who declines stays a normal member of the gym.
  */
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { PageHeader, ErrorState, Spinner, Empty, Button, Modal } from '../../components/UI.jsx';
-import { usePortal, Table, Pager, Notice, Forbidden, errText, fmtDate } from './portal.jsx';
+import { usePortal, Table, Pager, Notice, Forbidden, errText, fmtDate, Stat } from './portal.jsx';
 import { OnboardingChip, InviteButtons, InviteHistory, sendInvites, resultText, ONBOARDING } from './onboardingKit.jsx';
 
 const TABS = [
-  ['', 'All'], ['NOT_ON_BARBELL', 'Not on Barbell'], ['ACTIVE', 'On Barbell'], ['IMPORTED', 'Not invited'],
-  ['PENDING', 'Invite pending'], ['INVITATION_EXPIRED', 'Expired'], ['DECLINED', 'Declined'],
+  ['', 'All'], ['NOT_ON_BARBELL', 'Not yet'], ['ACTIVE', 'Use the app'], ['IMPORTED', 'Not invited'],
+  ['PENDING', 'Waiting'], ['INVITATION_EXPIRED', 'Ran out'], ['DECLINED', 'Declined'],
 ];
-
-function Stat({ label, value, onClick, tone }) {
-  return (
-    <button type="button" className="card p-4 text-left" onClick={onClick} style={{ cursor: onClick ? 'pointer' : 'default' }}>
-      <div className="t-sub" style={{ fontSize: '.75rem' }}>{label}</div>
-      <div className="font-grotesk" style={{ fontSize: '1.6rem', fontWeight: 800, color: tone || 'var(--ink)' }}>{Number(value || 0).toLocaleString('en-IN')}</div>
-    </button>
-  );
-}
 
 export default function Onboarding() {
   const portal = usePortal();
-  const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') || '');
   const [picked, setPicked] = useState(() => new Set());
@@ -77,22 +67,21 @@ export default function Onboarding() {
 
   return (
     <div className="grid gap-5">
-      <PageHeader title="Members on Barbell" sub="Who has their own account, and inviting the rest"
-        right={portal.can('members.import') && <Link className="btn-secondary" to="/manager/members/import">Add Existing Members to Barbell</Link>} />
+      <PageHeader title="App invites" sub="Who already uses the member app, and inviting the rest."
+        right={portal.can('members.import') && <Link className="btn-secondary" to="/manager/members/import">Import a list</Link>} />
 
       {c && (
-        <div className="mp-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
-          <Stat label="Total members" value={c.total} onClick={() => update({ status: '', page: '' })} />
-          <Stat label="Already on Barbell" value={c.onBarbell} tone="rgb(var(--good-rgb))" onClick={() => update({ status: 'ACTIVE', page: '' })} />
-          <Stat label="Not yet on Barbell" value={c.notOnBarbell} onClick={() => update({ status: 'NOT_ON_BARBELL', page: '' })} />
-          <Stat label="Invitations pending" value={c.invitationsPending} onClick={() => update({ status: 'PENDING', page: '' })} />
-          <Stat label="Invitations expired" value={c.invitationsExpired} tone={c.invitationsExpired ? 'rgb(var(--bad-rgb))' : undefined} onClick={() => update({ status: 'INVITATION_EXPIRED', page: '' })} />
+        <div className="mp-grid">
+          <Stat label="Use the app" value={c.onBarbell} sub={`of ${c.total} members`} onClick={() => update({ status: 'ACTIVE', page: '' })} />
+          <Stat label="Not yet" value={c.notOnBarbell} sub="Invite them" onClick={() => update({ status: 'NOT_ON_BARBELL', page: '' })} />
+          <Stat label="Invited, waiting" value={c.invitationsPending} onClick={() => update({ status: 'PENDING', page: '' })} />
+          <Stat label="Invite ran out" value={c.invitationsExpired} sub={c.invitationsExpired ? 'Send again' : undefined} onClick={() => update({ status: 'INVITATION_EXPIRED', page: '' })} />
         </div>
       )}
 
       {notice && <Notice tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Notice>}
 
-      <div className="card p-4 grid gap-3">
+      <div className="grid gap-3">
         <div className="mp-tabs" role="tablist" aria-label="Barbell account status">
           {TABS.map(([key, label]) => (
             <button key={key || 'all'} role="tab" aria-selected={tab === key} onClick={() => update({ status: key, page: '' })}>{label}</button>
@@ -121,20 +110,20 @@ export default function Onboarding() {
             empty={!data.members.length && (
               <Empty title={tab || q ? 'No members match' : 'No members yet'}
                 hint={tab || q ? 'Try another tab or search.' : 'Import your existing member list to get started.'}
-                action={!tab && !q && portal.can('members.import') && <Link className="btn-primary" to="/manager/members/import">Add Existing Members to Barbell</Link>} />
+                action={!tab && !q && portal.can('members.import') && <Link className="btn-primary" to="/manager/members/import">Import a list</Link>} />
             )}>
             {data.members.map((m) => (
               <tr key={m.id}>
-                <td>{canInvite && m.canInvite && <input type="checkbox" aria-label={`Select ${m.name}`} checked={picked.has(m.id)} onChange={() => toggle(m.id)} />}</td>
-                <td>
-                  <button type="button" className="text-left" onClick={() => nav(`/manager/members/${m.id}`)}>
+                <td data-ls="pick">{canInvite && m.canInvite && <input type="checkbox" aria-label={`Select ${m.name}`} checked={picked.has(m.id)} onChange={() => toggle(m.id)} />}</td>
+                <td data-ls="primary">
+                  <button type="button" className="text-left w-full min-w-0" onClick={() => setOpen(m)}>
                     <div className="font-semibold">{m.name}</div>
-                    <div className="t-sub" style={{ fontSize: '.75rem' }}>{[m.phone, m.email].filter(Boolean).join(' · ') || 'No contact details'}</div>
+                    <div className="t-sub truncate" style={{ fontSize: 13.5 }}>{[m.phone, m.email].filter(Boolean).join(' · ') || 'No contact details'}</div>
                   </button>
                 </td>
-                <td><OnboardingChip status={m.onboarding} />{m.deactivated && <div className="t-sub text-xs mt-1">Deactivated</div>}</td>
-                <td className="whitespace-nowrap t-sub" style={{ fontSize: '.8rem' }}>{m.invite ? `${fmtDate(m.invite.sentAt)}` : '—'}</td>
-                <td className="whitespace-nowrap" style={{ textAlign: 'right' }}>
+                <td data-ls="value"><OnboardingChip status={m.onboarding} />{m.deactivated && <div className="t-sub text-xs mt-1">Deactivated</div>}</td>
+                <td className="whitespace-nowrap t-sub max-sm:!hidden">{m.invite ? `${fmtDate(m.invite.sentAt)}` : '—'}</td>
+                <td data-ls="end" className={`whitespace-nowrap${m.canInvite && canInvite ? '' : ' max-sm:!hidden'}`} style={{ textAlign: 'right' }}>
                   <Button size="sm" variant="ghost" onClick={() => setOpen(m)}>{m.canInvite && canInvite ? (m.invite ? 'Resend' : 'Send') : 'Details'}</Button>
                 </td>
               </tr>
@@ -152,7 +141,7 @@ export default function Onboarding() {
             {open.canInvite && canInvite && <InviteButtons member={open} onDone={() => { reload(); history.reload(); }} />}
             <div>
               <div className="mp-section-title">Invitation history</div>
-              {history.data ? <InviteHistory invites={history.data.invites} /> : <Spinner />}
+              {history.error ? <ErrorState error={history.error} onRetry={history.reload} /> : history.data ? <InviteHistory invites={history.data.invites} /> : <Spinner />}
             </div>
             <Link className="btn-secondary" to={`/manager/members/${open.id}`}>View member</Link>
           </div>

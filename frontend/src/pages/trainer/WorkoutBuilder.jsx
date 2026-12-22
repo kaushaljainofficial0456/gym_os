@@ -538,7 +538,7 @@ export default function WorkoutBuilder() {
         </Card>
 
         {/* editor */}
-        <Card className="lg:col-span-3 sm:p-6">
+        <Card className={`lg:col-span-3 sm:p-6${editing ? '' : ' hidden lg:block'}`}>
           {editing && <h2 className="ws-section-title mb-4">{editing.id ? 'Edit template' : 'New template'}</h2>}
           {editing ? (
             <div className="space-y-5">

@@ -2,17 +2,17 @@
  * HISTORY -- every call and message, as the provider reported it. A call
  * that was placed but not answered says "No answer", never "Connected";
  * a message is "Delivered" only when the provider confirmed it.
- * Plus the next seven days: who each running campaign is due to contact.
+ * Plus the next seven days: who each running reminder is due to contact.
  */
 import { useState } from 'react';
 import { Card, ErrorState, PageSkeleton, Seg } from '../../UI.jsx';
-import { CHANNEL, OUTCOME, STATUS, Pill, SectionHead, Tag, Tile, statusTone, when, num, useApi } from './shared.jsx';
+import { CHANNEL, OUTCOME, STATUS, Pill, Tag, Tile, statusTone, when, num, useApi } from './shared.jsx';
 
 export default function Activity() {
   const [view, setView] = useState('history');
   return (
     <div className="space-y-5">
-      <div className="max-w-sm"><Seg value={view} onChange={setView} options={[{ value: 'history', label: 'What happened' }, { value: 'calendar', label: 'Coming up' }]} /></div>
+      <div className="max-w-sm"><Seg value={view} onChange={setView} options={[{ value: 'history', label: 'Done' }, { value: 'calendar', label: 'Coming up' }]} /></div>
       {view === 'history' ? <History /> : <Calendar />}
     </div>
   );
@@ -27,11 +27,11 @@ function History() {
     <>
       <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
         <Pill on={!channel && !responses} onClick={() => { setChannel(''); setResponses(false); }}>Everything</Pill>
-        {Object.entries(CHANNEL).map(([k, v]) => <Pill key={k} on={channel === k} onClick={() => setChannel(channel === k ? '' : k)}>{v.label}</Pill>)}
-        <Pill on={responses} onClick={() => setResponses(!responses)}>Replies only</Pill>
+        {[['call', 'Calls'], ['whatsapp', 'WhatsApp'], ['sms', 'SMS']].map(([k, l]) => <Pill key={k} on={channel === k} onClick={() => setChannel(channel === k ? '' : k)}>{l}</Pill>)}
+        <Pill on={responses} onClick={() => setResponses(!responses)}>Replied</Pill>
       </div>
       {a.loading ? <PageSkeleton label="Loading history" /> : a.error ? <ErrorState error={a.error} onRetry={a.reload} /> : a.data.items.length === 0 ? (
-        <Card className="p-5 text-[15px]" style={{ color: 'var(--mute)' }}>Nothing yet. Calls and messages appear here as campaigns run.</Card>
+        <Card className="p-5 text-[15px]" style={{ color: 'var(--mute)' }}>Nothing yet. Calls and messages appear here once your reminders are on.</Card>
       ) : (
         <Card>
           {a.data.items.map((j) => (
@@ -70,8 +70,7 @@ function Calendar() {
   if (c.error) return <ErrorState error={c.error} onRetry={c.reload} />;
   return (
     <>
-      <SectionHead title="The next seven days" />
-      <p className="text-[14px] -mt-1" style={{ color: 'var(--mute)' }}>Who each campaign will contact. A visit, renewal or reply removes a member.</p>
+      <p className="cm-help">The next 7 days. Someone who visits, renews or pays drops off by themselves.</p>
       <Card>
         {c.data.days.map((d) => (
           <div key={d.day} className="cm-row">
