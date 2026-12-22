@@ -57,6 +57,10 @@ export async function applyAccessEvent(db, event) {
   const {
     id, orgId, branchId = null, userId, clientId = null,
     eventType, occurredAt, isDemo = false,
+    /* The caller has checked that clientId is a member of this gym who has
+       no login yet (Hikvision only). Without it a person without a user is
+       unmatched, as always. */
+    clientOnly = false,
   } = event;
 
   const at = parseInstant(occurredAt);
@@ -69,14 +73,20 @@ export async function applyAccessEvent(db, event) {
   // No mapping yet: the event is kept for reconciliation rather than
   // dropped, because "who is this?" is answerable later and the gym's own
   // head-count depends on the answer.
-  if (!userId) return { outcome: 'unmatched', affectedOccupancy: 0 };
+  if (!userId && !(clientOnly && clientId)) return { outcome: 'unmatched', affectedOccupancy: 0 };
 
   if (eventType === 'ENTRY') return enter(db, { id, orgId, branchId, userId, clientId, at, isDemo });
-  if (eventType === 'EXIT') return exit(db, { id, orgId, branchId, userId, at });
+  if (eventType === 'EXIT') return exit(db, { id, orgId, branchId, userId, clientId, at });
   return { outcome: 'invalid', affectedOccupancy: 0, reason: `unknown event type ${eventType}` };
 }
 
-async function openSessionFor(db, { orgId, branchId, userId }) {
+async function openSessionFor(db, { orgId, branchId, userId, clientId = null }) {
+  if (!userId) {
+    // A member without a login: known by their member record alone.
+    return db.q1(`SELECT * FROM gym_presence_sessions
+                   WHERE org_id = ? AND client_id = ? AND user_id IS NULL AND status = 'OPEN'
+                     AND COALESCE(branch_id, '') = ?`, [orgId, clientId, branchId || '']);
+  }
   /* branch_id IS NULL has to be matched with IS NULL, not `= ?`. A
      single-branch gym stores null here, and `null = null` is false in
      SQL -- so the naive query finds nothing, every entry opens a new
@@ -90,7 +100,7 @@ async function openSessionFor(db, { orgId, branchId, userId }) {
 }
 
 async function enter(db, { id, orgId, branchId, userId, clientId, at, isDemo = false }) {
-  const open = await openSessionFor(db, { orgId, branchId, userId });
+  const open = await openSessionFor(db, { orgId, branchId, userId, clientId });
   if (open) {
     /* Already inside. Two readings, and the difference matters:
 
@@ -128,7 +138,7 @@ async function enter(db, { id, orgId, branchId, userId, clientId, at, isDemo = f
        same arrival won the race. That is the constraint doing its job:
        report it as the duplicate it is rather than as an error. */
     if (isUniqueViolation(e)) {
-      const existing = await openSessionFor(db, { orgId, branchId, userId });
+      const existing = await openSessionFor(db, { orgId, branchId, userId, clientId });
       return { outcome: 'duplicate_entry', sessionId: existing?.id, affectedOccupancy: 0 };
     }
     throw e;
@@ -136,8 +146,8 @@ async function enter(db, { id, orgId, branchId, userId, clientId, at, isDemo = f
   return { outcome: 'entered', sessionId, affectedOccupancy: 1 };
 }
 
-async function exit(db, { id, orgId, branchId, userId, at }) {
-  const open = await openSessionFor(db, { orgId, branchId, userId });
+async function exit(db, { id, orgId, branchId, userId, clientId, at }) {
+  const open = await openSessionFor(db, { orgId, branchId, userId, clientId });
   // Nobody to let out. Recorded, ignored, and occupancy stays where it is
   // -- this is the case that would otherwise drive the count negative.
   if (!open) return { outcome: 'duplicate_exit', affectedOccupancy: 0 };
@@ -242,9 +252,10 @@ export async function occupancyByBranch(db, orgId, { includeDemo = false } = {})
 export async function staleSessions(db, orgId, { maxHours = 12, now = new Date() } = {}) {
   const cutoff = new Date(now.getTime() - maxHours * 3600_000).toISOString();
   return db.q(
-    `SELECT s.*, u.name AS user_name
+    `SELECT s.*, COALESCE(u.name, c.display_name) AS user_name
        FROM gym_presence_sessions s
        LEFT JOIN users u ON u.id = s.user_id
+       LEFT JOIN clients c ON c.id = s.client_id
       WHERE s.org_id = ? AND s.status = 'OPEN' AND s.entered_at < ?
       ORDER BY s.entered_at`, [orgId, cutoff]);
 }

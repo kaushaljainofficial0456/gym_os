@@ -41,6 +41,7 @@ import { z } from 'zod';
 import { ingestAccessEvent, resolveMember, redactPayload } from './ingest.js';
 import { localToUtcIso } from './adms.js';
 import { writeAudit } from './audit.js';
+import { markPresentFromScan } from './dailyAttendance.js';
 import { desiredAccessFor, syncMapping } from './membershipSync.js';
 import { applyAccessEvent, RE_ENTRY_RECONCILE_MS } from './presence.js';
 import { getOrgTzCached, dayKey } from '../../utils/time.js';
@@ -233,22 +234,27 @@ export function withProviderLock(providerId, fn) {
 const branchClause = (branchId) => (branchId ? 'branch_id = ?' : 'branch_id IS NULL');
 const branchArgs = (branchId) => (branchId ? [branchId] : []);
 
-async function openVisit(db, { orgId, branchId, userId }) {
+/* A person is their account or, for a member the gym imported who has no
+   login yet, their member record. */
+const personClause = ({ userId }) => (userId ? 'user_id = ?' : 'user_id IS NULL AND client_id = ?');
+const personArg = ({ userId, clientId }) => userId || clientId;
+
+async function openVisit(db, { orgId, branchId, userId, clientId }) {
   return db.q1(
     `SELECT entered_at FROM gym_presence_sessions
-      WHERE org_id = ? AND user_id = ? AND ${branchClause(branchId)} AND status = 'OPEN'`,
-    [orgId, userId, ...branchArgs(branchId)]);
+      WHERE org_id = ? AND ${personClause({ userId })} AND ${branchClause(branchId)} AND status = 'OPEN'`,
+    [orgId, personArg({ userId, clientId }), ...branchArgs(branchId)]);
 }
 
 /** The member's last REAL scan-out at or before `at` (auto-closed and
  *  reconciled visits have no exit time and are not exits). */
-async function lastExit(db, { orgId, branchId, userId, at }) {
+async function lastExit(db, { orgId, branchId, userId, clientId, at }) {
   return db.q1(
     `SELECT exited_at FROM gym_presence_sessions
-      WHERE org_id = ? AND user_id = ? AND ${branchClause(branchId)} AND status = 'CLOSED'
+      WHERE org_id = ? AND ${personClause({ userId })} AND ${branchClause(branchId)} AND status = 'CLOSED'
         AND closure_reason = 'normal_exit' AND exited_at IS NOT NULL AND exited_at <= ?
       ORDER BY exited_at DESC LIMIT 1`,
-    [orgId, userId, ...branchArgs(branchId), at]);
+    [orgId, personArg({ userId, clientId }), ...branchArgs(branchId), at]);
 }
 
 /** Hours after which the gym itself treats an open visit as abandoned. */
@@ -296,7 +302,7 @@ export function isToggleMode(device, config = {}) {
  *   An unmatched person has no state; ingest stores ENTRY and the caller
  *   marks the direction pending, to be worked out at reconciliation.
  */
-export async function hikDirection(db, { ev, device, config, orgId, branchId, userId, occurredAt, tz, settings = {} }) {
+export async function hikDirection(db, { ev, device, config, orgId, branchId, userId, clientId = null, occurredAt, tz, settings = {} }) {
   if (device?.direction === 'entry') return 'ENTRY';
   if (device?.direction === 'exit') return 'EXIT';
   if (config.direction_mode === 'attendance_status') {
@@ -305,15 +311,15 @@ export async function hikDirection(db, { ev, device, config, orgId, branchId, us
     if (ATTENDANCE_OUT.has(s)) return 'EXIT';
     return 'UNKNOWN';
   }
-  if (!userId) return 'ENTRY';
+  if (!userId && !clientId) return 'ENTRY';
   const at = Date.parse(occurredAt);
-  const open = await openVisit(db, { orgId, branchId, userId });
+  const open = await openVisit(db, { orgId, branchId, userId, clientId });
   if (open) {
     if (at - Date.parse(open.entered_at) < DOUBLE_SCAN_MS) return 'ENTRY';
     if (isStaleVisit(open.entered_at, occurredAt, { tz, settings })) return 'ENTRY';
     return 'EXIT';
   }
-  const out = await lastExit(db, { orgId, branchId, userId, at: occurredAt });
+  const out = await lastExit(db, { orgId, branchId, userId, clientId, at: occurredAt });
   if (out && at - Date.parse(out.exited_at) < DOUBLE_SCAN_MS) return 'EXIT';
   return 'ENTRY';
 }
@@ -363,6 +369,24 @@ async function mappingBelongsToOrg(db, orgId, { userId, clientId }) {
 }
 
 /**
+ * Employee No. -> the person it is mapped to on this connection, checked to
+ * belong to this gym. A member the gym imported may have no login: then
+ * userId is null and clientId says who it is.
+ */
+async function resolvePerson(db, { orgId, providerId, employeeNo }) {
+  const { userId, clientId, mapping } = await resolveMember(db, { orgId, providerId, externalUserId: employeeNo });
+  if (!mapping) return { userId: null, clientId: null, mapping: null };
+  if (!(await mappingBelongsToOrg(db, orgId, { userId, clientId }))) {
+    await writeAudit(db, {
+      orgId, action: 'access.hikvision.mapping_rejected', entityType: 'access_member_mapping', entityId: mapping.id,
+      reason: 'mapping points at a person outside this gym', result: 'FAILED',
+    });
+    return { userId: null, clientId: null, mapping: null };
+  }
+  return { userId, clientId, mapping };
+}
+
+/**
  * Process one connector event for an authenticated connection.
  *
  * @returns {{ status: 'accepted'|'duplicate'|'rejected'|'ignored', retryable?: boolean, reason?, outcome? }}
@@ -395,18 +419,19 @@ export async function processConnectorEvent(db, { provider, config = {}, raw, de
 
   // Cheap duplicate check before any state is read for direction.
   const dup = await db.q1(
-    'SELECT id FROM access_events WHERE org_id = ? AND provider_id = ? AND external_event_id = ?',
+    'SELECT id, client_id, event_type, processing_status, occurred_at FROM access_events WHERE org_id = ? AND provider_id = ? AND external_event_id = ?',
     [orgId, provider.id, externalEventId]);
-  if (dup) return { status: 'duplicate', retryable: false, eventId: dup.id };
-
-  let { userId, clientId, mapping } = await resolveMember(db, { orgId, providerId: provider.id, externalUserId: ev.employeeNo });
-  if (mapping && !(await mappingBelongsToOrg(db, orgId, { userId, clientId }))) {
-    await writeAudit(db, {
-      orgId, action: 'access.hikvision.mapping_rejected', entityType: 'access_member_mapping', entityId: mapping.id,
-      reason: 'mapping points at a person outside this gym', result: 'FAILED',
-    });
-    userId = null; clientId = null; mapping = null;
+  if (dup) {
+    // A redelivery is also the second chance for the attendance row, in case
+    // the first attempt recorded the scan and then failed.
+    if (dup.event_type === 'ENTRY' && ['PROCESSED', 'IGNORED_DUPLICATE'].includes(dup.processing_status)) {
+      await markPresentFromScan(db, { orgId, clientId: dup.client_id, occurredAt: dup.occurred_at, tz });
+    }
+    return { status: 'duplicate', retryable: false, eventId: dup.id };
   }
+
+  const { userId, clientId, mapping } = await resolvePerson(db, { orgId, providerId: provider.id, employeeNo: ev.employeeNo });
+  const known = !!(userId || clientId);
 
   const settings = settingsIn || (await db.q1('SELECT * FROM gym_settings WHERE org_id = ?', [orgId])) || {};
   let eventType;
@@ -417,8 +442,8 @@ export async function processConnectorEvent(db, { provider, config = {}, raw, de
   if (cls.kind === 'denied') {
     eventType = 'DENIED';
   } else {
-    eventType = await hikDirection(db, { ev, device, config, orgId, branchId, userId, occurredAt, tz, settings });
-    directionPending = !userId && isToggleMode(device, config);
+    eventType = await hikDirection(db, { ev, device, config, orgId, branchId, userId, clientId, occurredAt, tz, settings });
+    directionPending = !known && isToggleMode(device, config);
     if (mapping && eventType === 'ENTRY') {
       const e = await entryEligibility(db, { mapping, orgId, settings, tz, atMs: now });
       eligibility = e.eligibility;
@@ -438,9 +463,14 @@ export async function processConnectorEvent(db, { provider, config = {}, raw, de
     // Signed by the connector's per-connection secret and re-validated here.
     verificationStatus: 'verified',
     source: 'webhook',
-    resolvedMember: userId ? { userId, clientId } : null,
+    resolvedMember: known ? { userId, clientId } : null,
     payload: storedPayload(ev, { classification: cls.reason, eligibility, ...(directionPending ? { directionPending: true } : {}) }),
   });
+
+  // The visit, for every screen that reads the daily attendance register.
+  if (result.outcome === 'entered' || result.outcome === 'duplicate_entry') {
+    await markPresentFromScan(db, { orgId, clientId, occurredAt, tz, overrideAbsent: result.outcome === 'entered' });
+  }
 
   if (result.status === 'accepted' && eligibility && eligibility !== 'eligible') {
     if (eventType === 'DENIED') {
@@ -460,6 +490,28 @@ const PROCESSING = {
   duplicate_entry: 'IGNORED_DUPLICATE', duplicate_exit: 'IGNORED_DUPLICATE',
   unmatched: 'UNMATCHED', invalid: 'REJECTED',
 };
+
+/**
+ * A scan too old to be replayed as a visit (the person has later activity)
+ * still proves they came that day -- typically the days between fitting the
+ * terminal and mapping the members. Not an exit: an exit-only reader, or in
+ * toggle mode a scan shortly after another one by the same person, may be
+ * someone leaving after midnight, which is not a visit on the new day.
+ */
+async function provesVisit(db, row, { mapping, config, settings, tz, pending }) {
+  if (row.event_type !== 'ENTRY') return false;
+  if (pending) {
+    const earlier = await db.q1(
+      `SELECT id FROM access_events
+        WHERE org_id = ? AND provider_id = ? AND external_user_id = ? AND event_type IN ('ENTRY','EXIT')
+          AND occurred_at < ? AND occurred_at >= ? LIMIT 1`,
+      [row.org_id, row.provider_id, row.external_user_id, row.occurred_at,
+        new Date(Date.parse(row.occurred_at) - RE_ENTRY_RECONCILE_MS).toISOString()]);
+    if (earlier) return false;
+  }
+  if (config.ineligible_policy !== 'deny') return true;
+  return !(await entryEligibility(db, { mapping, orgId: row.org_id, settings, tz, atMs: Date.parse(row.occurred_at) })).denied;
+}
 
 /**
  * Give one UNMATCHED Hikvision scan its second chance, now that its person
@@ -483,15 +535,8 @@ const PROCESSING = {
  */
 export async function reconcileHikEvent(db, row, { config = {}, tz, settings = {} }) {
   const orgId = row.org_id;
-  let { userId, clientId, mapping } = await resolveMember(db, { orgId, providerId: row.provider_id, externalUserId: row.external_user_id });
-  if (mapping && !(await mappingBelongsToOrg(db, orgId, { userId, clientId }))) {
-    await writeAudit(db, {
-      orgId, action: 'access.hikvision.mapping_rejected', entityType: 'access_member_mapping', entityId: mapping.id,
-      reason: 'mapping points at a person outside this gym', result: 'FAILED',
-    });
-    userId = null; clientId = null; mapping = null;
-  }
-  if (!userId) return { matched: false, applied: false, processing: 'UNMATCHED' };
+  const { userId, clientId, mapping } = await resolvePerson(db, { orgId, providerId: row.provider_id, employeeNo: row.external_user_id });
+  if (!userId && !clientId) return { matched: false, applied: false, processing: 'UNMATCHED' };
 
   const payload = safeParse(row.payload_json) || {};
   const branchId = row.branch_id ?? null;
@@ -505,11 +550,14 @@ export async function reconcileHikEvent(db, row, { config = {}, tz, settings = {
   if (row.event_type !== 'DENIED') {
     const later = await db.q1(
       `SELECT id FROM gym_presence_sessions
-        WHERE org_id = ? AND user_id = ? AND ${branchClause(branchId)}
+        WHERE org_id = ? AND ${personClause({ userId })} AND ${branchClause(branchId)}
           AND (entered_at > ? OR (exited_at IS NOT NULL AND exited_at > ?))
         LIMIT 1`,
-      [orgId, userId, ...branchArgs(branchId), occurredAt, occurredAt]);
+      [orgId, personArg({ userId, clientId }), ...branchArgs(branchId), occurredAt, occurredAt]);
     if (later) {
+      if (await provesVisit(db, row, { mapping, config, settings, tz, pending: !!payload.directionPending })) {
+        await markPresentFromScan(db, { orgId, clientId, occurredAt, tz });
+      }
       await update(row.event_type, 'REJECTED', 'superseded_by_later_activity', 0, { ...payload, reconciled: true });
       return { matched: true, applied: false, processing: 'REJECTED' };
     }
@@ -520,7 +568,7 @@ export async function reconcileHikEvent(db, row, { config = {}, tz, settings = {
     // The rule in force when the person scanned: toggle.
     eventType = await hikDirection(db, {
       ev: { attendanceStatus: payload.attendanceStatus }, device: { direction: 'both' },
-      config: { ...config, direction_mode: 'toggle' }, orgId, branchId, userId, occurredAt, tz, settings,
+      config: { ...config, direction_mode: 'toggle' }, orgId, branchId, userId, clientId, occurredAt, tz, settings,
     });
   }
   let eligibility = payload.eligibility ?? null;
@@ -530,7 +578,10 @@ export async function reconcileHikEvent(db, row, { config = {}, tz, settings = {
     if (e.denied && config.ineligible_policy === 'deny') eventType = 'DENIED';
   }
 
-  const result = await applyAccessEvent(db, { id: row.id, orgId, branchId, userId, clientId, eventType, occurredAt });
+  // Before the visit is applied: if this fails the scan is still UNMATCHED
+  // and the next reprocess does both.
+  if (eventType === 'ENTRY') await markPresentFromScan(db, { orgId, clientId, occurredAt, tz });
+  const result = await applyAccessEvent(db, { id: row.id, orgId, branchId, userId, clientId, eventType, occurredAt, clientOnly: true });
   const processing = PROCESSING[result.outcome] || 'ERROR';
   const errorReason = eventType === 'DENIED' && eligibility && eligibility !== 'eligible' ? eligibility : (result.reason || null);
   const { directionPending: _done, ...rest } = payload;

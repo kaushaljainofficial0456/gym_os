@@ -13,6 +13,8 @@
 //     anything the gym can fix later is a WARNING (row imported, noted).
 // ============================================================
 
+import { EMPLOYEE_NO } from '../access/identity.js';
+
 /** Fields a column can be mapped to, with the header words that suggest them. */
 export const FIELDS = [
   { key: 'name', label: 'Full name', synonyms: ['name', 'full name', 'member name', 'member', 'customer name', 'client name', 'naam'] },
@@ -36,6 +38,9 @@ export const FIELDS = [
   { key: 'address', label: 'Address', synonyms: ['address', 'residential address', 'location', 'area'] },
   { key: 'notes', label: 'Notes', synonyms: ['notes', 'note', 'remarks', 'comments', 'comment'] },
   { key: 'memberCode', label: "Gym's member ID", synonyms: ['member id', 'membership id', 'id', 'member no', 'membership no', 'reg no', 'registration no', 'card no', 'roll no'] },
+  // The number this person already has on the gym's Hikvision terminal, so
+  // their door scans are recognised from day one.
+  { key: 'employeeNo', label: 'Hikvision Employee No.', synonyms: ['employee no', 'employee number', 'employee id', 'employeeno', 'emp no', 'emp id', 'hikvision employee no', 'hikvision id', 'hikvision no'] },
 ];
 export const FIELD_KEYS = new Set(FIELDS.map((f) => f.key));
 
@@ -339,5 +344,12 @@ export function normalizeRow(cells, ctx) {
   const code = get('memberCode');
   data.notes = [code ? `Gym member ID: ${code}` : '', get('notes')].filter(Boolean).join('\n').slice(0, 1000) || null;
   data.memberCode = code || null;
+  // "1001.0" is how some spreadsheets write the number 1001.
+  const employeeNo = get('employeeNo').replace(/^(\d+)\.0+$/, '$1');
+  data.employeeNo = employeeNo || null;
+  if (employeeNo && !EMPLOYEE_NO.test(employeeNo)) {
+    err('employeeNo', `Employee No. "${employeeNo.slice(0, 40)}" is not one a Hikvision terminal uses. Letters, digits, dots, dashes and underscores only, up to 64 characters; if the file shows something like 1.0E+10, format that column as Text.`);
+    data.employeeNo = null;
+  }
   return { data, issues };
 }

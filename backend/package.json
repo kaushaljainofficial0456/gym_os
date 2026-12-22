@@ -13,6 +13,7 @@
     "init": "node scripts/init-db.js",
     "seed": "node scripts/seed.js",
     "seed:demo": "node scripts/seed-demo.js",
+    "seed:hikvision": "node scripts/seed-hikvision-demo.js",
     "expand-exercises": "node scripts/expand-exercise-library.js",
     "reset": "node scripts/init-db.js --force && node scripts/seed.js",
     "export:training": "node scripts/export-training-data.js",

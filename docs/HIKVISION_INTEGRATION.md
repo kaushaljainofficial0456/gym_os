@@ -137,6 +137,12 @@ Workflow:
    * the same eligibility check and `ineligible_policy` apply, judged at the time of the scan;
    * if the person already has **later** activity (they were mapped and scanned live before anyone reconciled), the old scan is attributed to them but not applied (`REJECTED`, reason `superseded_by_later_activity`). Replaying it would open a visit in the past that reads as "inside now".
 
+**Members without a Barbell login.** A member the gym imported has a member record and no account. They are listed under "Not yet mapped" once a Hikvision connection exists, marked *no login yet*, and can be mapped on a Hikvision connection only (other connections, including eSSL, still need an account). When the member later claims their record or links an account, their mapping, scans and visits move to that account (`identity.js` `attachAccount`).
+
+**Employee No. in the member import.** The import has a "Hikvision Employee No." column (template, file upload and typed-in rows). Each new member is created and mapped in one transaction, on the gym's Hikvision connection (with several, the importer chooses which). A malformed number, one repeated in the file, or one already taken on that connection is shown as a row to fix. If no terminal is connected yet the numbers are kept, and Access → Members offers **Map them on …** afterwards. Members who already exist are left unchanged by an import: map them on the Members screen.
+
+**The same number on two systems.** Each terminal numbers its own people, so `1001` on Hikvision and `1001` on another connection may be two different members. It is still refused when both are on the same connection, when either mapping is for "Any connection", or when no Hikvision connection is involved (two eSSL connections behave as before).
+
 The server checks a mapping before it is used: the mapped client must belong to this gym (and match its user), or the mapped staff user must belong to the gym. A mapping that fails the check is treated as unmatched and audited (`access.hikvision.mapping_rejected`). No mapping is ever created automatically from a device event.
 
 ## 7. Attendance processing
@@ -153,6 +159,7 @@ The server checks a mapping before it is used: the mapped client must belong to 
 
   An open visit is **stale** when it is at least 4 h old (presence's own missed-exit threshold, so the two always agree) and either older than the gym's `access_auto_close_hours` (default 12) or begun on an earlier local day. A 23:30 → 00:30 visit at a 24-hour gym is still a normal exit. Auto-closed visits have no exit time and do not count as a scan-out.
 * Eligibility is checked with the existing `desiredAccessFor`, which covers overrides, staff and lapsed memberships. The result follows `ineligible_policy`. Barbell does **not** open or lock the door: the terminal makes the door decision on its own, and Barbell records it.
+* **Daily attendance.** An arrival also marks the member present for that day in the `attendance` table (`dailyAttendance.js`), the register behind the Attendance page, front-desk check-ins, dashboards, member history and follow-ups. One row per member per day, for the gym's local day of the scan, shared with desk check-ins. Exits, denied and unmapped scans and staff write nothing. If staff marked the member absent, a new arrival corrects it; a repeated or reprocessed scan does not. Reprocessed scans count for the day they happened, including ones too old to replay as a visit. Only the Hikvision path writes this; eSSL is unchanged.
 * Denied scans (face or fingerprint mismatch) are stored for the audit trail but never open a session.
 * Duplicates are absorbed at three levels: the queue key on the PC, an early server lookup, and the unique `(org, provider, external_event_id)` index in `access_events`.
 
@@ -285,6 +292,26 @@ Other limitations:
 * Barbell does not remotely open doors or push people to the terminal (no compatible workflow exists, and it was not requested). Enrolment stays on the terminal.
 * One connector per connection. Several terminals can be listed in one connector's `devices[]`.
 
+## 14a. Trying it without a terminal
+
+Local SQLite database only; the script refuses PostgreSQL and production.
+
+```bash
+cd backend && npm run init
+```
+
+```bash
+npm run seed:hikvision
+```
+
+This builds "Hikvision Demo Gym" (sign in as `owner@hikvision-demo.test` / `demo1234`): a connected terminal, 15 members (12 imported, without logins), a trainer, a week of scans and a few people inside now. Every scan goes through the real processing code. To practise:
+
+* **Onboarding:** import `docs/samples/hikvision-member-import.csv`. Five rows are ready; three have a problem to fix (repeated, malformed and taken Employee No.).
+* **Mapping:** map Employee No. `1021` to Sana Shaikh and `1022` to Farhan Ali, then press *Reprocess unmatched scans*.
+* **Attendance:** `npm run seed:hikvision -- --scan 2001` is one fingerprint scan right now. Again after two minutes is the exit.
+
+Running the seed again rebuilds that gym only.
+
 ## 15. Uninstall
 
 ```powershell
@@ -304,6 +331,9 @@ Backend:
 * `backend/src/routes/accessConnector.js`;
 * `backend/src/index.js` (raw body + mount);
 * `backend/src/services/access/ingest.js` (optional pre-verified `resolvedMember`; Postgres fix: the idempotency read's bare `? IS NULL` parameter is now `CAST(? AS TEXT) IS NULL`. Without it, every access event with an external id failed on Postgres with "could not determine data type of parameter $4", for every provider, not only Hikvision);
+* `backend/src/services/access/dailyAttendance.js` (daily register), `identity.js` (mapping rules, imported numbers, account linking);
+* `backend/src/services/onboarding/` (`normalize.js`, `importEngine.js`, `memberInvites.js`, `linkAccount.js`) and `routes/memberOnboarding.js`: the Employee No. column;
+* `backend/scripts/seed-hikvision-demo.js`, `scripts/lib/hikvisionDemo.js`, `docs/samples/hikvision-member-import.csv`: demo data;
 * `providers/builtin.js`, `providers/index.js`, `routes/access.js` (secret issue/rotate, connector status endpoint, health), `alerts.js`.
 
 Tests:
@@ -311,11 +341,14 @@ Tests:
 * `backend/test/hikvisionSetup.test.js`: the owner API, the endpoint and the connector's own config loader and client together, from connecting to attendance. Also runs on Postgres with `TEST_DATABASE_URL`;
 * `backend/test/accessApi.test.js` (appended test);
 * `backend/test/hikvisionConnectorPg.test.js`: real Postgres, as a NOSUPERUSER/NOBYPASSRLS role. Covers signature auth, nonce replay, ingest, concurrent redelivery, the heartbeat upsert and RLS on the connector tables. Needs `TEST_DATABASE_URL`;
+* `backend/test/hikvisionAttendance.test.js`: daily attendance, members without a login, number conflicts, import, demo gym, and that eSSL is unchanged. SQLite, and Postgres under RLS with `TEST_DATABASE_URL`;
+* `frontend/test/hikvisionMembers.test.jsx`: mapping and import screens;
 * `frontend/test/hikvisionConnections.test.jsx`: the connect, status, settings and rotate flows in the real Connections panel.
 
 Frontend:
 * `frontend/src/components/access/HikvisionSetup.jsx`;
-* `ConnectionsPanel.jsx`.
+* `ConnectionsPanel.jsx`, `MembersPanel.jsx`;
+* `frontend/src/pages/manager/ImportMembers.jsx`.
 
 Connector:
 * `connector/` (src, tests, `windows/`, `scripts/build-windows.mjs`).

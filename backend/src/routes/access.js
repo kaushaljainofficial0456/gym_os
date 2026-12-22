@@ -43,6 +43,9 @@ import { createJob, runChunk, getJob, listJobs, retryJob, cancelJob, parseCsv } 
 import { syncMapping, evaluateOrgAccess, setOverride } from '../services/access/membershipSync.js';
 import { evaluateAlerts, listAlerts, acknowledgeAlert } from '../services/access/alerts.js';
 import { hourlyAnalytics, maybeSnapshot, tallyToday } from '../services/access/analytics.js';
+import {
+  EMPLOYEE_NO, usesConnector, connectorConnections, findMappingConflict, pendingSavedNumbers, applySavedNumbers, forgetSavedNumber,
+} from '../services/access/identity.js';
 import { validHhmm } from '../services/access/localTime.js';
 import { maybeTick, runAllOrgs, cronAuthorized } from '../services/access/tick.js';
 import { liveCrowd } from '../services/access/liveCrowd.js';
@@ -85,6 +88,7 @@ function publicProvider(row, secrets = [], adapter = null) {
   return {
     id: row.id,
     providerKey: row.provider_key,
+    usesConnector: usesConnector(row),
     name: row.display_name,
     branchId: row.branch_id,
     status: row.status,
@@ -499,13 +503,14 @@ export default function accessRoutes(db) {
 
   r.get('/mappings', readable, async (req, res) => {
     const rows = await db.q(
-      `SELECT m.*, u.name AS user_name, u.email AS user_email, p.display_name AS provider_name
+      `SELECT m.*, COALESCE(u.name, c.display_name) AS user_name, COALESCE(u.email, c.email) AS user_email, p.display_name AS provider_name
          FROM access_member_mappings m
          LEFT JOIN users u ON u.id = m.user_id
+         LEFT JOIN clients c ON c.id = m.client_id
          LEFT JOIN access_providers p ON p.id = m.provider_id
         WHERE m.org_id = ?
-        ORDER BY u.name
-        LIMIT 500`, [req.orgId]);
+        ORDER BY COALESCE(u.name, c.display_name)
+        LIMIT 5000`, [req.orgId]);
     /* People with no mapping at all -- the list an owner works through.
        Trainers included: staff scan in too, and an unmapped trainer's
        scans would otherwise sit in the unrecognised queue forever. */
@@ -516,11 +521,25 @@ export default function accessRoutes(db) {
                             LEFT JOIN access_providers p ON p.id = m.provider_id
                            WHERE m.user_id = u.id AND m.org_id = u.org_id
                              AND (m.provider_id IS NULL OR p.status != 'DISABLED'))
-        ORDER BY u.name LIMIT 300`, [req.orgId]);
+        ORDER BY u.name LIMIT 5000`, [req.orgId]);
+    /* Members the gym imported who have no login yet. They can be mapped on
+       a connector connection (Hikvision) only, so a gym without one is not
+       shown people it could do nothing with. */
+    const connectors = await connectorConnections(db, req.orgId);
+    const noLogin = connectors.length ? await db.q(
+      `SELECT c.id, c.display_name AS name, c.email FROM clients c
+        WHERE c.org_id = ? AND c.user_id IS NULL AND c.status != 'INACTIVE'
+          AND NOT EXISTS (SELECT 1 FROM access_member_mappings m
+                            LEFT JOIN access_providers p ON p.id = m.provider_id
+                           WHERE m.client_id = c.id AND m.org_id = c.org_id
+                             AND (m.provider_id IS NULL OR p.status != 'DISABLED'))
+        ORDER BY c.display_name LIMIT 5000`, [req.orgId]) : [];
+    const pending = connectors.length ? await pendingSavedNumbers(db, req.orgId) : [];
     res.json({
       mappings: rows.map((m) => ({
         id: m.id,
         userId: m.user_id,
+        clientId: m.client_id,
         userName: m.user_name,
         userEmail: m.user_email,
         providerId: m.provider_id,
@@ -535,25 +554,53 @@ export default function accessRoutes(db) {
         syncError: m.sync_error,
         lastSyncedAt: m.last_synced_at,
       })),
-      unmapped,
+      unmapped: [
+        ...unmapped,
+        ...noLogin.map((c) => ({ id: c.id, clientId: c.id, name: c.name, email: c.email, role: 'CLIENT', noLogin: true })),
+      ],
+      // Employee Nos. from a member import still waiting for a connection.
+      importedNumbersPending: pending.length,
     });
   });
 
   r.post('/mappings', manageable, async (req, res, next) => {
     try {
       const b = z.object({
-        userId: z.string().min(1).max(40),
+        userId: z.string().min(1).max(40).nullish(),
+        // A member with no login yet: their member record instead.
+        clientId: z.string().min(1).max(40).nullish(),
         providerId: z.string().max(40).nullish(),
         externalUserId: z.string().min(1).max(120),
-      }).parse(req.body);
+      }).refine((x) => x.userId || x.clientId, { message: 'Choose a member.' }).parse(req.body);
 
-      const user = await db.q1('SELECT id FROM users WHERE id = ? AND org_id = ?', [b.userId, req.orgId]);
-      if (!user) return res.status(404).json({ error: 'That member is not at this gym.' });
+      let provider = null;
       if (b.providerId) {
-        const p = await db.q1('SELECT id FROM access_providers WHERE id = ? AND org_id = ?', [b.providerId, req.orgId]);
-        if (!p) return res.status(400).json({ error: 'That connection does not belong to this gym.' });
+        provider = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [b.providerId, req.orgId]);
+        if (!provider) return res.status(400).json({ error: 'That connection does not belong to this gym.' });
       }
-      const client = await db.q1('SELECT id FROM clients WHERE user_id = ? AND org_id = ?', [b.userId, req.orgId]);
+      let userId = b.userId || null;
+      let client = null;
+      if (!userId) {
+        client = await db.q1('SELECT id, user_id, status FROM clients WHERE id = ? AND org_id = ?', [b.clientId, req.orgId]);
+        if (!client || (!client.user_id && client.status === 'INACTIVE')) return res.status(404).json({ error: 'That member is not at this gym.' });
+        userId = client.user_id || null; // they may have set up their login since the list was loaded
+        if (!userId && !(provider && usesConnector(provider) && provider.status !== 'DISABLED')) {
+          return res.status(400).json({
+            error: 'This member has no Barbell login yet. Choose a connected Hikvision connection for them, or invite them to Barbell first.',
+            code: 'member_without_login',
+          });
+        }
+      }
+      if (userId) {
+        const user = await db.q1('SELECT id FROM users WHERE id = ? AND org_id = ?', [userId, req.orgId]);
+        if (!user) return res.status(404).json({ error: 'That member is not at this gym.' });
+        client = await db.q1('SELECT id FROM clients WHERE user_id = ? AND org_id = ?', [userId, req.orgId]);
+      }
+      // A terminal never sends an ID in any other form, so a typo here would
+      // be a mapping that silently matches nothing.
+      if (provider && usesConnector(provider) && !EMPLOYEE_NO.test(b.externalUserId)) {
+        return res.status(400).json({ error: 'A Hikvision Employee No. is letters, digits, dots, dashes or underscores, up to 64 characters.', code: 'bad_employee_no' });
+      }
 
       /* ONE IDENTIFIER, ONE PERSON — checked here rather than left to the
          unique index, because the index cannot express it.
@@ -569,17 +616,19 @@ export default function accessRoutes(db) {
          (one physical card, two readers), but two DIFFERENT people may
          never share one. That is a condition across rows, so it is
          enforced in code -- and the index stays as the backstop for the
-         provider-scoped case. */
-      const heldByAnother = await db.q1(
-        `SELECT m.user_id, u.name FROM access_member_mappings m
-           LEFT JOIN users u ON u.id = m.user_id
-          WHERE m.org_id = ? AND m.external_user_id = ? AND m.user_id != ?
-          LIMIT 1`, [req.orgId, b.externalUserId, b.userId]);
+         provider-scoped case.
+
+         The one exception is a Hikvision connection next to another one:
+         each terminal numbers its own people. See findMappingConflict. */
+      const heldByAnother = await findMappingConflict(db, {
+        orgId: req.orgId, provider, externalUserId: b.externalUserId, userId, clientId: client?.id || null,
+      });
       if (heldByAnother) {
         return res.status(409).json({
           error: `That access ID is already mapped to ${heldByAnother.name || 'another member'}.`,
           code: 'mapping_conflict',
           existingUserId: heldByAnother.user_id,
+          existingClientId: heldByAnother.client_id,
         });
       }
 
@@ -589,16 +638,17 @@ export default function accessRoutes(db) {
           `INSERT INTO access_member_mappings
              (id, org_id, user_id, client_id, provider_id, external_user_id, created_at, updated_at)
            VALUES (?,?,?,?,?,?,?,?)`,
-          [randomUUID(), req.orgId, b.userId, client?.id || null, b.providerId || null, b.externalUserId, ts, ts]);
+          [randomUUID(), req.orgId, userId, client?.id || null, b.providerId || null, b.externalUserId, ts, ts]);
       } catch (e) {
         if (/UNIQUE|duplicate key/i.test(String(e?.message || ''))) {
           /* Two people cannot share one card. Reported as a conflict
              naming the existing holder, because the owner's next question
              is always "then who has it?" */
           const existing = await db.q1(
-            `SELECT m.user_id, u.name FROM access_member_mappings m
+            `SELECT m.user_id, COALESCE(u.name, c.display_name) AS name FROM access_member_mappings m
                LEFT JOIN users u ON u.id = m.user_id
-              WHERE m.org_id = ? AND m.external_user_id = ?`, [req.orgId, b.externalUserId]);
+               LEFT JOIN clients c ON c.id = m.client_id
+              WHERE m.org_id = ? AND m.external_user_id = ? AND m.provider_id = ?`, [req.orgId, b.externalUserId, b.providerId || null]);
           return res.status(409).json({
             error: `That access ID is already mapped to ${existing?.name || 'another member'}.`,
             code: 'mapping_conflict',
@@ -609,7 +659,7 @@ export default function accessRoutes(db) {
       }
       await writeAudit(db, {
         orgId: req.orgId, ...actor(req), action: 'access.member.mapped',
-        entityType: 'user', entityId: b.userId, after: { externalUserId: b.externalUserId },
+        entityType: userId ? 'user' : 'member', entityId: userId || client.id, after: { externalUserId: b.externalUserId },
       });
       res.status(201).json({ ok: true });
     } catch (e) { next(e); }
@@ -620,11 +670,24 @@ export default function accessRoutes(db) {
       const row = await db.q1('SELECT * FROM access_member_mappings WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
       if (!row) return res.status(404).json({ error: 'Mapping not found.' });
       await db.run('DELETE FROM access_member_mappings WHERE id = ?', [row.id]);
+      await forgetSavedNumber(db, { orgId: req.orgId, clientId: row.client_id, externalUserId: row.external_user_id });
       await writeAudit(db, {
         orgId: req.orgId, ...actor(req), action: 'access.member.unmapped',
-        entityType: 'user', entityId: row.user_id, before: { externalUserId: row.external_user_id },
+        entityType: row.user_id ? 'user' : 'member', entityId: row.user_id || row.client_id, before: { externalUserId: row.external_user_id },
       });
       res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  /** Map the Employee Nos. a member import brought in, on this connection.
+   *  For a gym that imported its members before connecting the terminal. */
+  r.post('/providers/:id/map-imported', manageable, rateLimit({ windowMs: 60_000, max: 60 }), async (req, res, next) => {
+    try {
+      const row = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
+      if (!row) return res.status(404).json({ error: 'Connection not found.' });
+      if (!usesConnector(row)) return res.status(400).json({ error: 'Imported Employee Nos. are for Hikvision connections.' });
+      if (row.status === 'DISABLED') return res.status(400).json({ error: 'This connection is disconnected.' });
+      res.json(await applySavedNumbers(db, { orgId: req.orgId, provider: row, ...actor(req) }));
     } catch (e) { next(e); }
   });
 
@@ -641,9 +704,10 @@ export default function accessRoutes(db) {
     const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
     params.push(limit);
     const rows = await db.q(
-      `SELECT e.*, u.name AS user_name, d.device_name, b.name AS branch_name
+      `SELECT e.*, COALESCE(u.name, c.display_name) AS user_name, d.device_name, b.name AS branch_name
          FROM access_events e
          LEFT JOIN users u ON u.id = e.user_id
+         LEFT JOIN clients c ON c.id = e.client_id
          LEFT JOIN access_devices d ON d.id = e.device_id
          LEFT JOIN branches b ON b.id = e.branch_id
         WHERE ${where.join(' AND ')}
@@ -984,8 +1048,9 @@ export default function accessRoutes(db) {
           : 'The field map could not find a member and a timestamp in the sample.',
       });
       if (n) {
-        const mapped = await db.q1('SELECT user_id FROM access_member_mappings WHERE org_id = ? AND external_user_id = ?',
-          [req.orgId, n.externalUserId]);
+        const mapped = await db.q1(
+          'SELECT id FROM access_member_mappings WHERE org_id = ? AND external_user_id = ? AND (provider_id = ? OR provider_id IS NULL)',
+          [req.orgId, n.externalUserId, row.id]);
         stages.push({
           stage: 'member', ok: !!mapped,
           detail: mapped ? 'That access ID is mapped to a member.' : 'That access ID is not mapped yet; a real event would be kept as unmatched.',
@@ -1261,9 +1326,11 @@ export default function accessRoutes(db) {
    */
   r.get('/sessions', manageable, async (req, res) => {
     const rows = await db.q(
-      `SELECT s.id, s.entered_at, s.branch_id, s.is_demo, u.name, u.role, b.name AS branch_name
+      `SELECT s.id, s.entered_at, s.branch_id, s.is_demo, COALESCE(u.name, c.display_name) AS name,
+              COALESCE(u.role, CASE WHEN s.client_id IS NOT NULL THEN 'CLIENT' END) AS role, b.name AS branch_name
          FROM gym_presence_sessions s
          LEFT JOIN users u ON u.id = s.user_id
+         LEFT JOIN clients c ON c.id = s.client_id
          LEFT JOIN branches b ON b.id = s.branch_id
         WHERE s.org_id = ? AND s.status = 'OPEN'
         ORDER BY s.entered_at DESC LIMIT 300`, [req.orgId]);

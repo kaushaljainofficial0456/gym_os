@@ -106,7 +106,8 @@ export async function ingestAccessEvent(db, {
   actorUserId = null,
   /* Optional: a member the caller has ALREADY resolved and checked (the
      Hikvision connector path verifies the mapping belongs to this gym).
-     { userId, clientId }, or null to record the event as unmatched.
+     { userId, clientId }, or null to record the event as unmatched. userId
+     may be null for a member who has no login yet.
      Omitted -> resolved here from externalUserId, as before. */
   resolvedMember = undefined,
 }) {
@@ -199,6 +200,7 @@ export async function ingestAccessEvent(db, {
     eventType: type, occurredAt: at,
     // Tagged on the SESSION, not just the event: occupancy counts sessions.
     isDemo: source === 'demo',
+    clientOnly: resolvedMember !== undefined,
   });
 
   const processing = {

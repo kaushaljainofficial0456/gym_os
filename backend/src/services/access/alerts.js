@@ -185,8 +185,9 @@ export async function detectConditions(db, orgId, { settings = {}, crowd = null,
 
   // Someone SK OS thinks should be denied got in today.
   const lapsedEntry = await db.q1(
-    `SELECT COUNT(DISTINCT e.user_id) AS n FROM access_events e
-       JOIN access_member_mappings m ON m.user_id = e.user_id AND m.org_id = e.org_id
+    `SELECT COUNT(DISTINCT COALESCE(e.user_id, e.client_id)) AS n FROM access_events e
+       JOIN access_member_mappings m ON m.org_id = e.org_id
+        AND (m.user_id = e.user_id OR (m.user_id IS NULL AND e.user_id IS NULL AND m.client_id = e.client_id))
       WHERE e.org_id = ? AND e.event_type = 'ENTRY' AND e.affected_occupancy = 1 AND e.source != 'demo'
         AND m.desired_access = 'DENIED' AND substr(e.occurred_at, 1, 10) = ?`, [orgId, today]);
   if (Number(lapsedEntry?.n) > 0) {
