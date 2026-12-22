@@ -50,7 +50,7 @@ import { readSecret } from '../services/access/secrets.js';
 import { createHmac } from 'node:crypto';
 import { assertSafeUrl as checkUrl } from '../services/access/safeUrl.js';
 import '../services/access/providers/builtin.js';   // registers the adapters
-import { publicConnector } from '../services/access/hikvision.js';
+import { publicConnector, unregisteredSerials } from '../services/access/hikvision.js';
 
 const nowIso = () => new Date().toISOString();
 const safeParse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
@@ -63,6 +63,22 @@ export { assertSafeUrl } from '../services/access/safeUrl.js';
 function badRequest(message, code) {
   return Object.assign(new Error(message), { status: 400, code });
 }
+
+/** Check settings against the adapter's own schema, when it has one. */
+function checkAdapterConfig(adapter, config) {
+  if (!adapter?.configSchema) return config;
+  const r = adapter.configSchema.safeParse(config);
+  if (r.success) return r.data;
+  const i = r.error.issues[0];
+  throw badRequest(`That setting is not valid for this connection${i.path.length ? ` (${i.path[0]})` : ''}: ${i.message}`, 'invalid_config');
+}
+
+/** A disconnected connector connection stays disconnected: its secret is
+ *  gone, and testing, rotating or editing it must not bring it back. */
+const isDisconnected = (row) => row.status === 'DISABLED' && !!getProvider(row.provider_key)?.connectorSecret;
+const disconnected = (res) => res.status(409).json({
+  error: 'This connection was disconnected. Connect the terminal again to get a new connection ID and secret.', code: 'connection_disconnected',
+});
 
 /** Everything an owner may see about a connection. Note what is absent. */
 function publicProvider(row, secrets = [], adapter = null) {
@@ -186,11 +202,27 @@ export default function accessRoutes(db) {
         const b = await db.q1('SELECT id FROM branches WHERE id = ? AND org_id = ?', [body.branchId, req.orgId]);
         if (!b) return res.status(400).json({ error: 'That branch does not belong to this gym.' });
       }
-      const config = { ...(body.config || {}) };
+      const config = { ...checkAdapterConfig(adapter, body.config || {}) };
       for (const k of ['baseUrl', 'permissionUrl']) if (config[k]) config[k] = checkUrl(config[k]);
 
       const id = randomUUID();
       const ts = nowIso();
+      /* Names are unique per gym and provider, and a disconnected row keeps
+         its name forever -- so connecting the terminal again under the same
+         name would fail. The disconnected one gives the name up; one still
+         in use is a plain conflict. */
+      if (adapter.connectorSecret) {
+        const same = await db.q1(
+          'SELECT id, status FROM access_providers WHERE org_id = ? AND provider_key = ? AND display_name = ?',
+          [req.orgId, body.providerKey, body.displayName]);
+        if (same && same.status !== 'DISABLED') {
+          return res.status(409).json({ error: `This gym already has a connection called "${body.displayName}". Choose another name.`, code: 'connection_name_taken' });
+        }
+        if (same) {
+          await db.run('UPDATE access_providers SET display_name = ?, updated_at = ? WHERE id = ? AND org_id = ?',
+            [`${body.displayName} (disconnected ${same.id.slice(0, 8)})`, ts, same.id, req.orgId]);
+        }
+      }
       await db.run(
         `INSERT INTO access_providers
            (id, org_id, branch_id, provider_key, display_name, status, auth_type, config_json, capabilities_json, created_at, updated_at)
@@ -214,10 +246,16 @@ export default function accessRoutes(db) {
       let connectorSecret = null;
       if (adapter.connectorSecret) {
         connectorSecret = randomBytes(32).toString('hex');
-        await storeSecret(db, { orgId: req.orgId, providerId: id, kind: 'hmac_secret', value: connectorSecret });
+        try {
+          await storeSecret(db, { orgId: req.orgId, providerId: id, kind: 'hmac_secret', value: connectorSecret });
+        } catch (e) {
+          // No secret, no connection: never leave a row nothing can sign for.
+          await db.run('DELETE FROM access_providers WHERE id = ? AND org_id = ?', [id, req.orgId]);
+          throw e;
+        }
       }
       for (const [kind, value] of Object.entries(body.secrets || {})) {
-        if (adapter.connectorSecret && kind === 'hmac_secret') continue;   // never owner-chosen
+        if (adapter.connectorSecret) break;   // its one secret is generated, never owner-chosen
         await storeSecret(db, { orgId: req.orgId, providerId: id, kind, value });
       }
 
@@ -246,6 +284,7 @@ export default function accessRoutes(db) {
     try {
       const row = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
       if (!row) return res.status(404).json({ error: 'Connection not found.' });
+      if (isDisconnected(row)) return disconnected(res);
       const adapter = getProvider(row.provider_key);
       if (!adapter?.capabilities?.supportsTestConnection) {
         return res.status(400).json({ error: 'This provider cannot be tested from here.', code: 'capability_unsupported' });
@@ -279,10 +318,15 @@ export default function accessRoutes(db) {
     try {
       const row = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
       if (!row) return res.status(404).json({ error: 'Connection not found.' });
+      if (isDisconnected(row)) return disconnected(res);
+      const usesConnector = !!getProvider(row.provider_key)?.connectorSecret;
+      if (usesConnector && req.body?.kind && req.body.kind !== 'hmac_secret') {
+        return res.status(400).json({ error: 'This connection has only a connector secret.', code: 'wrong_secret_kind' });
+      }
       const kind = z.enum(['webhook_secret', 'api_key', 'bearer', 'client_secret', 'hmac_secret'])
-        .parse(req.body?.kind || 'webhook_secret');
+        .parse(req.body?.kind || (usesConnector ? 'hmac_secret' : 'webhook_secret'));
       const generated = kind === 'webhook_secret'
-        || (kind === 'hmac_secret' && getProvider(row.provider_key)?.connectorSecret);
+        || (kind === 'hmac_secret' && usesConnector);
       const value = generated
         ? randomBytes(32).toString('hex')
         : z.string().min(8).max(4096).parse(req.body?.value);
@@ -345,8 +389,32 @@ export default function accessRoutes(db) {
         if (!br) return res.status(400).json({ error: 'That branch does not belong to this gym.' });
       }
       if (b.providerId) {
-        const p = await db.q1('SELECT id FROM access_providers WHERE id = ? AND org_id = ?', [b.providerId, req.orgId]);
+        const p = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [b.providerId, req.orgId]);
         if (!p) return res.status(400).json({ error: 'That connection does not belong to this gym.' });
+        if (isDisconnected(p)) return disconnected(res);
+        /* A connector terminal being registered again: its serial is unique
+           in the gym, and the row from before (removed, or left behind by a
+           disconnected connection) still holds it. That row is moved to the
+           new connection so its history stays attached. One in use by a
+           live connection is not taken over: the insert below conflicts. */
+        if (getProvider(p.provider_key)?.connectorSecret) {
+          const old = await db.q1(
+            `SELECT d.*, op.status AS provider_status FROM access_devices d
+               LEFT JOIN access_providers op ON op.id = d.provider_id
+              WHERE d.org_id = ? AND d.device_identifier = ?`, [req.orgId, b.deviceIdentifier]);
+          if (old && (old.status === 'REMOVED' || old.provider_status === 'DISABLED')) {
+            await db.run(
+              `UPDATE access_devices SET device_name = ?, branch_id = ?, provider_id = ?, device_type = ?, direction = ?,
+                 status = 'ACTIVE', last_seen_at = NULL, updated_at = ? WHERE id = ? AND org_id = ?`,
+              [b.name, b.branchId || null, p.id, b.deviceType, b.direction, nowIso(), old.id, req.orgId]);
+            await writeAudit(db, {
+              orgId: req.orgId, ...actor(req), action: 'access.device.added',
+              entityType: 'access_device', entityId: old.id, branchId: b.branchId || null,
+              before: { providerId: old.provider_id, status: old.status }, after: b,
+            });
+            return res.status(201).json({ device: publicDevice(await db.q1('SELECT * FROM access_devices WHERE id = ?', [old.id])) });
+          }
+        }
       }
       const id = randomUUID();
       const ts = nowIso();
@@ -432,7 +500,10 @@ export default function accessRoutes(db) {
     const unmapped = await db.q(
       `SELECT u.id, u.name, u.email, u.role FROM users u
         WHERE u.org_id = ? AND u.role IN ('CLIENT','TRAINER') AND u.active = 1
-          AND NOT EXISTS (SELECT 1 FROM access_member_mappings m WHERE m.user_id = u.id AND m.org_id = u.org_id)
+          AND NOT EXISTS (SELECT 1 FROM access_member_mappings m
+                            LEFT JOIN access_providers p ON p.id = m.provider_id
+                           WHERE m.user_id = u.id AND m.org_id = u.org_id
+                             AND (m.provider_id IS NULL OR p.status != 'DISABLED'))
         ORDER BY u.name LIMIT 300`, [req.orgId]);
     res.json({
       mappings: rows.map((m) => ({
@@ -466,6 +537,10 @@ export default function accessRoutes(db) {
 
       const user = await db.q1('SELECT id FROM users WHERE id = ? AND org_id = ?', [b.userId, req.orgId]);
       if (!user) return res.status(404).json({ error: 'That member is not at this gym.' });
+      if (b.providerId) {
+        const p = await db.q1('SELECT id FROM access_providers WHERE id = ? AND org_id = ?', [b.providerId, req.orgId]);
+        if (!p) return res.status(400).json({ error: 'That connection does not belong to this gym.' });
+      }
       const client = await db.q1('SELECT id FROM clients WHERE user_id = ? AND org_id = ?', [b.userId, req.orgId]);
 
       /* ONE IDENTIFIER, ONE PERSON — checked here rather than left to the
@@ -788,7 +863,12 @@ export default function accessRoutes(db) {
     try {
       const row = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
       if (!row) return res.status(404).json({ error: 'Connection not found.' });
+      if (isDisconnected(row)) return disconnected(res);
+      const adapter = getProvider(row.provider_key);
       const body = configSchema.parse(req.body);
+      // The schema above knows the generic builder's keys and silently drops
+      // any other, so an adapter with its own settings validates them itself.
+      if (adapter?.configSchema) body.config = checkAdapterConfig(adapter, req.body?.config || {});
       if (body.branchId) {
         const b = await db.q1('SELECT id FROM branches WHERE id = ? AND org_id = ?', [body.branchId, req.orgId]);
         if (!b) return res.status(400).json({ error: 'That branch does not belong to this gym.' });
@@ -1122,6 +1202,7 @@ export default function accessRoutes(db) {
     res.json({
       providerId: row.id,
       endpointPath: `/api/access/connector/${row.id}`,
+      unregisteredDevices: await unregisteredSerials(db, row, safeParse(c?.devices_json)),
       secret: (await describeSecrets(db, row.id)).find((x) => x.kind === 'hmac_secret') || null,
       connector: publicConnector(c),
       last24h: {

@@ -37,6 +37,7 @@
 // a future connector version sent it.
 // ============================================================
 import { createHash, randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { ingestAccessEvent, resolveMember, redactPayload } from './ingest.js';
 import { localToUtcIso } from './adms.js';
 import { writeAudit } from './audit.js';
@@ -51,6 +52,18 @@ export const HIK_MAJOR_EVENT = 5;
    own terminal has been observed. */
 export const DEFAULT_PASS_MINORS = Object.freeze([1, 38, 75]);   // card, fingerprint, face passed
 export const DEFAULT_DENY_MINORS = Object.freeze([39, 76]);      // fingerprint, face comparison failed
+
+/* What an owner may set on a Hikvision connection. Strict on purpose: an
+   unknown key is refused, not stored, so a terminal password sent here by
+   mistake never lands in config_json (which is not encrypted). Null clears
+   a setting back to its default. */
+const minorCodes = z.array(z.number().int().min(0).max(65535)).min(1).max(32).nullish();
+export const hikConfigSchema = z.strictObject({
+  direction_mode: z.enum(['toggle', 'attendance_status']).nullish(),
+  ineligible_policy: z.enum(['record', 'deny']).nullish(),
+  pass_minor_codes: minorCodes,
+  deny_minor_codes: minorCodes,
+});
 
 /** An event this much older than the moment the connector received it is
  *  a replay of the device's history, not a person at the door now. */
@@ -555,6 +568,15 @@ export async function loadDevices(db, provider) {
   return map;
 }
 
+/** Terminals the connector last reported that are not registered to this
+ *  connection. Their scans wait on the gym PC until the owner adds them. */
+export async function unregisteredSerials(db, provider, reported) {
+  const serials = (reported || []).map((d) => d?.serial).filter((s) => s && !s.startsWith('unidentified:'));
+  if (!serials.length) return [];
+  const known = await loadDevices(db, provider);
+  return serials.filter((s) => !known.has(s));
+}
+
 /** Process a batch in order. */
 export async function processConnectorBatch(db, { provider, config, events, now = Date.now() }) {
   return withProviderLock(provider.id, async () => {
@@ -678,7 +700,7 @@ export async function recordHeartbeat(db, provider, body, now = new Date()) {
   if (provider.status === 'CONFIGURED' || provider.status === 'ERROR') {
     await db.run(
       `UPDATE access_providers SET status = 'ACTIVE', last_tested_at = ?, last_test_ok = 1, last_test_error = NULL, updated_at = ?
-        WHERE id = ?`, [ts, ts, provider.id]);
+        WHERE id = ? AND status IN ('CONFIGURED','ERROR')`, [ts, ts, provider.id]);   // never revives one disconnected meanwhile
   }
   // Devices are "seen" when the connector can reach them, and only the
   // devices registered to this connection are touched.

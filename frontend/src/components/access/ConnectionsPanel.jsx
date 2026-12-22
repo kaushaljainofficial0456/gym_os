@@ -627,6 +627,12 @@ function ProviderCard({ p, health, busy, onAction }) {
         Last event: <When at={p.lastEventAt} fallback="none yet" />
         {caps.supportsPolling && <> · Last poll: <When at={p.lastPolledAt} fallback="never" /></>}
       </div>
+      {live && p.providerKey === 'hikvision' && (
+        <div className="text-[11px] mt-0.5" style={{ color: p.connector && !p.connector.online ? 'var(--warn)' : 'var(--faint)' }}>
+          {p.connector ? <>Connector {p.connector.online ? 'online' : 'offline'} · last heartbeat: <When at={p.connector.lastHeartbeatAt} fallback="never" /></>
+            : 'Connector has not reported yet.'}
+        </div>
+      )}
       {health?.reasons?.length > 0 && health.state !== 'healthy' && (
         <ul className="mt-1.5 text-[11px] space-y-0.5" style={{ color: 'var(--warn)' }}>
           {health.reasons.map((r) => <li key={r}>{r}</li>)}

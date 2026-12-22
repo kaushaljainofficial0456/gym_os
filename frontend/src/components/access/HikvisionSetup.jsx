@@ -12,15 +12,27 @@ import { api } from '../../api.js';
 import { Modal } from '../UI.jsx';
 import { Field, ErrorLine, Loading, When, Pill } from './shared.jsx';
 
-function Copyable({ label, value, mono = true }) {
+/** Where the connector posts: <endpoint>/heartbeat and <endpoint>/events. */
+export const connectorEndpoint = (connectionId) => `${window.location.origin}/api/access/connector/${connectionId}`;
+
+/**
+ * The "barbell" part of the connector's config.json, ready to paste. The key
+ * names are the ones connector/src/config.js reads; the test runs this text
+ * through that loader, so the two cannot drift apart. The terminal's own
+ * address and password are never part of it: they stay on the gym PC.
+ */
+export const connectorConfigBlock = ({ connectionId, secret }) =>
+  `"barbell": ${JSON.stringify({ url: window.location.origin, connectionId, connectorSecret: secret }, null, 2)}`;
+
+function Copyable({ label, value, help, mono = true, block = false }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => { try { await navigator.clipboard.writeText(value); setCopied(true); } catch { /* copy by hand */ } };
   return (
-    <Field label={label}>
-      <div className="flex gap-2">
-        <code className={`flex-1 min-w-0 rounded-xl p-2.5 text-[11.5px] break-all ${mono ? 'font-mono' : ''}`}
+    <Field label={label} help={help}>
+      <div className="flex gap-2 items-start">
+        <code className={`flex-1 min-w-0 rounded-xl p-2.5 text-[11.5px] break-all ${mono ? 'font-mono' : ''} ${block ? 'whitespace-pre-wrap' : ''}`}
               style={{ background: 'var(--bg2)', border: '1px solid var(--line)', color: 'var(--ink)' }}>{value}</code>
-        <button className="btn btn-sm shrink-0" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+        <button className="btn btn-sm shrink-0" onClick={copy} aria-label={`Copy ${label}`}>{copied ? 'Copied' : 'Copy'}</button>
       </div>
     </Field>
   );
@@ -46,10 +58,14 @@ export function ConnectorSecretOnce({ connectionId, secret, fresh, onDone }) {
         <Copyable label="Barbell address" value={window.location.origin} />
         <Copyable label="Connection ID" value={connectionId} />
         <Copyable label="Connector secret" value={secret} />
+        <Copyable label="For config.json" block value={connectorConfigBlock({ connectionId, secret })}
+                  help={'Editing config.json by hand? Replace its whole "barbell" section with this. Leave "devices" as it is.'} />
+        <Copyable label="Connector endpoint" value={connectorEndpoint(connectionId)}
+                  help="For reference. The connector builds this itself and adds /heartbeat or /events." />
         {fresh && (
           <ol className="space-y-2.5 pt-2" style={{ borderTop: '1px solid var(--line)' }}>
-            <Step n={1}>On a Windows PC on the <b>same network as the terminal</b>, unzip the Barbell Connector package and run <b>install.ps1</b> as administrator. Paste the three values above when asked, plus the terminal&apos;s IP, username and password.</Step>
-            <Step n={2}>The installer prints the terminal&apos;s <b>serial number</b>. Under <b>Devices</b>, add a device with that serial as its identifier and choose this connection.</Step>
+            <Step n={1}>On a Windows PC on the <b>same network as the terminal</b>, put these values into the connector: the installer (<b>install.ps1</b>) asks for them, or paste the block above into <b>config.json</b>.</Step>
+            <Step n={2}>The connector&apos;s terminal test prints the terminal&apos;s <b>serial number</b>. Under <b>Devices</b>, add a device with that serial as its identifier and choose this connection.</Step>
             <Step n={3}>Under <b>Members</b>, map each member to their <b>Employee No.</b> on the terminal. Scans by unmapped people are kept for review, not counted.</Step>
             <Step n={4}>Press <b>Test connection</b>. It turns green once the connector reports in and can reach the terminal.</Step>
           </ol>
@@ -110,6 +126,15 @@ export function HikvisionSheet({ provider, onClose, onSaved, onRotate }) {
                 : <Pill tone="warn">Connector not installed yet</Pill>}
               <span className="text-[11px]" style={{ color: 'var(--mute)' }}>Connection ID <code className="font-mono">{data.providerId}</code></span>
             </div>
+            {data.unregisteredDevices?.length > 0 && (
+              <div className="rounded-xl p-2.5 text-[12px]" role="alert"
+                   style={{ background: 'var(--bg2)', border: '1px solid var(--line)', color: 'var(--warn)' }}>
+                Not registered yet: <span className="font-mono break-all">{data.unregisteredDevices.join(', ')}</span>.
+                Add it under <b>Devices</b> with exactly this serial number and choose this connection. Its scans wait on the gym PC until then.
+              </div>
+            )}
+            <Copyable label="Barbell address" value={window.location.origin} />
+            <Copyable label="Connector endpoint" value={connectorEndpoint(data.providerId)} />
             {c && (
               <div>
                 <Row k="Gym PC">{c.hostname || '—'} · v{c.version || '?'}</Row>

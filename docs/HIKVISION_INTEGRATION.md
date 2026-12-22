@@ -1,6 +1,6 @@
 # Hikvision → Barbell biometric integration
 
-Status: **beta**. Implemented and covered by automated tests that use a mock terminal. **Not yet run against the physical DS-K1T320EFWX.** See §14, which lists what has to be confirmed on site before you rely on it.
+Status: **beta**. Implemented and covered by automated tests that use a mock terminal. **On the physical DS-K1T320EFWX (V3.5.2)** the owner has confirmed the local half: login, live fingerprint events and the Employee No. **No real scan has reached Barbell yet**, so attendance from the physical terminal is unverified. See §14.
 
 ---
 
@@ -89,6 +89,8 @@ The connector never changes any of these settings.
 
 Environment variable overrides: `BARBELL_CONNECTOR_SECRET`, `HIK_DEVICE_PASSWORD` (all devices), `HIK_DEVICE_PASSWORD_<n>` (`devices[n]`, 0-based).
 
+To fill in the `barbell` section by hand, copy the **For config.json** block Barbell shows once after connecting (or after rotating the secret) and replace the whole section with it. `devices` is not affected.
+
 Server-side connection settings, in Barbell → Access → Connections → **Connector**:
 
 | Setting | Values |
@@ -96,6 +98,15 @@ Server-side connection settings, in Barbell → Access → Connections → **Con
 | `direction_mode` | `toggle` (default): one terminal, scans alternate in and out, and a repeat scan within 2 min is ignored. `attendance_status`: use the terminal's Check-in / Check-out status. Entry-only and exit-only terminals are set per device (device direction) and always win. |
 | `ineligible_policy` | `record` (default, existing Barbell rule): a lapsed or blocked member's entry is counted and raises the `lapsed_member_entered` alert. `deny`: the event is stored as DENIED and not counted. |
 | `pass_minor_codes`, `deny_minor_codes` | Optional overrides of the default minor codes (API/config only). |
+
+Settings are validated when the connection is made and when they are saved. An unknown key is refused with `400 invalid_config`, so a terminal password can never end up in the connection's (unencrypted) settings.
+
+### Disconnecting and reconnecting
+
+* **Disconnect** deletes the secret and refuses the connector at once (`404`). It is final: testing, rotating or editing that connection answers `409 connection_disconnected`. Event history is kept.
+* To reconnect, connect Hikvision again. You get a **new** connection ID and secret for `config.json`. The old name can be reused.
+* Add the terminal under **Devices** again with the same serial. Its existing record moves to the new connection, history included. A terminal that belongs to another **live** connection is not taken over: remove it there first.
+* Map members again. Mappings belong to a connection, so members mapped only on the disconnected one are listed as not mapped.
 
 ## 5. Cloud authentication
 
@@ -260,8 +271,8 @@ Verified with automated tests only (mock terminal + real connector + real backen
 
 **Not yet verified on the physical DS-K1T320EFWX:**
 
-1. That success events carry `employeeNoString` (or `employeeNo`). The observed field list did not show it, possibly because the sample events were invalid-mode ones. Run `test-device` and scan an enrolled face. If verified scans show `no_person_reference`, the terminal is not sending the person ID in the stream, and this must be resolved before go-live.
-2. The **minor codes** this firmware uses for a successful face, fingerprint or card scan, and for a failure. Defaults: `1, 38, 75` and `39, 76`. Both are configurable.
+1. **A real scan arriving in Barbell and becoming attendance.** The owner confirmed on site that a live fingerprint event carries the Employee No. and is classified as verified, but the connector was not yet pointed at a Barbell server.
+2. The **minor codes** this firmware uses for a successful **face or card** scan, and for a failure (a fingerprint pass is confirmed). Defaults: `1, 38, 75` and `39, 76`. Both are configurable.
 3. Whether `GET /ISAPI/System/time` is supported. If not, the clock offset is null and freshness uses raw times, which still works with a correct clock.
 4. Whether the stream on this firmware emits heartbeat parts within `idleTimeoutSeconds`. If it doesn't, raise the timeout to avoid needless reconnects.
 5. HTTP Digest algorithm (MD5 vs SHA-256), which is negotiated automatically.
@@ -297,6 +308,7 @@ Backend:
 
 Tests:
 * `backend/test/hikvisionConnector.test.js`;
+* `backend/test/hikvisionSetup.test.js`: the owner API, the endpoint and the connector's own config loader and client together, from connecting to attendance. Also runs on Postgres with `TEST_DATABASE_URL`;
 * `backend/test/accessApi.test.js` (appended test);
 * `backend/test/hikvisionConnectorPg.test.js`: real Postgres, as a NOSUPERUSER/NOBYPASSRLS role. Covers signature auth, nonce replay, ingest, concurrent redelivery, the heartbeat upsert and RLS on the connector tables. Needs `TEST_DATABASE_URL`;
 * `frontend/test/hikvisionConnections.test.jsx`: the connect, status, settings and rotate flows in the real Connections panel.

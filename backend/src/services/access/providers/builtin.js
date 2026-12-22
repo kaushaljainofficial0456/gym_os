@@ -42,6 +42,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { registerProvider } from './index.js';
 import { readSecret } from '../secrets.js';
 import { safeFetch } from '../safeUrl.js';
+import { hikConfigSchema, unregisteredSerials } from '../hikvision.js';
 
 /* ── demo ──────────────────────────────────────────────────────────── */
 
@@ -439,6 +440,8 @@ registerProvider({
   authType: 'hmac',
   // Tells the connect route to generate a connector secret.
   connectorSecret: true,
+  // Validates this connection's settings on connect and on save.
+  configSchema: hikConfigSchema,
   description:
     'Hikvision face / fingerprint terminals (e.g. DS-K1T320 series) on your gym network. Install the '
     + 'Barbell Connector on a Windows PC at the gym; it reads verified events from the terminal and '
@@ -486,6 +489,10 @@ registerProvider({
     if (!devices.length) return { ok: false, message: 'The connector is running but reports no terminal. Check its device settings.' };
     if (down.length) {
       return { ok: false, message: `The connector is running but cannot reach ${down.map((d) => d.serial).join(', ')}: ${down[0].lastError || 'no response'}.` };
+    }
+    const unregistered = await unregisteredSerials(ctx.db, ctx.provider, devices);
+    if (unregistered.length) {
+      return { ok: false, message: `The connector is working, but terminal ${unregistered.join(', ')} is not registered to this connection. Add it under Devices with exactly that serial number; its scans wait on the gym PC until then.` };
     }
     return { ok: true, message: `Connector ${c.connector_version || ''} online on ${c.hostname || 'the gym PC'}; ${devices.length} terminal${devices.length === 1 ? '' : 's'} reachable.` };
   },

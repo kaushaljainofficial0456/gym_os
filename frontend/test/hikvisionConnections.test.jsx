@@ -7,6 +7,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 const apiMock = vi.fn();
 vi.mock('../src/api.js', () => ({ api: (...args) => apiMock(...args) }));
 const { default: ConnectionsPanel } = await import('../src/components/access/ConnectionsPanel.jsx');
+const { normalizeConfig } = await import('../../connector/src/config.js');
 
 const PID = '11111111-1111-4111-8111-111111111111';
 const SECRET = 'f'.repeat(64);
@@ -24,6 +25,7 @@ const HIK_PROVIDER = {
   capabilities: { supportsTestConnection: true, supportsDeviceStatus: true }, secrets: [{ kind: 'hmac_secret', masked: '••••ffff' }],
 };
 const STATUS = {
+  unregisteredDevices: [],
   providerId: PID, endpointPath: `/api/access/connector/${PID}`, secret: { kind: 'hmac_secret', masked: '••••ffff' },
   connector: {
     online: true, version: '1.0.0', hostname: 'FRONTDESK-PC', lastHeartbeatAt: new Date().toISOString(),
@@ -35,7 +37,7 @@ const STATUS = {
   recentAuthFailures: [],
 };
 
-function routeApi({ providers = [HIK_PROVIDER] } = {}) {
+function routeApi({ providers = [HIK_PROVIDER], status = STATUS } = {}) {
   apiMock.mockImplementation(async (path, opts = {}) => {
     const method = opts.method || 'GET';
     if (path === '/admin/access/providers/catalogue') return { providers: [HIK_CATALOGUE] };
@@ -45,7 +47,7 @@ function routeApi({ providers = [HIK_PROVIDER] } = {}) {
     }
     if (path === '/admin/access/health') return { providers: [] };
     if (path === '/admin/branches') return { branches: [] };
-    if (path === `/admin/access/providers/${PID}/connector`) return STATUS;
+    if (path === `/admin/access/providers/${PID}/connector`) return status;
     if (path === `/admin/access/providers/${PID}` && method === 'PATCH') return { provider: HIK_PROVIDER };
     if (path === `/admin/access/providers/${PID}/rotate-secret`) return { ok: true, shownOnce: 'e'.repeat(64) };
     throw new Error(`unexpected ${method} ${path}`);
@@ -72,6 +74,62 @@ describe('Hikvision in the Connections panel', () => {
     expect(screen.getByText(SECRET)).toBeTruthy();
     expect(screen.getByText(window.location.origin)).toBeTruthy();
     expect(screen.getByText(/serial number/)).toBeTruthy();
+  });
+
+  it('the config block it shows is one the Windows connector accepts', async () => {
+    routeApi({ providers: [] });
+    render(<ConnectionsPanel onToast={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect an access system' }));
+    fireEvent.click(await screen.findByText(HIK_CATALOGUE.name));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    const block = (await screen.findByText(/^"barbell": \{/)).textContent;
+    const pasted = JSON.parse(`{ ${block}, "devices": [{ "host": "192.0.2.10", "password": "x" }] }`);
+    // The page's test address is http; a real one is https and needs no override.
+    const { config, errors } = normalizeConfig(pasted, { env: {} });
+    expect(errors).toEqual([]);
+    expect(config.barbell.url).toBe(window.location.origin);
+    expect(config.barbell.connectionId).toBe(PID);
+    expect(config.barbell.secret === SECRET).toBe(true);
+    expect(screen.getByText(`${window.location.origin}/api/access/connector/${PID}`)).toBeTruthy();
+  });
+
+  it('while Hikvision is "coming soon" in the catalogue it cannot be picked; a webhook is a different provider', async () => {
+    routeApi({ providers: [] });
+    const base = apiMock.getMockImplementation();
+    apiMock.mockImplementation(async (path, opts) => (path === '/admin/access/providers/catalogue'
+      ? { providers: [{ ...HIK_CATALOGUE, implemented: false }] } : base(path, opts)));
+    render(<ConnectionsPanel onToast={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect an access system' }));
+    expect((await screen.findByText(HIK_CATALOGUE.name)).closest('button')).toBeNull();
+  });
+
+  it('the card shows the last heartbeat, and says when there has been none', async () => {
+    routeApi({ providers: [{ ...HIK_PROVIDER, connector: STATUS.connector }, { ...HIK_PROVIDER, id: 'p2', name: 'Back door', connector: null }] });
+    render(<ConnectionsPanel onToast={() => {}} />);
+    expect(await screen.findByText(/Connector online · last heartbeat/)).toBeTruthy();
+    expect(screen.getByText('Connector has not reported yet.')).toBeTruthy();
+  });
+
+  it('an unregistered terminal is called out with its serial; the secret is never in the sheet', async () => {
+    const serial = STATUS.connector.devices[0].serial;
+    routeApi({ status: { ...STATUS, unregisteredDevices: [serial] } });
+    render(<ConnectionsPanel onToast={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Connector' }));
+    expect((await screen.findByRole('alert')).textContent).toContain(serial);
+    expect(screen.getByText(`${window.location.origin}/api/access/connector/${PID}`)).toBeTruthy();
+    expect(document.body.textContent.includes(SECRET)).toBe(false);
+  });
+
+  it('disconnecting asks first', async () => {
+    routeApi();
+    const base = apiMock.getMockImplementation();
+    apiMock.mockImplementation(async (path, opts = {}) => (opts.method === 'DELETE' ? { ok: true } : base(path, opts)));
+    render(<ConnectionsPanel onToast={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(calls(`/admin/access/providers/${PID}`, 'DELETE')).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }));
+    await waitFor(() => expect(calls(`/admin/access/providers/${PID}`, 'DELETE')).toHaveLength(1));
   });
 
   it('a Hikvision card offers Connector and Rotate secret, not the webhook field mapper', async () => {
