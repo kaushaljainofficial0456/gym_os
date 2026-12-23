@@ -151,8 +151,15 @@ test('cloud: a slow provider is dropped for the next one in time', async (t) => 
   assert.ok(Date.now() - t0 < 4000);
 });
 
+test('cloud: OpenRouter answers only once a model is named (its free alias lands on a safety classifier)', () => {
+  const cfg = { llmProvider: 'cloud' };
+  const env = { ALLOW_PAID_AI: 'true', OPENROUTER_API_KEY: 'k' };
+  assert.deepEqual(activeProviders(cfg, env), []);
+  assert.deepEqual(activeProviders(cfg, { ...env, JARVIS_OPENROUTER_MODEL: 'some/chat-model' }), ['openrouter']);
+});
+
 test('cloud: each provider is sent what its own API takes', async (t) => {
-  for (const [id, env] of [['anthropic', CLAUDE], ['groq', GROQ], ['gemini', { GEMINI_API_KEY: 'k' }], ['openai', { OPENAI_API_KEY: 'k' }], ['openrouter', { OPENROUTER_API_KEY: 'k' }]]) {
+  for (const [id, env] of [['anthropic', CLAUDE], ['groq', GROQ], ['gemini', { GEMINI_API_KEY: 'k' }], ['openai', { OPENAI_API_KEY: 'k' }], ['openrouter', { OPENROUTER_API_KEY: 'k', JARVIS_OPENROUTER_MODEL: 'some/chat-model' }]]) {
     await t.test(id, async (tt) => {
       withEnv(tt, cloud(env));
       const sent = providers(tt, () => ({ steps: [{ action: 'payments.pending', params: {} }] }));
@@ -160,7 +167,7 @@ test('cloud: each provider is sent what its own API takes', async (t) => {
       assert.equal(r.kind, 'steps');
       assert.deepEqual(r.steps, [{ action: 'payments.pending', params: {} }]);
       const b = sent[0].body;
-      assert.equal(b.model, PROVIDERS[id].model);
+      assert.equal(b.model, env.JARVIS_OPENROUTER_MODEL || PROVIDERS[id].model);
       const names = (b.tools || []).map((x) => x.name || x.function.name);
       assert.ok(names.includes('do_in_barbell'));
       if (id === 'anthropic') {

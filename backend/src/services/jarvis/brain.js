@@ -57,7 +57,9 @@ export const PROVIDERS = {
     extra: (m) => (/^gpt-[5-9]/.test(m) ? { reasoning_effort: 'none' } : {}), call: callOpenAIStyle, search: searchOpenAI,
   },
   openrouter: {
-    label: 'OpenRouter', keyEnv: 'OPENROUTER_API_KEY', modelEnv: 'JARVIS_OPENROUTER_MODEL', model: 'openrouter/free', url: 'https://openrouter.ai/api/v1/chat/completions',
+    label: 'OpenRouter', keyEnv: 'OPENROUTER_API_KEY', modelEnv: 'JARVIS_OPENROUTER_MODEL', model: '', url: 'https://openrouter.ai/api/v1/chat/completions',
+    // no default: "openrouter/free" was found (live, food AI) to land on a safety classifier, not a
+    // chat model. Used only once a model is named, in JARVIS_OPENROUTER_MODEL.
     extra: () => ({}), call: callOpenAIStyle,
   },
   // An OpenAI-style server of the gym's own (Ollama, llama.cpp, vLLM): JARVIS_LLM_BASE_URL
@@ -74,7 +76,7 @@ export function activeProviders(cfg, env = process.env) {
   const paid = env.ALLOW_PAID_AI === 'true';
   const wanted = cfg.cloudOrder?.length ? cfg.cloudOrder : DEFAULT_ORDER;
   return wanted.filter((id, i, a) => PROVIDERS[id] && a.indexOf(id) === i
-    && (id === 'compat' ? !!cfg.llmBaseUrl && (paid || isLocalUrl(cfg.llmBaseUrl)) : paid && !!keyOf(id, cfg, env)));
+    && (id === 'compat' ? !!cfg.llmBaseUrl && (paid || isLocalUrl(cfg.llmBaseUrl)) : paid && !!keyOf(id, cfg, env) && !!modelOf(id, cfg, env)));
 }
 export const brainOn = (cfg, env = process.env) => activeProviders(cfg, env).length > 0;
 /** Can any of them look something up on the web? */

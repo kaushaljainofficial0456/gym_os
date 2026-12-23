@@ -194,7 +194,7 @@ export async function ownerContext(app, db, { orgId, userId }) {
   const portal = await resolvePortalAccess(db, { userId: user.id, role: user.role, orgId });
   if (!portal) return null;
   const tz = await getOrgTzCached(db, orgId);
-  const call = makeTokenCaller(app, signServerSession(user, 120), { timeoutMs: 15_000, readOnly: true });
+  const call = makeTokenCaller(app, signServerSession(user, 120), { timeoutMs: 15_000, readOnly: true, serverSession: true });
   return {
     user,
     ctx: { call, db, orgId, userId: user.id, tz, today: dayKey(new Date(), tz), portal, conv: null, idem: () => { throw new Error('The briefing only reads.'); } },

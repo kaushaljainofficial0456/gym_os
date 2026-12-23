@@ -202,7 +202,7 @@ test('the briefing credential is not a session: over HTTP it signs nobody in, an
   assert.equal(sessionIsFresh(decode(credential)), false, 'and it never counts as a fresh sign-in');
 
   // in process: reads as the owner, and is refused any change by the server itself
-  const read = makeTokenCaller(api.app, credential, { readOnly: true });
+  const read = makeTokenCaller(api.app, credential, { readOnly: true, serverSession: true });
   assert.equal((await read('GET', '/auth/me')).status, 200);
   await assert.rejects(read('POST', '/auth/change-password', { body: {} }), /only reads/);
   const write = await inject(api.app, { method: 'POST', url: '/api/auth/change-password', headers: { authorization: `Bearer ${credential}` }, body: {}, serverSession: true });
