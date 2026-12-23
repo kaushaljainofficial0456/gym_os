@@ -24,7 +24,6 @@
 <meta name="twitter:description" content="Barbell runs your gym's front desk, fees and member app, and shows you which members are slipping. Request a demo for your gym.">
 <meta name="twitter:image" content="https://www.barbell.co.in/landing/og.png">
 <link rel="preload" href="/fonts/monasans-var-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/dmsans-var-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/site/landing.css">
 <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "Organization", "@id": "https://www.barbell.co.in/#org", "name": "Barbell", "url": "https://www.barbell.co.in/", "logo": "https://www.barbell.co.in/logo-dark.png", "email": "skventures1111@gmail.com", "address": {"@type": "PostalAddress", "addressLocality": "Bengaluru", "addressRegion": "Karnataka", "addressCountry": "IN"}, "contactPoint": {"@type": "ContactPoint", "contactType": "customer support", "email": "skventures1111@gmail.com", "areaServed": "IN", "availableLanguage": ["en"]}}, {"@type": "WebSite", "@id": "https://www.barbell.co.in/#site", "url": "https://www.barbell.co.in/", "name": "Barbell", "publisher": {"@id": "https://www.barbell.co.in/#org"}, "inLanguage": "en-IN"}, {"@type": "SoftwareApplication", "name": "Barbell", "url": "https://www.barbell.co.in/", "applicationCategory": "BusinessApplication", "operatingSystem": "Web", "description": "Barbell runs your gym's front desk, fees and member app, and shows you which members are slipping. Request a demo for your gym.", "publisher": {"@id": "https://www.barbell.co.in/#org"}, "countriesSupported": "IN"}, {"@type": "VideoObject", "@id": "https://www.barbell.co.in/#film", "name": "Barbell: stop guessing", "description": "A 72 second introduction to Barbell, with narration in English, Hindi and Kannada.", "thumbnailUrl": "https://www.barbell.co.in/landing/film-poster.jpg", "contentUrl": "https://www.barbell.co.in/landing/film-en-1080.mp4", "uploadDate": "2026-12-23T00:00:00+05:30", "duration": "PT1M12S", "inLanguage": ["en", "hi", "kn"], "publisher": {"@id": "https://www.barbell.co.in/#org"}}]}</script>
 <!-- Without script: the .calm layout of site/landing.css, with the parts that need script put away.
@@ -35,26 +34,26 @@ html:not(.js) .show__front,html:not(.js) .show__pin{position:relative;height:aut
 html:not(.js) .show__gl{display:none}
 html:not(.js) .film{container-type:normal;display:flex;flex-direction:column;align-items:center;margin:28px 0 0}
 html:not(.js) .film__frame,html:not(.js) .film__bar{width:min(calc(100vw - 24px),1040px)}
-html:not(.js) .load{position:static;pointer-events:auto;padding:64px var(--gut) 0;max-width:1240px;margin:0 auto}
+html:not(.js) .load{position:static;height:auto;min-height:0;pointer-events:auto;padding:64px var(--gut) 0;max-width:1240px;margin:0 auto}
 html:not(.js) .load__still{display:block;position:static;translate:none;opacity:1;width:100%;border-radius:28px;margin:24px 0 36px;-webkit-mask-image:none;mask-image:none}
 html:not(.js) .load__intro,html:not(.js) .load__end,html:not(.js) .load__steps li{display:block;position:static;opacity:1;visibility:visible;width:auto;translate:none;padding-inline:0}
 html:not(.js) .load__end{display:none}
 html:not(.js) .load__steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:26px 20px;margin-top:36px}
 html:not(.js) .load__steps h3{font-size:1.5rem}
 html:not(.js) .load__steps p{margin-top:6px;font-size:1rem}
-html:not(.js) .wave i{transform:scaleY(var(--a))}
 html:not(.js) .app{height:auto}
 html:not(.js) .app__pin{position:relative;height:auto;min-height:0;padding:clamp(72px,9vw,120px) 0 64px}
-html:not(.js) .app__gl,html:not(.js) .app__tint{display:none}
-html:not(.js) .app__head{position:static;display:block;padding-top:0}
+html:not(.js) .app__tint{display:none}
+html:not(.js) .app__in{position:static;height:auto;min-height:0}
+html:not(.js) .app__head{position:static;translate:none;width:auto;max-width:47rem;margin:0 auto;padding-inline:var(--gut);text-align:center;opacity:1;visibility:visible;transform:none}
 html:not(.js) .app__stage{display:grid;grid-template-columns:repeat(4,minmax(230px,1fr));gap:20px 26px;max-width:1240px;margin:44px auto 0;padding-inline:var(--gut);overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:var(--gut);scrollbar-width:none}
 html:not(.js) .app__steps,html:not(.js) .app__phones{display:contents}
-html:not(.js) .app__steps li{position:static;translate:none;width:auto;opacity:1;visibility:visible;grid-row:1;scroll-snap-align:start}
+html:not(.js) .app__steps li{position:static;translate:none;width:auto;opacity:1;visibility:visible;transform:none;grid-row:1;scroll-snap-align:start}
 html:not(.js) .app__steps h3{font-size:1.45rem}
 html:not(.js) .app__steps p{margin-top:8px;font-size:1rem}
 html:not(.js) .app__phones .ph{position:static;opacity:1;transform:none;grid-row:2}
 html:not(.js) .app__note{display:block;position:static;margin-top:24px;text-align:center}
-.film__bar,.film__unmute,.film__play,.film__glow,.rail__nav,.nav__menu,.body__gl,.body__hint,.chips,.body__list,.name__gl,.name__form,.worth__gl,.worth__in,.till__list button,.crowd,.wave,.qr,.tabs,.try__go,[data-watch]{display:none!important}
+.film__bar,.film__unmute,.film__play,.film__glow,.rail__nav,.nav__menu,.body__gl,.body__hint,.chips,.body__list,.name__gl,.name__form,.worth__gl,.worth__in,.till__list button,.crowd,.call,.qr,.tabs,.try__go,[data-watch]{display:none!important}
 html:not(.js) .nav__login{display:block}
 html:not(.js) .film__frame>video[controls]{position:relative;z-index:1;width:100%;height:100%}
 html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-height:0;padding:100px 0}html:not(.js) .tile{min-height:0}
@@ -72,10 +71,11 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
       <a href="#more">Everything in it</a>
       <a href="#faq">Questions</a>
       <a class="nav__in-login" href="/login">Log in</a>
+      <a class="nav__in-demo" href="#book">Request a demo</a>
     </nav>
     <div class="nav__cta">
+      <a class="nav__login" href="#book">Request a demo</a>
       <a class="nav__login" href="/login">Log in</a>
-      <a class="btn btn--solid btn--sm" href="#book">Request a demo</a>
       <button class="nav__menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu"><i></i><i></i></button>
     </div>
   </div>
@@ -201,24 +201,24 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
 
 <!-- 3. The visitor's own numbers, as plates. -->
 <section class="worth" id="worth" aria-labelledby="worthh">
-  <img class="still still--worth" src="/landing/still-worth.webp" width="564" height="900" alt="Weight plates standing side by side, two of them in brass." loading="lazy" decoding="async">
+  <img class="still still--worth" src="/landing/still-worth.webp" width="564" height="900" alt="Six weight plates on a peg: two gold ones marked Came back, under four black ones marked Quit." loading="lazy" decoding="async">
   <canvas class="worth__gl" aria-hidden="true"></canvas>
   <div class="worth__txt">
     <h2 id="worthh" class="rv">What is a member worth to you?</h2>
-    <p class="lede rv">Each plate is a member who leaves. Win one back and it turns to brass.</p>
+    <p class="lede rv">Each plate is one member. Black ones quit, gold ones came back.</p>
     <div class="worth__in rv">
       <label for="wFee"><span>Monthly fee</span><output for="wFee">₹1,500</output></label>
       <input id="wFee" type="range" min="500" max="6000" step="100" value="1500">
-      <label for="wLeave"><span>Leaving each month</span><output for="wLeave">6</output></label>
+      <label for="wLeave"><span><i></i>Members who quit</span><output for="wLeave">6</output></label>
       <input id="wLeave" type="range" min="1" max="20" step="1" value="6">
-      <label for="wKeep"><span>You win back</span><output for="wKeep">2</output></label>
+      <label for="wKeep"><span><i class="gold"></i>Members you bring back</span><output for="wKeep">2</output></label>
       <input id="wKeep" type="range" min="0" max="6" step="1" value="2">
     </div>
     <div class="worth__out rv" role="status">
-      <p class="worth__keep"><b>₹36,000</b><span>a year in fees, from the 2 you keep</span></p>
-      <p class="worth__lose"><b>₹72,000</b><span>a year still leaves with the other 4</span></p>
+      <p class="worth__keep"><b>₹36,000</b><span>more in a year, if 2 come back</span></p>
+      <p class="worth__lose"><b>₹72,000</b><span>gone in a year, with the other 4</span></p>
     </div>
-    <p class="cap rv">Members × fee × 12 months. Arithmetic, not a promise.</p>
+    <p class="cap worth__sum rv">2 members × ₹1,500 × 12 months</p>
   </div>
 </section>
 
@@ -255,12 +255,12 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
   </div>
 </section>
 
-<!-- 4. The member app, on a phone that turns as you scroll. -->
+<!-- 4. The member app, on a phone that turns as you scroll (site/device.js builds it from these pictures). -->
 <section class="app light" id="members" aria-labelledby="membersh">
   <div class="app__pin">
-    <div class="app__tint" aria-hidden="true"></div>
-    <canvas class="app__gl" aria-hidden="true"></canvas>
-    <div class="app__head"><div><h2 id="membersh">An app members open without being asked.</h2></div></div>
+    <div class="app__tint" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="app__in">
+    <div class="app__head"><h2 id="membersh">An app members open without being asked.</h2></div>
     <div class="app__stage" tabindex="0" role="group" aria-label="Member app, screen by screen">
     <ol class="app__steps">
       <li><h3>Today, on one screen.</h3><p>Session, meals and calories left.</p></li>
@@ -276,6 +276,7 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
     </div>
     </div>
     <p class="app__note">Demo gym, sample data.</p>
+    </div>
   </div>
 </section>
 
@@ -315,6 +316,25 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
         <div class="tile__t"><h3>Tournaments</h3><p>Live scores, on the gym TV.</p></div>
         <ol class="cup" aria-hidden="true"><li><b>1</b><span>Kavya</span><i></i><em></em></li><li><b>2</b><span>Rohan</span><i></i><em></em></li><li><b>3</b><span>Isha</span><i></i><em></em></li></ol>
       </article>
+      <article class="tile tile--dark tile--ask rv">
+        <div class="tile__t"><h3>AI voice agent <small>In testing</small></h3><p>Calls members who go quiet, in 10 languages. They agree first, and it always says it is automated.</p></div>
+        <div class="call" role="group" aria-label="Sample call">
+          <p class="call__who"><span><svg viewBox="0 0 240 240" aria-hidden="true"><rect x="46" y="114.6" width="148" height="10.8"/><rect x="77.5" y="64" width="19" height="112" rx="9.5"/><rect x="58.3" y="83" width="15" height="74" rx="7.5"/><rect x="143.5" y="64" width="19" height="112" rx="9.5"/><rect x="166.5" y="83" width="15" height="74" rx="7.5"/></svg></span><span><b>Iron House Gym</b><em>Sample call to Aman</em></span></p>
+          <div class="call__row">
+            <button class="call__play" type="button" aria-label="Play the sample call"><svg class="i-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 5.4v13.2L18.8 12 8.2 5.4Z"/></svg><svg class="i-stop" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 5.4h3.2v13.2H7.4zM13.4 5.4h3.2v13.2h-3.2z"/></svg></button>
+            <div class="call__wave" aria-hidden="true"></div>
+            <span class="call__time" aria-hidden="true">0:09</span>
+          </div>
+          <p class="call__say">Press play. This is how it sounds.</p>
+          <div class="call__foot">
+            <div class="call__lang" role="radiogroup" aria-label="Language of the call">
+              <button type="button" role="radio" aria-checked="true" data-call="en" lang="en">English</button>
+              <button type="button" role="radio" aria-checked="false" tabindex="-1" data-call="hi" lang="hi">हिन्दी</button>
+            </div>
+            <span>AI voice</span>
+          </div>
+        </div>
+      </article>
       <article class="tile tile--pay rv">
         <div class="slip" aria-hidden="true"><p><span>Quarterly plan</span><b>₹4,500</b></p><p><span>Paid by</span><b>UPI</b></p><p class="slip__ok"><svg viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg>Receipt ready</p></div>
         <div class="tile__t"><h3>Receipts</h3><p>UPI, cash, card or bank.</p></div>
@@ -322,10 +342,6 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
       <article class="tile tile--qr rv">
         <svg class="qr" viewBox="0 0 25 25" aria-hidden="true"></svg>
         <div class="tile__t"><h3>Join by QR</h3><p>Your gym is already filled in.</p></div>
-      </article>
-      <article class="tile tile--dark tile--ask rv">
-        <div class="wave" aria-hidden="true"></div>
-        <div class="tile__t"><h3>AI voice agent <small>In testing</small></h3><p>Follow-up calls that use only the facts you give. Members agree first, and every call says it is automated.</p></div>
       </article>
     </div>
 
@@ -373,6 +389,7 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
     <div class="faq rv">
       <details><summary>Do I need special hardware?</summary><p>No. Barbell runs in the browser at the desk and on your members' phones. If you already use eSSL or ZKTeco fingerprint terminals, check-ins from them are in beta.</p></details>
       <details><summary>How does it help me earn more?</summary><p>By showing you, every day, the fees that are due, the memberships about to end and the members who have gone quiet, with the call or message ready. What that is worth depends on your gym, so <a href="#worth">try it with your own numbers</a>.</p></details>
+      <details><summary>Can I bring my members from Excel?</summary><p>Yes. Upload your Excel or CSV file, match the columns, and Barbell checks every row before anything is added. Up to 5,000 members at a time.</p></details>
       <details><summary>What does it cost?</summary><p>Pricing is set for each gym. Request a demo and we will go through it with you.</p></details>
       <details><summary>Does it send reminders automatically?</summary><p>Today the front desk gets a worklist of renewals and dues, with a call and a WhatsApp message ready to send. Automated calls and WhatsApp follow-ups are being tested and are not switched on for gyms yet.</p></details>
       <details><summary>Are the calorie numbers exact?</summary><p>No. Calories and macros are estimates, and Barbell shows them as estimates. They are a guide for members and coaches, and not medical advice.</p></details>

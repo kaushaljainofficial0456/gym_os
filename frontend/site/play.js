@@ -86,13 +86,14 @@ export function till() {
 export function worth(onChange) {
   const [fee, leave, keep] = ['#wFee', '#wLeave', '#wKeep'].map((q) => $(q));
   const out = (el, t) => { $(`output[for=${el.id}]`).textContent = t; el.style.setProperty('--p', `${((el.value - el.min) / (el.max - el.min || 1)) * 100}%`); };
-  const [a, aw] = [$('.worth__keep b'), $('.worth__keep span')]; const [b, bw] = [$('.worth__lose b'), $('.worth__lose span')];
+  const [a, aw] = [$('.worth__keep b'), $('.worth__keep span')]; const [b, bw] = [$('.worth__lose b'), $('.worth__lose span')]; const sum = $('.worth__sum');
   const set = () => {
-    keep.max = leave.value;                 // nobody can win back more than left
+    keep.max = leave.value;                 // nobody can bring back more than left
     const f = +fee.value; const l = +leave.value; const k = Math.min(+keep.value, l);
     out(fee, inr(f)); out(leave, l); out(keep, k);
-    a.textContent = inr(k * f * 12); aw.textContent = k ? `a year in fees, from the ${k === 1 ? 'one' : k} you keep` : 'a year. Win one back and watch';
-    b.textContent = inr((l - k) * f * 12); bw.textContent = l === k ? 'leaves. You kept them all' : `a year still leaves with the ${k ? 'other ' : ''}${l - k === 1 ? 'one' : l - k}`;
+    a.textContent = inr(k * f * 12); aw.textContent = k ? `more in a year, if ${k === 1 ? 'one comes' : `${k} come`} back` : 'so far. Bring one back and watch';
+    b.textContent = inr((l - k) * f * 12); bw.textContent = l === k ? 'gone. They all came back' : `gone in a year, with the ${k ? 'other ' : ''}${l - k === 1 ? 'one' : l - k}`;
+    sum.textContent = `${k || l} ${(k || l) === 1 ? 'member' : 'members'} × ${inr(f)} × 12 months`;
     onChange({ leave: l, keep: k });
   };
   [fee, leave, keep].forEach((x) => x.addEventListener('input', set));
@@ -187,8 +188,6 @@ export function tiles() {
       requestAnimationFrame(step);
     });
   }, '-10% 0px');
-
-  $('.wave').innerHTML = Array.from({ length: 19 }, (_, i) => `<i style="--i:${i};--a:${(0.35 + 0.65 * Math.abs(Math.sin(i * 1.9) * Math.cos(i * 0.55))).toFixed(2)}"></i>`).join('');
 
   // Looks like a code, says nothing: not meant to be scanned.
   const qr = $('.qr');

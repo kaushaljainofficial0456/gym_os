@@ -11,6 +11,7 @@ export function createShow(film) {
   const root = $('.show');
   const front = $('.show__front');
   const pin = $('.show__pin');
+  const box = $('.load');
   const copy = $('.show__copy');
   const filmEl = $('#film');
   const frame = $('.film__frame');
@@ -39,7 +40,9 @@ export function createShow(film) {
       moved.forEach((el) => el.removeAttribute('style'));
       unmute.style.removeProperty('--inv');
     }
-    const W = pin.clientWidth; const H = pin.clientHeight;
+    // A screen is counted with the phone's toolbar showing, so it never changes length mid-scroll.
+    // The 3D fills the taller one there is without it.
+    const W = pin.clientWidth; const H = box.clientHeight; const full = pin.clientHeight;
     const w = frame.offsetWidth; const h = frame.offsetHeight;
     const cx = left(frame) + w / 2; const cy = topIn(frame, front) + h / 2;
     const barH = bar.offsetHeight;
@@ -48,8 +51,8 @@ export function createShow(film) {
     const room = H - nav - barH - gap * 2 - 10;
     const big = Math.max(1, Math.min((W * 0.94) / w, room / h));
     // On phones: the bar lies in what is left under the player, or just peeks over the edge.
-    const foot = Math.min((topIn(bar, front) + barH + 16) / H, 0.9);
-    M = { W, H, w, h, cx, cy, big, bigCy: nav + (room - h * big) / 2 + (h * big) / 2, filmEnd: (cy + h / 2) / H, y0: root.offsetTop, zone: up ? [shape === 'low' ? 0.2 : 0.03, foot, shape === 'low' ? 0.8 : 0.97, Math.max(foot + (W / H) * 0.42, 0.97)] : null };
+    const foot = Math.min((topIn(bar, front) + barH + 16) / full, 0.9);
+    M = { W, H, w, h, cx, cy, big, bigCy: nav + (room - h * big) / 2 + (h * big) / 2, filmEnd: (cy + h / 2) / H, y0: root.offsetTop, k: H / full, foot, follow: shape === 'tall', zone: up ? [shape === 'low' ? 0.2 : 0.03, foot, shape === 'low' ? 0.8 : 0.97, Math.max(foot + (W / full) * 0.42, 0.97 * (H / full))] : null };
   }
 
   const scrolled = () => clamp((scrollY - M.y0) / M.H, 0, T.end + 1);
@@ -78,7 +81,7 @@ export function createShow(film) {
   function draw(s) {
     const { see, scale, cy } = up ? { see: s < M.filmEnd - 0.06, scale: 1, cy: M.cy } : wide(s);
 
-    if (!up) {
+    if (shape !== 'low') {
       const io = span(s, T.intro[0], T.intro[0] + 0.24) - span(s, T.intro[1], T.intro[1] + 0.12);
       fade(intro, clamp(io), (1 - span(s, T.intro[0], T.intro[0] + 0.24)) * 40 - span(s, T.intro[1], T.intro[1] + 0.12) * 40);
     }
@@ -93,7 +96,7 @@ export function createShow(film) {
 
     const on = near && see;
     if (on !== onscreen) { onscreen = on; film.setOnscreen(on); }
-    if (gl) gl.set({ s, film: { w: M.w, cx: M.cx, cy, scale, zone: M.zone } });
+    if (gl) gl.set({ s, film: { w: M.w, cx: M.cx, cy, scale, zone: M.zone, k: M.k, foot: M.foot, follow: M.follow } });
     else still.style.setProperty('--still', smooth(span(s, T.strip[0] + 0.2, T.strip[1])).toFixed(3));
   }
 
@@ -120,7 +123,7 @@ export function createShow(film) {
   setTimeout(take, 1500);
   addEventListener('scroll', () => { if (!filmEl.classList.contains('is-driven') && scrollY > 4) take(); kick(); }, { passive: true });
   const again = () => { measure(); kick(); };
-  const ro = new ResizeObserver(again); ro.observe(pin); ro.observe(front);
+  const ro = new ResizeObserver(again); ro.observe(pin); ro.observe(box); ro.observe(front);
   document.fonts?.ready.then(again);
   document.addEventListener('visibilitychange', kick);
   document.addEventListener('fullscreenchange', () => setTimeout(again, 60));

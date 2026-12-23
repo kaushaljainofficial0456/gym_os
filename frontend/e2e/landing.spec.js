@@ -33,7 +33,7 @@ test('the film loops silently, and sound, speed and language are the visitor\'s'
   // A new language carries on from the same moment, with the same sound and speed.
   for (const [name, code] of [['हिन्दी', 'hi'], ['ಕನ್ನಡ', 'kn']]) {
     const before = (await film(page)).at;
-    await page.getByRole('radio', { name }).click();
+    await page.locator('.film__bar').getByRole('radio', { name }).click();
     await expect.poll(async () => (await film(page)).file).toContain(`film-${code}-`);
     const after = await film(page);
     expect(after).toMatchObject({ muted: false, rate: 1.5 });
@@ -56,23 +56,80 @@ test('every scene loads under the production CSP', async ({ page }) => {
   // A browser without WebGL gets the plain layout instead, on purpose.
   const calm = await page.evaluate(() => document.documentElement.classList.contains('calm'));
   if (!calm) {
-    for (const scene of ['bar', 'worth', 'phone', 'body', 'name']) await expect(page.locator('html')).toHaveClass(new RegExp(`\\bgl-${scene}\\b`), { timeout: 20_000 });
-    // One engine draws them all, so no scene may be left holding another's picture:
-    // as the member app begins, its phone is still below the edge and nothing shows.
-    const inked = (sel) => page.evaluate((s) => {
-      const c = document.querySelector(s); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-      let n = 0; for (let i = 3; i < d.length; i += 400) if (d[i] > 60) n += 1; return n / (d.length / 400);
-    }, sel);
-    await page.evaluate(() => document.getElementById('worth').scrollIntoView({ behavior: 'instant' }));
-    await expect.poll(() => inked('.worth__gl')).toBeGreaterThan(0.03);
-    await page.evaluate(() => document.getElementById('members').scrollIntoView({ behavior: 'instant' }));
-    await expect.poll(() => inked('.app__gl')).toBeLessThan(0.01);
+    for (const scene of ['bar', 'worth', 'body', 'name']) await expect(page.locator('html')).toHaveClass(new RegExp(`\\bgl-${scene}\\b`), { timeout: 20_000 });
+    // One engine draws them all, and its canvas has to be in the scene on screen, with something on it.
+    // How much of what is on screen the canvas changes: a picture with it, less a picture without.
+    const drawn = async (sel) => {
+      const shot = async (o) => { await page.evaluate(([s, v]) => document.querySelectorAll(s).forEach((c) => { c.style.transition = 'none'; c.style.opacity = v; }), [sel, o]); return (await page.screenshot()).toString('base64'); };
+      const pair = [await shot('1'), await shot('0')]; await shot('');
+      return page.evaluate(async (two) => {
+        const [a, b] = await Promise.all(two.map(async (t) => {
+          const im = await createImageBitmap(new Blob([Uint8Array.from(atob(t), (x) => x.charCodeAt(0))])); const c = new OffscreenCanvas(im.width, im.height); const g = c.getContext('2d'); g.drawImage(im, 0, 0); return g.getImageData(0, 0, im.width, im.height).data;
+        }));
+        let n = 0; for (let i = 0; i < a.length; i += 400) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 30) n += 1; return n / (a.length / 400);
+      }, pair);
+    };
+    for (const [id, sel] of [['top', '.show__gl'], ['worth', '.worth__gl'], ['muscles', '.body__gl'], ['brand', '.name__gl']]) {
+      await page.evaluate((x) => document.getElementById(x).scrollIntoView({ behavior: 'instant' }), id);
+      await expect.poll(() => page.evaluate((s) => document.querySelectorAll(`${s}[data-engine]`).length, sel), sel).toBe(1);
+      await expect.poll(() => drawn(sel), { message: sel, timeout: 8000 }).toBeGreaterThan(0.02);
+    }
   }
+  expect(bad).toEqual([]);
+});
+
+test('the voice agent can be heard, in English and Hindi', async ({ page }) => {
+  const bad = complaints(page);
+  await page.goto('/landing.html');
+  const call = page.getByRole('group', { name: 'Sample call' });
+  await call.scrollIntoViewIfNeeded();
+  await call.getByRole('button', { name: 'Play the sample call' }).click();
+  const pause = call.getByRole('button', { name: 'Pause the sample call' });
+  await expect(pause).toBeVisible();
+  // It says it is a machine before anything else.
+  await expect(call).toContainText('This is an automated call from Iron House Gym.');
+  // Another language takes over mid-call, and carries on playing.
+  await call.getByRole('radio', { name: 'हिन्दी' }).click();
+  await expect(call).toContainText('ऑटोमेटेड कॉल');
+  await pause.click();
+  await expect(call.getByRole('button', { name: 'Play the sample call' })).toBeVisible();
+  // Scrolling on ends the call, so no voice is left talking out of sight.
+  await call.getByRole('button', { name: 'Play the sample call' }).click();
+  await expect(pause).toBeAttached();
+  await page.evaluate(() => document.getElementById('book').scrollIntoView({ behavior: 'instant' }));
+  await expect(call.locator('.call__play')).toHaveAttribute('aria-label', 'Play the sample call');
   expect(bad).toEqual([]);
 });
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true });
+
+  test('the header steps aside on the way down, and the member app turns through its screens', async ({ page }) => {
+    await page.goto('/landing.html');
+    const top = () => page.evaluate(() => Math.round(document.getElementById('nav').getBoundingClientRect().bottom));
+    const by = async (d) => { for (let i = 0; i < 6; i += 1) { await page.evaluate((y) => scrollBy({ top: y, behavior: 'instant' }), d / 6); await page.waitForTimeout(30); } };
+    expect(await top()).toBeGreaterThan(40);
+    await by(600);
+    await expect.poll(top).toBeLessThanOrEqual(0);
+    await by(-120);
+    await expect.poll(top).toBeGreaterThan(40);
+    // No demo button follows the visitor down the page: it is in the menu and at the ends.
+    expect(await page.locator('.nav__cta').getByRole('link').filter({ visible: true }).count()).toBe(0);
+
+    const calm = await page.evaluate(() => document.documentElement.classList.contains('calm'));
+    test.skip(calm, 'a browser without WebGL gets the plain layout');
+    const seen = [];
+    for (let i = 0; i < 40; i += 1) {
+      const step = await page.evaluate((k) => {
+        const a = document.querySelector('.app'); scrollTo({ top: a.offsetTop + (k / 39) * (a.offsetHeight - innerHeight), behavior: 'instant' });
+        return new Promise((d) => { requestAnimationFrame(() => requestAnimationFrame(() => d(document.querySelector('.dev').dataset.step))); });
+      }, i);
+      if (seen.at(-1) !== step) seen.push(step);
+    }
+    expect(seen).toEqual(['0', '1', '2', '3', '4']);
+    await expect(page.getByRole('heading', { name: 'Proof, in their own numbers.' })).toBeVisible();
+    await expect(page.getByRole('img', { name: /^Progress: weight trend/ })).toBeVisible();
+  });
 
   test('nothing is cut off, nothing waits to be revealed, and the menu leads to every part', async ({ page }) => {
     const bad = complaints(page);
@@ -88,14 +145,19 @@ test.describe('on a phone', () => {
 
     const menu = page.getByRole('button', { name: 'Menu' });
     await expect(page.getByRole('link', { name: 'Member app' })).toBeHidden();
-    for (const [name, id] of [['For owners', 'owners'], ['Member app', 'members'], ['Everything in it', 'more'], ['Questions', 'faq']]) {
+    // Going down hides the header, and a little way back up brings it in again.
+    const back = () => page.evaluate(() => scrollBy({ top: -60, behavior: 'instant' }));
+    for (const [name, id, gap] of [['For owners', 'owners', 0], ['Member app', 'members', 0], ['Everything in it', 'more', 0], ['Questions', 'faq', 64]]) {
+      await back();
       await menu.click();
       await page.locator('#menu').getByRole('link', { name }).click();
       await expect(menu).toHaveAttribute('aria-expanded', 'false');
-      await expect.poll(() => page.evaluate((x) => Math.abs(Math.round(document.getElementById(x).getBoundingClientRect().top) - 64), id), { timeout: 8000 }).toBeLessThan(3);
+      await expect.poll(() => page.evaluate((x) => Math.abs(Math.round(document.getElementById(x[0]).getBoundingClientRect().top) - x[1]), [id, gap]), { timeout: 8000 }).toBeLessThan(3);
     }
+    await back();
     await menu.click();
     await expect(page.locator('#menu').getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login');
+    await expect(page.locator('#menu').getByRole('link', { name: 'Request a demo' })).toBeVisible();
     expect(bad).toEqual([]);
   });
 });
@@ -129,15 +191,18 @@ test('an owner can clear the dues list and work out what a member is worth', asy
   await expect(total).toHaveText('₹1,37,975');
 
   const out = page.locator('.worth__out');
-  await expect(out).toContainText('₹36,000');                 // 2 kept × ₹1,500 × 12
+  const sum = page.locator('.worth__sum');
+  await expect(out).toContainText('₹36,000');
+  await expect(sum).toHaveText('2 members × ₹1,500 × 12 months');
   await page.getByLabel('Monthly fee').fill('2000');
-  await page.getByLabel('Leaving each month').fill('5');
-  await page.getByLabel('You win back').fill('3');
-  await expect(out).toContainText('₹72,000a year in fees, from the 3 you keep');
-  await expect(out).toContainText('₹48,000a year still leaves with the other 2');
-  // Nobody can win back more members than left.
-  await page.getByLabel('Leaving each month').fill('1');
-  await expect(out).toContainText('₹24,000a year in fees, from the one you keep');
+  await page.getByLabel('Members who quit').fill('5');
+  await page.getByLabel('Members you bring back').fill('3');
+  await expect(out).toContainText('₹72,000more in a year, if 3 come back');
+  await expect(out).toContainText('₹48,000gone in a year, with the other 2');
+  await expect(sum).toHaveText('3 members × ₹2,000 × 12 months');
+  // Nobody can bring back more members than left.
+  await page.getByLabel('Members who quit').fill('1');
+  await expect(out).toContainText('₹24,000more in a year, if one comes back');
 });
 
 test('the name typed on the plate carries into the demo request', async ({ page }) => {
