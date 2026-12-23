@@ -105,7 +105,8 @@ async function roster_(ctx) {
   for (let page = 1; page <= 10; page += 1) {
     const res = await ctx.call('GET', '/manager/members', { query: { pageSize: 100, page } });
     if (res.status >= 400) break;
-    out.push(...(res.body?.members || []));
+    // the directory nests the plan; the search route sends its name flat
+    out.push(...(res.body?.members || []).map((m) => ({ ...m, planName: m.plan?.name || null })));
     if (page >= (res.body?.pages || 1)) break;
   }
   ctx._roster = out;

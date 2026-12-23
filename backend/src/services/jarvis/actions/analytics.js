@@ -245,8 +245,8 @@ export default [
       const [rep, { members }] = await Promise.all([get(ctx, '/manager/reports', { from, to }), allMembers(ctx, {})]);
       const counts = new Map();
       for (const m of members) if (RUNNING.has(m.status) && m.plan?.name) counts.set(m.plan.name, (counts.get(m.plan.name) || 0) + 1);
-      const plans = (rep.money?.byPlan || []).filter((x) => x.amount > 0);
-      return { from, to, label: p.range?.label || 'this month', plans, counts, total: rep.money?.total || 0 };
+      const plans = rep.finance.byPlan.filter((x) => x.amount > 0);
+      return { from, to, label: p.range?.label || 'this month', plans, counts, total: rep.finance.collected };
     },
     summarize(ctx, p, r) {
       if (!r.plans.length) return { text: `No plan money came in ${r.label}.` };
@@ -328,7 +328,7 @@ export default [
         if (d <= 30) age.fresh += Number(m.outstanding); else if (d <= 60) age.month += Number(m.outstanding); else age.old += Number(m.outstanding);
       }
       const paid = running.filter((m) => m.paymentState === 'PAID').length;
-      return { collected: rep.money?.total || 0, owing, owed: owing.reduce((s, m) => s + Number(m.outstanding), 0), age, paid, running: running.length, truncated };
+      return { collected: rep.finance.collected, owing, owed: owing.reduce((s, m) => s + Number(m.outstanding), 0), age, paid, running: running.length, truncated };
     },
     summarize(ctx, p, r) {
       const rate = r.running ? Math.round((r.paid / r.running) * 100) : null;
