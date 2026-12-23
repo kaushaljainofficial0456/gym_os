@@ -10,8 +10,10 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api.js';
+import { Button } from '../../components/UI.jsx';
+import Select from '../../components/Select.jsx';
+import Switch from '../../components/trainer/Switch.jsx';
 import JIcon from './icons.jsx';
-import Icon from '../../components/Icon.jsx';
 
 const TIMES = Array.from({ length: 16 }, (_, i) => `${String(5 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
 export function timeText(t) {
@@ -32,39 +34,42 @@ function useBriefing() {
 
 function howItComes(d) {
   const s = d.setting;
-  if (!s.on) return 'Get this every morning on WhatsApp';
-  if (s.via === 'app') return `Ready here every morning from ${timeText(s.time)}`;
-  if (d.whatsapp.canSend) return `On your WhatsApp every morning at ${timeText(s.time)}`;
-  return `Every morning at ${timeText(s.time)} · not on WhatsApp yet`;
+  if (!s.on) return 'Get this every morning';
+  if (s.via === 'app' || !d.whatsapp.canSend) return `Every morning at ${timeText(s.time)}`;
+  return `On WhatsApp at ${timeText(s.time)}`;
 }
 
-/** The card: one line per thing that needs the owner, each opening its list. */
+/** The card: a row for each thing that needs the owner, opening its list;
+ *  whatever is fine is said in one line, not counted out as zeros. */
 export function BriefingCard({ onAsk, onSettings, disabled }) {
   const { data } = useBriefing();
   if (!data?.card?.rows?.length) return null;
   const { card } = data;
+  const todo = card.rows.filter((r) => r.count > 0);
+  const fine = card.rows.filter((r) => !(r.count > 0)).map((r) => r.title);
   return (
-    <section className="jv-brief" aria-label="Today's briefing">
-      <header className="jv-brief-head">
-        <span className="jv-brief-mark" aria-hidden="true"><Icon name="sparkle" size={16} strokeWidth={2} /></span>
-        <div className="jv-brief-titles">
-          <h2 className="jv-brief-title">{card.greeting} Here&rsquo;s today.</h2>
-          <button type="button" className="jv-brief-how" onClick={onSettings}>{howItComes(data)}</button>
-        </div>
-      </header>
-      <div className="jv-brief-rows" role="list">
-        {card.rows.map((r) => (
-          <button key={r.key} type="button" role="listitem" className={`jv-brief-row${r.count === 0 ? ' is-clear' : ''}`} onClick={() => onAsk(r.ask)} disabled={disabled}>
-            {r.count !== null && r.count !== undefined && <span className="jv-brief-count" aria-hidden="true">{r.count}</span>}
-            <span className="jv-brief-text">
-              <span className="jv-brief-line">{r.title}</span>
-              {r.sub && <span className="jv-brief-sub">{r.sub}</span>}
-            </span>
-            <JIcon name="open" size={14} />
-          </button>
-        ))}
+    <section className="jv-today" aria-label="Today's briefing">
+      <div className="jv-today-head">
+        <h2 className="jv-label">Today</h2>
+        <button type="button" className="jv-text-btn" onClick={onSettings}>{howItComes(data)}</button>
       </div>
-      {card.missing?.length > 0 && <p className="jv-brief-note">Couldn&rsquo;t read: {card.missing.join(', ')}.</p>}
+      {todo.length > 0 && (
+        <ul className="jv-rows">
+          {todo.map((r) => (
+            <li key={r.key}>
+              <button type="button" className="jv-row" onClick={() => onAsk(r.ask)} disabled={disabled}>
+                <span className="jv-row-main">
+                  <span className="jv-row-title">{r.title}</span>
+                  {r.sub && <span className="jv-row-sub">{r.sub}</span>}
+                </span>
+                <JIcon name="next" size={16} className="jv-row-go" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {fine.length > 0 && <p className="jv-today-fine">{fine.join('. ')}.</p>}
+      {card.missing?.length > 0 && <p className="jv-note is-warn">Couldn&rsquo;t read: {card.missing.join(', ')}.</p>}
     </section>
   );
 }
@@ -74,8 +79,8 @@ export function BriefingSettings() {
   const { data, error, load, setData } = useBriefing();
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
-  if (error && !data) return <p className="jv-set-sub" role="alert">{error}</p>;
-  if (!data) return <p className="jv-set-sub">Loading…</p>;
+  if (error && !data) return <p className="jv-note is-bad" role="alert">{error}</p>;
+  if (!data) return <p className="jv-note">Loading…</p>;
   const s = data.setting;
   const w = data.whatsapp;
 
@@ -108,56 +113,50 @@ export function BriefingSettings() {
   const times = TIMES.includes(s.time) ? TIMES : [...TIMES, s.time].sort();
 
   return (
-    <div className="jv-voice-set">
-      <label className="jv-set-row">
-        <span className="jv-set-text">
-          <span className="jv-set-title">Morning briefing</span>
-          <span className="jv-set-sub">Memberships ending, money due, enquiries to call, members not seen in a week, and yesterday&rsquo;s money and check-ins. Read from your gym&rsquo;s own data; it never changes anything.</span>
-        </span>
-        <input type="checkbox" className="jv-switch" checked={s.on} disabled={busy} onChange={(e) => save({ on: e.target.checked })} />
-      </label>
-      {s.on && (
-        <>
-          <label className="jv-set-field">
-            <span className="jv-set-title">Time</span>
-            <select className="jv-select" value={s.time} disabled={busy} onChange={(e) => save({ time: e.target.value })}>
-              {times.map((t) => <option key={t} value={t}>{timeText(t)}</option>)}
-            </select>
-          </label>
-          <label className="jv-set-field">
-            <span className="jv-set-title">Where</span>
-            <select className="jv-select" value={s.via} disabled={busy} onChange={(e) => save({ via: e.target.value })}>
-              <option value="whatsapp">On my WhatsApp</option>
-              <option value="app">Here in the app only</option>
-            </select>
-          </label>
-          {s.via === 'whatsapp' && (
-            <label className="jv-set-field">
-              <span className="jv-set-title">Language</span>
-              <select className="jv-select" value={s.language} disabled={busy} onChange={(e) => save({ language: e.target.value })}>
-                <option value="en">English</option>
-                <option value="hi">Hindi</option>
-              </select>
-            </label>
-          )}
-          {s.via === 'whatsapp' && (w.canSend ? (
-            <p className="jv-set-hint" role="note">
-              Goes to your number ending {w.phoneEnd} from the gym&rsquo;s WhatsApp line{w.mode === 'test' ? ' (test mode: simulated)' : ''}. One WhatsApp message a day from your AI reminders balance.
-              {data.sentToday && <> Today&rsquo;s: {data.sentToday.status}.</>}
-            </p>
-          ) : (
-            <p className="jv-set-hint" role="note"><strong>Not on WhatsApp yet:</strong> {w.why}. Until then it&rsquo;s at the top of this page every morning.</p>
-          ))}
-          {s.via === 'whatsapp' && canAsk && (
-            <button type="button" className="btn-secondary jv-test-voice" onClick={approve} disabled={busy}>Ask WhatsApp to approve the briefing message</button>
-          )}
-          {s.via === 'whatsapp' && w.canSend && (
-            <button type="button" className="btn-secondary jv-test-voice" onClick={sendNow} disabled={busy}><JIcon name="send" size={15} /> Send me today&rsquo;s now</button>
-          )}
-        </>
+    <div className="jv-stack">
+      <div className="jv-set">
+        <div className="jv-set-row">
+          <span className="jv-row-main">
+            <span className="jv-row-title" id="jv-brief-on">Every morning</span>
+            <span className="jv-row-sub">Memberships ending, money due, enquiries to call, members not seen in a week, and yesterday&rsquo;s money and check-ins.</span>
+          </span>
+          <Switch labelledBy="jv-brief-on" on={s.on} disabled={busy} onChange={(on) => save({ on })} />
+        </div>
+        {s.on && (
+          <>
+            <div className="jv-set-row">
+              <span className="jv-row-title">Time</span>
+              <Select aria-label="Time" value={s.time} disabled={busy} onChange={(time) => save({ time })} options={times.map((t) => ({ value: t, label: timeText(t) }))} />
+            </div>
+            <div className="jv-set-row">
+              <span className="jv-row-title">Where</span>
+              <Select aria-label="Where" value={s.via} disabled={busy} onChange={(via) => save({ via })} options={[{ value: 'whatsapp', label: 'On my WhatsApp' }, { value: 'app', label: 'Here in the app' }]} />
+            </div>
+            {s.via === 'whatsapp' && (
+              <div className="jv-set-row">
+                <span className="jv-row-title">Language</span>
+                <Select aria-label="Language" value={s.language} disabled={busy} onChange={(language) => save({ language })} options={[{ value: 'en', label: 'English' }, { value: 'hi', label: 'Hindi' }]} />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      {s.on && s.via === 'whatsapp' && (w.canSend ? (
+        <p className="jv-note" role="note">
+          Goes to your number ending {w.phoneEnd} from the gym&rsquo;s WhatsApp line{w.mode === 'test' ? ' (test mode: simulated)' : ''}. It uses one WhatsApp message a day from your AI reminders balance.
+          {data.sentToday && <> Today&rsquo;s: {data.sentToday.status}.</>}
+        </p>
+      ) : (
+        <p className="jv-warn" role="note"><JIcon name="alert" size={17} /> <span>Not on WhatsApp yet: {w.why}. Until then it&rsquo;s on this page every morning.</span></p>
+      ))}
+      {s.on && s.via === 'whatsapp' && (canAsk || w.canSend) && (
+        <div className="jv-actions">
+          {canAsk && <Button variant="secondary" onClick={approve} disabled={busy}>Ask WhatsApp to approve the message</Button>}
+          {w.canSend && <Button variant="secondary" onClick={sendNow} disabled={busy}>Send me today&rsquo;s now</Button>}
+        </div>
       )}
-      {note && <p className="jv-set-sub" role="status">{note}</p>}
-      <p className="jv-set-sub">Or just say it: &ldquo;send me a morning briefing on WhatsApp at 8&rdquo;, &ldquo;stop the morning briefing&rdquo;.</p>
+      {note && <p className="jv-note" role="status">{note}</p>}
+      <p className="jv-note">Or just say it: &ldquo;send me a morning briefing on WhatsApp at 8&rdquo;, &ldquo;stop the morning briefing&rdquo;.</p>
     </div>
   );
 }

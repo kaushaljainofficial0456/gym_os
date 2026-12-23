@@ -25,7 +25,7 @@ const SCREENS = {
   owner: [
     '/app/trainer', '/app/trainer/clients', '/app/trainer/workouts', '/app/trainer/nutrition',
     '/app/trainer/attendance', '/app/trainer/business', '/app/trainer/analytics', '/app/trainer/messages',
-    '/app/trainer/crowd', '/app/trainer/access',
+    '/app/trainer/crowd', '/app/trainer/access', '/app/trainer/jarvis',
   ],
 };
 
@@ -43,8 +43,10 @@ async function settle(page, path) {
   // Let finite entrance animations and colour transitions finish: text
   // sampled mid-fade or mid-transition is measured at the wrong contrast,
   // which made the scan intermittently fail on screens that pass.
+  // Only animations on the clock: the edge fades of a sideways-scrolling row
+  // (workspace-premium.css) follow the scroll position and never finish.
   await page.evaluate(() => Promise.all(document.getAnimations()
-    .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+    .filter((a) => a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Infinity)
     .map((a) => a.finished.catch(() => {}))));
 }
 

@@ -3,7 +3,7 @@
 Jarvis is the gym owner's voice and text assistant at **/app/trainer/jarvis**. You can open it from three places:
 
 - "Ask Jarvis" in the owner sidebar
-- the sparkle button in the phone top bar
+- the barbell button in the phone top bar
 - the Assistant group on More
 
 The ⌘/Ctrl+J shortcut also opens it.
@@ -54,7 +54,7 @@ Everything else is optional.
    - WhatsApp capacity: one unit a day per owner.
 
    Until all of these hold, Jarvis says which one is missing, and the briefing stays on the Jarvis page. For tests only: `FOLLOWUP_TEST_WA_FAIL_RATE` (0–1, default 0.05) sets how often test mode's simulated WhatsApp fails.
-6. **Jarvis mode needs Chrome, Edge or Safari with a microphone.** An app's built-in browser (for example the Claude app's browser pane) has none: Jarvis mode says so and stops.
+6. **Jarvis mode needs Chrome, Edge or Safari with a microphone**, or `JARVIS_STT_*` for the other browsers (§3). An app's built-in browser (for example the Claude app's browser pane) has none: Jarvis mode says so and stops.
 
 ## 2. Switches (environment variables on the backend)
 
@@ -120,7 +120,7 @@ To turn it on:
 2. On the **backend** deployment (Vercel → Project → Settings → Environment Variables), add:
    - `JARVIS_TTS_PROVIDER` = `elevenlabs`
    - `ELEVENLABS_API_KEY` = the key
-3. Redeploy. The badge on the Jarvis page changes from "Natural voice" or "Browser voice" to "Premium voice".
+3. Redeploy. Jarvis → More → Voice then says "Premium".
 
 How it behaves:
 - **Key.** The key stays on the server. The browser asks `/api/jarvis/tts`, which calls ElevenLabs and returns only the audio. No CSP change is needed, because the browser never contacts ElevenLabs.
@@ -138,7 +138,8 @@ How it behaves:
 **Browser speech recognition:**
 - Chrome and Edge send the audio to the browser maker's speech service. It is free and needs a connection.
 - Safari uses on-device recognition where it can.
-- Firefox has no recognition, so the page offers typing instead.
+- Firefox has no recognition. Brave has it but blocks the service behind it. On an iPhone only Safari has it, with Dictation on. There the page says which browser to open, or offers typing.
+- **With `JARVIS_STT_*` set, those browsers can hear too** (`frontend/src/pages/jarvis/clipEar.js`): the page listens for a sentence on the device and sends only that clip to `/api/jarvis/stt`. Every sentence said near the device is sent while it is on, not only the ones for Jarvis, and Voice settings says so. At most 15 a minute; it stops after 15 minutes without "Jarvis".
 - **Tap to talk** captures one utterance per tap. Nothing listens in the background.
 - **Jarvis mode** listens continuously while it's on, and only while it's on:
   - Chrome and Edge stream the microphone to their speech service for that whole time.
@@ -162,7 +163,7 @@ A refused request is a 429 with a plain message. It never signs the owner out.
 
 ## 4. What the owner sees
 
-**Reads** run straight away. Each number is labelled "Actual" (counted from the gym's records) or "Estimate" (a stated rule of thumb; tap the label for the rule).
+**Reads** run straight away. Each answer is labelled "From your records" or "Estimate" (a stated rule of thumb); tapping the label shows how it was worked out.
 
 **Changes** run only after confirmation:
 - **L2 (a record change):** confirm with the sheet's button, or by saying "yes".

@@ -6,9 +6,10 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api.js';
+import { Button } from '../../components/UI.jsx';
 
 const shown = (s) => String(s || '').replace(/\{\d+\}/g, '…');
-const HOW = { taught: 'you taught me', corrected: 'you corrected me', picked: 'you picked it', confirmed: 'you said yes' };
+const HOW = { taught: 'You taught it this', corrected: 'You corrected it', picked: 'You picked it', confirmed: 'You said yes to it' };
 
 export default function Memory() {
   const [items, setItems] = useState(null);
@@ -25,53 +26,39 @@ export default function Memory() {
     if (!sure) { setSure(true); return; }
     try { await api('/jarvis/memory', { method: 'DELETE' }); setItems([]); setSure(false); } catch (e) { setError(e.message || 'Could not clear.'); }
   };
-  if (items === null) return <p className="jv-set-sub">Loading…</p>;
-  const phrases = items.filter((x) => x.kind === 'phrase');
-  const notes = items.filter((x) => x.kind === 'note');
+  if (items === null) return <p className="jv-note">Loading…</p>;
+
+  const rows = (list, title, main, sub) => list.length > 0 && (
+    <section className="jv-sec" aria-label={title}>
+      <h3 className="jv-label">{title}</h3>
+      <ul className="jv-rows">
+        {list.map((m) => (
+          <li key={m.id}>
+            <div className="jv-row">
+              <span className="jv-row-main"><span className="jv-row-title">{main(m)}</span>{sub && <span className="jv-row-sub">{sub(m)}</span>}</span>
+              <button type="button" className="jv-text-btn" onClick={() => remove(m.id)} aria-label={`Forget ${shown(m.phrase)}`}>Forget</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+
   return (
-    <div className="jv-memory">
-      {error && <p className="jv-set-hint" role="alert">{error}</p>}
+    <div className="jv-stack">
+      {error && <p className="jv-note is-bad" role="alert">{error}</p>}
       {!items.length && (
-        <p className="jv-set-sub">
-          Nothing yet. Jarvis learns when you correct it (“no, I meant pending payments”), pick the right one from “did you mean”, or teach it:
-          “when I say collection, I mean pending payments”. Notes: “remember that we open at 6”.
+        <p className="jv-text">
+          Nothing yet. Correct Jarvis (“no, I meant pending payments”) or teach it a word: “when I say collection, I mean pending payments”.
+          It keeps notes too: “remember that we open at 6”.
         </p>
       )}
-      {phrases.length > 0 && (
-        <section aria-label="Words Jarvis learned">
-          <div className="jv-k">Your words</div>
-          <ul className="jv-list">
-            {phrases.map((m) => (
-              <li key={m.id} className="jv-memory-row">
-                <div className="jv-li">
-                  <span className="jv-li-title">“{shown(m.phrase)}” → {shown(m.meaning)}</span>
-                  <span className="jv-li-sub">{HOW[m.source] || 'learned'}{m.uses ? ` · used ${m.uses}×` : ''}</span>
-                </div>
-                <button type="button" className="btn-secondary jv-memory-x" onClick={() => remove(m.id)} aria-label={`Forget ${shown(m.phrase)}`}>Forget</button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {notes.length > 0 && (
-        <section aria-label="Notes">
-          <div className="jv-k">Notes</div>
-          <ul className="jv-list">
-            {notes.map((m) => (
-              <li key={m.id} className="jv-memory-row">
-                <div className="jv-li"><span className="jv-li-title">{m.phrase}</span></div>
-                <button type="button" className="btn-secondary jv-memory-x" onClick={() => remove(m.id)} aria-label={`Forget note ${m.phrase}`}>Forget</button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {rows(items.filter((x) => x.kind === 'phrase'), 'Your words', (m) => `“${shown(m.phrase)}” means ${shown(m.meaning)}`, (m) => `${HOW[m.source] || 'Learned'}${m.uses ? `, used ${m.uses === 1 ? 'once' : `${m.uses} times`}` : ''}`)}
+      {rows(items.filter((x) => x.kind === 'note'), 'Notes', (m) => m.phrase)}
       {items.length > 0 && (
-        <button type="button" className={sure ? 'btn-primary' : 'btn-secondary'} onClick={removeAll}>
-          {sure ? `Yes, forget all ${items.length}` : 'Forget everything'}
-        </button>
+        <Button variant={sure ? 'danger' : 'secondary'} className="jv-self-start" onClick={removeAll}>{sure ? `Yes, forget all ${items.length}` : 'Forget everything'}</Button>
       )}
-      <p className="jv-set-sub">A learned phrase only changes how Jarvis reads your words. Anything it then changes still asks you to confirm first.</p>
+      <p className="jv-note">What it learns only changes how it reads your words. A change it makes that way still asks for your OK first.</p>
     </div>
   );
 }

@@ -70,11 +70,19 @@ browser's own voice.
 **If the same key should also make AI reminder calls,** it needs the Agents
 permission too. Safer: leave this key to speaking.
 
-## 3. Better hearing for the mic button (optional)
+## 3. Hearing in every browser (worth adding)
 
 `JARVIS_STT_PROVIDER` = `groq`: the mic button's speech goes to Groq's Whisper
-with the `GROQ_API_KEY` above ($0.04 an hour of speech). Jarvis mode keeps
-using the browser's own recognition.
+with the `GROQ_API_KEY` above ($0.04 an hour of speech).
+
+It is also what lets **Jarvis mode** hear where the browser can't turn speech
+into words: Brave, Firefox, Chrome on an iPhone, and Barbell opened from an
+iPhone's Home Screen. There the phone or laptop waits for a sentence, sends
+only that sentence, and stops after 15 minutes without "Jarvis". Without the
+key, Jarvis says which browser to open instead.
+
+Edge and Chrome on a computer, Chrome on Android and Safari on an iPhone (with
+Dictation on) need nothing: they keep using their own recognition, free.
 
 ## 4. The rest of Barbell
 
@@ -92,7 +100,7 @@ Not Jarvis, but the live site needs or uses them. Leave what is already set.
 
 ## 5. Check
 
-- The badge on the Jarvis page says **Premium voice** once ElevenLabs is on.
+- Jarvis → More → Voice says **Premium** once ElevenLabs is on.
 - Ask Jarvis something it can't know by itself: "what is the weather in Delhi".
 - To test the keys without the site: put them in `backend/.env` on your own
   computer, then `cd backend && node scripts/jarvis-keys-check.js`. It prints

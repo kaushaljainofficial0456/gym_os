@@ -1,6 +1,43 @@
 # Jarvis — progress
 
-Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init -- --target=production` once, from a folder with this code, for the six Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
+Status: **Jarvis 1 and 2.0 are live (PR #34, merged 2026-12-23; the operator ran `db:init` on production first). The redesign and the hearing fixes below are the next pull request.**
+
+## It didn't hear "Jarvis", the look, and phones (2026-12-23, evening)
+
+The owner: the interface "looks really bad and AI generated"; Jarvis mode hears nothing on the
+laptop or the phone, live or local; layouts break on the phone.
+
+**Why it was deaf (measured, not guessed)**
+- **Edge, the owner's browser.** Given the microphone track at 48 kHz, Edge's speech service sends back
+  results with no words in them, for ever. Jarvis took any result as proof the track worked, so it never
+  tried another way. It now gets the sound at 16 kHz, and a result without words proves nothing.
+- **Brave** has the recogniser but blocks the service behind it: every session ends at once.
+- **The Claude app's preview pane** has no microphone at all.
+- **Phones:** sessions that stop without saying so (iPhone), one sentence a session and repeated results
+  (Android), Jarvis hearing itself, the first reply blocked, the screen locking.
+
+**Done**
+- Hearing rebuilt around what each browser really does: `wake.js`, `useVoice.js`, new `hearing.js` (one
+  plain sentence on what to open instead) and `clipEar.js` (the server hears, where `JARVIS_STT_*` is set
+  and the browser can't). See JARVIS_ARCHITECTURE.md 3.4.
+- The look rebuilt: one column in the app's own colours, and one mark, a barbell that becomes the voice.
+  See JARVIS_ARCHITECTURE.md 3.2.
+- Phone layouts at 320 to 430 px on 36 owner and manager pages: names cut to "Ama…" on Attendance, the gym's
+  name cut in the top bar, money broken in two on the manager's tiles, a button sticking out on Billing,
+  tabs cut mid-word (they fade now), the trainers' ring.
+
+**Checked**
+- The real app with recorded voices: Edge 8 of 8 requests with Microsoft's service, Chrome 8 of 8 with
+  Google's; answered 1.1 to 2.1 s after the words ended; a sentence not for Jarvis was left alone.
+- On the final build, with `main` merged in: 166 of 166 browser tests (Edge), 376 of 376 unit tests, 202 of
+  202 Jarvis server tests. The accessibility check now covers the Jarvis page; it found two faults there, both
+  fixed, and 12 other Jarvis states (answers, a card, every sheet, Jarvis mode) were checked the same way in
+  both themes.
+
+**Not done, and why**
+- **No real phone and no real microphone.** The phone fixes follow documented behaviour and are tested with
+  scripted recognisers. A first try on the owner's own phone is still needed.
+- The second ear has been run against a stand-in for Groq, not with a real key.
 
 ## Ready to sell: answers anything, learns, knows the new app (2026-12-23)
 

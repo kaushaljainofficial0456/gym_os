@@ -19,8 +19,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import useJarvis from './useJarvis.js';
 import { wakeStore, turnOn, turnOff, setNavigator, summon, attachHost } from './wake.js';
 import { speechStore, setMuted, stopSpeaking } from './speech.js';
-import Orb, { STATE_LABEL } from './Orb.jsx';
-import { ResultCard, Sources } from './Results.jsx';
+import VoiceBar, { STATE_LABEL } from './VoiceBar.jsx';
+import { ResultCard, Sources, dashes } from './Results.jsx';
 import ConfirmSheet from './ConfirmSheet.jsx';
 import JIcon from './icons.jsx';
 import { hrefFor } from './navRegistry.js';
@@ -81,66 +81,61 @@ export default function JarvisHost() {
       : mode.queued ? `Next: “${mode.queued}”`
         : mode.state === 'working' && mode.lastCommand ? `“${mode.lastCommand}”`
           // what it just heard, without "Jarvis" in it: proof it is listening
-          : mode.state === 'standby' && mode.overheard ? `Heard “${mode.overheard}” — start with “Jarvis”`
-            : mode.state === 'standby' ? 'Then tell me what to do.' : '';
+          : mode.state === 'standby' && mode.overheard ? `Heard “${mode.overheard}”. Start with “Jarvis”`
+            : mode.state === 'standby' ? 'Then what you need.' : '';
 
   return createPortal(
     <div className="jv-hud" data-state={state} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       {openReply && reply && mode.on && (
         <section className="jv-hud-card" aria-label="Jarvis's answer">
-          <header className="jv-hud-card-head">
-            {mode.lastCommand && <span className="jv-hud-q">“{mode.lastCommand}”</span>}
-            <button type="button" className="jv-hud-x" onClick={() => setOpenReply(false)} aria-label="Hide the answer"><JIcon name="chevronDown" size={16} /></button>
+          <header className="jv-hud-head">
+            <span className="jv-hud-q">{mode.lastCommand ? `“${mode.lastCommand}”` : ''}</span>
+            <button type="button" className="jv-icon-btn" onClick={() => setOpenReply(false)} aria-label="Hide the answer"><JIcon name="down" size={18} /></button>
           </header>
-          {/* the summary, unless the cards below already say all of it */}
-          {(items.length === 0 || (reply.items || []).length > items.length) && <p className="jv-hud-text">{reply.text}</p>}
+          {/* the summary, unless the answers below already say all of it */}
+          {(items.length === 0 || (reply.items || []).length > items.length) && <p className="jv-text">{dashes(reply.text)}</p>}
           {items.length === 0 && <Sources list={reply.items?.[0]?.sources} />}
-          {items.length > 0 && (
-            <div className="jv-hud-results">
-              {items.map((it, i) => <ResultCard key={`${last.at}-${i}`} item={it} moduleOf={(id) => (id ? id.split('.')[0] : 'help')} onUndo={(id) => j.undo(id, { origin: 'mode' })} busy={j.busy} />)}
-            </div>
-          )}
+          {items.map((it, i) => <ResultCard key={`${last.at}-${i}`} item={it} onUndo={(id) => j.undo(id, { origin: 'mode' })} busy={j.busy} titled={items.length > 1} />)}
           {askOptions.length > 0 && (
-            <div className="jv-chips" role="list" aria-label={reply.ask.question || 'Choose one'}>
+            <div className="jv-chips" role="group" aria-label={reply.ask.question || 'Choose one'}>
               {askOptions.map((o) => (
-                <button key={`${o.label}-${o.value}`} type="button" role="listitem" className="jv-chip-btn" disabled={j.busy}
+                <button key={`${o.label}-${o.value}`} type="button" className="jv-chip" disabled={j.busy}
                   onClick={() => { stopSpeaking(); j.send(o.label, 'option', { origin: 'mode' }); }}>{o.label}</button>
               ))}
             </div>
           )}
           {pending && sheetHidden && (
             <button type="button" className="jv-pending" onClick={() => setSheetHidden(false)}>
-              <JIcon name="alert" size={16} /> Review and confirm: {pending.preview?.title}
+              <span className="jv-row-main"><span className="jv-row-title">{pending.preview?.title}</span><span className="jv-row-sub">Nothing has changed yet</span></span>
+              <span className="jv-pending-go">Review</span>
             </button>
           )}
         </section>
       )}
 
       <div className="jv-hud-bar" role="status" aria-live="polite">
-        <button type="button" className="jv-hud-orb" onClick={() => (mode.on ? summon() : turnOn({ welcome: false }))}
+        <button type="button" className="jv-hud-talk" onClick={() => (mode.on ? summon() : turnOn({ welcome: false }))}
           aria-label={mode.on ? 'Talk to Jarvis now' : 'Resume Jarvis mode'}>
-          <Orb as="span" state={state === 'paused' ? 'idle' : state} size="xs" />
+          <VoiceBar state={state} size="xs" />
+          <span className="jv-hud-words">
+            <span className="jv-hud-label">{label}</span>
+            {sub && <span className="jv-hud-sub">{sub}</span>}
+          </span>
         </button>
-        <div className="jv-hud-text-wrap">
-          <span className="jv-hud-label">{label}</span>
-          {sub && <span className="jv-hud-sub">{sub}</span>}
-        </div>
-        <div className="jv-hud-btns">
-          {!mode.on ? (
-            <button type="button" className="jv-hud-resume" onClick={() => turnOn({ welcome: false })}>{mode.state === 'error' ? 'Try again' : 'Resume'}</button>
-          ) : (
-            <>
-              {reply && !openReply && (
-                <button type="button" className="jv-hud-btn" onClick={() => setOpenReply(true)} aria-label="Show the last answer"><JIcon name="chat" size={17} /></button>
-              )}
-              <button type="button" className="jv-hud-btn" onClick={() => setMuted(!sp.muted)} aria-pressed={sp.muted} aria-label={sp.muted ? 'Turn voice replies on' : 'Mute voice replies'}>
-                <JIcon name={sp.muted ? 'volumeOff' : 'volume'} size={17} />
-              </button>
-              <Link to={JARVIS_PAGE} className="jv-hud-btn" aria-label="Open the Jarvis chat"><JIcon name="open" size={17} /></Link>
-            </>
-          )}
-          <button type="button" className="jv-hud-btn is-power" onClick={() => turnOff()} aria-label="Turn Jarvis mode off"><JIcon name="power" size={17} /></button>
-        </div>
+        {!mode.on ? (
+          <button type="button" className="jv-hud-resume" onClick={() => turnOn({ welcome: false })}>{mode.state === 'error' ? 'Try again' : 'Resume'}</button>
+        ) : (
+          <>
+            {reply && !openReply && (
+              <button type="button" className="jv-icon-btn" onClick={() => setOpenReply(true)} aria-label="Show the last answer"><JIcon name="chat" size={18} /></button>
+            )}
+            <button type="button" className="jv-icon-btn" onClick={() => setMuted(!sp.muted)} aria-pressed={sp.muted} aria-label={sp.muted ? 'Turn voice replies on' : 'Mute voice replies'}>
+              <JIcon name={sp.muted ? 'volumeOff' : 'volume'} size={18} />
+            </button>
+            <Link to={JARVIS_PAGE} className="jv-icon-btn" aria-label="Open the Jarvis chat"><JIcon name="open" size={18} /></Link>
+          </>
+        )}
+        <button type="button" className="jv-icon-btn" onClick={() => turnOff()} aria-label="Turn Jarvis mode off"><JIcon name="power" size={18} /></button>
       </div>
 
       <ConfirmSheet

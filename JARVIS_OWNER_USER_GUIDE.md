@@ -6,9 +6,10 @@ setup and no extra cost.
 
 ## Opening it
 
-- **Ask Jarvis** in the sidebar, or the sparkle button on your phone's top bar.
+- **Ask Jarvis** in the sidebar, or the barbell button on your phone's top bar.
 - **Ctrl+J** (⌘J on a Mac) from any page.
-- **Jarvis mode**: the switch under Ask Jarvis. Jarvis listens on every page
+- **Jarvis mode**: the switch under Ask Jarvis, or the mic button on your
+  phone's top bar. Jarvis listens on every page
   and acts only when you say "Jarvis …". Turn it off any time, or say
   "Jarvis, go to sleep".
 
@@ -48,14 +49,13 @@ setup and no extra cost.
 | A page | "open payments" · "open getting paid" · "go to settings" |
 | How the app works | "how do I add a trainer?" · "plans kahan hain?" |
 
-Ask **"what can you do?"** for the full list, or open **Everything Jarvis can
-do** on the Jarvis page.
+Ask **"what can you do?"** for the full list, or open **What you can ask**
+behind the ⋯ button.
 
 ## What Jarvis will and won't do on its own
 
-- **Looking things up** happens straight away. Numbers are marked
-  **Actual** (counted from your records) or **Estimate** (a rule of thumb;
-  tap it to see the rule).
+- **Looking things up** happens straight away. Under each answer it says
+  **From your records** or **Estimate**; tap it to see how it was worked out.
 - **Changes wait for you.** Renewals, payments, new members, reminders and
   settings show a card. Nothing happens until you tap **Confirm** (or say
   "yes" for everyday changes). Refunds, cancellations, prices and messages
@@ -81,7 +81,7 @@ do** on the Jarvis page.
   which. Answer with the last digits of their phone ("the one ending
   4521"), "the second one", or tap the name.
 - **It read you wrong.** Say "no, I meant pending payments". Jarvis learns
-  your words for your gym only. **What Jarvis has learned** (Voice settings)
+  your words for your gym only. **What Jarvis has learned** (behind ⋯)
   lists what it learned, with Forget.
 - **A general answer was wrong** ("what is creatine"). Say "that's wrong".
   Jarvis asks again, and stops giving that answer to anyone. General answers
@@ -103,12 +103,22 @@ do** on the Jarvis page.
 
 - **Tap the mic**, speak, and tap again to send. Or turn on Jarvis mode and
   start with "Jarvis".
-- Works in Chrome, Edge and Safari. Firefox has no speech recognition, so
-  type there.
+- **On a computer:** use Edge or Chrome. Brave and Firefox can't turn speech
+  into words by themselves.
+- **On Android:** use Chrome.
+- **On an iPhone:** use Safari, with Dictation on (Settings, General,
+  Keyboard, Enable Dictation). Other iPhone browsers, and Barbell opened from
+  the Home Screen, can't hear you.
+- Anywhere else, Jarvis tells you what to open instead. If your Barbell has
+  the server hearing key, it works there too.
+- **Is it hearing me?** The line between the plates moves when the microphone
+  hears a sound. When you talk without saying "Jarvis", the bar shows what it
+  heard.
+- On a phone, wait for Jarvis to finish talking before you answer.
 - Chrome and Edge send your speech to their maker's speech service to turn
   it into text. Jarvis mode listens only while it is on, pauses when the tab
   is hidden, and never wakes up by itself after a reload.
-- **Voice settings** (the sliders button): spoken replies on or off, the
+- **Voice** (behind the ⋯ button): spoken replies on or off, the
   voice, its speed, and whether Jarvis keeps listening after it answers.
 
 ## What Jarvis can't do yet

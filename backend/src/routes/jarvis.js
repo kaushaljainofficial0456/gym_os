@@ -990,7 +990,7 @@ export default function jarvisRoutes(db) {
      (api.openai.com) is refused unless ALLOW_PAID_AI=true. */
   const paidBlocked = (url) => !isLocalUrl(url) && /(^|\.)openai\.com$/i.test((() => { try { return new URL(url).hostname; } catch { return ''; } })()) && process.env.ALLOW_PAID_AI !== 'true';
 
-  r.post('/stt', live, voiceLimit, validate(z.object({ audio: z.string().min(16).max(1_400_000), mime: z.string().max(60).optional().default('audio/webm') })), async (req, res, next) => {
+  r.post('/stt', live, voiceLimit, validate(z.object({ audio: z.string().min(16).max(1_400_000), mime: z.string().max(60).optional().default('audio/webm'), wake: z.boolean().optional() })), async (req, res, next) => {
     try {
       const cfg = req.jarvisCfg;
       if (!cfg.sttUrl) return res.status(501).json({ error: 'Server speech recognition is not set up. Your browser\'s own is used.', code: 'stt_not_configured' });
@@ -999,8 +999,11 @@ export default function jarvisRoutes(db) {
       if (bytes.length > 1_000_000) return res.status(422).json({ error: 'That recording is too long.', code: 'audio_too_long' });
       const form = new FormData();
       const mime = /^audio\/[\w.+-]+(;.*)?$/.test(req.body.mime) ? req.body.mime : 'audio/webm';
-      form.append('file', new Blob([bytes], { type: mime }), `speech.${mime.includes('mp4') ? 'mp4' : mime.includes('ogg') ? 'ogg' : 'webm'}`);
+      form.append('file', new Blob([bytes], { type: mime }), `speech.${['mp4', 'ogg', 'wav'].find((x) => mime.includes(x)) || 'webm'}`);
       form.append('model', cfg.sttModel);
+      // Heard in Jarvis mode: the name is the word that matters, and it is
+      // looked for in English letters.
+      if (req.body.wake) { form.append('language', 'en'); form.append('prompt', 'Jarvis, show pending payments. Hey Jarvis, who checked in today?'); }
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), 20_000);
       try {

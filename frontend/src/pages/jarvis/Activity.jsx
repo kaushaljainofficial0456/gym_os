@@ -1,52 +1,45 @@
 /**
- * ACTIVITY -- what Jarvis did, step by step, from the server's audit log:
+ * ACTIVITY -- what Jarvis did, newest first, from the server's audit log:
  * every attempt, including the refused, cancelled and failed ones. The
- * log is the gym's record; this panel only reads it.
+ * log is the gym's record; this list only reads it.
  */
-import JIcon from './icons.jsx';
-
 const STATUS_TEXT = {
-  ok: 'Done', unverified: 'Not confirmed', error: 'Failed', refused: 'Refused', unsupported: 'Not supported',
-  pending: 'Asked to confirm', cancelled: 'Cancelled', skipped: 'Skipped', undone: 'Undone', expired: 'Expired',
+  ok: 'Done', unverified: 'Not confirmed', error: 'Failed', refused: 'Not allowed', unsupported: "Can't do this yet",
+  pending: 'Asked for your OK', cancelled: 'You cancelled it', skipped: 'Skipped', undone: 'Undone', expired: 'Expired',
 };
-const TONE = { ok: 'ok', undone: 'mute', error: 'bad', refused: 'bad', unverified: 'warn', pending: 'accent' };
+const TONE = { error: 'bad', refused: 'bad', unverified: 'warn' };
 
 function when(at) {
   const d = new Date(at);
   if (Number.isNaN(d.getTime())) return '';
-  const today = new Date();
-  const same = d.toDateString() === today.toDateString();
-  return same ? d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  return d.toDateString() === new Date().toDateString()
+    ? d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
+    : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 }
 
-export default function Activity({ audit, titleOf, onRefresh }) {
+export default function Activity({ audit, titleOf }) {
+  if (!audit.length) return <p className="jv-note">Nothing yet. Everything Jarvis does, or is stopped from doing, is listed here.</p>;
   return (
-    <section className="jv-activity" aria-label="Jarvis activity">
-      <header className="jv-activity-head">
-        <h2 className="jv-h2">Activity</h2>
-        <button type="button" className="jv-icon-btn" onClick={onRefresh} aria-label="Refresh activity"><JIcon name="history" size={16} /></button>
-      </header>
-      {!audit.length ? (
-        <p className="jv-muted">Nothing yet. Every request Jarvis runs, refuses or is cancelled shows up here.</p>
-      ) : (
-        <ol className="jv-activity-list">
-          {audit.map((a) => (
-            <li key={a.id} className="jv-activity-row">
-              <span className={`jv-dot is-${TONE[a.status] || 'mute'}`} aria-hidden="true" />
-              <span className="jv-activity-main">
-                <span className="jv-activity-title">{a.actionId === 'unknown' ? 'Not understood' : titleOf(a.actionId)}</span>
-                <span className="jv-activity-sub">
-                  {STATUS_TEXT[a.status] || a.status}
-                  {a.confirmation === 'confirmed' ? ' · confirmed' : ''}
-                  {a.risk ? ` · ${a.risk}` : ''}
-                  {a.error ? ` · ${a.error}` : ''}
-                </span>
+    <ol className="jv-rows" aria-label="Jarvis activity">
+      {audit.map((row) => {
+        // the owner saying no is their choice, not a refusal
+        const a = row.confirmation === 'cancelled' ? { ...row, status: 'cancelled', error: null } : row;
+        return (
+        <li key={a.id}>
+          <div className="jv-row">
+            <span className="jv-row-main">
+              <span className="jv-row-title">{a.actionId === 'unknown' ? 'Not understood' : titleOf(a.actionId)}</span>
+              <span className={`jv-row-sub${TONE[a.status] ? ` is-${TONE[a.status]}` : ''}`}>
+                {STATUS_TEXT[a.status] || a.status}
+                {a.confirmation === 'confirmed' ? ', with your OK' : ''}
+                {a.error ? `. ${a.error.replace(/^./, (c) => c.toUpperCase())}` : ''}
               </span>
-              <time className="jv-activity-time" dateTime={a.at}>{when(a.at)}</time>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
+            </span>
+            <time className="jv-row-value" dateTime={a.at}>{when(a.at)}</time>
+          </div>
+        </li>
+        );
+      })}
+    </ol>
   );
 }

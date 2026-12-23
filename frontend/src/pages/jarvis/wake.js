@@ -19,16 +19,27 @@
  * browser's speech service (Google's for Chrome, Microsoft's for Edge)
  * hears the microphone while the mode is on -- the switch says so.
  *
- * Only the browser's own recogniser can listen continuously for free, so
- * Jarvis mode needs Chrome, Edge or Safari. One recogniser at a time: while
- * the mode is on, the Jarvis page's mic button wakes this one instead of
- * starting its own.
+ * What it hears with: the browser's own recogniser (free) in Chrome, Edge
+ * and Safari; anywhere else -- or when that one turns out not to work --
+ * the second ear (clipEar.js), if the gym has a speech service set up. One
+ * at a time: while the mode is on, the Jarvis page's mic button wakes this
+ * one instead of starting its own.
+ *
+ * Phones differ, and each difference below was a way to go deaf there:
+ * they hear one sentence per session, can't listen and talk at the same
+ * time, need the first sound to come from a tap, and lock their screen.
  */
 import * as jarvis from './useJarvis.js';
-import { speak, stopSpeaking, chime, unlockAudio, speechStore, setMuted, setRate } from './speech.js';
+import { speak, stopSpeaking, chime, unlockAudio, speechStore, setMuted, setRate, emitMic } from './speech.js';
+import { ClipEar, closeEar, onEarLevel } from './clipEar.js';
+import { browserRecogniser, canRecord, desktopChromium, isAndroid, isBrave, isEdge, isIOS, isPhone, noSpeechMessage, blockedMessage } from './hearing.js';
 
-// Looked up when needed, not at load: tests (and a fake mic) can stand in.
-const getSR = () => (typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null);
+/* The browser's recogniser, unless it is known not to work here. */
+let browserDeaf = false;
+const browserEar = () => (browserDeaf || isBrave() ? null : browserRecogniser());
+const serverHears = () => jarvis.jarvisStore.get().status?.voice?.stt === 'server' && canRecord();
+/** What Jarvis mode listens with here: a recogniser, or null. */
+const pickEar = () => browserEar() || (serverHears() ? ClipEar : null);
 export const MODE_KEY = 'jarvis-mode';
 const FOLLOW_UP_MS = 12_000; // after a question: time to answer it
 const KEEP_OPEN_MS = 8_000; // after any other reply: time to carry on
@@ -59,6 +70,9 @@ export function soundsUnfinished(command) {
 // what the owner meant ("…, her number is 98375 37472"), not chatter.
 const CONTINUE_MS = 4_000;
 const MAX_COMMAND_MS = 20_000;
+// An ear that waits for the end of a sentence itself (a phone's, the second
+// ear) has already waited: a shorter pause on top.
+const ENDED_GAP_MS = 250;
 
 /* "Jarvis", and how speech services tend to mishear it. */
 const WAKE = /\b(?:(?:hey|hi|hello|ok|okay|yo|oye|arre)\s+)?(?:jarvis(?:'s)?|jarvi|jervis|jarvish|jarviss|jarviz|jarbis|javis|jarvas|jarves|jarwis|jaarvis|jaavis|jahrvis|jarvees|jarvies|jarvice|zarvis|charvis|jar\s+vis|jar\s+wis|j\.?a\.?r\.?v\.?i\.?s)\b[\s,.!?:;-]*/gi;
@@ -132,25 +146,17 @@ export function isEcho(heard, spoken) {
   return h.filter((w) => said.has(w)).length / h.length >= 0.6;
 }
 
-/* An app's built-in browser (the Claude app's pane, other Electron shells)
-   usually has no microphone at all: say so, and where it works. */
-const embedded = () => typeof navigator !== 'undefined' && /\b(?:Electron|Claude)\//.test(navigator.userAgent || '');
-export function blockedMessage() {
-  return embedded()
-    ? "This window can't use the microphone. Open the app in Chrome or Edge to talk to Jarvis."
-    : 'The microphone is blocked for this site. Click the icon at the left of the address bar, allow Microphone, then turn Jarvis mode on again.';
-}
-
 /** What to say when the mode turns on. */
 export function welcomeLine(now = new Date()) {
   const h = now.getHours();
   const part = h < 5 ? 'Working late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-  return `${part}. Jarvis is online. Say Jarvis and what you need, and after I answer, just keep talking.`;
+  return `${part}. Say Jarvis, then what you need.`;
 }
 
 /* ── state ── */
 let snap = {
-  supported: !!getSR(),
+  supported: !!pickEar(),
+  ear: null, // 'browser' | 'server' (the second ear) | null
   on: false,
   state: 'off', // off | paused | starting | standby | awake | working | speaking | followup | error
   heard: '', // the request being said, live
@@ -177,10 +183,23 @@ const set = (patch) => {
 export const wakeStore = { subscribe: (f) => { subs.add(f); return () => subs.delete(f); }, get: () => snap };
 
 try { if (sessionStorage.getItem(MODE_KEY) === '1') snap = { ...snap, resumable: true, state: 'paused' }; } catch { /* */ }
-snap = { ...snap, keepOpen: keepListening() };
+snap = { ...snap, keepOpen: keepListening(), ear: snap.supported ? 'browser' : null };
+// The second ear is known once the server has said whether it has one.
+const earKind = () => { const E = pickEar(); return E ? (E === ClipEar ? 'server' : 'browser') : null; };
+jarvis.jarvisStore.subscribe(() => { const ear = earKind(); if (ear !== snap.ear) set({ ear, supported: !!ear }); });
 
 let rec = null;
+let gaveWords = false; // this session: it has done its job, however short it was
+let session = 0; // which listening session this is: a new one starts counting results again
 let segStart = 0; // results before this index are already dealt with
+let carry = ''; // the request so far, when the phone ended the session in the middle of it
+let abortTimer = 0; // a session told to stop that never says it has
+let netErrors = 0; // sessions the browser's speech service refused, in a row
+let blanks = 0; // results with no words in them, before any with words
+let usingClip = false;
+let lastCalled = 0; // when Jarvis was last spoken to (or turned on)
+const CLIP_IDLE_MS = 15 * 60_000;
+let lock = null; // keeps a phone's screen on
 let timer = 0;
 let followTimer = 0;
 let commandSince = 0;
@@ -214,9 +233,13 @@ let watchdog = 0;
  * milliseconds; the session that is hearing someone mid-sentence is never cut.
  */
 const QUIET_RESTART_MS = 600;
-function restartWhenQuiet() {
+// Talk that never gets a final result (an iPhone's recogniser): this long
+// without a new word means it's over.
+const STALE_MS = 2_500;
+function restartWhenQuiet(ms = QUIET_RESTART_MS) {
+  if (usingClip) return; // the second ear cuts out each sentence itself
   clearTimeout(quietTimer);
-  quietTimer = setTimeout(() => { quietTimer = 0; if (snap.on && rec && ['standby', 'followup', 'working'].includes(snap.state)) recycle(); }, QUIET_RESTART_MS);
+  quietTimer = setTimeout(() => { quietTimer = 0; if (snap.on && rec && ['standby', 'followup', 'working'].includes(snap.state)) recycle(); }, ms);
 }
 
 /* The microphone, on a computer's Chrome or Edge: a track with echo
@@ -227,32 +250,95 @@ function restartWhenQuiet() {
    requests and cut "Jarvis" off the front of others; the speech service
    copes with a noisy room far better than the browser's noise filter
    does. Phones keep the plain microphone. (Word hints -- "phrases" -- were
-   tried too: Chrome's online recogniser refuses them.) */
+   tried too: Chrome's online recogniser refuses them.)
+
+   AT 16 kHz. Measured with the real services (scripts/jarvis-hearing):
+   given the track as it comes (48 kHz), Edge hears that someone is
+   speaking and returns nothing but empty results, for ever; given the same
+   recording at 16 kHz it wrote down every request, "Hey Jarvis" and all.
+   Chrome does as well either way. So the track goes through a 16 kHz
+   context first, and Edge is never given anything else. */
 let micStream = null;
+let feed = null; // { ctx, track, an }: the microphone at 16 kHz
+let levelTimer = 0;
 let usingTrack = false;
 let noTrack = false;
 export const MIC = { echoCancellation: true, noiseSuppression: false, autoGainControl: true };
-const desktopChromium = () => typeof navigator !== 'undefined' && /Chrome\/|Edg\//.test(navigator.userAgent || '') && !/Mobile|Android/i.test(navigator.userAgent || '');
-
 let micPending = null;
 /** Open the microphone track; waits at most 4 s (an "Allow" prompt may take
  *  longer: the track is then picked up at the recogniser's next start). */
 function prepareMic() {
-  if (micStream || noTrack || !desktopChromium() || !navigator.mediaDevices?.getUserMedia) return Promise.resolve();
+  if (micStream || noTrack || !browserEar() || !desktopChromium() || !navigator.mediaDevices?.getUserMedia) return Promise.resolve();
   if (!micPending) {
     micPending = navigator.mediaDevices.getUserMedia({ audio: { ...MIC } }).then((stream) => {
       micPending = null;
       if (!snap.on) { stream.getTracks().forEach((t) => t.stop()); return; }
       micStream = stream;
+      return openFeed(stream);
     }, () => { micPending = null; noTrack = true; });
   }
   return Promise.race([micPending, new Promise((r) => setTimeout(r, 4000))]);
 }
+async function openFeed(stream) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  try {
+    const ctx = new AC({ sampleRate: 16_000 });
+    const src = ctx.createMediaStreamSource(stream);
+    const out = ctx.createMediaStreamDestination();
+    out.channelCount = 1;
+    const an = ctx.createAnalyser();
+    an.fftSize = 512;
+    src.connect(out);
+    src.connect(an);
+    await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1000))]);
+    if (micStream !== stream) { ctx.close(); return; }
+    feed = { ctx, track: out.stream.getAudioTracks()[0], an };
+    // The bar moves with the owner's voice: proof the microphone hears.
+    const buf = new Uint8Array(an.fftSize);
+    let was = 0;
+    clearInterval(levelTimer);
+    levelTimer = setInterval(() => {
+      an.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i += 1) { const v = (buf[i] - 128) / 128; sum += v * v; }
+      const rms = Math.sqrt(sum / buf.length);
+      const v = rms < 0.02 ? 0 : Math.min(1, rms * 6);
+      if (v || was) emitMic(v);
+      was = v;
+    }, 70);
+  } catch { /* no 16 kHz context here: the plain microphone, or Chrome's own track */ }
+}
+/** The track to listen on, or null for the browser's plain microphone. */
+function track() {
+  if (noTrack) return null;
+  if (feed?.ctx.state === 'running' && feed.track.readyState === 'live') return feed.track;
+  const raw = micStream?.getAudioTracks?.()[0];
+  return !isEdge() && raw?.readyState === 'live' ? raw : null;
+}
 function releaseMic() {
+  clearInterval(levelTimer);
+  levelTimer = 0;
+  try { feed?.ctx.close(); } catch { /* */ }
+  feed = null;
   try { micStream?.getTracks().forEach((t) => t.stop()); } catch { /* */ }
   micStream = null;
   usingTrack = false;
+  closeEar();
+  emitMic(0);
 }
+
+/* A phone that locks its screen stops hearing: keep it on while the mode is. */
+async function holdScreen() {
+  if (!isPhone() || lock || !navigator.wakeLock) return;
+  try {
+    const l = await navigator.wakeLock.request('screen');
+    if (!snap.on) { l.release(); return; }
+    lock = l;
+    l.addEventListener?.('release', () => { if (lock === l) lock = null; });
+  } catch { /* low battery, or not allowed: a nicety */ }
+}
+function releaseScreen() { const l = lock; lock = null; try { l?.release(); } catch { /* */ } }
 
 /** The panel registers the router's navigate here, for "open payments". */
 export const setNavigator = (fn) => { navigateFn = fn; };
@@ -273,24 +359,60 @@ export function attachHost() {
 const clearTimers = () => { clearTimeout(timer); timer = 0; };
 
 /* ── the recogniser ── */
+// A phone can't listen while it talks: it would hear itself, or cut its own
+// voice off. It listens again the moment it has finished.
+const mustWait = () => snap.state === 'speaking' && isPhone();
 function startRec() {
-  const SR = getSR();
-  if (!snap.on || rec || !SR) return;
+  const Ear = pickEar();
+  if (!snap.on || rec || !Ear || mustWait()) return;
   if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-  const r = new SR();
+  const r = new Ear();
+  usingClip = Ear === ClipEar;
   r.lang = 'en-IN';
-  r.continuous = true;
+  // Android ends a session after each sentence either way; asked to go on,
+  // it also marks every half-heard word as final and repeats it.
+  r.continuous = !isAndroid();
   r.interimResults = true;
   r.maxAlternatives = 4;
+  session += 1;
+  gaveWords = false;
   segStart = 0;
   seenResults = 0;
-  r.onresult = (e) => { if (usingTrack) trackProven = true; onResult(e); };
+  blanks = 0;
+  r.onresult = (e) => {
+    if (rec !== r) return; // a session already given up on
+    // Only words prove it hears: Edge answers a track it can't use with
+    // results that are all empty.
+    const words = [...e.results].some((x) => x[0]?.transcript?.trim());
+    if (words) { gaveWords = true; netErrors = 0; if (usingTrack) trackProven = true; } else if (usingTrack && !trackProven && (blanks += 1) >= 2) {
+      noTrack = true;
+      releaseMic();
+      recycle();
+      return;
+    }
+    onResult(e);
+  };
   r.onaudiostart = () => { if (rec === r) audioBegan = true; };
-  r.onspeechstart = () => { if (rec === r) heardSpeech = true; };
+  r.onspeechstart = () => {
+    if (rec !== r) return;
+    heardSpeech = true;
+    if (usingClip) { clearTimeout(quietTimer); quietTimer = 0; }
+  };
   r.onerror = (e) => {
-    if (e.error === 'aborted' || e.error === 'no-speech') return;
+    if (rec !== r || e.error === 'aborted' || e.error === 'no-speech') return;
     // A browser that won't take the track: drop it and carry on.
     if (e.error === 'audio-capture' && usingTrack) { noTrack = true; releaseMic(); recycling = true; return; }
+    // The browser's own speech service won't work here at all: the second
+    // ear, if there is one, else say what to do.
+    if (!usingClip && (e.error === 'service-not-allowed' || (e.error === 'network' && (netErrors += 1) >= 3))) {
+      if (e.error === 'network' && !serverHears()) { fault("The browser's speech service can't be reached. Check your connection, then try again."); return; }
+      browserDeaf = serverHears();
+      if (!browserDeaf) { fault(noSpeechMessage()); return; }
+      set({ ear: 'server' });
+      releaseMic();
+      recycling = true;
+      return;
+    }
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
       fault(blockedMessage());
     } else if (e.error === 'audio-capture') {
@@ -302,8 +424,11 @@ function startRec() {
   };
   r.onend = () => {
     if (rec !== r) return;
+    clearTimeout(abortTimer);
     rec = null;
     if (!snap.on) return;
+    // A phone ended the session while the owner was only pausing for breath.
+    if (snap.state === 'awake' && snap.heard) carry = snap.heard;
     // A browser that takes the track but never gives words from it (three
     // sessions that noticed speech, none with words, and never any words
     // from the track): back to the plain microphone. Music without words
@@ -313,20 +438,21 @@ function startRec() {
       if (trackMisses >= 3) { noTrack = true; releaseMic(); }
     }
     const fresh = recycling;
-    if (recycling) { recycling = false; quickEnds = 0; } else quickEnds = Date.now() - startedAt < 1500 ? quickEnds + 1 : 0;
+    if (recycling || gaveWords) { recycling = false; quickEnds = 0; } else quickEnds = Date.now() - startedAt < 1500 ? quickEnds + 1 : 0;
     if (quickEnds >= 6) { fault("The browser's speech service keeps stopping. Check your connection, then turn Jarvis mode on again."); return; }
     // a deliberate fresh session starts at once: every millisecond here is deafness
-    restartSoon(fresh ? 0 : quickEnds ? Math.min(4000, 250 * 2 ** quickEnds) : 60);
+    // (Android's recogniser says it is busy for a moment after a stop.)
+    restartSoon(fresh ? (isAndroid() ? 250 : 0) : quickEnds ? Math.min(4000, 250 * 2 ** quickEnds) : 60);
   };
   rec = r;
   startedAt = Date.now();
   heardSpeech = false;
   audioBegan = false;
-  const track = !noTrack && micStream?.getAudioTracks?.()[0];
+  const mic = usingClip ? null : track();
   usingTrack = false;
   let started = false;
   try {
-    if (track && track.readyState === 'live') { r.start(track); usingTrack = true; } else r.start();
+    if (mic) { r.start(mic); usingTrack = true; } else r.start();
     started = true;
   } catch {
     usingTrack = false;
@@ -337,7 +463,7 @@ function startRec() {
     // without it -- never stay on and deaf.
     rec = null;
     try { r.abort(); } catch { /* */ }
-    noTrack = noTrack || !!track;
+    noTrack = noTrack || !!mic;
     quickEnds += 1;
     if (quickEnds >= 6) { fault("The browser's speech service won't start. Reload the page, then turn Jarvis mode on again."); return; }
     restartSoon(Math.min(4000, 250 * 2 ** quickEnds));
@@ -364,7 +490,11 @@ function restartSoon(ms) {
 function check() {
   if (!snap.on || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) return;
   const now = Date.now();
-  if (!rec && !restartTimer) { startRec(); return; }
+  // The second ear costs the gym a little for every sentence: a room nobody
+  // has called Jarvis in for a while isn't worth listening to.
+  if (usingClip && snap.state === 'standby' && now - lastCalled > CLIP_IDLE_MS) { rest(); return; }
+  if (!rec && !restartTimer && !mustWait()) { startRec(); return; }
+  holdScreen();
   if (rec && usingTrack && !audioBegan && now - startedAt > 5000) { noTrack = true; releaseMic(); recycle(); return; }
   if (snap.state === 'speaking' && !speechStore.get().speaking && now - stateSince > 4000) { turn += 1; freshAfterSpeaking(); toStandby(); return; }
   if (snap.state === 'working' && now - stateSince > 80_000) { turn += 1; queuedCmd = null; toStandby(); }
@@ -374,7 +504,8 @@ function check() {
  *  speakers, is dropped with the old one; a fresh session hears the start
  *  of the owner's next words, a long one doesn't). */
 function freshAfterSpeaking() {
-  recycle();
+  if (isPhone()) startRec(); // it wasn't listening meanwhile
+  else recycle();
 }
 
 /** Drop what was heard so far and listen fresh, restarting the recogniser. */
@@ -385,22 +516,44 @@ function recycle() {
   if (!r) { startRec(); return; }
   recycling = true;
   try { r.abort(); } catch { /* */ }
+  // Some never say they stopped (iPhones do this): don't wait for ever.
+  clearTimeout(abortTimer);
+  abortTimer = setTimeout(() => {
+    if (rec !== r) return;
+    rec = null;
+    recycling = false;
+    startRec();
+  }, 900);
 }
 
 function stopRec() {
   clearTimeout(restartTimer);
+  clearTimeout(abortTimer);
   restartTimer = 0;
+  recycling = false;
   const r = rec;
   rec = null;
   if (r) { try { r.abort(); } catch { /* */ } }
 }
 
+/** Stopped listening for now; one tap carries on. */
+function rest() {
+  stopRec();
+  releaseMic();
+  releaseScreen();
+  clearTimers();
+  clearInterval(watchdog);
+  set({ on: false, state: 'paused', resumable: true, heard: '', overheard: '', queued: '' });
+}
+
 function fault(message) {
   stopRec();
   releaseMic();
+  releaseScreen();
   clearTimers();
   clearInterval(watchdog);
   queuedCmd = null;
+  carry = '';
   set({ on: false, state: 'error', error: message, heard: '', overheard: '', queued: '' });
   try { sessionStorage.removeItem(MODE_KEY); } catch { /* */ }
   chime('error');
@@ -417,10 +570,16 @@ function onResult(e) {
   const alts = ['', '', ''];
   for (let i = Math.max(segStart, 0); i < e.results.length; i += 1) {
     const res = e.results[i];
+    // Some phones give "jarvis", "jarvis show", "jarvis show plans" as three
+    // results: each one that repeats what came before replaces it.
+    const again = text.trim().toLowerCase();
+    if (again && res[0].transcript.trim().toLowerCase().startsWith(`${again} `)) { text = ''; alts.fill(''); }
     text += `${res[0].transcript} `;
     for (let k = 0; k < 3; k += 1) alts[k] += `${(res[k + 1] || res[0]).transcript} `;
     if (!res.isFinal) final = false;
   }
+  // No level from this microphone: the bar moves as words arrive.
+  if (text.trim() && !feed && !usingClip) emitMic(0.5 + Math.random() * 0.3, 260);
   text = text.replace(/\s+/g, ' ').trim();
   const others = [...new Set(alts.map((a) => a.replace(/\s+/g, ' ').trim()))].filter((a) => a && a !== text);
   if (!text) return;
@@ -495,12 +654,13 @@ function onResult(e) {
       // and forget it once it's finished.
       overhear(text);
       // finished, and not for Jarvis: a fresh session once it's quiet
-      if (final) { segStart = e.results.length; restartWhenQuiet(); }
+      if (final) { segStart = e.results.length; restartWhenQuiet(); } else restartWhenQuiet(STALE_MS);
       return;
     }
     clearTimeout(overTimer);
     chime('wake');
     commandSince = Date.now();
+    lastCalled = Date.now();
     addressed = true;
     set({ state: 'awake', heard: command, overheard: '' });
     schedule(e, final, command);
@@ -509,7 +669,8 @@ function onResult(e) {
 
   if (s === 'awake' || s === 'followup') {
     let { woke, command } = splitWake(text);
-    if (!woke) command = text;
+    if (!woke) command = carry ? `${carry} ${text}` : text;
+    if (woke || carry) { if (carry) heardAlts = []; if (woke) carry = ''; }
     if (s === 'followup') { clearTimeout(followTimer); commandSince = Date.now(); addressed = woke; set({ state: 'awake' }); }
     else if (woke) addressed = true;
     set({ heard: command });
@@ -528,17 +689,20 @@ function overhear(text) {
 function schedule(e, final, command) {
   clearTimers();
   const n = e.results.length;
+  const mine = session;
   if (Date.now() - commandSince > MAX_COMMAND_MS) { take(n, command); return; }
   const open = soundsUnfinished(command);
-  const gap = final ? (open ? FINAL_GAP_OPEN_MS : FINAL_GAP_MS) : (open ? INTERIM_GAP_OPEN_MS : INTERIM_GAP_MS);
-  timer = setTimeout(() => take(n, snap.heard || command), gap);
+  const gap = final ? (open ? FINAL_GAP_OPEN_MS : usingClip || isAndroid() ? ENDED_GAP_MS : FINAL_GAP_MS) : (open ? INTERIM_GAP_OPEN_MS : INTERIM_GAP_MS);
+  timer = setTimeout(() => take(n, snap.heard || command, mine), gap);
 }
 
 /** The owner has finished saying something to Jarvis. */
-function take(n, raw) {
+function take(n, raw, from = session) {
   clearTimers();
   turn += 1;
-  segStart = n;
+  // (a new session has started since: its results are all still to come)
+  if (from === session) segStart = n;
+  carry = '';
   const command = String(raw || '').replace(/^[\s,.!?-]+/, '').trim();
   if (!command) {
     // Just "Jarvis": the chime already said "listening". Wait quietly for
@@ -584,16 +748,18 @@ function local(command) {
 function toStandby() {
   clearTimers();
   clearTimeout(followTimer);
+  carry = '';
   set({ state: snap.on ? 'standby' : 'off', heard: '' });
+  if (!rec) startRec(); // a phone, which wasn't listening while it talked
 }
 
 /** Speak, then carry on listening (fresh, so the echo is dropped). */
 async function say(text, { then = 'standby', window: open = FOLLOW_UP_MS } = {}) {
   const my = (turn += 1);
   set({ state: 'speaking' });
+  if (isPhone()) stopRec();
   await speak(text);
   if (!snap.on || my !== turn) return;
-  freshAfterSpeaking();
   if (then === 'followup') {
     set({ state: 'followup' });
     clearTimeout(followTimer);
@@ -601,6 +767,7 @@ async function say(text, { then = 'standby', window: open = FOLLOW_UP_MS } = {})
   } else if (then === 'awake') {
     set({ state: 'awake' });
   } else toStandby();
+  freshAfterSpeaking();
 }
 
 /* ── replies to what was said in Jarvis mode ── */
@@ -639,12 +806,16 @@ jarvis.onReply((reply, meta) => {
 
 /* ── on and off ── */
 export async function turnOn({ welcome = true } = {}) {
-  if (!getSR()) { set({ state: 'error', error: 'Jarvis mode needs Chrome, Edge or Safari: this browser can\'t listen continuously. You can still type or tap the mic on the Jarvis page.' }); return false; }
   unlockAudio();
+  jarvis.jarvisStore.start();
+  // No recogniser of its own: is there a speech service? (known in a moment)
+  for (let i = 0; !pickEar() && canRecord() && !jarvis.jarvisStore.get().status && i < 20; i += 1) await new Promise((r) => setTimeout(r, 150));
+  if (!pickEar()) { set({ state: 'error', error: noSpeechMessage() }); return false; }
   // Blocked outright (a denied site, an app's built-in browser): say why
   // now, instead of announcing "online" and then going quiet.
+  // (A phone asks by itself, and only right after the tap: no waiting there.)
   let mic = '';
-  try { mic = (await Promise.race([navigator.permissions.query({ name: 'microphone' }), new Promise((r) => setTimeout(r, 400))]))?.state || ''; } catch { /* not every browser can tell */ }
+  if (!isPhone()) try { mic = (await Promise.race([navigator.permissions.query({ name: 'microphone' }), new Promise((r) => setTimeout(r, 400))]))?.state || ''; } catch { /* not every browser can tell */ }
   if (mic === 'denied') {
     set({ on: false, state: 'error', error: blockedMessage(), heard: '' });
     chime('error');
@@ -652,18 +823,22 @@ export async function turnOn({ welcome = true } = {}) {
   }
   try { sessionStorage.setItem(MODE_KEY, '1'); } catch { /* */ }
   set({ on: true, state: 'starting', error: null, resumable: false, heard: '', overheard: '', queued: '' });
-  jarvis.jarvisStore.start();
   quickEnds = 0;
+  netErrors = 0;
   trackMisses = 0;
+  carry = '';
   queuedCmd = null;
   clearInterval(watchdog);
   watchdog = setInterval(check, 3000);
   chime('on');
+  lastCalled = Date.now();
+  holdScreen();
   // The microphone first (a moment; at most 4 s), so the recogniser starts
   // on the echo-cancelled track and Jarvis's welcome isn't heard as speech.
-  await prepareMic();
+  if (!isPhone()) await prepareMic();
   if (!snap.on) return false;
-  if (welcome) {
+  // (A phone listens at once instead: it can't do both.)
+  if (welcome && !isPhone()) {
     const my = (turn += 1);
     set({ state: 'speaking' });
     // Listening starts while the welcome plays: "Jarvis, stop" works at once.
@@ -684,10 +859,12 @@ export function turnOff({ say: line } = {}) {
   try { sessionStorage.removeItem(MODE_KEY); } catch { /* */ }
   stopRec();
   releaseMic();
+  releaseScreen();
   clearTimers();
   clearTimeout(followTimer);
   clearInterval(watchdog);
   queuedCmd = null;
+  carry = '';
   set({ on: false, state: 'off', heard: '', resumable: false, overheard: '', queued: '' });
   chime('off');
   if (line) speak(line); else stopSpeaking();
@@ -695,18 +872,22 @@ export function turnOff({ say: line } = {}) {
 
 export function toggle() { return snap.on ? (turnOff(), false) : turnOn(); }
 
-/** Tap the orb in Jarvis mode: same as saying "Jarvis". */
+/** Tap the bar in Jarvis mode: same as saying "Jarvis". */
 export function summon() {
   if (!snap.on) return;
   stopSpeaking();
   chime('wake');
   clearTimers();
   segStart = Number.MAX_SAFE_INTEGER; // ignore what's mid-flight; recycle resets it
-  recycle();
+  turn += 1;
+  carry = '';
   commandSince = Date.now();
   set({ state: 'awake', heard: '' });
+  recycle();
   timer = setTimeout(() => { if (snap.state === 'awake' && !snap.heard) toStandby(); }, AWAKE_EMPTY_MS + 3000);
 }
+
+onEarLevel((v) => emitMic(v < 0.12 ? 0 : v));
 
 /* Pause while the tab is hidden; carry on when it's back. */
 if (typeof document !== 'undefined') {
@@ -715,7 +896,8 @@ if (typeof document !== 'undefined') {
     if (document.visibilityState === 'visible') {
       startRec();
       if (snap.state === 'paused') toStandby();
-      prepareMic(); // used from the next fresh start
-    } else { stopRec(); releaseMic(); stopSpeaking(); set({ state: 'paused', heard: '' }); }
+      if (!isPhone()) prepareMic(); // used from the next fresh start
+      holdScreen();
+    } else { stopRec(); releaseMic(); releaseScreen(); stopSpeaking(); set({ state: 'paused', heard: '' }); }
   });
 }

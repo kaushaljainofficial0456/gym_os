@@ -80,7 +80,7 @@ export default function Members() {
           ))}
         </div>
         <div className="mp-toolbar">
-          <input className="input" type="search" placeholder="Search by name, email or phone" aria-label="Search members"
+          <input className="input" type="search" placeholder="Name, email or phone" aria-label="Search members"
             value={q} onChange={(e) => setQ(e.target.value)} />
           <select className="input mp-sort" aria-label="Sort by" value={sort} onChange={(e) => update({ sort: e.target.value, dir: SORT_DIR[e.target.value], page: '' })}>
             {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}

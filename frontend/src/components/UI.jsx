@@ -156,7 +156,7 @@ export function Ring({ value, max, size = 170, stroke = 12, color, label, sub })
           style={{ transition: 'stroke-dashoffset .8s var(--ease-out)' }} />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <div className="font-grotesk tabular-nums leading-none" style={{ fontSize: 26, fontWeight: 800, letterSpacing: '-.03em', color: 'var(--ink)' }}>{label}</div>
+        <div className="font-grotesk tabular-nums leading-none" style={{ fontSize: size < 90 ? (size - stroke * 2) * 0.33 : 26, fontWeight: 800, letterSpacing: '-.03em', color: 'var(--ink)' }}>{label}</div>
         {sub && <div className="t-micro mt-1.5">{sub}</div>}
       </div>
     </div>
