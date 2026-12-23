@@ -25,6 +25,7 @@
 // and not a preference.
 // ============================================================
 import { dayKey, shiftDayKey } from '../utils/time.js';
+import { loadLedger, duesSummary } from './manager/ledger.js';
 
 /** YYYY-MM-DD, n days before `from`, on the GYM's calendar.
  *  `today` here is already a local day key, so the window edges have to
@@ -62,7 +63,7 @@ export async function gymPulse(db, orgId, { tz = 'Asia/Kolkata', days = 30, now 
 
   const [
     checkInsToday, attendanceRows, trainerRows, trainerPresent,
-    paidRows, pendingRows, revenueRows,
+    paidRows, ledger, revenueRows,
     subStatusRows, expiringRows, joinRows, workoutRows,
   ] = await Promise.all([
     // --- today at a glance ---
@@ -83,13 +84,12 @@ export async function gymPulse(db, orgId, { tz = 'Asia/Kolkata', days = 30, now 
     db.q1(`SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS n
              FROM payments WHERE org_id = ? AND status = 'paid' AND paid_at >= ?`, [orgId, monthStart]),
 
-    // Outstanding is a SUBSCRIPTION state, not a payment state: an unpaid
-    // membership has no payments row to count, so counting payments would
-    // report zero owed no matter how many members were behind.
-    db.q(`SELECT payment_status, COUNT(*) AS n, COALESCE(SUM(amount), 0) AS total
-            FROM subscriptions
-           WHERE org_id = ? AND payment_status IN ('pending', 'overdue', 'failed')
-           GROUP BY payment_status`, [orgId]),
+    // Outstanding starts from the SUBSCRIPTIONS (an unpaid membership has no
+    // payments row to count) and takes off what was paid on each. It is the
+    // Manager Portal's ledger, not a second version of it: this used to add
+    // up the full price of everything marked pending, so Home asked for
+    // money the Members page said nobody owed.
+    loadLedger(db, orgId, { tz, today }),
 
     db.q(`SELECT substr(paid_at, 1, 7) AS month, COALESCE(SUM(amount), 0) AS total
             FROM payments
@@ -142,11 +142,7 @@ export async function gymPulse(db, orgId, { tz = 'Asia/Kolkata', days = 30, now 
   const woAssigned = new Map(workoutRows.map((r) => [r.date, r.assigned]));
   const woCompleted = new Map(workoutRows.map((r) => [r.date, r.completed]));
 
-  const pendingTotal = pendingRows.reduce((s, r) => s + num(r.total), 0);
-  const pendingCount = pendingRows.reduce((s, r) => s + num(r.n), 0);
-  const overdueCount = pendingRows
-    .filter((r) => r.payment_status === 'overdue' || r.payment_status === 'failed')
-    .reduce((s, r) => s + num(r.n), 0);
+  const dues = duesSummary(ledger.rows);
 
   // Last 12 months, most recent last, only months that actually have a
   // payment. A month with no takings is genuinely absent from the record
@@ -166,9 +162,10 @@ export async function gymPulse(db, orgId, { tz = 'Asia/Kolkata', days = 30, now 
     money: {
       collectedThisMonth: num(paidRows?.total),
       paymentsThisMonth: num(paidRows?.n),
-      outstandingAmount: pendingTotal,
-      outstandingCount: pendingCount,
-      overdueCount,
+      // PEOPLE who owe, not memberships: the same count as Members > Owe money.
+      outstandingAmount: dues.total,
+      outstandingCount: dues.count,
+      overdueCount: dues.overdueCount,
       currency: 'INR',
     },
     members: {

@@ -8,8 +8,8 @@
 // deterministic router (intentRouter.js) calls the same functions, so the
 // answers are identical either way -- only the wording differs.
 //
-// SAME DEFINITIONS AS THE DASHBOARD. "Outstanding" is gymPulse's
-// subscription-based definition, "expiring" is its end-date window,
+// SAME DEFINITIONS AS THE DASHBOARD. "Outstanding" is the Manager Portal's
+// ledger (services/manager/ledger.js), "expiring" is gymPulse's end-date window,
 // "lapsed" is admin analytics' departure rule. An owner who reads ₹X on
 // the dashboard and asks the assistant must hear ₹X back -- two screens
 // disagreeing about one number destroys trust in both.
@@ -20,6 +20,7 @@
 // ============================================================
 import { dayKey, shiftDayKey } from '../../utils/time.js';
 import { gymPulse } from '../gymPulse.js';
+import { loadLedger, duesSummary, owedMemberships } from '../manager/ledger.js';
 import { evaluateClients } from '../atRisk.js';
 import { effectiveMembershipStatus } from '../enterprise/membershipLifecycle.js';
 
@@ -174,7 +175,7 @@ const memberItem = (row, detail, value = null, tone = null) => ({
 async function membershipsExpiring(db, ctx, args) {
   const days = clampInt(args.days, 0, 90, 7);
   const until = shiftDayKey(ctx.today, days);
-  const [rows, pulse] = await Promise.all([
+  const [rows, ledger] = await Promise.all([
     db.q(`SELECT s.id AS subscription_id, s.client_id, s.plan_name, s.amount, s.end_date,
                  s.payment_status, s.lifecycle_status, c.user_id, COALESCE(u.name, c.display_name) AS name, COALESCE(u.phone, c.phone) AS phone
             FROM subscriptions s
@@ -183,9 +184,9 @@ async function membershipsExpiring(db, ctx, args) {
            WHERE s.org_id = ? AND s.status = 'active'
              AND s.end_date IS NOT NULL AND s.end_date >= ? AND s.end_date <= ?
            ORDER BY s.end_date, COALESCE(u.name, c.display_name)`, [ctx.orgId, ctx.today, until]),
-    db.q1(`SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS total FROM subscriptions
-            WHERE org_id = ? AND payment_status IN ('pending', 'overdue', 'failed')`, [ctx.orgId]),
+    loadLedger(db, ctx.orgId, { tz: ctx.tz, today: ctx.today }),
   ]);
+  const dues = duesSummary(ledger.rows);
   const window = days === 0 ? 'today' : days === 1 ? 'by tomorrow' : `in the next ${days} days`;
   const total = rows.reduce((s, r) => s + num(r.amount), 0);
   const items = rows.slice(0, MAX_ITEMS).map((r) => {
@@ -194,14 +195,13 @@ async function membershipsExpiring(db, ctx, args) {
     const hold = isOnHold(r) ? ` · ${lifecycleOf(r).toLowerCase()}` : '';
     return memberItem(r, `${r.plan_name} · ${when}${hold}`, inr(r.amount), left <= 2 ? 'warn' : null);
   });
-  const pendingN = num(pulse?.n);
   const headline = rows.length
     ? `${plural(rows.length, 'membership')} ${rows.length === 1 ? 'ends' : 'end'} ${window} — ${inr(total)} up for renewal.`
     : `No memberships end ${window}.`;
   return {
     tool: 'memberships_expiring', args: { days },
     title: `Expiring ${window}`,
-    headline: pendingN ? `${headline} Separately, ${plural(pendingN, 'member')} ${pendingN === 1 ? 'has' : 'have'} ${inr(pulse.total)} pending.` : headline,
+    headline: dues.count ? `${headline} Separately, ${plural(dues.count, 'member')} ${dues.count === 1 ? 'owes' : 'owe'} ${inr(dues.total)}.` : headline,
     stats: [{ label: 'Members', value: String(rows.length) }, { label: 'Renewal value', value: inr(total) }],
     items, more: Math.max(0, rows.length - items.length),
     reminder: rows.length ? { group: 'expiring', days } : null,
@@ -209,20 +209,31 @@ async function membershipsExpiring(db, ctx, args) {
   };
 }
 
+/** One row per MEMBER who owes money: `amount` is what is still owed (not
+ *  the plan's price), across all their memberships. Used by the list, the
+ *  reminder draft, and the reminder that is actually sent. */
+export async function membersWhoOwe(db, { orgId, tz, today, clientIds = null }) {
+  const { rows } = await loadLedger(db, orgId, { tz, today, clientIds });
+  const dues = duesSummary(rows);
+  const list = dues.owing.map((m) => {
+    const owed = owedMemberships(m).sort((a, b) => a.startDate.localeCompare(b.startDate));
+    const late = owed.find((v) => ['overdue', 'failed'].includes(v.paymentStatus));
+    return {
+      client_id: m.id, user_id: m.userId, name: m.name, phone: m.phone, amount: m.outstanding,
+      // Two unpaid plans: naming one of them beside the total would be wrong.
+      plan_name: owed.length === 1 ? owed[0].planName : null, memberships: owed.length,
+      start_date: owed[0].startDate, end_date: owed[0].endDate,
+      payment_status: late ? late.paymentStatus : 'pending', lifecycle_status: m.current?.status || null,
+    };
+  });
+  const rank = (r) => (r.payment_status === 'pending' ? 1 : 0); // overdue first, then the largest
+  return { ...dues, rows: list.sort((a, b) => rank(a) - rank(b) || b.amount - a.amount) };
+}
+
 async function duesPending(db, ctx) {
-  const rows = await db.q(
-    `SELECT s.id AS subscription_id, s.client_id, s.plan_name, s.amount, s.end_date, s.start_date,
-            s.payment_status, s.lifecycle_status, c.user_id, COALESCE(u.name, c.display_name) AS name, COALESCE(u.phone, c.phone) AS phone
-       FROM subscriptions s
-       LEFT JOIN clients c ON c.id = s.client_id
-       LEFT JOIN users u ON u.id = c.user_id
-      WHERE s.org_id = ? AND s.payment_status IN ('pending', 'overdue', 'failed')
-      ORDER BY CASE s.payment_status WHEN 'overdue' THEN 0 WHEN 'failed' THEN 1 ELSE 2 END, s.amount DESC`,
-    [ctx.orgId]);
-  const total = rows.reduce((s, r) => s + num(r.amount), 0);
-  const overdue = rows.filter((r) => r.payment_status !== 'pending').length;
+  const { rows, total, overdueCount: overdue } = await membersWhoOwe(db, ctx);
   const items = rows.slice(0, MAX_ITEMS).map((r) => memberItem(
-    r, `${r.plan_name} · ${r.payment_status}${r.start_date ? ` since ${shortDate(r.start_date)}` : ''}`,
+    r, `${r.plan_name || plural(r.memberships, 'membership')} · ${r.payment_status}${r.start_date ? ` since ${shortDate(r.start_date)}` : ''}`,
     inr(r.amount), r.payment_status === 'pending' ? 'warn' : 'bad'));
   return {
     tool: 'dues_pending', args: {},
@@ -396,35 +407,38 @@ async function findMember(db, ctx, args) {
   const clientIds = rows.map((r) => r.client_id);
   const inClause = clientIds.map(() => '?').join(',');
   const trainerIds = [...new Set(rows.map((r) => r.trainer_id).filter(Boolean))];
-  const [subs, visits, paid, trainers] = await Promise.all([
+  const [subs, ledger, visits, paid, trainers] = await Promise.all([
     preferredSubscriptions(db, ctx.orgId, clientIds),
+    loadLedger(db, ctx.orgId, { tz: ctx.tz, today: ctx.today, clientIds }),
     lastVisits(db, ctx.orgId, ctx.tz),
     db.q(`SELECT client_id, COALESCE(SUM(amount), 0) AS total, MAX(paid_at) AS last
             FROM payments WHERE org_id = ? AND status = 'paid' AND client_id IN (${inClause})
            GROUP BY client_id`, [ctx.orgId, ...clientIds]),
     trainerIds.length ? db.q(`SELECT id, name FROM users WHERE id IN (${trainerIds.map(() => '?').join(',')})`, trainerIds) : [],
   ]);
+  const owedBy = new Map(ledger.rows.map((m) => [m.id, m.outstanding]));
   const paidBy = new Map(paid.map((p) => [p.client_id, p]));
   const trainerBy = new Map(trainers.map((t) => [t.id, t.name]));
   const describe = (r) => {
     const s = subs.get(r.client_id);
     const status = s ? effectiveMembershipStatus(s, { tz: ctx.tz, today: ctx.today }) : null;
     const plan = s ? `${s.plan_name} · ${String(status).toLowerCase()} · ${status === 'EXPIRED' ? 'ended' : 'ends'} ${shortDate(s.end_date)}` : 'no membership';
-    const money = s && s.payment_status !== 'paid' ? ` · ${inr(s.amount)} ${s.payment_status}` : '';
+    const owed = owedBy.get(r.client_id) || 0;
+    const money = owed > 0 ? ` · ${inr(owed)} pending` : '';
     const last = visits.get(r.client_id);
-    return { s, status, plan, money, last, paid: paidBy.get(r.client_id), trainer: trainerBy.get(r.trainer_id) || null };
+    return { s, status, plan, owed, money, last, paid: paidBy.get(r.client_id), trainer: trainerBy.get(r.trainer_id) || null };
   };
   const items = rows.map((r) => {
     const d = describe(r);
     return memberItem(r, `${d.plan}${d.money}${d.last ? ` · last in ${shortDate(d.last)}` : ''}`,
-      d.paid ? `${inr(d.paid.total)} paid` : null, d.status === 'EXPIRED' || (d.s && d.s.payment_status !== 'paid') ? 'warn' : null);
+      d.paid ? `${inr(d.paid.total)} paid` : null, d.status === 'EXPIRED' || d.owed > 0 ? 'warn' : null);
   });
   let headline = `${plural(rows.length, 'member')} match "${q}".`;
   if (rows.length === 1) {
     const r = rows[0];
     const d = describe(r);
     const parts = [d.s ? `${r.name} is on ${d.s.plan_name} (${String(d.status).toLowerCase()}), ${d.status === 'EXPIRED' ? 'ended' : 'ending'} ${shortDate(d.s.end_date)}.` : `${r.name} has no membership on record.`];
-    if (d.s && d.s.payment_status !== 'paid') parts.push(`${inr(d.s.amount)} is ${d.s.payment_status}.`);
+    if (d.owed > 0) parts.push(`${inr(d.owed)} is pending.`);
     parts.push(d.last ? `Last visit: ${shortDate(d.last)}.` : 'No visit recorded.');
     if (d.paid) parts.push(`Paid ${inr(d.paid.total)} in total.`);
     if (d.trainer) parts.push(`Trainer: ${d.trainer}.`);
@@ -644,7 +658,7 @@ export const OWNER_TOOLS = {
   },
   dues_pending: {
     run: duesPending,
-    description: 'Members with a pending, overdue or failed membership payment, and the total outstanding.',
+    description: 'Members who still owe money on a membership (unpaid or part-paid), how much each owes, and the total outstanding.',
     parameters: { type: 'object', properties: {} },
   },
   lapsed_members: {

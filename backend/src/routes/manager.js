@@ -46,6 +46,7 @@ import {
   settleRegistration, validateAdditionalPayment, paymentStateFor, legacyPaymentStatus, activationSatisfied,
   membershipView, pickCurrent, memberStatus, DURATION_UNITS, PAYMENT_METHODS, ACTIVATION_POLICIES,
 } from '../services/manager/memberships.js';
+import { loadLedger, duesSummary, owesMoney, owedMemberships, countsAsOwed, outstandingOn, isActiveMember } from '../services/manager/ledger.js';
 import { audit } from '../services/manager/audit.js';
 import { issueInvite, sendInviteEmail, unusablePasswordHash, previewInvite, acceptInvite, revokeInvites } from '../services/manager/invites.js';
 import { renderMembershipReceiptPdf } from '../services/manager/receiptPdf.js';
@@ -166,12 +167,6 @@ export default function managerRoutes(db) {
             u.active AS user_active, u.email_verified, u.terms_accepted_at, u.avatar, u.role AS user_role
        FROM clients c LEFT JOIN users u ON u.id = c.user_id
       WHERE c.id = ? AND c.org_id = ?`, [clientId, orgId]);
-  /** Active as the desk sees it. A member with a Barbell account follows the
-   *  account; a member the gym imported (no account yet) follows the
-   *  gym's own record (clients.status INACTIVE = deactivated). */
-  const isActive = (m) => (m.user_id
-    ? !(m.user_active === 0 || m.user_active === '0' || m.user_active === false)
-    : (m.client_status ?? m.status) !== 'INACTIVE');
   const getMembership = (q, orgId, subId) => q.q1('SELECT * FROM subscriptions WHERE id = ? AND org_id = ?', [subId, orgId]);
 
   /** Paid so far on one membership, in paise: payments + adjustments. */
@@ -185,48 +180,20 @@ export default function managerRoutes(db) {
 
   /** Every member of the gym with their memberships and money -- the one
    *  dataset the directory, dashboard and reports all derive from, so they
-   *  can never disagree about who is active or what is owed. */
+   *  can never disagree about who is active or what is owed. The money half
+   *  is services/manager/ledger.js, which Home and the assistants read too. */
   async function loadGym(q, req) {
-    const orgId = req.orgId;
-    const [members, subs, pays, adjs, signed] = await Promise.all([
-      q.q(`SELECT c.id, c.user_id, c.created_at, c.sex, c.registered_by, c.status AS client_status,
-                  COALESCE(u.name, c.display_name) AS name, COALESCE(u.email, c.email) AS email, COALESCE(u.phone, c.phone) AS phone, u.active AS user_active
-             FROM clients c LEFT JOIN users u ON u.id = c.user_id WHERE c.org_id = ?`, [orgId]),
-      q.q('SELECT * FROM subscriptions WHERE org_id = ?', [orgId]),
-      q.q(`SELECT subscription_id, SUM(amount) AS s FROM payments
-            WHERE org_id = ? AND status = 'paid' AND subscription_id IS NOT NULL GROUP BY subscription_id`, [orgId]),
-      q.q(`SELECT subscription_id, SUM(amount) AS s FROM payment_adjustments
-            WHERE org_id = ? AND subscription_id IS NOT NULL GROUP BY subscription_id`, [orgId]),
+    const t = today(req);
+    const [ledger, signed] = await Promise.all([
+      loadLedger(q, req.orgId, { tz: req.tz, today: t }),
       q.q(`SELECT client_id, MAX(created_at) AS at FROM health_declarations
-            WHERE org_id = ? AND waiver_version = ? GROUP BY client_id`, [orgId, WAIVER_VERSION]),
+            WHERE org_id = ? AND waiver_version = ? GROUP BY client_id`, [req.orgId, WAIVER_VERSION]),
     ]);
     const signedAt = new Map(signed.map((s) => [s.client_id, s.at]));
-    const paid = new Map();
-    for (const p of pays) paid.set(p.subscription_id, (paid.get(p.subscription_id) || 0) + toPaise(n(p.s)));
-    for (const a of adjs) paid.set(a.subscription_id, (paid.get(a.subscription_id) || 0) + toPaise(n(a.s)));
-    const t = today(req);
-    const viewsBy = new Map();
-    const allViews = [];
-    for (const s of subs) {
-      const v = { ...membershipView(s, paid.get(s.id) || 0, { tz: req.tz, today: t }), clientId: s.client_id };
-      allViews.push(v);
-      if (!viewsBy.has(s.client_id)) viewsBy.set(s.client_id, []);
-      viewsBy.get(s.client_id).push(v);
-    }
-    const rows = members.map((m) => {
-      const views = viewsBy.get(m.id) || [];
-      const current = pickCurrent(views);
-      const active = isActive(m);
-      const outstanding = views.filter((v) => !['CANCELLED', 'REFUNDED'].includes(v.status)).reduce((s, v) => s + toPaise(v.outstanding), 0);
-      return {
-        id: m.id, name: m.name, email: m.email, phone: m.phone, gender: m.sex || null,
-        registeredAt: m.created_at, active, current, outstanding: toRupees(outstanding),
-        status: memberStatus({ active, current }),
-        memberships: views,
-        waiver: declarationStatus(signedAt.has(m.id) ? { waiver_version: WAIVER_VERSION, created_at: signedAt.get(m.id) } : null),
-      };
-    });
-    return { rows, allViews, today: t };
+    const rows = ledger.rows.map((m) => ({
+      ...m, waiver: declarationStatus(signedAt.has(m.id) ? { waiver_version: WAIVER_VERSION, created_at: signedAt.get(m.id) } : null),
+    }));
+    return { rows, allViews: ledger.allViews, today: t };
   }
 
   const memberRowOut = (m) => ({
@@ -355,7 +322,7 @@ export default function managerRoutes(db) {
     else if (status) out = out.filter((m) => m.status === status);
     if (qs.plan) out = out.filter((m) => m.current?.planId === qs.plan);
     if (qs.payment) out = out.filter((m) => m.current?.paymentState === qs.payment);
-    if (qs.owes === '1') out = out.filter((m) => m.active && m.outstanding > 0);
+    if (qs.owes === '1') out = out.filter(owesMoney);
     if (qs.waiver === 'missing') out = out.filter(needsWaiver);
     if (isDayKey(qs.from)) out = out.filter((m) => String(m.registeredAt || '').slice(0, 10) >= qs.from);
     if (isDayKey(qs.to)) out = out.filter((m) => String(m.registeredAt || '').slice(0, 10) <= qs.to);
@@ -386,7 +353,7 @@ export default function managerRoutes(db) {
       EXPIRED: rows.filter((m) => m.status === 'EXPIRED').length,
       PENDING_PAYMENT: rows.filter((m) => m.status === 'PENDING_PAYMENT').length,
       PAUSED: rows.filter((m) => m.status === 'PAUSED').length,
-      OWES: rows.filter((m) => m.active && m.outstanding > 0).length,
+      OWES: rows.filter(owesMoney).length,
       NO_WAIVER: rows.filter(needsWaiver).length,
     };
     res.json({
@@ -626,7 +593,7 @@ export default function managerRoutes(db) {
       for (const a of adjustments) if (a.subscription_id) paidBy.set(a.subscription_id, (paidBy.get(a.subscription_id) || 0) + toPaise(a.amount));
       const views = subs.map((s) => membershipView(s, paidBy.get(s.id) || 0, { tz: req.tz, today: t }));
       const current = pickCurrent(views);
-      const active = isActive(m);
+      const active = isActiveMember(m);
       const history = await q.q(
         `SELECT h.*, u.name AS changed_by_name FROM membership_status_history h LEFT JOIN users u ON u.id = h.changed_by
           WHERE h.org_id = ? AND h.subscription_id IN (SELECT id FROM subscriptions WHERE client_id = ? AND org_id = ?) ORDER BY h.created_at DESC`,
@@ -649,7 +616,7 @@ export default function managerRoutes(db) {
         },
         current,
         memberships: views,
-        outstanding: toRupees(views.filter((v) => !['CANCELLED', 'REFUNDED'].includes(v.status)).reduce((s, v) => s + toPaise(v.outstanding), 0)),
+        outstanding: outstandingOn(views),
         payments: payments.map((p) => ({
           id: p.id, membershipId: p.subscription_id, amount: n(p.amount), method: p.method, status: p.status,
           paidAt: p.paid_at, reference: p.reference || null, notes: p.notes || null,
@@ -1020,7 +987,7 @@ export default function managerRoutes(db) {
       out = await write(req, async (tx) => {
         const m = await getMember(tx, req.orgId, req.params.id);
         if (!m) return { status: 404, error: 'Member not found' };
-        if (!isActive(m)) return { status: 422, error: 'Reactivate this member before selling them a membership.' };
+        if (!isActiveMember(m)) return { status: 422, error: 'Reactivate this member before selling them a membership.' };
         const qt = await quote(tx, req, m, b);
         if (qt.error) return { status: 422, error: qt.error };
         const settle = settleRegistration({ listPricePaise: toPaise(qt.plan.amount), discountPaise: toPaise(b.discount), status: b.payment.status, amountPaise: toPaise(b.payment.amount) });
@@ -1378,6 +1345,7 @@ export default function managerRoutes(db) {
     const out = await scoped(req, async (q) => {
       const { rows, allViews, today: t } = await loadGym(q, req);
       const live = rows.filter((m) => m.active);
+      const owed = duesSummary(rows);
       const membership = {
         total: rows.length,
         active: live.filter((m) => m.status === 'ACTIVE' || m.status === 'EXPIRING').length,
@@ -1387,7 +1355,7 @@ export default function managerRoutes(db) {
         pendingPayment: live.filter((m) => m.status === 'PENDING_PAYMENT').length,
         newInRange: rows.filter((m) => inRange(m.registeredAt, rg, req.tz)).length,
         renewalsInRange: allViews.filter((v) => v.kind === 'RENEWAL' && inRange(v.createdAt, rg, req.tz)).length,
-        owing: live.filter((m) => m.outstanding > 0).length,
+        owing: owed.count,
         noWaiver: rows.filter(needsWaiver).length,
       };
       // The same-length window just before this one, so each headline number
@@ -1399,7 +1367,7 @@ export default function managerRoutes(db) {
         newInRange: rows.filter((m) => inRange(m.registeredAt, prev, req.tz)).length,
         renewalsInRange: allViews.filter((v) => v.kind === 'RENEWAL' && inRange(v.createdAt, prev, req.tz)).length,
       };
-      const openViews = allViews.filter((v) => !['CANCELLED', 'REFUNDED'].includes(v.status));
+      const openViews = live.flatMap((m) => m.memberships.filter(countsAsOwed));
       const nameOf = new Map(rows.map((m) => [m.id, m.name]));
       const upcoming = live.filter((m) => m.current && ['ACTIVE'].includes(m.current.status) && m.current.daysLeft != null && m.current.daysLeft <= 14)
         .sort((a, b) => a.current.endDate.localeCompare(b.current.endDate)).slice(0, 8)
@@ -1449,7 +1417,7 @@ export default function managerRoutes(db) {
           totalCollected: allTime.total,
           collectedInRange: inRangeMoney.total,
           refundsInRange: inRangeMoney.refunds,
-          pendingAmount: toRupees(openViews.reduce((s, v) => s + toPaise(v.outstanding), 0)),
+          pendingAmount: owed.total,
           partiallyPaid: openViews.filter((v) => v.paymentState === 'PARTIAL').length,
           unpaid: openViews.filter((v) => v.paymentState === 'UNPAID').length,
           byPlan: inRangeMoney.byPlan,
@@ -1477,7 +1445,7 @@ export default function managerRoutes(db) {
     const activeNow = rows.filter((m) => m.active && (m.status === 'ACTIVE' || m.status === 'EXPIRING'));
     const planDist = new Map();
     for (const m of activeNow) { const k = m.current?.planName || 'No plan'; planDist.set(k, (planDist.get(k) || 0) + 1); }
-    const openViews = allViews.filter((v) => !['CANCELLED', 'REFUNDED'].includes(v.status));
+    const owed = duesSummary(rows);
     return {
       range: rg,
       members: {
@@ -1490,18 +1458,15 @@ export default function managerRoutes(db) {
       planDistribution: [...planDist.entries()].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count),
       finance: {
         collected: money.total, gross: money.gross, refunds: money.refunds, payments: money.count,
-        pendingDues: toRupees(openViews.reduce((s, v) => s + toPaise(v.outstanding), 0)),
+        pendingDues: owed.total, owingMembers: owed.count,
         byMethod: money.byMethod, byPlan: money.byPlan, byMonth: money.byMonth,
       },
-      rows, openViews,
     };
   }
 
   r.get('/reports', can('reports.financial'), async (req, res) => {
     const rg = range(req);
-    const rep = await scoped(req, (q) => buildReport(q, req, rg));
-    const { rows, openViews, ...body } = rep;
-    res.json(body);
+    res.json(await scoped(req, (q) => buildReport(q, req, rg)));
   });
 
   const csvCell = (v) => {
@@ -1540,7 +1505,7 @@ export default function managerRoutes(db) {
     if (kind === 'dues') {
       const { rows } = await scoped(req, (q) => loadGym(q, req));
       const out = [];
-      for (const m of rows) for (const v of m.memberships) if (toPaise(v.outstanding) > 0 && !['CANCELLED', 'REFUNDED'].includes(v.status)) out.push([m.name, m.phone, v.planName, v.startDate, v.endDate, v.payable, v.paid, v.outstanding, v.status]);
+      for (const m of rows.filter(owesMoney)) for (const v of owedMemberships(m)) out.push([m.name, m.phone, v.planName, v.startDate, v.endDate, v.payable, v.paid, v.outstanding, v.status]);
       return sendCsv(res, `dues-${today(req)}.csv`, ['Member', 'Phone', 'Plan', 'Start', 'End', 'Payable', 'Paid', 'Outstanding', 'Membership'], out);
     }
     res.status(404).json({ error: 'Unknown export' });
@@ -1806,7 +1771,7 @@ export default function managerRoutes(db) {
       const renewals = live.filter((m) => m.current && !hasLater(m) && (
         (m.status === 'EXPIRING') || (m.status === 'EXPIRED' && m.current.endDate >= shiftDayKey(t, -30))))
         .sort((a, b) => a.current.endDate.localeCompare(b.current.endDate)).map(pick);
-      const dues = live.filter((m) => m.outstanding > 0).sort((a, b) => b.outstanding - a.outstanding).map(pick);
+      const dues = duesSummary(rows).owing.map(pick);
       const md = t.slice(5);
       const soon = new Set([0, 1, 2, 3, 4, 5, 6].map((d) => shiftDayKey(t, d).slice(5)));
       const dobs = await q.q('SELECT c.id, c.date_of_birth FROM clients c WHERE c.org_id = ? AND c.date_of_birth IS NOT NULL', [req.orgId]);

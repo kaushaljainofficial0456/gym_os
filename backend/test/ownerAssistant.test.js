@@ -75,11 +75,17 @@ async function member(db, orgId, name, { phone = null, createdAt = ts } = {}) {
   return c;
 }
 
-async function sub(db, orgId, clientId, { end, start = '2026-01-01', amount = 2000, status = 'active', pay = 'paid', lifecycle = 'ACTIVE', plan = 'Monthly' }) {
+async function sub(db, orgId, clientId, { end, start = '2026-01-01', amount = 2000, status = 'active', pay = 'paid', lifecycle = 'ACTIVE', plan = 'Monthly', settled }) {
   const s = uid('s');
   await db.run(
     `INSERT INTO subscriptions (id, org_id, client_id, plan_name, amount, start_date, end_date, renewal_date, status, payment_status, lifecycle_status)
      VALUES (?,?,?,?,?,?,?,?,?,?,?)`, [s, orgId, clientId, plan, amount, start, end, end, status, pay, lifecycle]);
+  // Paid means the money is on record, as every real way of selling a
+  // membership does -- dated long ago, outside every period tested here.
+  if (settled ?? pay === 'paid') {
+    await db.run(`INSERT INTO payments (id, org_id, client_id, subscription_id, amount, method, status, paid_at) VALUES (?,?,?,?,?,'cash','paid','2020-01-01T00:00:00Z')`,
+      [uid('p'), orgId, clientId, s, amount]);
+  }
   return s;
 }
 

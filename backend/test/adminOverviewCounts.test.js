@@ -15,7 +15,8 @@
 //
 //  OVERDUE counted only rows labelled status='overdue', missing every
 //  pending or failed payment_status: money the gym has equally not been
-//  paid, reported as nothing owed.
+//  paid, reported as nothing owed. (It now counts the PEOPLE the Manager
+//  Portal's ledger says owe money: services/manager/ledger.js.)
 //
 // They also have to AGREE with the owner dashboard, which computes the
 // same quantities in gymPulse.js. Two screens disagreeing about one
@@ -28,6 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gymPulse } from '../src/services/gymPulse.js';
+import { loadLedger, duesSummary } from '../src/services/manager/ledger.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
@@ -67,28 +69,33 @@ async function seedGym(db) {
   return ids;
 }
 
-const sub = (db, cid, { status = 'active', pay = 'paid', renewal, end }) => db.run(
-  `INSERT INTO subscriptions (id, org_id, client_id, plan_name, amount, start_date, end_date, renewal_date, status, payment_status)
-   VALUES (?,?,?,'Monthly',1000,'2026-01-01',?,?,?,?)`,
-  [uid('s'), 'o1', cid, end || renewal, renewal, status, pay]);
+async function sub(db, cid, { status = 'active', pay = 'paid', renewal, end }) {
+  const s = uid('s');
+  await db.run(
+    `INSERT INTO subscriptions (id, org_id, client_id, plan_name, amount, start_date, end_date, renewal_date, status, payment_status)
+     VALUES (?,?,?,'Monthly',1000,'2026-01-01',?,?,?,?)`,
+    [s, 'o1', cid, end || renewal, renewal, status, pay]);
+  // Paid means the money is on record, as every real way of selling a membership does.
+  if (pay === 'paid') {
+    await db.run(`INSERT INTO payments (id, org_id, client_id, subscription_id, amount, status, paid_at) VALUES (?, 'o1', ?, ?, 1000, 'paid', '2020-01-01')`, [uid('p'), cid, s]);
+  }
+}
 
 /** The queries exactly as /api/admin/overview runs them. Kept here rather
  *  than importing the route so the assertions describe the CONTRACT; if
  *  the route drifts from this, the disagreement test below catches it. */
 async function adminCounts(db) {
   const today = todayIn();
-  const [renewals, overdue, attendance] = await Promise.all([
+  const [renewals, ledger, attendance] = await Promise.all([
     db.q1(`SELECT COUNT(*) AS n FROM subscriptions
             WHERE org_id = 'o1' AND status = 'active'
               AND renewal_date IS NOT NULL AND renewal_date >= ? AND renewal_date <= ?`, [today, shift(30)]),
-    db.q1(`SELECT COUNT(*) AS n FROM subscriptions
-            WHERE org_id = 'o1' AND (status = 'overdue'
-               OR payment_status IN ('overdue', 'failed', 'pending'))`),
+    loadLedger(db, 'o1', { tz: TZ, today }),
     db.q1("SELECT COUNT(*) AS n FROM attendance WHERE org_id = 'o1' AND date = ? AND present = 1", [today]),
   ]);
   return {
     renewalsThisMonth: Number(renewals?.n || 0),
-    overdue: Number(overdue?.n || 0),
+    overdue: duesSummary(ledger.rows).count,
     attendanceToday: Number(attendance?.n || 0),
   };
 }

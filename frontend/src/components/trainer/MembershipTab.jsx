@@ -58,7 +58,7 @@ export default function MembershipTab({ clientId }) {
     ? Math.round((Date.parse(`${m.end_date}T00:00:00Z`) - Date.now()) / 86400000)
     : null;
 
-  const owing = m && ['overdue', 'failed', 'pending'].includes(m.payment_status);
+  const owing = m?.owes;
   const tone = !m ? 'var(--mute)'
     : (m.lapsed || owing) ? 'var(--bad)'
       : (days != null && days <= 30) ? 'var(--warn)' : 'var(--good)';
@@ -105,7 +105,7 @@ export default function MembershipTab({ clientId }) {
                 'No end date recorded.'
               )}
               {owing && (
-                <> Payment is <strong style={{ color: 'var(--bad)' }}>{m.payment_status}</strong>.</>
+                <> <strong style={{ color: 'var(--bad)' }}>{m.outstanding > 0 ? money(m.outstanding, m.currency) : 'Payment'}</strong> still to pay.</>
               )}
             </div>
           </>

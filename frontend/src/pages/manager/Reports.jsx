@@ -63,7 +63,7 @@ export default function Reports() {
             <Stat label="Active now" value={data.members.active} sub={`${data.members.total} total`} />
             <Stat label="Collected" value={inr(data.finance.collected)}
               sub={data.finance.refunds > 0 ? `${inr(data.finance.gross)} received − ${inr(data.finance.refunds)} refunded` : `${data.finance.payments} payment${data.finance.payments === 1 ? '' : 's'}`} />
-            {data.finance.pendingDues > 0 && <Stat label="Still owed" value={inr(data.finance.pendingDues)} />}
+            {data.finance.pendingDues > 0 && <Stat label="Still owed" value={inr(data.finance.pendingDues)} sub={`by ${data.finance.owingMembers} member${data.finance.owingMembers === 1 ? '' : 's'}`} />}
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
