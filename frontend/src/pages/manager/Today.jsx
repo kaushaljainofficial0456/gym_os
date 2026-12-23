@@ -41,7 +41,7 @@ function Row({ to, name, sub, right, children }) {
 export default function Today() {
   const portal = usePortal();
   const nav = useNavigate();
-  const { data, loading, error, reload } = useFetch(() => api('/manager/today'), []);
+  const { data, loading, error, reload } = useFetch(() => api('/manager/today'), [], { keep: '/manager/today' });
   if (!portal.can('dashboard.view')) return <Forbidden what="today's list" />;
   if (loading && !data) return <PageSkeleton variant="list" />;
   if (error) return <ErrorState error={error} onRetry={reload} />;

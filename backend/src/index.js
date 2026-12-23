@@ -47,6 +47,7 @@ import brandingRoutes from './routes/branding.js';
 import tournamentRoutes, { tournamentPublicRoutes } from './routes/tournaments.js';
 import receiptRoutes from './routes/receipts.js';
 import managerRoutes from './routes/manager.js';
+import jarvisRoutes from './routes/jarvis.js';
 import memberClaimRoutes from './routes/memberClaim.js';
 import planRoutes, { planGate } from './routes/plan.js';
 import attendanceRoutes from './routes/attendance.js';
@@ -360,6 +361,7 @@ app.use('/api/app-shares', appShareRoutes(db)); // in-app sharing: a workout or 
 app.use('/api/receipts', receiptRoutes(db)); // the PDF receipt for a payment: the member who paid, or that gym's owner
 app.use('/api/member-invite', memberClaimRoutes(db)); // PUBLIC: a member claims the membership their gym imported (single-use link + emailed code) -- see memberClaim.js
 app.use('/api/manager', managerRoutes(db)); // Manager Portal: the gym's front office -- members, memberships, desk payments, receipts, reports, staff (see routes/manager.js)
+app.use('/api/jarvis', jarvisRoutes(db)); // Jarvis: the owner's voice/text assistant -- plans and runs actions through the routes above (see routes/jarvis.js)
 app.use('/api/tournaments-public', tournamentPublicRoutes(db)); // PUBLIC: what a tournament QR opens, with guest sign-up
 app.use('/api/tournaments', tournamentRoutes(db)); // gym wars: hosting, QR enrolment, co-hosts, live scoring, results
 app.use('/api/community-invite', communityInviteRoutes(db)); // PUBLIC: what an invite link leads to (no auth) -- joining requires auth, see POST /api/communities/join

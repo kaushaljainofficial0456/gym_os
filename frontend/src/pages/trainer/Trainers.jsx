@@ -35,7 +35,7 @@ function loadTone(pct) {
 }
 
 export default function Trainers() {
-  const { data, loading, error, reload } = useFetch(() => api('/admin/trainers'));
+  const { data, loading, error, reload } = useFetch(() => api('/admin/trainers'), [], { keep: '/admin/trainers' });
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('load');
 

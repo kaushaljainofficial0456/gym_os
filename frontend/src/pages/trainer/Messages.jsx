@@ -40,8 +40,8 @@ export default function Messages() {
   // message" elsewhere can open one person's conversation.
   const [params, setParams] = useSearchParams();
   const clientId = params.get('to') || '';
-  const clients = useFetch(() => api('/clients?sort=name'));
-  const threads = useFetch(() => api('/messages/threads'));
+  const clients = useFetch(() => api('/clients?sort=name'), [], { keep: '/clients?sort=name' });
+  const threads = useFetch(() => api('/messages/threads'), [], { keep: '/messages/threads' });
   const unread = useFetch(() => api('/messages/unread'));
   const thread = useFetch(() => (clientId ? api(`/messages?client_id=${clientId}`) : Promise.resolve({ messages: [] })), [clientId]);
   const [q, setQ] = useState('');

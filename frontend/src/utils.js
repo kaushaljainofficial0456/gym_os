@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { readMark, recall, remember } from './readCache.js';
 
 /** `d` as YYYY-MM-DD on the device's own calendar. Never
  *  d.toISOString().slice(0, 10): that is the UTC date, which in India stays
@@ -112,22 +113,32 @@ export function useCountUp(target, dur = 900, dec = 0) {
   return val;
 }
 
-export function useFetch(fn, deps = []) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+/** `keep`: a key (the path read). The last answer for it is shown at once when
+ *  the screen is opened again, while the fresh one is fetched -- see
+ *  readCache.js for what keeps that honest and which screens must not. */
+export function useFetch(fn, deps = [], { keep } = {}) {
+  const [data, setData] = useState(() => recall(keep) ?? null);
+  const [loading, setLoading] = useState(() => recall(keep) === undefined);
   const [error, setError] = useState(null);
   const [tick, setTick] = useState(0);
   // A silent reload (see reload() below) skips the loading-flag toggle for
   // ONE upcoming fetch -- read once per effect run, then reset, so it never
   // silently "leaks" into a later non-silent reload.
   const silentNext = useRef(false);
+  const lastTick = useRef(tick);
   useEffect(() => {
     let alive = true;
     const silent = silentNext.current;
     silentNext.current = false;
-    if (!silent) setLoading(true);
+    // Opening a screen (or switching its filter) may show what is remembered;
+    // an asked-for reload never does.
+    const opening = lastTick.current === tick;
+    lastTick.current = tick;
+    const last = opening ? recall(keep) : undefined;
+    if (last !== undefined) { setData(last); setLoading(false); } else if (!silent) setLoading(true);
+    const mark = readMark();
     fn()
-      .then((d) => { if (alive) { setData(d); setError(null); } })
+      .then((d) => { remember(keep, d, mark); if (alive) { setData(d); setError(null); } })
       .catch((e) => { if (alive) setError(e); })
       .finally(() => { if (alive && !silent) setLoading(false); });
     return () => { alive = false; };

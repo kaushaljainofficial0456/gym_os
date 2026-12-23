@@ -1,4 +1,4 @@
-import { Suspense } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 // Route screens: a screen whose code vanished in a deploy reloads into the
 // new version instead of failing (see lazyWithReload.js).
 import { lazyWithReload as lazy } from './lazyWithReload.js';
@@ -6,6 +6,7 @@ import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { useAuth, isTrainerRole } from './auth.jsx';
 import { getStoredUser, peekReturnTo } from './api.js';
 import { Spinner } from './components/UI.jsx';
+import { TAB, startScreen } from './tabs.js';
 import ClickSparkLazy from './components/ClickSparkLazy.jsx';
 import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 // Login/SignUp stay eager: they're the first thing an unauthenticated visitor
@@ -37,7 +38,11 @@ const TrainerMore = lazy(() => import('./pages/trainer/More.jsx'));
 const AttendanceHub = lazy(() => import('./pages/trainer/AttendanceHub.jsx'));
 const ClientLayout = lazy(loadClientLayout);
 const storedRole = getStoredUser()?.role;
-if (storedRole && storedRole !== 'MANAGER') (isTrainerRole(storedRole) ? loadTrainerLayout : loadClientLayout)();
+if (storedRole && storedRole !== 'MANAGER') {
+  (isTrainerRole(storedRole) ? loadTrainerLayout : loadClientLayout)();
+  // ...and the screen being opened: its code and its first reads (tabs.js).
+  startScreen(storedRole);
+}
 
 // Every other page is route-split: previously all of these were static
 // imports, so the entry bundle (the one thing every visitor downloads
@@ -54,8 +59,8 @@ const ClaimMembership = lazy(() => import('./pages/ClaimMembership.jsx'));
 const IndependentLogin = lazy(() => import('./pages/IndependentLogin.jsx'));
 const TrainerSignUp = lazy(() => import('./pages/TrainerSignUp.jsx'));
 const JoinGym = lazy(() => import('./pages/JoinGym.jsx'));
-const Dashboard = lazy(() => import('./pages/trainer/Dashboard.jsx'));
-const Clients = lazy(() => import('./pages/trainer/Clients.jsx'));
+const Dashboard = lazy(TAB['/app/trainer']);
+const Clients = lazy(TAB['/app/trainer/clients']);
 const ClientProfile = lazy(() => import('./pages/trainer/ClientProfile.jsx'));
 const WorkoutBuilder = lazy(() => import('./pages/trainer/WorkoutBuilder.jsx'));
 const NutritionBuilder = lazy(() => import('./pages/trainer/NutritionBuilder.jsx'));
@@ -75,11 +80,11 @@ const SettingsGym = lazy(() => import('./pages/trainer/SettingsGym.jsx'));
 const SettingsPayouts = lazy(() => import('./pages/trainer/SettingsPayouts.jsx'));
 const SettingsSecurity = lazy(() => import('./pages/trainer/SettingsSecurity.jsx'));
 const EnterpriseBilling = lazy(() => import('./pages/trainer/EnterpriseBilling.jsx'));
-const Home = lazy(() => import('./pages/client/Home.jsx'));
-const Workout = lazy(() => import('./pages/client/Workout.jsx'));
-const Nutrition = lazy(() => import('./pages/client/Nutrition.jsx'));
+const Home = lazy(TAB['/app/client']);
+const Workout = lazy(TAB['/app/client/workout']);
+const Nutrition = lazy(TAB['/app/client/nutrition']);
 const NutritionTracker = lazy(() => import('./pages/client/NutritionTracker.jsx'));
-const Progress = lazy(() => import('./pages/client/Progress.jsx'));
+const Progress = lazy(TAB['/app/client/progress']);
 const Profile = lazy(() => import('./pages/client/Profile.jsx'));
 const Settings = lazy(() => import('./pages/client/Settings.jsx'));
 const Help = lazy(() => import('./pages/client/Help.jsx'));
@@ -98,6 +103,23 @@ const AccessControl = lazy(() => import('./pages/trainer/AccessControl.jsx'));
 const MyAttendance = lazy(() => import('./pages/trainer/MyAttendance.jsx'));
 const Trainers = lazy(() => import('./pages/trainer/Trainers.jsx'));
 const Analytics = lazy(() => import('./pages/trainer/Analytics.jsx'));
+// Jarvis, the owner's assistant: one lazy entry; nobody else downloads it.
+const JarvisMode = lazy(() => import('./pages/jarvis/JarvisMode.jsx'));
+const JarvisHost = lazy(() => import('./pages/jarvis/JarvisHost.jsx'));
+
+/* Jarvis mode's floating panel, for owners, on every page of the app
+   (both workspace layouts), so moving around never switches it off. Its
+   code loads only once the mode is turned on (or was on before a reload). */
+function JarvisModeMount() {
+  const [want, setWant] = useState(() => { try { return sessionStorage.getItem('jarvis-mode') === '1'; } catch { return false; } });
+  useEffect(() => {
+    const on = (e) => { if (e.detail?.on) setWant(true); };
+    window.addEventListener('jarvis:mode', on);
+    return () => window.removeEventListener('jarvis:mode', on);
+  }, []);
+  if (!want) return null;
+  return <ErrorBoundary fallback={() => null}><Suspense fallback={null}><JarvisHost /></Suspense></ErrorBoundary>;
+}
 const HealthDevices = lazy(() => import('./pages/client/HealthDevices.jsx'));
 const BurnDetail = lazy(() => import('./pages/client/BurnDetail.jsx'));
 // Design-system showcase — same treatment it already had.
@@ -241,6 +263,7 @@ export default function App() {
   return (
     <ClickSparkLazy>
     <ArrivalHost />
+    {isOwner && <JarvisModeMount />}
     <Routes>
       {/* Every signed-out screen shares one AuthLayout, so the stage -- the
           brand mark and its draw-in -- carries on from screen to screen instead
@@ -402,6 +425,7 @@ export default function App() {
         <Route path="trainers" element={<OwnerOnly ok={isOwner} ready={ready}>{page(Trainers)}</OwnerOnly>} />
         <Route path="analytics" element={<OwnerOnly ok={isOwner} ready={ready}>{page(Analytics)}</OwnerOnly>} />
         <Route path="business" element={<OwnerOnly ok={isOwner} ready={ready}>{page(Business)}</OwnerOnly>} />
+        <Route path="jarvis" element={<OwnerOnly ok={isOwner} ready={ready}>{page(JarvisMode)}</OwnerOnly>} />
         {/* Enterprise: SK OS billing THIS gym (packages/QR/upgrades) --
             distinct from Business above (this gym billing ITS OWN
             clients). Owner-only; TrainerLayout only shows the nav link

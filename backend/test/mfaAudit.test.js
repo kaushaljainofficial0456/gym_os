@@ -97,7 +97,7 @@ async function boot(t) {
     await sleep(30);
     return db.q('SELECT user_id, data_json FROM events WHERE type = ?', [type]);
   };
-  return { db, call, login, events };
+  return { db, app, call, login, events };
 }
 
 /** Turns two-step on for `who` from a fresh password sign-in. */
@@ -154,7 +154,7 @@ test('every session-issuing call site is known: a new one must be reviewed again
       else if (p.endsWith('.js')) {
         const src = strip(fs.readFileSync(p, 'utf8'));
         const rel = path.relative(path.resolve(__dirname, '..'), p).split(path.sep).join('/');
-        for (const m of src.matchAll(/(?<!function\s)\b(signToken|signDemoToken|setAuthCookie|reissueToken|finishSignIn|jwt\.sign)\(/g)) {
+        for (const m of src.matchAll(/(?<!function\s)\b(signToken|signServerSession|signDemoToken|setAuthCookie|reissueToken|finishSignIn|jwt\.sign)\(/g)) {
           found[rel] ??= {};
           found[rel][m[1]] = (found[rel][m[1]] || 0) + 1;
         }
@@ -163,8 +163,11 @@ test('every session-issuing call site is known: a new one must be reviewed again
   };
   walk(path.resolve(__dirname, '..', 'src'));
   assert.deepEqual(found, {
-    // signToken / signDemoToken themselves, and reissueToken's re-sign
-    'src/auth.js': { signToken: 1, 'jwt.sign': 2 },
+    // signToken / signDemoToken / signServerSession themselves, and reissueToken's re-sign
+    'src/auth.js': { signToken: 1, 'jwt.sign': 3 },
+    // Jarvis's morning briefing (2026-12-23 review): not a session. Its own
+    // key, taken only from an in-process request, reads only (tests below).
+    'src/services/jarvis/briefing.js': { signServerSession: 1 },
     // finishSignIn: login, /google, /google/enterprise (existing + new owner),
     // /google/signin, /setup-org. signToken: /register (x2: independent and
     // gym invite, both CLIENT), /register-trainer (TRAINER), the
@@ -184,6 +187,34 @@ test('every session-issuing call site is known: a new one must be reviewed again
     // The challenge token, under its own derived key.
     'src/services/mfa/mfa.js': { 'jwt.sign': 1 },
   });
+});
+
+test('the briefing credential is not a session: over HTTP it signs nobody in, and in process it only reads', async (t) => {
+  const { signServerSession, SERVER_SESSION } = await import('../src/auth.js');
+  const { inject, makeTokenCaller } = await import('../src/services/jarvis/inject.js');
+  const api = await boot(t);
+  const credential = signServerSession({ id: 'u_own', org_id: 'o1', role: 'GYM_OWNER', name: 'u_own', email: OWNER.email });
+
+  // stolen, it opens nothing: header or cookie, reading or writing
+  assert.equal((await api.call('GET', '/auth/me', null, credential)).status, 401);
+  assert.equal((await api.call('GET', '/auth/me', null, `sk_token=${credential}`)).status, 401);
+  assert.equal((await api.call('POST', '/auth/mfa/setup', {}, credential)).status, 401);
+  assert.equal(sessionIsFresh(decode(credential)), false, 'and it never counts as a fresh sign-in');
+
+  // in process: reads as the owner, and is refused any change by the server itself
+  const read = makeTokenCaller(api.app, credential, { readOnly: true, serverSession: true });
+  assert.equal((await read('GET', '/auth/me')).status, 200);
+  await assert.rejects(read('POST', '/auth/change-password', { body: {} }), /only reads/);
+  const write = await inject(api.app, { method: 'POST', url: '/api/auth/change-password', headers: { authorization: `Bearer ${credential}` }, body: {}, serverSession: true });
+  assert.equal(write.status, 403);
+  // an ordinary in-process request does not accept it either, and a real session is not taken as one
+  assert.equal((await inject(api.app, { url: '/api/auth/me', headers: { authorization: `Bearer ${credential}` } })).status, 401);
+  assert.equal((await inject(api.app, { url: '/api/auth/me', headers: { authorization: `Bearer ${tokenOf((await api.login(OWNER)).cookie)}` }, serverSession: true })).status, 401);
+  assert.equal(typeof SERVER_SESSION, 'symbol');
+
+  // two-step required and not on: the briefing stops too
+  process.env.MFA_REQUIRED_ROLES = 'GYM_OWNER';
+  assert.equal((await read('GET', '/auth/me')).status, 401);
 });
 
 test('once a role is required, an existing session of it without two-step stops working (requireAuth)', async (t) => {

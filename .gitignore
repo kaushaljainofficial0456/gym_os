@@ -41,3 +41,5 @@ Thumbs.db
 frontend/e2e/.auth/
 frontend/e2e/.results/
 frontend/e2e/.report/
+
+.jarvis-dataset/

@@ -16,7 +16,6 @@
 // issues (receiptManualPayment), so a desk payment has one number whether
 // it is opened here or from the member's own app.
 // ============================================================
-import PDFDocument from 'pdfkit';
 
 const INK = '#111111';
 const MUTED = '#555555';
@@ -33,6 +32,9 @@ const METHOD = { cash: 'Cash', upi: 'UPI', bank_transfer: 'Bank transfer', card:
  *   totals {payable, paid, outstanding, discount, listPrice}
  */
 export async function renderMembershipReceiptPdf(r) {
+  // Loaded for the first receipt, not at start-up: pdfkit alone was a fifth of
+  // the time a sleeping server took to answer whoever woke it.
+  const { default: PDFDocument } = await import('pdfkit');
   const margin = 56;
   const doc = new PDFDocument({ size: 'A4', margin, info: { Title: `Receipt ${r.receiptNumber}` } });
   const chunks = [];

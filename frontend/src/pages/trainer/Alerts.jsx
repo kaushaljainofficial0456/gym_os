@@ -75,7 +75,7 @@ export default function Alerts() {
   const [openId, setOpenId] = useState(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState('');
-  const list = useFetch(() => (view === 'open' ? api('/alerts?status=open&limit=500') : loadHandled()), [view]);
+  const list = useFetch(() => (view === 'open' ? api('/alerts?status=open&limit=500') : loadHandled()), [view], { keep: `/alerts:${view}` });
   const people = useMemo(() => byPerson(list.data?.alerts || []), [list.data]);
 
   if (list.loading && !list.data) return <PageSkeleton variant="list" label="Loading who needs attention" />;

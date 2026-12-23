@@ -110,7 +110,7 @@ export default function ManagerDashboard() {
   const [period, setPeriod] = useState('month');
   const [custom, setCustom] = useState(() => periodRange('month', today));
   const rg = period === 'custom' ? custom : periodRange(period, today);
-  const { data, loading, error, reload } = useFetch(() => api(`/manager/dashboard?from=${rg.from}&to=${rg.to}`), [rg.from, rg.to]);
+  const { data, loading, error, reload } = useFetch(() => api(`/manager/dashboard?from=${rg.from}&to=${rg.to}`), [rg.from, rg.to], { keep: `/manager/dashboard:${rg.from}:${rg.to}` });
 
   if (!portal.can('dashboard.view')) return <Forbidden what="the dashboard" />;
   if (loading && !data) return <PageSkeleton variant="dashboard" />;

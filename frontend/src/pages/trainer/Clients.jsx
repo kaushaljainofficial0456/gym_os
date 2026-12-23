@@ -62,7 +62,7 @@ function MembershipPill({ membership }) {
 
 export default function Clients() {
   const { isOwner } = useAuth();
-  const { data, loading, error, reload } = useFetch(() => api('/clients'));
+  const { data, loading, error, reload } = useFetch(() => api('/clients'), [], { keep: '/clients' });
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('ALL');
   const [sort, setSort] = useState('status');

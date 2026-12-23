@@ -11,6 +11,7 @@ import OnboardingWizard from '../../components/OnboardingWizard.jsx';
 import SharedInboxGate from '../../components/share/SharedInboxGate.jsx';
 import HealthDeclarationGate from '../../components/HealthDeclarationGate.jsx';
 import { prefetchBody } from '../../components/anatomy/prefetchBody.js';
+import { warmTabs } from '../../warmTabs.js';
 import AppTour, { isTourDone } from '../../components/AppTour.jsx';
 import Icon from '../../components/Icon.jsx';
 import GlassTabBar from '../../components/GlassTabBar.jsx';
@@ -112,6 +113,8 @@ export default function ClientLayout() {
   // The 3D body (Workout hero, muscle picker) is fetched and decoded while
   // the app sits idle after start-up, so it is ready the moment it is shown.
   useEffect(() => { prefetchBody({ delay: 1500 }); }, []);
+  // Then the other tabs' code, so the first tap on one is quick too.
+  useEffect(() => warmTabs('CLIENT', { delay: 3000 }), []);
 
   // Help page's "Replay app tour" button — same activation path, no URL hacks.
   useEffect(() => {

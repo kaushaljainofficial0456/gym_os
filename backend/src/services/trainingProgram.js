@@ -260,9 +260,12 @@ export async function todaySession(db, clientId, tz) {
 
   // progressive-overload next targets for exercises with history
   const suggestions = [];
-  for (const ex of exercises) {
-    if (!ex.exercise_id) continue;
-    const s = await suggestNextTarget(db, clientId, ex.exercise_id, { prescribedReps: parseInt(ex.reps) || null });
+  // One read per exercise, sent together; pushed in the workout's own order.
+  const targets = await Promise.all(exercises.map((ex) => (ex.exercise_id
+    ? suggestNextTarget(db, clientId, ex.exercise_id, { prescribedReps: parseInt(ex.reps) || null })
+    : null)));
+  for (const [i, ex] of exercises.entries()) {
+    const s = targets[i];
     if (s) suggestions.push({ exercise_id: ex.id, library_id: ex.exercise_id, current: s.current, suggested: s.suggested, rationale: s.rationale, increment: s.increment });
   }
 

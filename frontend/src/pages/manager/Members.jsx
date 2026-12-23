@@ -32,7 +32,7 @@ export default function Members() {
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') || '');
   const [showFilters, setShowFilters] = useState(() => ['plan', 'payment', 'waiver', 'from', 'to'].some((k) => params.get(k)) || MORE_STATUSES.some(([v]) => v === params.get('status')));
-  const { data: plans } = useFetch(() => api('/manager/plans').catch(() => ({ plans: [] })), []);
+  const { data: plans } = useFetch(() => api('/manager/plans').catch(() => ({ plans: [] })), [], { keep: 'members:plans' });
 
   // Search waits for typing to pause, so every keystroke is not a request.
   useEffect(() => {
@@ -43,7 +43,7 @@ export default function Members() {
   }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const qs = params.toString();
-  const { data, loading, error, reload } = useFetch(() => api(`/manager/members?${qs}`), [qs]);
+  const { data, loading, error, reload } = useFetch(() => api(`/manager/members?${qs}`), [qs], { keep: `/manager/members?${qs}` });
 
   function update(patch) {
     const next = new URLSearchParams(params);

@@ -17,7 +17,7 @@ export default function Payments() {
   const [showFilters, setShowFilters] = useState(false);
   const picked = ['method', 'from', 'to'].filter((k) => f[k]).length;
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)])).toString();
-  const { data, loading, error, reload } = useFetch(() => api(`/manager/payments?${qs}`), [qs]);
+  const { data, loading, error, reload } = useFetch(() => api(`/manager/payments?${qs}`), [qs], { keep: `/manager/payments?${qs}` });
 
   if (!portal.can('payments.record', 'reports.financial')) return <Forbidden what="payments" />;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value, page: 1 });

@@ -151,8 +151,10 @@ export async function generateWeeklySummary(db, clientId) {
 }
 
 // Short, data-backed message shown on the client home screen.
-export async function generateCoachMessage(db, clientId) {
-  const a = await computeAdherence(db, clientId);
+/** `known`: the adherence the caller has already worked out, so the same nine
+ *  reads are not made twice for one screen (and the two cannot disagree). */
+export async function generateCoachMessage(db, clientId, known = null) {
+  const a = known || await computeAdherence(db, clientId);
   const weights = await db.q('SELECT date, weight FROM weight_logs WHERE client_id = ? ORDER BY date DESC LIMIT 2', [clientId]);
   const parts = [];
   if (weights.length === 2) {

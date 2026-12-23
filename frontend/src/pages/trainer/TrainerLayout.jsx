@@ -1,3 +1,4 @@
+import { warmTabs } from '../../warmTabs.js';
 import { useEffect, useState } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -14,14 +15,33 @@ import { Avatar } from '../../components/UI.jsx';
 import BrandMark from '../../components/brand/BrandMark.jsx';
 import { useBrand } from '../../brand/BrandProvider.jsx';
 import GymLockup from '../../brand/GymLockup.jsx';
-import { workspaceSections, workspaceTabs, hubForPath } from '../../components/trainer/workspaceNav.js';
+import { workspaceSections, workspaceTabs, hubForPath, JARVIS } from '../../components/trainer/workspaceNav.js';
 import SectionTabs from '../../components/trainer/SectionTabs.jsx';
 import NewMenu from '../../components/trainer/NewMenu.jsx';
-import OwnerAssistant from '../../components/trainer/OwnerAssistant.jsx';
 import { GLIDE } from '../../components/trainer/wsMotion.jsx';
 import useCompactTitle from '../../components/trainer/useCompactTitle.js';
 import '../../components/trainer/workspace.css';
 import '../../components/trainer/workspace-premium.css';
+
+/* The Jarvis mode switch. The mode itself (wake.js) and its floating
+   panel (mounted in App.jsx) load only when it's first turned on. */
+const loadWake = () => import('../jarvis/wake.js');
+function useJarvisMode() {
+  const [mode, setMode] = useState({ on: false, state: 'off' });
+  useEffect(() => {
+    const on = (e) => setMode(e.detail);
+    window.addEventListener('jarvis:mode', on);
+    // On before this layout mounted (another layout, a reload): read it.
+    let was = false;
+    try { was = sessionStorage.getItem('jarvis-mode') === '1'; } catch { /* */ }
+    if (was) loadWake().then((w) => setMode(w.wakeStore.get()));
+    return () => window.removeEventListener('jarvis:mode', on);
+  }, []);
+  const toggle = () => { loadWake().then((w) => w.toggle()); };
+  // why it stopped (a blocked microphone), said right under the switch
+  const error = !mode.on && mode.state === 'error' ? mode.error || '' : '';
+  return { on: mode.on, state: mode.state, error, toggle, preload: loadWake };
+}
 
 /**
  * THE OWNER & TRAINER WORKSPACE SHELL.
@@ -100,6 +120,9 @@ export default function TrainerLayout() {
     return () => window.removeEventListener('sk-os:start-tour', startTour);
   }, []);
 
+  // The other tabs' code while the first screen sits idle (warmTabs.js).
+  useEffect(() => warmTabs(user?.role, { delay: 3000 }), [user?.role]);
+
   /* One unread count for the whole workspace. Silent on failure: a badge
      is a convenience, never a reason the navigation fails to render. */
   const unread = useFetch(() => api('/messages/unread'));
@@ -121,15 +144,32 @@ export default function TrainerLayout() {
   }, [reloadUnread]);
   useEffect(() => { reloadUnread({ silent: true }); }, [loc.pathname, reloadUnread]);
 
-  /* ASK BARBELL: the owner's assistant, in the top bar on every screen.
-     Owner-only, matching the API (routes/assistant.js), which refuses
-     anyone else. Any page can open it with 'sk-os:open-assistant'. */
-  const [askOpen, setAskOpen] = useState(false);
+  /* Cmd/Ctrl+J opens Jarvis from anywhere in the owner workspace (and
+     focuses its box when already there). Owners only: Jarvis is theirs. */
   useEffect(() => {
-    const openAsk = () => setAskOpen(true);
+    if (!isOwner) return undefined;
+    const onKey = (e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'j') return;
+      e.preventDefault();
+      if (loc.pathname.startsWith(JARVIS.to)) window.dispatchEvent(new Event('jarvis:focus'));
+      else nav(JARVIS.to, { state: { jarvisFocus: true } });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOwner, loc.pathname, nav]);
+  const onJarvis = loc.pathname.startsWith(JARVIS.to);
+  const jm = useJarvisMode();
+
+  /* One assistant for the owner. 'sk-os:open-assistant' used to open Ask
+     Barbell's sheet; it opens Jarvis, which answers all of the same and
+     does the work too. (Ask Barbell stays behind Jarvis's own page, for a
+     server where Jarvis is switched off -- see pages/jarvis/JarvisMode.jsx.) */
+  useEffect(() => {
+    if (!isOwner) return undefined;
+    const openAsk = () => nav(JARVIS.to, { state: { jarvisFocus: true } });
     window.addEventListener('sk-os:open-assistant', openAsk);
     return () => window.removeEventListener('sk-os:open-assistant', openAsk);
-  }, []);
+  }, [isOwner, nav]);
 
   const sections = workspaceSections(isOwner);
   const roleLabel = user?.role === 'GYM_OWNER' ? 'Gym owner' : user?.role === 'TRAINER' ? 'Trainer' : 'Admin';
@@ -157,6 +197,23 @@ export default function TrainerLayout() {
           )}
         </button>
 
+        {isOwner && (
+          <Link to={JARVIS.to} className={`ws-jarvis${onJarvis ? ' is-active' : ''}`} aria-current={onJarvis ? 'page' : undefined}
+            aria-keyshortcuts="Control+J Meta+J">
+            <Icon name="sparkle" size={18} strokeWidth={1.8} />
+            <span className="flex-1 truncate">Ask Jarvis</span>
+            <kbd className="ws-jarvis-kbd" aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘J' : 'Ctrl J'}</kbd>
+          </Link>
+        )}
+        {isOwner && (
+          <button type="button" className={`ws-jmode${jm.on ? ' is-on' : ''}`} onClick={jm.toggle} onPointerEnter={jm.preload} onFocus={jm.preload}
+            aria-pressed={jm.on} title="Always listening on every page; acts only when you say “Jarvis”">
+            <span className="ws-jmode-dot" aria-hidden="true" />
+            <span className="flex-1 truncate text-left">Jarvis mode</span>
+            <span className="ws-jmode-switch" aria-hidden="true"><span /></span>
+          </button>
+        )}
+        {isOwner && jm.error && <p className="ws-jmode-error" role="alert">{jm.error}</p>}
         {isOwner ? <OwnerNav pathname={loc.pathname} badges={badges} /> : (
         <nav className="ws-nav" data-tour="trainer-hamburger" aria-label="Main">
           {sections.map((sec, i) => (
@@ -177,13 +234,6 @@ export default function TrainerLayout() {
             </div>
           ))}
         </nav>
-        )}
-
-        {isOwner && (
-          <button type="button" className="ws-nav-item ws-ask-side" onClick={() => setAskOpen(true)} aria-haspopup="dialog">
-            <Icon name="sparkle" size={19} strokeWidth={1.8} />
-            <span className="flex-1 truncate text-left">Ask Barbell</span>
-          </button>
         )}
 
         <div className="ws-side-foot">
@@ -221,14 +271,18 @@ export default function TrainerLayout() {
             the iOS navigation bar. Decorative: the page's h1 is the real one. */}
         <span className="ws-top-title" aria-hidden="true">{compactTitle}</span>
         <div className="ml-auto shrink-0 flex items-center gap-2">
-          {isOwner && (
-            <button type="button" className="ws-top-btn" onClick={() => setAskOpen(true)}
-              aria-label="Ask Barbell about your gym" aria-haspopup="dialog">
-              <Icon name="sparkle" size={19} strokeWidth={1.8} />
-            </button>
-          )}
           {/* An owner's phone tab bar is Home, Members, Payments and More,
               so Messages -- and its unread count -- lives up here. */}
+          {isOwner && (
+            <button type="button" className={`ws-top-btn ws-jmode-top${jm.on ? ' is-on' : ''}`} onClick={jm.toggle} aria-pressed={jm.on} aria-label="Jarvis mode">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3ZM19 11a7 7 0 0 1-14 0M12 18v3" /></svg>
+            </button>
+          )}
+          {isOwner && (
+            <Link to={JARVIS.to} className="ws-top-btn" aria-label="Ask Jarvis" aria-current={onJarvis ? 'page' : undefined}>
+              <Icon name="sparkle" size={19} strokeWidth={1.8} />
+            </Link>
+          )}
           {isOwner && (
             <Link to="/app/trainer/messages" className="ws-top-btn"
               aria-label={badges.messages > 0 ? `Messages, ${badges.messages} unread` : 'Messages'}>
@@ -259,8 +313,6 @@ export default function TrainerLayout() {
         <GlassTabBar items={workspaceTabs(isOwner)} ariaLabel="Workspace" tourId="trainer-hamburger"
           accessory={isOwner ? <NewMenu variant="fab" /> : null} />
       </div>
-
-      {isOwner && <OwnerAssistant open={askOpen} onClose={() => setAskOpen(false)} />}
 
       <AppTour
         active={tourActive}

@@ -318,7 +318,7 @@ export default function Nutrition() {
   // simpler version everywhere it didn't textually conflict, not just at
   // the one spot git actually flagged. Restored -- this is a real,
   // already-shipped feature, not something a merge gets to drop.
-  const balance = useFetch(() => api('/me/nutrition/balance'), []);
+  const balance = useFetch(() => api('/me/nutrition/balance'), [], { keep: '/me/nutrition/balance' });
   const activePlan = balance.data?.activePlan;
 
   useEffect(() => { if (data && !plan && !targetSetupOpen && !targetDismissed) setTargetSetupOpen(true); }, [data, plan]); // eslint-disable-line react-hooks/exhaustive-deps
