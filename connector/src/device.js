@@ -92,6 +92,7 @@ export class DeviceWorker extends EventEmitter {
         // Kept after a successful reconnect, unlike lastError.
         this.state.lastDisconnectReason = this.state.lastError;
         this.state.lastDisconnectAt = new Date(this.now()).toISOString();
+        this.emit('state', { connected: false, error: this.state.lastError });
         const auth = e instanceof AuthError;
         const delay = auth ? this.streamCfg.authBackoffMs : reconnectDelay(attempt, this.streamCfg.maxBackoffMs);
         attempt += 1;
@@ -129,6 +130,7 @@ export class DeviceWorker extends EventEmitter {
     this.state.streamConnected = true;
     this.streamOpenedAt = this.now();
     this.log.info('event stream open', { device: this.device.name });
+    this.emit('state', { connected: true });
 
     const parser = new MultipartParser(boundary, {
       onPart: (headers, body) => this.handlePart(body),
@@ -165,6 +167,8 @@ export class DeviceWorker extends EventEmitter {
     if (c.ignore) { this.count(c.ignore); return; }
     const cls = classify(c.event, this.eventsCfg);
     if (cls.kind === 'ignored') { this.count(cls.reason); return; }
+    const only = this.eventsCfg.onlyEmployeeNos;
+    if (only && !only.includes(c.event.employeeNo)) { this.count('not_in_test_filter'); return; }
     if (isHistorical(c.event, this.eventsCfg.historicalWindowMs)) { this.count('historical_replay'); return; }
     let r;
     try { r = this.queue.enqueue(eventKey(c.event), c.event); } catch (e) {

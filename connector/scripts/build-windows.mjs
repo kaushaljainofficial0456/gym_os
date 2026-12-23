@@ -5,6 +5,7 @@
 //   BarbellConnector/
 //     node/node.exe              Node.js (pinned, SHA-256 verified)
 //     app/src/*.js, package.json the connector (no third-party deps)
+//     RUN-CONNECTOR.cmd, NEW-SETTINGS.cmd, defaults.json   guided start, no installation
 //     BarbellConnector.exe       WinSW v2 service wrapper (SHA-256 verified)
 //     BarbellConnector.xml       service definition
 //     install.ps1, uninstall.ps1, config.example.json, README.txt
@@ -72,9 +73,9 @@ async function main() {
   // The connector itself.
   fs.cpSync(path.join(root, 'src'), path.join(stage, 'app', 'src'), { recursive: true });
   fs.copyFileSync(path.join(root, 'package.json'), path.join(stage, 'app', 'package.json'));
-  for (const f of ['BarbellConnector.xml', 'install.ps1', 'uninstall.ps1', 'config.example.json', 'README.txt']) {
+  for (const f of ['RUN-CONNECTOR.cmd', 'NEW-SETTINGS.cmd', 'defaults.json', 'BarbellConnector.xml', 'install.ps1', 'uninstall.ps1', 'config.example.json', 'README.txt']) {
     let text = fs.readFileSync(path.join(root, 'windows', f), 'utf8');
-    if (f.endsWith('.ps1') || f.endsWith('.txt') || f.endsWith('.xml')) text = text.replace(/\r?\n/g, '\r\n');   // Windows line endings
+    if (/\.(ps1|txt|xml|cmd)$/.test(f)) text = text.replace(/\r?\n/g, '\r\n');   // Windows line endings
     fs.writeFileSync(path.join(stage, f), text);
   }
   // No real config ever goes into the package.

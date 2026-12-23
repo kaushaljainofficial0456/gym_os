@@ -28,7 +28,7 @@ import { EventQueue } from './queue.js';
 import { CloudClient } from './cloud.js';
 import { DeviceWorker } from './device.js';
 
-export const VERSION = '1.0.1';
+export const VERSION = '1.1.0';
 const UNREGISTERED_HOLD_MS = 60_000;
 
 const sleep = (ms, signal) => new Promise((resolve) => {
@@ -38,8 +38,10 @@ const sleep = (ms, signal) => new Promise((resolve) => {
 });
 
 export class ConnectorService {
-  constructor(cfg, { log, fetchImpl, queue, workers } = {}) {
+  /** notify(type, data): 'result' per scan answered, 'heartbeat', 'unreachable'. For a person watching. */
+  constructor(cfg, { log, fetchImpl, queue, workers, notify = () => {} } = {}) {
     this.cfg = cfg;
+    this.notify = notify;
     this.log = log;
     this.queue = queue || new EventQueue(path.join(cfg.dataDir, 'queue.sqlite'));
     this.cloud = new CloudClient({
@@ -137,6 +139,7 @@ export class ConnectorService {
       this.stats.lastDeliveryError = e.message;
       for (const b of batch) this.queue.markRetry(b.id, e.message, { wait: false });
       this.log.warn('delivery failed; events kept for retry', { error: e.message, count: batch.length });
+      this.notify('unreachable', { error: e.message });
       return false;
     }
     this.stats.cloudReachable = true;
@@ -149,6 +152,7 @@ export class ConnectorService {
     for (const b of batch) {
       const r = byId.get(b.id);
       if (!r) { this.queue.markRetry(b.id, 'no result for this event'); continue; }
+      this.notify('result', { event: b.event, result: r });
       if (['accepted', 'duplicate', 'ignored'].includes(r.status)) {
         this.queue.markDelivered(b.id, `${r.status}${r.outcome ? `:${r.outcome}` : ''}${r.reason ? `:${r.reason}` : ''}`);
         if (r.status === 'accepted') accepted += 1;
@@ -219,12 +223,14 @@ export class ConnectorService {
         this.log.warn('Barbell does not know these terminals yet; add them under Access -> Devices',
           { serials: r.unregisteredDevices });
       }
+      this.notify('heartbeat', { unregistered: r?.unregisteredDevices || [], devices: this.workers.map((w) => w.snapshot()) });
       if (wasDown) { this.queue.retryNow(); this.nudge(); }
       this.endBackoff?.();           // Barbell answers again: do not sit out the rest of the wait
     } catch (e) {
       this.stats.cloudReachable = e.code !== 'network';
       if (e.code === 'auth') this.stats.cloudAuthOk = false;
       this.log.warn('heartbeat failed', { error: e.message });
+      this.notify('unreachable', { error: e.message });
     }
     this.writeStatus();
   }

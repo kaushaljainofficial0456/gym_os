@@ -8,7 +8,18 @@ What it does
   photos never leave the terminal; Barbell receives the person's
   Employee No., the time and the event codes.
 
-Install (about 10 minutes)
+First test (no installation, no administrator rights)
+  1. In Barbell: Biometric access -> Devices -> Add device -> Hikvision.
+     Keep the page with the Connection ID and connector code open.
+  2. Unzip this whole folder on a Windows PC (10/11, 64-bit) that is on the
+     same network as the terminal and has internet.
+  3. Double-click RUN-CONNECTOR.cmd and answer the questions. For a test, enter only
+     the test person's Employee No. when asked: nobody else's scans are sent.
+  4. Leave the window open. It says READY, and what happened to each scan.
+  Ctrl+C stops it. NEW-SETTINGS.cmd asks the questions again. The settings
+  are in config.json, which only your Windows user can open.
+
+Install as a Windows service (starts with the PC; about 10 minutes)
   1. In Barbell: Access -> Connections -> Connect an access system ->
      "Hikvision terminal". Copy the Connection ID and the connector
      secret (shown ONCE).

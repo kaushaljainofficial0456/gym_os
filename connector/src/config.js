@@ -12,6 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const HEX64 = /^[0-9a-f]{64}$/i;
+/** What a terminal accepts as an Employee No. (same as the server). */
+export const EMPLOYEE_NO = /^[A-Za-z0-9._-]{1,64}$/;
 
 export function loadConfig(file, env = process.env) {
   // Windows PowerShell 5.1 writes UTF-8 with a byte-order mark.
@@ -55,6 +57,12 @@ export function normalizeConfig(raw, { env = process.env, baseDir = process.cwd(
   });
 
   const ev = raw.events || {};
+  // A test filter: scans by anyone else never leave this PC. A filter that
+  // cannot be read is an error, never "send everyone".
+  const only = ev.onlyEmployeeNos ?? null;
+  if (only !== null && !(Array.isArray(only) && only.length && only.every((x) => EMPLOYEE_NO.test(String(x))))) {
+    errors.push('events.onlyEmployeeNos must be a list of Employee Nos., e.g. ["5"] (or null to send everyone)');
+  }
   const dataDir = path.resolve(baseDir, raw.dataDir || 'data');
   const cfg = {
     barbell: {
@@ -68,6 +76,7 @@ export function normalizeConfig(raw, { env = process.env, baseDir = process.cwd(
     events: {
       passMinorCodes: Array.isArray(ev.passMinorCodes) ? ev.passMinorCodes.map(Number) : null,
       denyMinorCodes: Array.isArray(ev.denyMinorCodes) ? ev.denyMinorCodes.map(Number) : null,
+      onlyEmployeeNos: Array.isArray(only) ? only.map(String) : null,
       historicalWindowMs: Number(ev.historicalWindowMinutes || 10) * 60_000,
     },
     stream: {
@@ -90,6 +99,7 @@ export function describeConfig(cfg) {
   return {
     barbell: { url: cfg.barbell.url, connectionId: cfg.barbell.connectionId, secret: cfg.barbell.secret ? '••••' + cfg.barbell.secret.slice(-4) : null },
     devices: cfg.devices.map((d) => ({ name: d.name, host: d.host, port: d.port, https: d.https, username: d.username, password: d.password ? '••••' : null, expectedSerial: d.expectedSerial })),
+    onlyEmployeeNos: cfg.events.onlyEmployeeNos,
     dataDir: cfg.dataDir,
     logDir: cfg.logDir,
   };

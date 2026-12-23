@@ -17,6 +17,9 @@ That is not evidence about production; steps 1 to 6 are.
 **Database first, then merge.** If the merge comes first, the Vercel build stops at
 `db:check` and the site stays on the old version.
 
+Everything below is done in a browser, in this order. No password or connection
+string is needed or shared.
+
 ## 1. Is it the right database? (Neon, read-only)
 
 Neon console, project **gym_os**, branch **production**, SQL Editor:
@@ -32,81 +35,67 @@ SELECT current_setting('neon.timeline_id', true) AS branch,
        (SELECT count(*) FROM clients)                AS members;
 ```
 
-`branch` must start with `acd8571e`. **Save a screenshot**: step 5 compares with it.
+`branch` must start with `acd8571e`. Save a screenshot.
 
-## 2. Backup
+## 2. Backup, and check it
 
-Neon, Branches, New branch from `production` at *now*, named `pre-biometric-YYYYMMDD`.
-It is a copy to look things up in. Restoring it would lose everything written since.
+1. Neon, Branches, New branch from `production` at *now*, named `pre-biometric-YYYYMMDD`. Leave auto-delete off.
+2. Open the SQL Editor **on that new branch** and run the SQL of step 1 again. The counts must match the screenshot (`branch` will differ). That is the proof the backup can be read.
 
-## 3. Vercel (Production)
+It is a copy to look things up in. Restoring all of it would lose everything written since.
 
-gym-os, Settings, Environment Variables:
+## 3. Vercel, Production variables
 
-* `ACCESS_SECRET_KEY`: if it is **not** set, add 32+ random characters. If it is set, leave it: changing it makes saved door credentials unreadable.
-* `DATABASE_URL` must use the `skos_app` role, not `neondb_owner`.
+gym-os, Settings, Environment Variables, **Production**. Look at the names only:
 
-## 4. Update the database
+| Name | Needed |
+| --- | --- |
+| `ACCESS_SECRET_KEY` | Yes. If it is **missing**, add 32+ random characters. If it is there, leave it: changing it makes saved door credentials unreadable. |
+| `DATABASE_URL` | Yes. Uses the `skos_app` role, not `neondb_owner`. |
+| `JWT_SECRET`, `MFA_SECRET_KEY`, `CORS_ORIGINS`, `FRONTEND_URL`, `EMAIL_PROVIDER`, `RESEND_API_KEY`, `EMAIL_FROM` | Already in use by the live site. Do not change them. |
 
-On a computer with Node 22, on the branch being released:
+A variable only takes effect with the next deployment, so do this before step 6.
 
-```powershell
-npm ci --prefix backend
-```
-```powershell
-$env:DATABASE_URL = Read-Host "Paste the OWNER connection string"
-```
-```powershell
-npm run db:init -- --target=production
-```
+## 4. Add the two tables
 
-It must end with `Schema applied to PostgreSQL`. `REFUSED` means nothing was changed: stop and ask.
+Neon, branch **production**, SQL Editor: paste all of
+[`database/releases/biometric-connector.sql`](../database/releases/biometric-connector.sql),
+type the backup branch's name on the marked line, Run.
 
-## 5. Verify
+It must answer `OK` for both tables. `STOPPED, nothing changed` means exactly that: it
+refuses without a backup name and on any branch that is not production.
 
-As the role the app uses, not the owner:
+Then run the SQL of step 1 on production once more: both table names are filled in and no
+count is lower.
 
-```powershell
-$env:DATABASE_URL = Read-Host "Paste the skos_app connection string"
-```
-```powershell
-npm run db:check
-```
-```powershell
-Remove-Item Env:DATABASE_URL
-```
+(`npm run db:init -- --target=production` with the owner role gives the same two tables;
+`backend/test/releaseSqlPg.test.js` compares them.)
 
-* Must print `[db:check] OK — 174 tables, 136 row-level-security tables`. "SKIPPED" is **not** a pass. (The numbers grow if another release merged first.)
-* Run the SQL of step 1 again: both table names are filled in, and no count is lower than in the screenshot.
-* Can the app use the new tables? Both must be `t`:
+## 5. Preview and Development
 
-```sql
-SELECT t, has_table_privilege('skos_app', t, 'SELECT')
-      AND has_table_privilege('skos_app', t, 'INSERT')
-      AND has_table_privilege('skos_app', t, 'UPDATE')
-      AND has_table_privilege('skos_app', t, 'DELETE') AS ok
-  FROM (VALUES ('access_connectors'), ('access_connector_nonces')) AS x(t);
-```
-
-Only if one is `f`:
-
-```sql
-GRANT SELECT, INSERT, UPDATE, DELETE ON access_connectors, access_connector_nonces TO skos_app;
-```
-
-## 6. Preview and Development
-
-* Preview needs its **own, empty** Neon database, not a branch of production: a branch copies members' data. Set it up with step 4 but `--target=preview`.
+* No production value may be ticked for Preview or Development. Untick them; do not delete them.
+* Preview needs its **own, empty** Neon database, not a branch of production: a branch copies members' data. Set it up with `npm run db:init -- --target=preview`.
 * Vercel, **Preview** only: `DATABASE_URL` (that database, `skos_app`), `JWT_SECRET` and `ACCESS_SECRET_KEY` (new random values, 32+ characters each).
-* No production value may be ticked for Preview or Development.
 
-## 7. Merge and check
+This does not hold up the release: a preview without a database just does not start.
 
-Merge #55, then #66 (GitHub moves its base to `main`). After each deployment:
+## 6. Merge, and check
 
-* `https://www.barbell.co.in/api/ready` answers 200.
+Merge **#66** into `main` with a merge commit. It contains all of #55, so there is one
+deployment and one commit to undo. Vercel then runs `db:check` against the production
+database as the role the site uses, and deploys only if it passes. Its build log must say
+`[db:check] OK — 174 tables, 136 row-level-security tables` and `user=skos_app`.
+"SKIPPED" is **not** a pass.
+
+After the deployment:
+
+* `https://app.barbell.co.in/api/ready` answers 200.
 * Owner, Front desk, Biometric access: Overview opens and existing eSSL devices and mappings are listed.
 * A gym with an eSSL machine: the next scan appears under Attendance.
+
+## 7. First real terminal
+
+`docs/HIKVISION_FIELD_TEST.md`.
 
 ## Behaviour to tell gyms about
 
@@ -115,4 +104,7 @@ Merge #55, then #66 (GitHub moves its base to `main`). After each deployment:
 
 ## Rollback
 
-Revert the merge commit on `main`. The older version ignores the two new tables, so leave them.
+* **Fast:** Vercel, Deployments, the previous Production deployment, Promote (Instant Rollback). Seconds; nothing is rebuilt.
+* **Lasting:** revert the merge commit on `main`.
+
+The older version ignores the two new tables, so leave them. No data has to be restored.

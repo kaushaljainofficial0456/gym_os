@@ -2,6 +2,8 @@
 // ============================================================
 // barbell-connector <command> [--config path]
 //
+//   start          guided: ask, check both ends, run, and say what happened
+//                  to each scan (what RUN-CONNECTOR.cmd runs; --new asks again)
 //   run            start the service (what the Windows service runs)
 //   check-config   validate the config file; prints it with secrets masked
 //   test-device    log in to each terminal, read deviceInfo + time, and
@@ -24,6 +26,7 @@ import { getDeviceInfo, getClockOffsetMs, openAlertStream } from './isapi.js';
 import { MultipartParser, boundaryFrom } from './multipart.js';
 import { parsePartJson, toCandidate, classify } from './events.js';
 import { EventQueue } from './queue.js';
+import { guidedStart, consolePrompt } from './start.js';
 
 function arg(name, fallback = null) {
   const i = process.argv.indexOf(`--${name}`);
@@ -71,6 +74,29 @@ async function run() {
   });
   process.on('unhandledRejection', (e) => log.error('unhandled rejection', { error: e?.message || String(e) }));
   await svc.start();
+}
+
+async function start() {
+  const file = configPath();
+  const defaultsFile = path.join(path.dirname(file), 'defaults.json');
+  const defaults = fs.existsSync(defaultsFile) ? JSON.parse(fs.readFileSync(defaultsFile, 'utf8').replace(/^\uFEFF/, '')) : {};
+  let svc;
+  try {
+    svc = await guidedStart({ file, defaults, fresh: process.argv.includes('--new'), ask: consolePrompt() });
+  } catch (e) {
+    console.error(e.code === 'stopped' ? 'Stopped.' : `Could not start: ${e.message}`);
+    process.exit(1);
+  }
+  let stopping = false;
+  const shutdown = async () => {
+    if (stopping) return;
+    stopping = true;
+    console.log('Stopping...');
+    await svc.stop({ timeoutMs: 5_000 });
+    console.log('Stopped. Scans made from now on are not sent.');
+    process.exit(0);
+  };
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) process.on(sig, shutdown);
 }
 
 async function testDevice() {
@@ -150,6 +176,7 @@ function status() {
 
 const cmd = process.argv[2];
 switch (cmd) {
+  case 'start': await start(); break;
   case 'run': await run(); break;
   case 'check-config': console.log(JSON.stringify(describeConfig(load()), null, 2)); break;
   case 'test-device': await testDevice(); break;
@@ -157,6 +184,6 @@ switch (cmd) {
   case 'status': status(); break;
   case 'version': case '--version': console.log(VERSION); break;
   default:
-    console.log('Usage: barbell-connector <run|check-config|test-device|test-cloud|status|version> [--config path]');
+    console.log('Usage: barbell-connector <start|run|check-config|test-device|test-cloud|status|version> [--config path]');
     process.exit(cmd ? 2 : 0);
 }

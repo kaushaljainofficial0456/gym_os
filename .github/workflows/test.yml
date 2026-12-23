@@ -141,6 +141,11 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
         run: node --test backend/test/dbCheckPg.test.js
+      # The SQL a person pastes into the production database for this release.
+      - name: Release SQL (refusals, same result as the schema)
+        env:
+          TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
+        run: node --test backend/test/releaseSqlPg.test.js
 
   build:
     name: production build

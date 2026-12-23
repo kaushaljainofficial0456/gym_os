@@ -43,6 +43,24 @@ describe('member import: Employee No.', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check the list' }));
     await waitFor(() => expect(posts('/manager/onboarding/imports/b1/validate')[0].options.accessProviderId).toBe('p-2'));
   });
+  it('shows what the check found, and imports it', async () => {
+    importApi([]);
+    const base = apiMock.getMockImplementation();
+    let done = false;
+    const row = () => ({ row: 1, status: done ? 'IMPORTED' : 'READY', raw: ['Riya'], member: { name: 'Riya', phone: '9000000001', employeeNo: '2001' }, issues: [] });
+    apiMock.mockImplementation(async (path, o) => {
+      if (path.startsWith('/manager/onboarding/imports/b1?')) {
+        return { batch: { id: 'b1', status: done ? 'IMPORTED' : 'VALIDATED', headers: ['name'], mapping: {}, options: {}, counts: { withEmployeeNo: 1 } }, byStatus: done ? { IMPORTED: 1 } : { READY: 1 }, rows: [row()], page: 1, pageSize: 25, total: 1 };
+      }
+      if (path === '/manager/onboarding/imports/b1/import') { done = true; return { done: true, counts: { IMPORTED: 1 } }; }
+      return base(path, o);
+    });
+    await toMapping();
+    fireEvent.click(screen.getByRole('button', { name: 'Check the list' }));
+    expect(await screen.findByText('Ready to add')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 member' }));
+    expect(await screen.findByText('1 members added')).toBeTruthy();
+  });
   it('says the numbers are kept when no terminal is connected', async () => {
     importApi([]);
     await toMapping();

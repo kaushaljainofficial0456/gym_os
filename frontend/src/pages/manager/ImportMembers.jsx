@@ -18,7 +18,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, downloadFile } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { PageHeader, Button, Spinner, ErrorState, Modal } from '../../components/UI.jsx';
-import { usePortal, Table, Pager, Notice, Forbidden, Chip, errText, fmtDate, inr } from './portal.jsx';
+import { usePortal, Table, Pager, Notice, Forbidden, Chip, Stat, errText, fmtDate, inr } from './portal.jsx';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const MANUAL_COLS = [['name', 'Full name'], ['phone', 'Phone'], ['email', 'Email'], ['plan', 'Plan'], ['startDate', 'Start date'], ['endDate', 'Expiry date'], ['amountPaid', 'Amount paid'], ['employeeNo', 'Employee No. on the machine']];

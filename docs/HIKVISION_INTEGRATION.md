@@ -203,6 +203,8 @@ The server checks a mapping before it is used: the mapped client must belong to 
 
 ## 11. Installation (Windows)
 
+**First test, nothing installed:** unzip the package and double-click `RUN-CONNECTOR.cmd`. It asks its questions, checks Barbell and the terminal, runs in a window and says what happened to each scan. Given Employee Nos. when it asks, it sends those people's scans only (`events.onlyEmployeeNos` in `config.json`); all others are dropped on the PC. Step by step: `docs/HIKVISION_FIELD_TEST.md`. For daily use, install the service as below.
+
 Build the package (developer machine, once per release):
 
 ```bash
@@ -211,7 +213,7 @@ npm test
 node scripts/build-windows.mjs
 ```
 
-Output: `connector/dist/BarbellConnector-1.0.1-win-x64.zip` plus a `.sha256` file. The zip is self-contained (portable Node.js 22, the WinSW service wrapper and the connector). Nothing needs to be installed on the gym PC first.
+Output: `connector/dist/BarbellConnector-1.1.0-win-x64.zip` plus a `.sha256` file. The zip is self-contained (portable Node.js 22, the WinSW service wrapper and the connector). Nothing needs to be installed on the gym PC first.
 
 At the gym:
 
@@ -325,6 +327,8 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveFiles
 Then in Barbell, **Disconnect** the connection. This deletes the stored secret; the event history is kept.
 
 ## 16. Files
+
+`connector/src/start.js` is the guided start; `database/releases/biometric-connector.sql` the production database change.
 
 Backend:
 * `database/schema.sql`: `access_connectors`, `access_connector_nonces`;
