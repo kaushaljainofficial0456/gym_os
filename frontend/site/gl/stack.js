@@ -1,6 +1,6 @@
 // The visitor's own numbers as weights. Every plate is a member who leaves in
-// a month: iron ones float off the pin, and each one kept drops back on in
-// brass.
+// a month: the black ones float off the pin, and each one brought back drops
+// on again in gold.
 import { CylinderGeometry, DirectionalLight, Group, Mesh, MeshStandardMaterial, PointLight } from 'three';
 import { makeStage, studio, makePlate, loadPlateFont, small } from './kit.js';
 import { lerp, damp, tall, topIn } from '../util.js';
@@ -33,8 +33,8 @@ export async function createStack(canvas, { still = false } = {}) {
 
   const seg = small() ? 64 : 88; const res = small() ? 512 : 1024;
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const brass = await makePlate({ radius: 1.55, width: W, color: '#9A7130', top: 'KEPT', bottom: 'BARBELL', rim: 'KEPT', seg, res, aniso });
-  const iron = await makePlate({ radius: 1.55, width: W, color: '#211D1D', ink: '#B9AFAC', top: 'LEAVING', bottom: 'LEAVING', rim: 'LEAVING', seg, res, aniso });
+  const brass = await makePlate({ radius: 1.55, width: W, color: '#9A7130', top: 'CAME BACK', bottom: 'BARBELL', rim: 'CAME BACK', seg, res, aniso });
+  const iron = await makePlate({ radius: 1.55, width: W, color: '#211D1D', ink: '#B9AFAC', top: 'QUIT', bottom: 'QUIT', rim: 'QUIT', seg, res, aniso });
   brass.mat.metalness = 0.55; brass.mat.roughness = 0.36;
 
   const slots = Array.from({ length: MAX }, (_, i) => {

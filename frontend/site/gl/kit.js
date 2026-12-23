@@ -17,9 +17,13 @@ export const small = () => Math.min(innerWidth, innerHeight) < 700;
 export const breathe = () => new Promise((done) => { requestAnimationFrame(() => setTimeout(done)); });
 
 /* ---------- one engine ---------- */
-// Every scene is drawn by the same WebGL context and copied to its own canvas.
-// Phones allow very few contexts and drop the oldest without a word, which
-// leaves blank gaps; one context also compiles each shader only once.
+// One WebGL context draws every scene. Phones allow very few and drop the
+// oldest without a word, which leaves blank gaps; one also compiles each
+// shader only once.
+//
+// Its canvas sits in whichever scene is on screen, so the picture goes
+// straight to the glass: copying it across on every frame is slow, above all
+// on an iPhone. Only when two scenes show at once is each given a copy.
 let engine = null;
 function shared() {
   if (engine) return engine;
@@ -29,15 +33,27 @@ function shared() {
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.setPixelRatio(1);
   renderer.setScissorTest(true);
-  engine = { canvas, renderer, gl: renderer.getContext(), fence: null, w: 0, h: 0, stages: [], envs: new Map(), pmrem: null };
+  canvas.setAttribute('aria-hidden', 'true'); canvas.style.pointerEvents = 'none';
+  engine = { canvas, renderer, gl: renderer.getContext(), fence: null, host: null, stages: [], envs: new Map(), pmrem: null };
   canvas.addEventListener('webglcontextrestored', () => engine.stages.forEach((s) => s.invalidate()));
   return engine;
 }
 
+/** Puts the engine's own canvas in the one scene on screen. */
+function arrange() {
+  const E = engine; const on = E.stages.filter((s) => s.live());
+  if (!on.length) return;                          // it stays where it was: that scene is likely next
+  const host = on.length === 1 ? on[0] : null;
+  if (host === E.host) return;
+  E.host = host;
+  if (host) { E.canvas.className = host.canvas.className; host.canvas.after(E.canvas); } else E.canvas.remove();
+  on.forEach((s) => s.redraw());                   // at once, so no frame shows a gap
+}
+
 /**
- * Is the last picture still being drawn? The browser holds back a page that
- * draws straight to the screen too fast, but not one that draws off to the
- * side as this does: frames would pile up, and the whole page would lag.
+ * Is the last copied picture still being drawn? The browser holds back a page
+ * that draws straight to the screen too fast, but not one that draws off to
+ * the side: frames would pile up, and the whole page would lag.
  */
 function drawing() {
   const { gl, fence } = engine;
@@ -51,7 +67,7 @@ function drawing() {
 export function makeStage(canvas, { fov = 30, shadows = false, exposure = 1 } = {}) {
   const E = shared(); const { renderer } = E;
   const out = canvas.getContext('2d');
-  out.globalCompositeOperation = 'copy';
+  const px = { w: 1, h: 1 };                         // the picture, in real pixels
   const scene = new Scene();
   const camera = new PerspectiveCamera(fov, 1, 0.1, 120);
   const size = { w: 1, h: 1 };
@@ -67,24 +83,30 @@ export function makeStage(canvas, { fov = 30, shadows = false, exposure = 1 } = 
   let slow = 0;
   let seen = 0;
 
-  const render = () => {
-    const w = canvas.width; const h = canvas.height;
-    if (w > E.w || h > E.h) { E.w = Math.max(E.w, w); E.h = Math.max(E.h, h); renderer.setSize(E.w, E.h, false); }
+  /** `warm`: only to get everything onto the graphics chip. Nobody sees it. */
+  const render = (warm) => {
+    const { w, h } = px; const c = E.canvas; const direct = E.host === stage;
+    if (direct ? c.width !== w || c.height !== h : !warm && (c.width < w || c.height < h)) renderer.setSize(direct ? w : Math.max(w, c.width), direct ? h : Math.max(h, c.height), false);
     renderer.shadowMap.enabled = shadows;
     renderer.toneMappingExposure = exposure;
     renderer.setViewport(0, 0, w, h);
     renderer.setScissor(0, 0, w, h);
     renderer.render(scene, camera);
+    if (warm) return;
+    // This scene's own canvas is only for copies. Hosting, it is kept empty and small, but still takes the pointer.
+    if (direct) { if (canvas.width !== 1) { canvas.width = 1; canvas.height = 1; } return; }
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    out.globalCompositeOperation = 'copy';
     // With nothing in view the engine only clears itself, and the browser then hands
     // over the picture before: another scene's. So an empty scene is wiped here.
-    if (renderer.info.render.calls) out.drawImage(E.canvas, 0, E.h - h, w, h, 0, 0, w, h); else out.clearRect(0, 0, w, h);
+    if (renderer.info.render.calls) out.drawImage(c, 0, c.height - h, w, h, 0, 0, w, h); else out.clearRect(0, 0, w, h);
     if (E.fence) E.gl.deleteSync(E.fence);
     E.fence = E.gl.fenceSync(E.gl.SYNC_GPU_COMMANDS_COMPLETE, 0); E.gl.flush();
   };
   const loop = (t) => {
     raf = 0;
     if (!onscreen || !ready || document.hidden) return;
-    if (drawing()) { raf = requestAnimationFrame(loop); return; }
+    if (E.host !== stage && drawing()) { raf = requestAnimationFrame(loop); return; }
     const gap = t - last;
     const dt = Math.min(0.05, gap / 1000 || 0.016);
     last = t;
@@ -102,22 +124,23 @@ export function makeStage(canvas, { fov = 30, shadows = false, exposure = 1 } = 
   const resize = () => {
     size.w = canvas.clientWidth || 1;
     size.h = canvas.clientHeight || 1;
-    canvas.width = Math.round(size.w * dpr); canvas.height = Math.round(size.h * dpr);
-    out.globalCompositeOperation = 'copy';          // a resize resets the context
+    px.w = Math.max(1, Math.round(size.w * dpr)); px.h = Math.max(1, Math.round(size.h * dpr));
     camera.aspect = size.w / size.h;
     onResize(size);
     camera.updateProjectionMatrix();
     dirty = true;
     // Drawn now, not next frame: a resized canvas is blank until it is.
-    if (onscreen && ready) { frame(0, performance.now() / 1000); render(); }
+    if (onscreen && ready) redraw();
     kick();
   };
+  const redraw = () => { frame(0, performance.now() / 1000); render(); };
   new ResizeObserver(() => { if (canvas.clientWidth !== size.w || canvas.clientHeight !== size.h) resize(); }).observe(canvas);
-  new IntersectionObserver(([e]) => { onscreen = e.isIntersecting; if (onscreen) { dirty = true; kick(); } }, { rootMargin: '8%' }).observe(canvas);
+  new IntersectionObserver(([e]) => { onscreen = e.isIntersecting; arrange(); if (onscreen) { dirty = true; kick(); } }, { rootMargin: '8%' }).observe(canvas);
   document.addEventListener('visibilitychange', kick);
 
   const stage = {
-    renderer, scene, camera, size,
+    canvas, renderer, scene, camera, size, redraw,
+    live: () => onscreen && ready,
     invalidate() { dirty = true; kick(); },
     onFrame(f) { frame = f; },
     onResize(f) { onResize = f; resize(); },
@@ -130,8 +153,9 @@ export function makeStage(canvas, { fov = 30, shadows = false, exposure = 1 } = 
       scene.traverse((o) => { if (o.material) for (const k of ['map', 'bumpMap']) if (o.material[k]) maps.add(o.material[k]); });
       for (const t of maps) { await breathe(); renderer.initTexture(t); }
       await breathe();
-      render();
-      ready = true; dirty = true; kick();
+      render(true);
+      E.host?.redraw();                              // that was drawn over the scene on screen: put it back
+      ready = true; dirty = true; arrange(); kick();
     },
   };
   E.stages.push(stage);
@@ -188,6 +212,7 @@ export function fit(points, dir, rect, fov, aspect) {
   const b = look(far);
   return {
     pos: probe.position.toArray(), aim: aim.toArray(), fov,
+    h: b[3] - b[1],                                  // how much of the window's height it takes
     dx: (b[0] + b[2]) / 2 - (rect[0] + rect[2]) / 2, dy: (b[1] + b[3]) / 2 - (rect[1] + rect[3]) / 2,
   };
 }
@@ -195,7 +220,7 @@ export function fit(points, dir, rect, fov, aspect) {
 export const rimAt = (x, r, y = 0) => Array.from({ length: 12 }, (_, i) => new Vector3(x, y + Math.sin((i / 6) * Math.PI) * r, Math.cos((i / 6) * Math.PI) * r));
 
 /* ---------- canvas helpers ---------- */
-const FONT = "'Mona Sans','DM Sans',system-ui,sans-serif";
+const FONT = "'Mona Sans',system-ui,sans-serif";
 /** Canvas text does not wait for a web font, so every plate scene calls this first. */
 export const loadPlateFont = () => document.fonts.load("800 semi-expanded 60px 'Mona Sans'").catch(() => {});
 function cv(w, h = w) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }

@@ -104,6 +104,22 @@ describe('landing.html', () => {
     for (const rule of plain) expect(html, rule).toContain(rule.replace(/\.calm (?=\.)/g, 'html:not(.js) '));
   });
 
+  it('the sample call exists in both languages, and says it is automated', () => {
+    const calls = JSON.parse(readFileSync(join(root, 'site', 'calls.json'), 'utf8'));
+    expect(attrs('data-call')).toEqual(Object.keys(calls));
+    for (const [lang, { len, loud, say }] of Object.entries(calls)) {
+      expect(existsSync(join(publicDir, 'landing', `call-${lang}.mp3`)), lang).toBe(true);
+      expect(len).toBeGreaterThan(8); expect(len).toBeLessThan(10.5);
+      expect(Math.abs(loud.length - len * 10)).toBeLessThan(2);          // ten a second
+      let end = 0;
+      for (const [from, to, text] of say) { expect(from, text).toBeGreaterThanOrEqual(end); expect(to, text).toBeGreaterThan(from); end = to; }
+      expect(end).toBeLessThanOrEqual(len);
+    }
+    expect(calls.en.say[1][2]).toMatch(/automated call/);
+    expect(calls.hi.say[1][2]).toMatch(/ऑटोमेटेड कॉल/);
+    expect(html).toMatch(/AI voice agent <small>In testing<\/small>/);
+  });
+
   it('the film exists in every language and size, with subtitles for each', () => {
     const captions = JSON.parse(readFileSync(join(root, 'site', 'captions.json'), 'utf8'));
     const langs = attrs('data-lang');
