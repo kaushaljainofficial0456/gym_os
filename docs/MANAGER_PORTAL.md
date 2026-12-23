@@ -57,6 +57,7 @@ A MANAGER account has no trainer or member app. Every existing `requireRole` che
 - "Money owed" has one definition, in `backend/src/services/manager/ledger.js`: price minus recorded payments and adjustments, leaving out cancelled and refunded memberships and deactivated members. The owner's Home, Payments, Members, Reports, Ask Barbell and Jarvis all read it. The `payment_status` label is never summed.
 - Payment rows are never edited. Refunds and corrections are separate signed adjustments with a reason and the staff member's name.
 - A same-amount payment within 30 seconds is refused as a likely duplicate.
+- The owner's **Record payment** (`POST /api/admin/payments`) books through the same code, `backend/src/services/manager/membershipPayments.js`. It names a member, not a membership, so the payment goes to the oldest membership still owed that it fits in. A sum that only fits across several memberships is refused with what is owed on each. Someone who owes nothing can still pay (a day pass, a locker); that payment belongs to no membership.
 
 **Receipts**
 - A printable PDF with a receipt number from the existing invoice machinery.

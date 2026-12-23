@@ -22,6 +22,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { applyManagerPortalSqlite } from '../scripts/lib/managerPortalSchema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
@@ -32,6 +33,9 @@ async function memDb() {
   const raw = new DatabaseSync(':memory:');
   raw.exec('PRAGMA foreign_keys = ON;');
   raw.exec(schema);
+  // Added by scripts/init-db.js rather than schema.sql, as other suites do.
+  raw.exec('ALTER TABLE subscriptions ADD COLUMN lifecycle_status TEXT');
+  applyManagerPortalSqlite(raw);
   const mk = () => ({
     driver: 'sqlite',
     async q(sql, p = []) { const st = raw.prepare(sql); return p.length ? st.all(...p) : st.all(); },
@@ -133,9 +137,9 @@ test('an identical payment outside the window is allowed', async (t) => {
 
   await pay('c1', 1999);
   // Recorded ten minutes ago: the guard reads when a payment was RECORDED
-  // (its receipt order), since the date paid can be typed in after the fact.
+  // (and its receipt order), since the date paid can be typed in after the fact.
   const earlier = new Date(Date.now() - 10 * 60_000).toISOString();
-  await db.run("UPDATE payments SET paid_at = ? WHERE amount = 1999", [earlier]);
+  await db.run("UPDATE payments SET paid_at = ?, created_at = ? WHERE amount = 1999", [earlier, earlier]);
   await db.run("UPDATE payment_orders SET created_at = ? WHERE provider = 'manual'", [earlier]);
 
   assert.equal((await pay('c1', 1999)).status, 201, 'ten minutes later is a real second payment');

@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { applyManagerPortalSqlite } from '../scripts/lib/managerPortalSchema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
@@ -24,6 +25,7 @@ async function memDb() {
   raw.exec(schema);
   // Added by scripts/init-db.js rather than schema.sql, as other suites do.
   raw.exec('ALTER TABLE subscriptions ADD COLUMN lifecycle_status TEXT');
+  applyManagerPortalSqlite(raw);
   const mk = () => ({
     driver: 'sqlite',
     async q(sql, p = []) { const st = raw.prepare(sql); return p.length ? st.all(...p) : st.all(); },
@@ -169,7 +171,8 @@ test('paying at the desk for a membership marked due clears it; a part payment d
   const part = await owner('POST', '/api/admin/payments', { client_id: 'c1', amount: 999, method: 'cash' });
   assert.equal(part.status, 201);
   assert.equal((await db.q1("SELECT payment_status FROM subscriptions WHERE id = 'sub_due'")).payment_status, 'pending', 'still due after a part payment');
-  const rest = await owner('POST', '/api/admin/payments', { client_id: 'c1', amount: 1999, method: 'upi' });
+  // The rest of it, not the whole price again: more than is owed is refused.
+  const rest = await owner('POST', '/api/admin/payments', { client_id: 'c1', amount: 1000, method: 'upi' });
   assert.equal(rest.status, 201);
   assert.equal((await db.q1("SELECT payment_status FROM subscriptions WHERE id = 'sub_due'")).payment_status, 'paid');
   const booked = await db.q('SELECT subscription_id FROM payments WHERE client_id = ?', ['c1']);
