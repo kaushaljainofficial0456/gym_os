@@ -98,6 +98,12 @@ describe('landing.html', () => {
     expect(html).toContain(`<p class="worth__lose"><b>${rupees((leave - keep) * fee * 12)}</b>`);
   });
 
+  it('a visitor without scripts gets the plain layout, rule for rule', () => {
+    const plain = css.split('\n').filter((l) => l.startsWith('.calm '));
+    expect(plain.length).toBeGreaterThan(20);
+    for (const rule of plain) expect(html, rule).toContain(rule.replace(/\.calm (?=\.)/g, 'html:not(.js) '));
+  });
+
   it('the film exists in every language and size, with subtitles for each', () => {
     const captions = JSON.parse(readFileSync(join(root, 'site', 'captions.json'), 'utf8'));
     const langs = attrs('data-lang');

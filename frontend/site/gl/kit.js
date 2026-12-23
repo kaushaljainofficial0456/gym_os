@@ -1,46 +1,95 @@
-// Shared by every 3D scene on the marketing page: one renderer wrapper that
-// draws only while its canvas is on screen, one photo-studio to reflect, and
+// Shared by every 3D scene on the marketing page: one engine that draws each
+// scene only while its canvas is on screen, one photo-studio to reflect, and
 // the plate and bar everything is built from.
 //
 // No model files: a plate is a turned profile and two canvases (paint and
 // relief), which is also what lets a visitor's own name go on one.
 import {
   WebGLRenderer, Scene, PerspectiveCamera, PMREMGenerator, ACESFilmicToneMapping, SRGBColorSpace, NoColorSpace,
-  Mesh, Group, BoxGeometry, PlaneGeometry, LatheGeometry, CylinderGeometry, Vector2, Color,
+  Mesh, Group, BoxGeometry, PlaneGeometry, LatheGeometry, CylinderGeometry, Vector2, Vector3, Color,
   MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, CanvasTexture, RepeatWrapping, BackSide, DoubleSide,
   LinearMipmapLinearFilter, BufferAttribute,
 } from 'three';
 
 export const small = () => Math.min(innerWidth, innerHeight) < 700;
 
-/* ---------- stage ---------- */
-export function makeStage(canvas, { fov = 30, shadows = false } = {}) {
+/** Give the page a frame before the next piece of work, so building a scene never freezes a scroll. */
+export const breathe = () => new Promise((done) => { requestAnimationFrame(() => setTimeout(done)); });
+
+/* ---------- one engine ---------- */
+// Every scene is drawn by the same WebGL context and copied to its own canvas.
+// Phones allow very few contexts and drop the oldest without a word, which
+// leaves blank gaps; one context also compiles each shader only once.
+let engine = null;
+function shared() {
+  if (engine) return engine;
+  const canvas = document.createElement('canvas');
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.outputColorSpace = SRGBColorSpace;
-  renderer.shadowMap.enabled = shadows;
+  renderer.setPixelRatio(1);
+  renderer.setScissorTest(true);
+  engine = { canvas, renderer, gl: renderer.getContext(), fence: null, w: 0, h: 0, stages: [], envs: new Map(), pmrem: null };
+  canvas.addEventListener('webglcontextrestored', () => engine.stages.forEach((s) => s.invalidate()));
+  return engine;
+}
+
+/**
+ * Is the last picture still being drawn? The browser holds back a page that
+ * draws straight to the screen too fast, but not one that draws off to the
+ * side as this does: frames would pile up, and the whole page would lag.
+ */
+function drawing() {
+  const { gl, fence } = engine;
+  if (!fence) return false;
+  if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) return true;
+  gl.deleteSync(fence); engine.fence = null;
+  return false;
+}
+
+/* ---------- stage ---------- */
+export function makeStage(canvas, { fov = 30, shadows = false, exposure = 1 } = {}) {
+  const E = shared(); const { renderer } = E;
+  const out = canvas.getContext('2d');
+  out.globalCompositeOperation = 'copy';
   const scene = new Scene();
   const camera = new PerspectiveCamera(fov, 1, 0.1, 120);
   const size = { w: 1, h: 1 };
   let onscreen = false;
+  let ready = false;
   let raf = 0;
   let last = 0;
   let dirty = true;
   let frame = () => false;
   let onResize = () => {};
   // Drop resolution, once or twice, if this device cannot keep up.
-  let dpr = Math.min(devicePixelRatio || 1, small() ? 1.75 : 2);
+  let dpr = Math.min(devicePixelRatio || 1, small() ? 2 : 1.75);
   let slow = 0;
   let seen = 0;
 
+  const render = () => {
+    const w = canvas.width; const h = canvas.height;
+    if (w > E.w || h > E.h) { E.w = Math.max(E.w, w); E.h = Math.max(E.h, h); renderer.setSize(E.w, E.h, false); }
+    renderer.shadowMap.enabled = shadows;
+    renderer.toneMappingExposure = exposure;
+    renderer.setViewport(0, 0, w, h);
+    renderer.setScissor(0, 0, w, h);
+    renderer.render(scene, camera);
+    // With nothing in view the engine only clears itself, and the browser then hands
+    // over the picture before: another scene's. So an empty scene is wiped here.
+    if (renderer.info.render.calls) out.drawImage(E.canvas, 0, E.h - h, w, h, 0, 0, w, h); else out.clearRect(0, 0, w, h);
+    if (E.fence) E.gl.deleteSync(E.fence);
+    E.fence = E.gl.fenceSync(E.gl.SYNC_GPU_COMMANDS_COMPLETE, 0); E.gl.flush();
+  };
   const loop = (t) => {
     raf = 0;
-    if (!onscreen || document.hidden) return;
-    const dt = Math.min(0.05, (t - last) / 1000 || 0.016);
+    if (!onscreen || !ready || document.hidden) return;
+    if (drawing()) { raf = requestAnimationFrame(loop); return; }
     const gap = t - last;
+    const dt = Math.min(0.05, gap / 1000 || 0.016);
     last = t;
     const more = frame(dt, t / 1000);
-    if (more || dirty) renderer.render(scene, camera);
+    if (more || dirty) render();
     dirty = false;
     if (more) {
       seen += 1;
@@ -49,33 +98,50 @@ export function makeStage(canvas, { fov = 30, shadows = false } = {}) {
       raf = requestAnimationFrame(loop);
     }
   };
-  const kick = () => { if (!raf && onscreen) { last = performance.now(); raf = requestAnimationFrame(loop); } };
+  const kick = () => { if (!raf && onscreen && ready) { last = performance.now(); raf = requestAnimationFrame(loop); } };
   const resize = () => {
     size.w = canvas.clientWidth || 1;
     size.h = canvas.clientHeight || 1;
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(size.w, size.h, false);
+    canvas.width = Math.round(size.w * dpr); canvas.height = Math.round(size.h * dpr);
+    out.globalCompositeOperation = 'copy';          // a resize resets the context
     camera.aspect = size.w / size.h;
     onResize(size);
     camera.updateProjectionMatrix();
     dirty = true;
+    // Drawn now, not next frame: a resized canvas is blank until it is.
+    if (onscreen && ready) { frame(0, performance.now() / 1000); render(); }
     kick();
   };
-  new ResizeObserver(resize).observe(canvas);
-  new IntersectionObserver(([e]) => { onscreen = e.isIntersecting; if (onscreen) { dirty = true; kick(); } }, { rootMargin: '10%' }).observe(canvas);
+  new ResizeObserver(() => { if (canvas.clientWidth !== size.w || canvas.clientHeight !== size.h) resize(); }).observe(canvas);
+  new IntersectionObserver(([e]) => { onscreen = e.isIntersecting; if (onscreen) { dirty = true; kick(); } }, { rootMargin: '8%' }).observe(canvas);
   document.addEventListener('visibilitychange', kick);
-  canvas.addEventListener('webglcontextrestored', () => { dirty = true; kick(); });
 
-  return {
+  const stage = {
     renderer, scene, camera, size,
     invalidate() { dirty = true; kick(); },
     onFrame(f) { frame = f; },
-    onResize(f) { onResize = f; f(size); camera.updateProjectionMatrix(); },
+    onResize(f) { onResize = f; resize(); },
+    /** Compile, upload and draw once while nobody is waiting, a piece at a time. */
+    async ready() {
+      frame(0, 0);
+      renderer.shadowMap.enabled = shadows;
+      await Promise.race([renderer.compileAsync(scene, camera), new Promise((d) => { setTimeout(d, 4000); })]);
+      const maps = new Set();
+      scene.traverse((o) => { if (o.material) for (const k of ['map', 'bumpMap']) if (o.material[k]) maps.add(o.material[k]); });
+      for (const t of maps) { await breathe(); renderer.initTexture(t); }
+      await breathe();
+      render();
+      ready = true; dirty = true; kick();
+    },
   };
+  E.stages.push(stage);
+  return stage;
 }
 
 /** A dark studio: a softbox overhead, two tall strips, a warm kicker behind. */
 export function studio(renderer, { fill = 0.05, power = 1 } = {}) {
+  const E = shared(); const key = `${fill}|${power}`;
+  if (E.envs.has(key)) return E.envs.get(key);
   const s = new Scene();
   const room = new Mesh(new BoxGeometry(30, 20, 30), new MeshBasicMaterial({ color: new Color(fill, fill * 0.94, fill * 0.94), side: BackSide }));
   s.add(room);
@@ -90,11 +156,43 @@ export function studio(renderer, { fill = 0.05, power = 1 } = {}) {
   light(1.5, 10, 12, 1, 7, 8, 8.4, 9);
   light(8, 1.2, 0, 3.4, -13, 6, 3.4, 3.2);
   light(7, 2, 0, -8, 8, 0.9, 0.8, 0.8);
-  const gen = new PMREMGenerator(renderer);
-  const tex = gen.fromScene(s, 0.025).texture;
-  gen.dispose();
+  E.pmrem ||= new PMREMGenerator(renderer);
+  renderer.setScissorTest(false);
+  const tex = E.pmrem.fromScene(s, 0.025).texture;
+  renderer.setScissorTest(true);
+  E.envs.set(key, tex);
   return tex;
 }
+
+/**
+ * Where to stand so that every point fits inside a part of the window, given
+ * in fractions of it: [left, top, right, bottom]. Nothing is ever cut off,
+ * whatever the shape of the screen.
+ */
+const probe = new PerspectiveCamera(); const dot = new Vector3();
+export function fit(points, dir, rect, fov, aspect) {
+  const aim = points.reduce((a, p) => a.add(p), new Vector3()).divideScalar(points.length);
+  const d = dir.clone().normalize();
+  probe.fov = fov; probe.aspect = aspect; probe.updateProjectionMatrix();
+  const look = (far) => {
+    probe.position.copy(aim).addScaledVector(d, far); probe.lookAt(aim); probe.updateMatrixWorld();
+    const b = [Infinity, Infinity, -Infinity, -Infinity];
+    points.forEach((p) => { dot.copy(p).project(probe); const x = dot.x / 2 + 0.5; const y = 0.5 - dot.y / 2; b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); });
+    return b;
+  };
+  let near = 4; let far = 90;
+  for (let i = 0; i < 16; i += 1) {
+    const m = (near + far) / 2; const b = look(m);
+    if (b[2] - b[0] > rect[2] - rect[0] || b[3] - b[1] > rect[3] - rect[1]) near = m; else far = m;
+  }
+  const b = look(far);
+  return {
+    pos: probe.position.toArray(), aim: aim.toArray(), fov,
+    dx: (b[0] + b[2]) / 2 - (rect[0] + rect[2]) / 2, dy: (b[1] + b[3]) / 2 - (rect[1] + rect[3]) / 2,
+  };
+}
+/** Points round the edge of a plate standing on the bar at x. */
+export const rimAt = (x, r, y = 0) => Array.from({ length: 12 }, (_, i) => new Vector3(x, y + Math.sin((i / 6) * Math.PI) * r, Math.cos((i / 6) * Math.PI) * r));
 
 /* ---------- canvas helpers ---------- */
 const FONT = "'Mona Sans','DM Sans',system-ui,sans-serif";
@@ -237,18 +335,27 @@ function face(S, { color, ink = '#F3E7E3', top = 'BARBELL', bottom = '' }, paint
 
 const STEEL = () => new MeshStandardMaterial({ color: 0xd9d6d4, metalness: 1, roughness: 0.24 });
 
-export function makePlate({ radius = 2, width = 0.5, color = '#1B1819', ink, top, bottom, rim = '', res = 1024, seg = 112, aniso = 8 }) {
+const artCache = new Map();
+/** Paint and relief for a plate, painted a piece at a time and kept for the next plate that wants it. */
+async function artwork(res, opts, aniso, own) {
+  const key = JSON.stringify([res, opts]);
+  if (!own && artCache.has(key)) return artCache.get(key);
+  const [paint] = cv(res); const [relief] = cv(res);
+  await breathe(); face(res, opts, paint, relief);
+  const art = { paint, relief, map: texture(paint, true, aniso), bump: texture(relief, false, aniso) };
+  if (!own) artCache.set(key, art);
+  return art;
+}
+/** `own`: this plate will be repainted, so it shares its artwork with no other. */
+export async function makePlate({ radius = 2, width = 0.5, color = '#1B1819', ink, top, bottom, rim = '', res = 1024, seg = 112, aniso = 8, own = false }) {
   const root = new Group();          // slides along x, spins about x
   const turn = new Group();
   turn.rotation.z = -Math.PI / 2;    // y of the lathe -> x of the bar
   root.add(turn);
   const h = width / 2 / radius;
-  const [paint] = cv(res);
-  const [relief] = cv(res);
   const opts = { color, ink, top, bottom };
-  face(res, opts, paint, relief);
-  const map = texture(paint, true, aniso);
-  const bump = texture(relief, false, aniso);
+  const { paint, relief, map, bump } = await artwork(res, opts, aniso, own);
+  await breathe();
   const mat = new MeshPhysicalMaterial({ map, bumpMap: bump, bumpScale: 5, roughness: 0.52, metalness: 0, clearcoat: 0.28, clearcoatRoughness: 0.42, envMapIntensity: 1 });
   const add = (geo, m) => { const o = new Mesh(geo, m); o.scale.setScalar(radius); o.castShadow = o.receiveShadow = true; turn.add(o); return o; };
   const outer = add(halfPlate(h, 1, seg), mat);
@@ -261,8 +368,8 @@ export function makePlate({ radius = 2, width = 0.5, color = '#1B1819', ink, top
   ]), 72);
   add(hub, STEEL());
 
-  let band = null;
   if (rim) {
+    await breathe();
     const W = 4096 > res * 4 ? res * 4 : 4096;
     const H = Math.round(W * (h * 2 * 0.62) / (2 * Math.PI));
     const [c, g] = cv(W, H);
@@ -271,11 +378,13 @@ export function makePlate({ radius = 2, width = 0.5, color = '#1B1819', ink, top
     for (let k = 0; k < 4; k += 1) g.fillText(rim.toUpperCase(), W * (k + 0.5) / 4, H * 0.53);
     const t = texture(c, true, aniso);
     t.wrapS = RepeatWrapping;
-    band = add(new CylinderGeometry(1.0015, 1.0015, h * 2 * 0.62, seg, 1, true), new MeshStandardMaterial({ map: t, transparent: true, roughness: 0.55, depthWrite: false }));
+    const band = add(new CylinderGeometry(1.0015, 1.0015, h * 2 * 0.62, seg, 1, true), new MeshStandardMaterial({ map: t, transparent: true, roughness: 0.55, depthWrite: false }));
     band.castShadow = false;
   }
   return {
     root, width, radius, mat,
+    /** Another of the same plate, sharing everything but its place. */
+    copy: () => root.clone(),
     /** Repaint with a new name or colour. */
     set(next) { Object.assign(opts, next); face(res, opts, paint, relief); map.needsUpdate = true; bump.needsUpdate = true; },
   };

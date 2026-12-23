@@ -11,7 +11,18 @@ export const inOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2
 export const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-export const phone = () => innerWidth <= 760;
+/** Phones and upright tablets: words above or below the 3D, never beside it. Same test as landing.css. */
+const upright = matchMedia('(max-width:760px),(max-aspect-ratio:9/10)');
+export const tall = () => upright.matches;
+/** A phone on its side: too short to hold the film still, wide enough for words beside the 3D. */
+const short = matchMedia('(max-height:500px)');
+export const low = () => short.matches && !upright.matches;
+
+/** How far down inside `root` an element sits, whatever it is moved by. */
+export function topIn(el, root) { let y = 0; for (let e = el; e && e !== root; e = e.offsetParent) y += e.offsetTop; return y; }
+
+/** Scrolls by the page's own smooth scroller when it has one (main.js), else by the browser's. */
+export const scroller = { to(y) { scrollTo({ top: y, behavior: reduced ? 'auto' : 'smooth' }); } };
 
 /** Shows an element at opacity o, and takes it out of reach when it is gone. */
 export function fade(el, o, y = 0) {

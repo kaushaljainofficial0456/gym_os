@@ -4,15 +4,16 @@ import { $, $$, clamp, lerp, reduced, roving, watch } from './util.js';
 
 /* ---------- the follow-up ---------- */
 const PEOPLE = {
-  aman: ['Aman Verma', 'Hi Aman, we have missed you this week. Your last workout was a week ago. Shall I book you in for tomorrow evening?'],
-  priya: ['Priya Nair', 'Hi Priya, training is going well. Protein has been a little low this week, so your coach has two easy swaps for you. Want them here?'],
-  suresh: ['Suresh Iyer', 'Hi Suresh, your monthly plan has ended. Shall I renew it so you can walk straight in tomorrow?'],
+  aman: ['Aman Verma', 'Hi Aman, we have missed you this week. Shall I book you in for tomorrow evening?'],
+  priya: ['Priya Nair', 'Hi Priya, protein was a little low this week. Your coach has two easy swaps for you. Want them?'],
+  suresh: ['Suresh Iyer', 'Hi Suresh, your plan has ended. Shall I renew it so you can walk straight in tomorrow?'],
 };
-const IDLE = 'In Barbell this opens WhatsApp with the message typed. You press send.';
+const IDLE = 'Opens WhatsApp with the message typed.';
 
 export function followUp() {
   const btns = $$('.try__list button');
   const to = $('.try__to b');
+  const why = $('.try__why');
   const bubble = $('.try__bubble');
   const send = $('[data-send]');
   const note = $('.try__note');
@@ -20,7 +21,7 @@ export function followUp() {
   const pick = (b) => {
     btns.forEach((x) => x.setAttribute('aria-pressed', x === b));
     const [name, text] = PEOPLE[b.dataset.who];
-    to.textContent = name;
+    to.textContent = name; why.textContent = $('em', b).textContent;
     send.textContent = 'Send on WhatsApp'; note.textContent = IDLE;
     const id = ++run;
     if (reduced) { bubble.textContent = text; return; }
@@ -38,7 +39,7 @@ export function followUp() {
   send.addEventListener('click', () => {
     const i = btns.findIndex((b) => b.getAttribute('aria-pressed') === 'true');
     const next = btns[(i + 1) % btns.length];
-    note.textContent = `That is the whole job: one tap, and on to ${PEOPLE[next.dataset.who][0].split(' ')[0]}. Nothing was sent from this page.`;
+    note.textContent = `One tap, and on to ${PEOPLE[next.dataset.who][0].split(' ')[0]}. Nothing was sent from this page.`;
     send.textContent = 'Done';
   });
 }
@@ -98,19 +99,22 @@ export function worth(onChange) {
   set();
 }
 
-/* ---------- what each part gives back: lit as it passes the middle ---------- */
-export function gains() {
-  if (reduced) return;
-  const list = $('.gain__list'); const rows = $$('li', list);
-  list.classList.add('is-live');
-  let on = false; let raf = 0;
+/* ---------- the owner's phone, card by card ---------- */
+export function rail() {
+  const root = $('[data-rail]'); const box = $('.rail__in', root); const cards = [...box.children];
+  const dots = $$('.rail__dots i', root); const go = $$('[data-go]', root);
+  let raf = 0; let step = 1; let room = 0; let at = -1;
   const paint = () => {
     raf = 0;
-    rows.forEach((li) => { const r = li.getBoundingClientRect(); const c = (r.top + r.height / 2) / innerHeight; li.style.setProperty('--on', c < 0.72 ? 1 : 0); });
+    const x = box.scrollLeft;
+    const n = x > room - 4 ? dots.length - 1 : Math.round(x / step);
+    if (n !== at) { at = n; dots.forEach((d, i) => d.classList.toggle('on', i === n)); }
+    go[0].disabled = x < 4; go[1].disabled = x > room - 4;
   };
-  const kick = () => { if (on && !raf) raf = requestAnimationFrame(paint); };
-  watch(list, (v) => { on = v; kick(); }, '20% 0px');
-  addEventListener('scroll', kick, { passive: true });
+  const kick = () => { if (!raf) raf = requestAnimationFrame(paint); };
+  new ResizeObserver(() => { step = cards[1].offsetLeft - cards[0].offsetLeft; room = box.scrollWidth - box.clientWidth; kick(); }).observe(box);
+  box.addEventListener('scroll', kick, { passive: true });
+  go.forEach((b) => b.addEventListener('click', () => box.scrollBy({ left: +b.dataset.go * step, behavior: reduced ? 'auto' : 'smooth' })));
 }
 
 /* ---------- the real screens ---------- */
@@ -134,21 +138,6 @@ export function screens() {
   });
   const init = () => move(now);
   init(); new ResizeObserver(init).observe(box); document.fonts?.ready.then(init);
-
-  // The window stands up as it comes into view.
-  if (reduced) return;
-  let on = false; let raf = 0;
-  const wrap = win.parentElement;
-  const paint = () => {
-    raf = 0;
-    const r = wrap.getBoundingClientRect();
-    const t = clamp((innerHeight - r.top) / (innerHeight * 0.85));
-    win.style.setProperty('--tilt', lerp(26, 0, t * t * (3 - 2 * t)).toFixed(2));
-  };
-  const kick = () => { if (on && !raf) raf = requestAnimationFrame(paint); };
-  watch(wrap, (v) => { on = v; kick(); }, '20% 0px');
-  addEventListener('scroll', kick, { passive: true });
-  paint();
 }
 
 /* ---------- the crowd ---------- */

@@ -1,10 +1,15 @@
 // The opening scene, page side: moves the film and the words with the scroll,
 // and tells the 3D scene where the film is.
-import { $, $$, clamp, lerp, span, inOut, smooth, damp, fade, phone } from './util.js';
-import { T } from './timeline.js';
+//
+// On a wide window the film grows to a cinema screen and stays while you
+// scroll. On a phone it and the words are an ordinary part of the page, so
+// the browser scrolls them by itself, and only the bar underneath is driven.
+import { $, $$, clamp, lerp, span, inOut, smooth, damp, fade, tall, low, topIn } from './util.js';
+import { T, setClock } from './timeline.js';
 
 export function createShow(film) {
   const root = $('.show');
+  const front = $('.show__front');
   const pin = $('.show__pin');
   const copy = $('.show__copy');
   const filmEl = $('#film');
@@ -15,33 +20,42 @@ export function createShow(film) {
   const intro = $('.load__intro');
   const steps = $$('.load__steps li');
   const end = $('.load__end');
+  const still = $('.load__still');
+  const moved = [frame, glow, bar, copy, filmEl];
   let gl = null;
   let M = null;            // measurements, taken with nothing moved
+  let shape = null; let up = false;   // up: the film scrolls with the page
   let cur = 0;
   let raf = 0;
   let last = 0;
   let near = true;
   let lightAt = 0;
 
-  const top = (el) => { let y = 0; let e = el; while (e && e !== pin) { y += e.offsetTop; e = e.offsetParent; } return y; };
-  const left = (el) => { let x = 0; let e = el; while (e && e !== pin) { x += e.offsetLeft; e = e.offsetParent; } return x; };
+  const left = (el) => { let x = 0; for (let e = el; e && e !== front; e = e.offsetParent) x += e.offsetLeft; return x; };
   function measure() {
+    const now = tall() ? 'tall' : low() ? 'low' : 'wide';
+    if (shape !== now) {
+      shape = now; up = now !== 'wide'; setClock(now);
+      moved.forEach((el) => el.removeAttribute('style'));
+      unmute.style.removeProperty('--inv');
+    }
     const W = pin.clientWidth; const H = pin.clientHeight;
     const w = frame.offsetWidth; const h = frame.offsetHeight;
-    const cx = left(frame) + w / 2; const cy = top(frame) + h / 2;
+    const cx = left(frame) + w / 2; const cy = topIn(frame, front) + h / 2;
     const barH = bar.offsetHeight;
     const nav = 56; const gap = 14;
-    const small = phone();
     // Grown: as wide as the window allows with the controls still under it.
-    const room = H - nav - barH - gap * 2 - (small ? 0 : 10);
-    const big = Math.max(1, Math.min((small ? W - 16 : W * 0.94) / w, room / h));
-    M = { W, H, w, h, cx, cy, big, bigCy: nav + (room - h * big) / 2 + (h * big) / 2, gap, y0: root.offsetTop, barY: top(bar) - (cy + h / 2) };
+    const room = H - nav - barH - gap * 2 - 10;
+    const big = Math.max(1, Math.min((W * 0.94) / w, room / h));
+    // On phones: the bar lies in what is left under the player, or just peeks over the edge.
+    const foot = Math.min((topIn(bar, front) + barH + 16) / H, 0.9);
+    M = { W, H, w, h, cx, cy, big, bigCy: nav + (room - h * big) / 2 + (h * big) / 2, filmEnd: (cy + h / 2) / H, y0: root.offsetTop, zone: up ? [shape === 'low' ? 0.2 : 0.03, foot, shape === 'low' ? 0.8 : 0.97, Math.max(foot + (W / H) * 0.42, 0.97)] : null };
   }
 
   const scrolled = () => clamp((scrollY - M.y0) / M.H, 0, T.end + 1);
 
-  let onscreen = null;
-  function draw(s) {
+  /** The film, its light and the words, on a wide window. */
+  function wide(s) {
     const open = inOut(span(s, ...T.open));
     const gone = smooth(span(s, T.strip[0], T.strip[0] + 0.42));
     const scale = lerp(1, M.big, open) * (1 - gone * 0.12);
@@ -56,24 +70,31 @@ export function createShow(film) {
     bar.style.opacity = (1 - smooth(clamp(gone * 1.8))).toFixed(3);
     filmEl.style.visibility = gone > 0.99 ? 'hidden' : 'visible';
     const o = 1 - smooth(span(s, 0.06, 0.42));
-    copy.style.opacity = o.toFixed(3);
-    copy.style.transform = `translate3d(0,${(-(1 - o) * 60).toFixed(1)}px,0)`;
-    copy.style.visibility = o < 0.01 ? 'hidden' : 'visible';
+    fade(copy, o, -(1 - o) * 60);
+    return { see: gone < 0.6, scale, cy };
+  }
 
-    const io = span(s, T.intro[0], T.intro[0] + 0.24) - span(s, T.intro[1], T.intro[1] + 0.12);
-    fade(intro, clamp(io), (1 - span(s, T.intro[0], T.intro[0] + 0.24)) * 40 - span(s, T.intro[1], T.intro[1] + 0.12) * 40);
+  let onscreen = null;
+  function draw(s) {
+    const { see, scale, cy } = up ? { see: s < M.filmEnd - 0.06, scale: 1, cy: M.cy } : wide(s);
+
+    if (!up) {
+      const io = span(s, T.intro[0], T.intro[0] + 0.24) - span(s, T.intro[1], T.intro[1] + 0.12);
+      fade(intro, clamp(io), (1 - span(s, T.intro[0], T.intro[0] + 0.24)) * 40 - span(s, T.intro[1], T.intro[1] + 0.12) * 40);
+    }
     steps.forEach((li, i) => {
       const [a] = T.plate(i);
       const b = i < 3 ? T.plate(i + 1)[0] : T.lift[0] - 0.02;
-      const inn = smooth(span(s, a + 0.1, a + 0.28)); const out = smooth(span(s, b - 0.02, b + 0.12));
-      fade(li, clamp(inn - out), (1 - inn) * 46 - out * 46);
+      const inn = smooth(span(s, a + 0.06, a + 0.22)); const out = smooth(span(s, b - 0.02, b + 0.1));
+      fade(li, clamp(inn - out), (1 - inn) * 40 - out * 40);
     });
     const e = smooth(span(s, T.lift[0] + 0.18, T.lift[0] + 0.45));
-    fade(end, e, (1 - e) * 46);
+    fade(end, e, (1 - e) * 40);
 
-    const see = near && gone < 0.6;
-    if (see !== onscreen) { onscreen = see; film.setOnscreen(see); }
-    gl?.set({ s, film: { w: M.w, cx: M.cx, cy, scale } });
+    const on = near && see;
+    if (on !== onscreen) { onscreen = on; film.setOnscreen(on); }
+    if (gl) gl.set({ s, film: { w: M.w, cx: M.cx, cy, scale, zone: M.zone } });
+    else still.style.setProperty('--still', smooth(span(s, T.strip[0] + 0.2, T.strip[1])).toFixed(3));
   }
 
   function loop(t) {
@@ -81,12 +102,12 @@ export function createShow(film) {
     const dt = Math.min(0.05, (t - last) / 1000 || 0.016);
     last = t;
     const target = scrolled();
-    cur = lerp(cur, target, damp(14, dt));
+    cur = lerp(cur, target, damp(18, dt));
     if (Math.abs(cur - target) < 0.0005) cur = target;
     draw(cur);
     if (film.playing) {
       film.tick();
-      if (t - lightAt > 70) { lightAt = t; const l = film.sample(); gl?.set({ light: l }); }
+      if (t - lightAt > 120) { lightAt = t; const l = film.sample(); gl?.set({ light: l }); }
     }
     if (near && (cur !== target || film.playing)) raf = requestAnimationFrame(loop);
   }
@@ -98,10 +119,11 @@ export function createShow(film) {
   const take = () => { filmEl.classList.add('is-driven'); measure(); kick(); };
   setTimeout(take, 1500);
   addEventListener('scroll', () => { if (!filmEl.classList.contains('is-driven') && scrollY > 4) take(); kick(); }, { passive: true });
-  new ResizeObserver(() => { measure(); kick(); }).observe(pin);
-  document.fonts?.ready.then(() => { measure(); kick(); });
+  const again = () => { measure(); kick(); };
+  const ro = new ResizeObserver(again); ro.observe(pin); ro.observe(front);
+  document.fonts?.ready.then(again);
   document.addEventListener('visibilitychange', kick);
-  document.addEventListener('fullscreenchange', () => setTimeout(() => { measure(); kick(); }, 60));
+  document.addEventListener('fullscreenchange', () => setTimeout(again, 60));
   new IntersectionObserver(([e]) => {
     near = e.isIntersecting;
     if (near) kick(); else { onscreen = false; film.setOnscreen(false); }
@@ -116,7 +138,7 @@ export function createShow(film) {
   return {
     attach(scene) { gl = scene; draw(cur); kick(); },
     kick,
-    /** Scroll to where the film fills the window. */
-    cinema() { scrollTo({ top: M.y0 + M.H * 0.92, behavior: 'smooth' }); },
+    /** Where to scroll so that the film fills the window. */
+    get cinema() { return up ? M.y0 : M.y0 + M.H * 0.92; },
   };
 }

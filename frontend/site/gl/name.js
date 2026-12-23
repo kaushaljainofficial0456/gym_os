@@ -1,11 +1,11 @@
 // A plate with the visitor's own gym name moulded into it, as they type.
 import { DirectionalLight, Color, Group } from 'three';
 import { makeStage, studio, makePlate, loadPlateFont, small } from './kit.js';
-import { lerp, damp } from '../util.js';
+import { lerp, damp, tall, topIn } from '../util.js';
 
 export async function createName(canvas, { still = false }) {
   await loadPlateFont();
-  const st = makeStage(canvas, { fov: 26, shadows: true });
+  const st = makeStage(canvas, { fov: 26, shadows: !small() });
   const { scene, camera, renderer, size } = st;
   scene.environment = studio(renderer);
   scene.environmentIntensity = 0.55;
@@ -15,7 +15,7 @@ export async function createName(canvas, { still = false }) {
   scene.add(key);
   const rim = new DirectionalLight(0xffb3a8, 2.2); rim.position.set(6, -1, -5); scene.add(rim);
 
-  const p = makePlate({ radius: 2, width: 0.56, color: '#7C2434', top: 'YOUR GYM', bottom: 'BARBELL', rim: 'BARBELL', res: small() ? 1024 : 2048, seg: 160, aniso: Math.min(16, renderer.capabilities.getMaxAnisotropy()) });
+  const p = await makePlate({ own: true, radius: 2, width: 0.56, color: '#7C2434', top: 'YOUR GYM', bottom: 'BARBELL', rim: 'BARBELL', res: small() ? 1024 : 1536, seg: 160, aniso: Math.min(16, renderer.capabilities.getMaxAnisotropy()) });
   const hold = new Group(); hold.add(p.root); scene.add(hold);
   p.root.rotation.y = -Math.PI / 2;              // face the camera
   const paint = { name: 'YOUR GYM', color: '#7C2434' };
@@ -42,14 +42,15 @@ export async function createName(canvas, { still = false }) {
     return true;
   });
   st.onResize(({ w, h }) => {
-    const portrait = w / h < 0.9;
+    const portrait = tall();
     // stacked: the plate takes the room between the bar at the top and the words
-    const room = portrait ? Math.max(180, canvas.parentElement.querySelector('.name__txt').offsetTop - 56 - 34) : h;
+    const room = portrait ? Math.max(170, topIn(canvas.parentElement.querySelector('.name__txt h2'), canvas.parentElement) - 56 - 30) : h;
     const share = portrait ? Math.min(0.5, (0.86 * w) / h, room / h) : Math.min(0.72, (0.46 * w) / h);
     const cx = portrait ? 0.5 : 0.71; const cy = portrait ? (56 + 14 + room / 2) / h : 0.51;
     camera.position.set(0, 0, 4 / share / 2 / Math.tan((26 * Math.PI) / 360) + 0.4); camera.lookAt(0, 0, 0);
     camera.setViewOffset(w, h, -(cx - 0.5) * w, -(cy - 0.5) * h, w, h);
   });
+  await st.ready();
   return {
     set({ name, color }, kick) {
       paint.name = name; paint.color = color;
