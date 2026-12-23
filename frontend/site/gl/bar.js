@@ -2,8 +2,8 @@
 // film itself. Scrolling opens the film out, strips the bar, and loads it
 // again one named plate at a time. Then it is lifted.
 import { DirectionalLight, PointLight, Vector3, Points, BufferGeometry, Float32BufferAttribute, PointsMaterial, CanvasTexture, AdditiveBlending, MathUtils, Fog } from 'three';
-import { makeStage, studio, makePlate, loadPlateFont, makeBar, SLEEVE, small } from './kit.js';
-import { clamp, lerp, span, smooth, outCubic, inOut, damp } from '../util.js';
+import { makeStage, studio, makePlate, loadPlateFont, makeBar, SLEEVE, small, fit, rimAt } from './kit.js';
+import { clamp, lerp, span, smooth, outCubic, inOut, damp, tall } from '../util.js';
 import { T } from '../timeline.js';
 
 const LOAD = [
@@ -14,6 +14,7 @@ const LOAD = [
 ];
 const D = 10;                 // how far the camera stands in the opening view
 const FILM = 6;               // the film is this many units wide at rest
+const HALF = 2.5;             // half the shaft, once the film has gone
 
 function softDot() {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -27,11 +28,10 @@ function softDot() {
 export async function createBar(canvas) {
   await loadPlateFont();
   const lite = small();
-  const st = makeStage(canvas, { shadows: !lite });
+  const st = makeStage(canvas, { shadows: !lite, exposure: 1.02 });
   const { scene, camera, renderer, size } = st;
   scene.environment = studio(renderer);
   scene.environmentIntensity = 0.62;
-  renderer.toneMappingExposure = 1.02;
 
   const key = new DirectionalLight(0xfff4f0, 1.5);
   key.position.set(5, 8, 7);
@@ -53,21 +53,17 @@ export async function createBar(canvas) {
 
   const seg = lite ? 72 : 120;
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const res = lite ? 768 : 1024;
+  const res = lite ? 640 : 1024;
   // hero plates: [inner, outer] on each side
-  const hero = [[2.12, 0.5], [1.62, 0.36]].map(([radius, width]) => [-1, 1].map((dir) => {
-    const p = makePlate({ radius, width, color: '#1C1919', top: 'BARBELL', bottom: 'BARBELL', seg, res, aniso });
-    if (dir < 0) p.root.rotation.y = Math.PI;       // both show the artwork outward
-    const holder = p.root; bar.ends[dir < 0 ? 0 : 1].add(holder);
-    return { ...p, dir };
-  }));
-  const set = LOAD.map((d) => [-1, 1].map((dir) => {
-    const p = makePlate({ radius: 2, width: d.width, color: d.color, top: 'BARBELL', bottom: d.name, rim: d.name, seg, res, aniso });
-    if (dir < 0) p.root.rotation.y = Math.PI;
-    bar.ends[dir < 0 ? 0 : 1].add(p.root);
-    p.root.visible = false;
-    return { ...p, dir };
-  }));
+  const pairOf = async (spec) => {
+    const right = await makePlate({ seg, res, aniso, ...spec });
+    const left = right.copy();
+    left.rotation.y = Math.PI;                       // both show the artwork outward
+    return [[left, -1], [right.root, 1]].map(([root, dir]) => { bar.ends[dir < 0 ? 0 : 1].add(root); return { root, dir }; });
+  };
+  const hero = []; const set = [];
+  for (const [radius, width] of [[2.12, 0.5], [1.62, 0.36]]) hero.push(await pairOf({ radius, width, color: '#1C1919', top: 'BARBELL', bottom: 'BARBELL' }));
+  for (const d of LOAD) set.push(await pairOf({ radius: 2, width: d.width, color: d.color, top: 'BARBELL', bottom: d.name, rim: d.name }));
   const rest = [];
   LOAD.reduce((x, d) => { rest.push(x + d.width / 2); return x + d.width + 0.012; }, 0.18);
 
@@ -86,16 +82,28 @@ export async function createBar(canvas) {
   const pos = new Vector3(); const aim = new Vector3();
   const A = { pos: new Vector3(), aim: new Vector3() };
 
-  const portrait = () => size.w / size.h < 0.9;
-
-  /** Camera for the loading view and for the lift, by window shape. */
-  const views = () => (portrait() ? {
-    load: { pos: [9.4, 2.0, 8.4], aim: [3.0, -0.1, 0], fov: 36, dx: 0.02, dy: 0.19 },
-    lift: { pos: [15, -3.4, 17], aim: [0.2, 0.3, 0], fov: 39, dx: 0, dy: -0.08 },
-  } : {
-    load: { pos: [10.4, 1.8, 7.6], aim: [2.95, -0.05, 0], fov: 32, dx: -0.2, dy: -0.02 },
-    lift: { pos: [0, -1.5, 15.5], aim: [0, 0.35, 0], fov: Math.min(44, Math.max(30, (2 * Math.atan(6.6 / (15.5 * (size.w / size.h))) * 180) / Math.PI)), dx: 0, dy: -0.12 },
-  });
+  /** Cameras for the loading view and the lift. On phones each is fitted so the whole thing is in the picture. */
+  let views = null; let viewsFor = '';
+  function look(f) {
+    const key = `${size.w}|${size.h}|${f.zone || ''}`;
+    if (key === viewsFor) return views;
+    viewsFor = key;
+    const aspect = size.w / size.h;
+    if (!f.zone) {
+      views = {
+        load: { pos: [10.4, 1.8, 7.6], aim: [2.95, -0.05, 0], fov: 32, dx: -0.2, dy: -0.02 },
+        lift: { pos: [0, -1.5, 15.5], aim: [0, 0.35, 0], fov: Math.min(44, Math.max(30, (2 * Math.atan(6.6 / (15.5 * aspect)) * 180) / Math.PI)), dx: 0, dy: -0.12 },
+      };
+      return views;
+    }
+    const stack = HALF + 0.18; const end = stack + 2.02;
+    views = {
+      rest: fit([...rimAt(-HALF - 1.2, 2.12), ...rimAt(HALF + 1.2, 2.12), new Vector3(HALF + SLEEVE, 0, 0), new Vector3(-HALF - SLEEVE, 0, 0)], new Vector3(0.62, 0.2, 1), f.zone, 30, aspect),
+      load: fit([...rimAt(stack, 2), ...rimAt(end, 2)], new Vector3(1.12, 0.22, 1), aspect > 1 ? [0.46, 0.17, 0.97, 0.97] : [0.07, 0.13, 0.93, 0.66], 32, aspect),
+      lift: fit([...rimAt(-end, 2, 0.15), ...rimAt(end, 2, 0.15)], new Vector3(0.5, -0.14, 1), aspect > 1 ? [0.2, 0.46, 0.8, 0.98] : [0.05, 0.36, 0.95, 0.74], 32, aspect),
+    };
+    return views;
+  }
 
   function frame(dt, t) {
     const before = cur.s;
@@ -110,11 +118,11 @@ export async function createBar(canvas) {
     const strip = span(s, ...T.strip);
     const go = smooth(strip);
     const lift = inOut(span(s, ...T.lift));
-    const V = views();
+    const V = look(f); const up = !!V.rest;
 
     /* the bar: its shaft is exactly as wide as the film, until the film goes */
     const ppu = f.w / FILM;                               // page pixels in a unit
-    const half = lerp((f.w * f.scale) / 2 / ppu + 0.06, 2.5, go);
+    const half = up ? HALF : lerp((f.w * f.scale) / 2 / ppu + 0.06, HALF, go);
     // each plate landing nudges the bar; the lift makes it whip
     let jolt = 0;
     LOAD.forEach((_, i) => { const k = (s - T.plate(i)[1]) / 0.16; if (k > -0.5 && k < 1) jolt += Math.sin(clamp(k + 0.5, 0, 1) * Math.PI) * 0.05; });
@@ -141,9 +149,8 @@ export async function createBar(canvas) {
     });
 
     /* camera: opening view pinned to the film, then the loading view, then the lift */
-    const fov0 = MathUtils.radToDeg(2 * Math.atan(size.h / ppu / 2 / D));
-    pos.set(cur.px * 0.55, -cur.py * 0.35, D);
-    aim.set(0, 0, 0);
+    const fov0 = up ? V.rest.fov : MathUtils.radToDeg(2 * Math.atan(size.h / ppu / 2 / D));
+    if (up) { pos.fromArray(V.rest.pos); aim.fromArray(V.rest.aim); } else { pos.set(cur.px * 0.55, -cur.py * 0.35, D); aim.set(0, 0, 0); }
     A.pos.fromArray(V.load.pos); A.aim.fromArray(V.load.aim);
     A.pos.x += cur.px * 0.5; A.pos.y -= cur.py * 0.35;
     // swing round rather than cut across
@@ -152,8 +159,8 @@ export async function createBar(canvas) {
     let fov = lerp(fov0, V.load.fov, go);
     // centred under "Now load it", then aside to make room for the words
     const aside = smooth(span(s, T.plate(0)[0] - 0.12, T.plate(0)[1] - 0.1));
-    let dx = lerp((f.cx - size.w / 2) / size.w, -V.load.dx * aside, go);
-    let dy = lerp((f.cy - size.h / 2) / size.h, -V.load.dy, go);
+    let dx = lerp(up ? -V.rest.dx : (f.cx - size.w / 2) / size.w, -V.load.dx * (up ? 1 : aside), go);
+    let dy = lerp(up ? -V.rest.dy : (f.cy - size.h / 2) / size.h, -V.load.dy, go);
     // drift closer as it fills up
     const full = span(s, T.plate(0)[0], T.plate(3)[1]);
     if (lift === 0) { A.pos.fromArray(V.load.aim).sub(pos); pos.addScaledVector(A.pos, full * 0.05); }
@@ -180,7 +187,7 @@ export async function createBar(canvas) {
       const m = Math.max(...c, 0.0001);
       lamp.color.setRGB(c[0] / m, c[1] / m, c[2] / m);
       lamp.intensity = Math.min(m, 1) * 62;
-      lamp.position.set(dir * (half - 0.75), 0, 1.1);
+      if (up) lamp.position.set(dir * (half - 0.4), 3, 2.6); else lamp.position.set(dir * (half - 0.75), 0, 1.1);
     });
     const far = pos.length();
     const veil = aside * (1 - smooth(clamp(lift * 1.6)));
@@ -201,11 +208,10 @@ export async function createBar(canvas) {
   }
   st.onFrame(frame);
   st.onResize(() => {});
+  await st.ready();
 
   return {
     set(next) { Object.assign(S, next); st.invalidate(); },
-    /** For the still used when 3D is off. */
-    still(s) { S.s = cur.s = s; frame(0.016, 1); renderer.render(scene, camera); return canvas.toDataURL('image/webp', 0.9); },
     st,
   };
 }

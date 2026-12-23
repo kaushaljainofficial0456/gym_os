@@ -30,28 +30,32 @@
 <!-- Without script: the .calm layout of site/landing.css, with the parts that need script put away.
      html:not(.js) gives these rules the weight .calm has there, as the build links the stylesheet after them. -->
 <noscript><style>
-html:not(.js) .show{height:auto}
-html:not(.js) .show__pin{position:relative;height:auto;display:block;padding-bottom:80px}
+html:not(.js) .show{height:auto;display:block;padding-bottom:64px}
+html:not(.js) .show__front,html:not(.js) .show__pin{position:relative;height:auto;min-height:0;display:block;overflow:visible;background:none}
 html:not(.js) .show__gl{display:none}
-html:not(.js) .film{container-type:normal;display:flex;flex-direction:column;align-items:center;margin:32px 0 0}
-html:not(.js) .film__frame{width:min(92vw,1040px)}
-html:not(.js) .film__bar{width:min(92vw,1040px)}
-html:not(.js) .load{position:static;pointer-events:auto;padding:90px var(--gut) 0;max-width:1240px;margin:0 auto}
-html:not(.js) .load__still{display:block;width:100%;border-radius:28px;margin-bottom:48px}
-html:not(.js) .load__intro,html:not(.js) .load__end,html:not(.js) .load__steps li{position:static;opacity:1;visibility:visible;width:auto;translate:none;padding-inline:0}
-html:not(.js) .load__steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:36px;margin:48px 0 72px}
-html:not(.js) .load__steps h3{font-size:2.1rem}
+html:not(.js) .film{container-type:normal;display:flex;flex-direction:column;align-items:center;margin:28px 0 0}
+html:not(.js) .film__frame,html:not(.js) .film__bar{width:min(calc(100vw - 24px),1040px)}
+html:not(.js) .load{position:static;pointer-events:auto;padding:64px var(--gut) 0;max-width:1240px;margin:0 auto}
+html:not(.js) .load__still{display:block;position:static;translate:none;opacity:1;width:100%;border-radius:28px;margin:24px 0 36px;-webkit-mask-image:none;mask-image:none}
+html:not(.js) .load__intro,html:not(.js) .load__end,html:not(.js) .load__steps li{display:block;position:static;opacity:1;visibility:visible;width:auto;translate:none;padding-inline:0}
+html:not(.js) .load__end{display:none}
+html:not(.js) .load__steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:26px 20px;margin-top:36px}
+html:not(.js) .load__steps h3{font-size:1.5rem}
+html:not(.js) .load__steps p{margin-top:6px;font-size:1rem}
+html:not(.js) .wave i{transform:scaleY(var(--a))}
 html:not(.js) .app{height:auto}
-html:not(.js) .app__pin{position:relative;height:auto;min-height:0;padding:110px var(--gut) 60px}
+html:not(.js) .app__pin{position:relative;height:auto;min-height:0;padding:clamp(72px,9vw,120px) 0 64px}
 html:not(.js) .app__gl,html:not(.js) .app__tint{display:none}
-html:not(.js) .app__head{position:static}
-html:not(.js) .app__steps,html:not(.js) .app__phones{position:static;transform:none;width:auto;max-width:1240px;margin:56px auto 0;opacity:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px}
-html:not(.js) .app__steps li{position:static;translate:none;width:auto;opacity:1;visibility:visible}
-html:not(.js) .app__steps h3{font-size:1.6rem}
-html:not(.js) .app__phones .ph{position:static;opacity:1;transform:none}
-html:not(.js) .app__note{position:static;margin-top:28px;text-align:center}
-@media (max-width:760px){html:not(.js) .app__steps,html:not(.js) .app__phones{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.film__bar,.film__unmute,.film__play,.film__glow,.body__gl,.body__hint,.chips,.body__list,.name__gl,.name__form,.worth__gl,.worth__in,.till__list button,.crowd,.wave,.qr,.tabs,.try__go,[data-watch]{display:none!important}
+html:not(.js) .app__head{position:static;display:block;padding-top:0}
+html:not(.js) .app__stage{display:grid;grid-template-columns:repeat(4,minmax(230px,1fr));gap:20px 26px;max-width:1240px;margin:44px auto 0;padding-inline:var(--gut);overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:var(--gut);scrollbar-width:none}
+html:not(.js) .app__steps,html:not(.js) .app__phones{display:contents}
+html:not(.js) .app__steps li{position:static;translate:none;width:auto;opacity:1;visibility:visible;grid-row:1;scroll-snap-align:start}
+html:not(.js) .app__steps h3{font-size:1.45rem}
+html:not(.js) .app__steps p{margin-top:8px;font-size:1rem}
+html:not(.js) .app__phones .ph{position:static;opacity:1;transform:none;grid-row:2}
+html:not(.js) .app__note{display:block;position:static;margin-top:24px;text-align:center}
+.film__bar,.film__unmute,.film__play,.film__glow,.rail__nav,.nav__menu,.body__gl,.body__hint,.chips,.body__list,.name__gl,.name__form,.worth__gl,.worth__in,.till__list button,.crowd,.wave,.qr,.tabs,.try__go,[data-watch]{display:none!important}
+html:not(.js) .nav__login{display:block}
 html:not(.js) .film__frame>video[controls]{position:relative;z-index:1;width:100%;height:100%}
 html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-height:0;padding:100px 0}html:not(.js) .tile{min-height:0}
 </style></noscript>
@@ -62,15 +66,17 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
 <header class="nav" id="nav">
   <div class="nav__in">
     <a class="brand" href="#top" aria-label="Barbell home"><svg viewBox="0 0 240 240" fill="none" aria-hidden="true"><circle cx="120" cy="120" r="114" stroke="currentColor" stroke-width="11"/><rect x="46" y="114.6" width="148" height="10.8" fill="currentColor"/><rect x="77.5" y="64" width="19" height="112" rx="9.5" fill="currentColor"/><rect x="58.3" y="83" width="15" height="74" rx="7.5" fill="currentColor"/><rect x="143.5" y="64" width="19" height="112" rx="9.5" fill="currentColor"/><rect x="166.5" y="83" width="15" height="74" rx="7.5" fill="currentColor"/></svg><span>Barbell</span></a>
-    <nav class="nav__links" aria-label="Sections">
+    <nav class="nav__links" id="menu" aria-label="Sections">
       <a href="#owners">For owners</a>
       <a href="#members">Member app</a>
       <a href="#more">Everything in it</a>
       <a href="#faq">Questions</a>
+      <a class="nav__in-login" href="/login">Log in</a>
     </nav>
     <div class="nav__cta">
       <a class="nav__login" href="/login">Log in</a>
       <a class="btn btn--solid btn--sm" href="#book">Request a demo</a>
+      <button class="nav__menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu"><i></i><i></i></button>
     </div>
   </div>
 </header>
@@ -79,13 +85,11 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
 
 <!-- 1. The film, held between two plates. Then the bar is loaded, one plate per part of the product. -->
 <section class="show" id="top">
-  <div class="show__pin">
-    <canvas class="show__gl" aria-hidden="true"></canvas>
-
+  <div class="show__front">
     <div class="show__copy">
       <p class="show__kicker">Gym management software for India</p>
       <h1>Your whole gym. <span>On one bar.</span></h1>
-      <p class="lede">See what came in, who still owes you and who is about to leave. Front desk, fees, coaching and a member app, all in one place.</p>
+      <p class="lede">Know who paid, who owes and who is about to leave.</p>
       <div class="row">
         <a class="btn btn--solid" href="#book">Request a demo</a>
         <button class="btn btn--glass" type="button" data-watch><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4Z" fill="currentColor" stroke="none"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>Watch with sound</button>
@@ -129,22 +133,25 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
       </div>
       <p class="film__note" role="status"></p>
     </div>
+  </div>
 
+  <div class="show__pin">
+    <canvas class="show__gl" aria-hidden="true"></canvas>
     <div class="load">
       <img class="load__still" src="/landing/bar-loaded.webp" width="1600" height="900" alt="A steel barbell loaded with four plates marked Front desk, Fees, Coaching and Member app." loading="lazy" decoding="async">
       <div class="load__intro">
         <h2>Now load it.</h2>
-        <p>Every plate is a part of your gym that Barbell carries.</p>
+        <p>One plate for each part of your gym.</p>
       </div>
       <ol class="load__steps">
-        <li><h3>Front desk</h3><p>Renewals, dues and enquiries are waiting when the desk opens, so nobody who is ready to pay is kept waiting.</p></li>
-        <li><h3>Fees</h3><p>Cash, UPI, bank or card, with a PDF receipt each time. You always know who has paid and who still owes you.</p></li>
-        <li><h3>Coaching</h3><p>Trainers build the plans. You see which members follow them, and which have stopped and may not renew.</p></li>
-        <li><h3>Member app</h3><p>Workouts, meals and progress on the phone your members already carry, with your gym's name on it.</p></li>
+        <li><h3>Front desk</h3><p>Join, check in and renew in one place.</p></li>
+        <li><h3>Fees</h3><p>Who has paid, and who still owes you.</p></li>
+        <li><h3>Coaching</h3><p>Plans made, and who is following them.</p></li>
+        <li><h3>Member app</h3><p>Your gym's name, on every member's phone.</p></li>
       </ol>
       <div class="load__end">
         <h2>Loaded. Now lift.</h2>
-        <p>One system for the owner, the manager, every trainer and every member.</p>
+        <p>Owner, desk, trainers and members. One system.</p>
       </div>
     </div>
   </div>
@@ -155,7 +162,7 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
   <div class="wrap">
     <div class="head rv">
       <h2 id="ownh">See the money before it walks.</h2>
-      <p class="lede">Gyms lose fees quietly: a due nobody chased, a renewal nobody noticed, a member nobody called. Barbell puts all three in front of you, every day.</p>
+      <p class="lede">Every due and every renewal, on one list.</p>
     </div>
     <div class="till rv">
       <div class="till__sum">
@@ -171,22 +178,22 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
         <li data-amt="4500"><span class="av">D</span><span class="till__who"><b>Divya Rao</b><em>Plan ended yesterday</em></span><b class="till__amt">₹4,500</b><button type="button" data-done="Renewed" aria-label="Renew ₹4,500 from Divya Rao">Renew</button></li>
       </ul>
     </div>
-    <p class="cap">Sample data. In Barbell you record the payment when it reaches you, and the receipt is made for you.</p>
+    <p class="cap">Sample data. You record each payment.</p>
 
     <div class="head head--sub rv">
       <h2>Call before they quit.</h2>
-      <p class="lede">Attendance, workouts and check-ins decide who comes first, with the reason beside each name. Pick one.</p>
+      <p class="lede">See who is slipping, and why. Pick one.</p>
     </div>
     <div class="try rv">
       <ul class="try__list" aria-label="Members who need attention, sample data">
         <li><button type="button" aria-pressed="true" data-who="aman"><span class="av">A</span><span><b>Aman Verma</b><em>No workout for 7 days</em></span><i>High</i></button></li>
-        <li><button type="button" aria-pressed="false" data-who="priya"><span class="av">P</span><span><b>Priya Nair</b><em>Protein adherence below 70%</em></span><i>High</i></button></li>
-        <li><button type="button" aria-pressed="false" data-who="suresh"><span class="av">S</span><span><b>Suresh Iyer</b><em>Monthly plan ended, not renewed</em></span><i class="mid">Renewal</i></button></li>
+        <li><button type="button" aria-pressed="false" data-who="priya"><span class="av">P</span><span><b>Priya Nair</b><em>Not eating enough protein</em></span><i>High</i></button></li>
+        <li><button type="button" aria-pressed="false" data-who="suresh"><span class="av">S</span><span><b>Suresh Iyer</b><em>Plan ended, not renewed</em></span><i class="mid">Renewal</i></button></li>
       </ul>
       <div class="try__msg">
-        <p class="try__to">To <b>Aman Verma</b></p>
-        <p class="try__bubble" aria-live="polite">Hi Aman, we have missed you this week. Your last workout was a week ago. Shall I book you in for tomorrow evening?</p>
-        <div class="try__go"><button class="btn btn--dark" type="button" data-send>Send on WhatsApp</button><span class="try__note" role="status">In Barbell this opens WhatsApp with the message typed. You press send.</span></div>
+        <p class="try__to">To <b>Aman Verma</b><span class="try__why">No workout for 7 days</span></p>
+        <p class="try__bubble" aria-live="polite">Hi Aman, we have missed you this week. Shall I book you in for tomorrow evening?</p>
+        <div class="try__go"><button class="btn btn--dark" type="button" data-send>Send on WhatsApp</button><span class="try__note" role="status">Opens WhatsApp with the message typed.</span></div>
       </div>
     </div>
   </div>
@@ -194,14 +201,15 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
 
 <!-- 3. The visitor's own numbers, as plates. -->
 <section class="worth" id="worth" aria-labelledby="worthh">
+  <img class="still still--worth" src="/landing/still-worth.webp" width="564" height="900" alt="Weight plates standing side by side, two of them in brass." loading="lazy" decoding="async">
   <canvas class="worth__gl" aria-hidden="true"></canvas>
   <div class="worth__txt">
     <h2 id="worthh" class="rv">What is a member worth to you?</h2>
-    <p class="lede rv">Each plate is a member who leaves in a month. Win one back and it lands in brass.</p>
+    <p class="lede rv">Each plate is a member who leaves. Win one back and it turns to brass.</p>
     <div class="worth__in rv">
       <label for="wFee"><span>Monthly fee</span><output for="wFee">₹1,500</output></label>
       <input id="wFee" type="range" min="500" max="6000" step="100" value="1500">
-      <label for="wLeave"><span>Members who leave in a month</span><output for="wLeave">6</output></label>
+      <label for="wLeave"><span>Leaving each month</span><output for="wLeave">6</output></label>
       <input id="wLeave" type="range" min="1" max="20" step="1" value="6">
       <label for="wKeep"><span>You win back</span><output for="wKeep">2</output></label>
       <input id="wKeep" type="range" min="0" max="6" step="1" value="2">
@@ -210,7 +218,7 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
       <p class="worth__keep"><b>₹36,000</b><span>a year in fees, from the 2 you keep</span></p>
       <p class="worth__lose"><b>₹72,000</b><span>a year still leaves with the other 4</span></p>
     </div>
-    <p class="cap rv">Your numbers, plain multiplication: members × fee × 12 months. It is arithmetic, not a promise.</p>
+    <p class="cap rv">Members × fee × 12 months. Arithmetic, not a promise.</p>
   </div>
 </section>
 
@@ -218,17 +226,19 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
   <div class="wrap">
     <div class="head rv">
       <h2 id="gainh">Less chasing. More renewing.</h2>
-      <p class="lede">What you get back, and the part of Barbell that does it.</p>
     </div>
-    <ol class="gain__list">
-      <li><h3>Collect what you have already earned.</h3><p><b>Dues list</b> Every unpaid fee in one place: the name, the amount, and a WhatsApp message already typed.</p></li>
-      <li><h3>Renew before the gap.</h3><p><b>Renewals</b> Memberships ending within seven days are on the first screen the desk opens.</p></li>
-      <li><h3>Call while they are still a member.</h3><p><b>Needs attention</b> Who has stopped training or gone quiet, with the reason beside the name.</p></li>
-      <li><h3>Turn more <span class="nb">walk-ins</span> into members.</h3><p><b>Enquiries</b> Every walk-in and phone call is saved with a follow-up date, so nobody who asked is forgotten.</p></li>
-      <li><h3>Step away from the counter.</h3><p><b>Staff permissions</b> You choose what each person can see and change. All of it is logged.</p></li>
-      <li><h3>Decide from numbers, not memory.</h3><p><b>Insights</b> Collections, dues, joins, leavers and churn, month by month.</p></li>
-      <li><h3>Make month end a download.</h3><p><b>Receipts and exports</b> A PDF receipt for every payment, and spreadsheets for your accountant.</p></li>
+  </div>
+  <div class="rail rv" data-rail>
+    <ol class="rail__in" tabindex="0" aria-label="What owners get, on their own phone">
+      <li class="gcard"><h3>See what came in.</h3><p>Owner home</p><div class="ph"><img src="/landing/o_home.webp" width="640" height="1384" alt="The owner's home screen on a phone: money collected this month, what is still to collect, and check-ins today." loading="lazy" decoding="async"></div></li>
+      <li class="gcard"><h3>Collect what you have earned.</h3><p>Dues and receipts</p><div class="ph"><img src="/landing/o_pay.webp" width="640" height="1384" alt="The payments screen on a phone: who still has to pay, and the latest payments with a receipt for each." loading="lazy" decoding="async"></div></li>
+      <li class="gcard"><h3>Renew before the gap.</h3><p>Front desk</p><div class="ph"><img src="/landing/o_today.webp" width="640" height="1384" alt="The front desk screen on a phone: memberships ending this week or just ended, ready to remind." loading="lazy" decoding="async"></div></li>
+      <li class="gcard"><h3>Know who is slipping.</h3><p>Needs attention</p><div class="ph"><img src="/landing/o_attention.webp" width="640" height="1384" alt="The Needs attention list on a phone: members who are slipping, with the reason under each name." loading="lazy" decoding="async"></div></li>
+      <li class="gcard"><h3>Decide from numbers.</h3><p>Insights</p><div class="ph"><img src="/landing/o_insights.webp" width="640" height="1384" alt="The insights screen on a phone: how the gym is doing, month by month." loading="lazy" decoding="async"></div></li>
     </ol>
+    <div class="rail__nav"><span class="rail__dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><button type="button" data-go="-1" aria-label="Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg></button><button type="button" data-go="1" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5L16 12l-6.5 6.5"/></svg></button></div>
+  </div>
+  <div class="wrap">
     <div class="screens">
       <div class="tabs" role="tablist" aria-label="Product screens">
         <i class="tabs__ind" aria-hidden="true"></i>
@@ -240,8 +250,8 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
         <div class="win__bar" aria-hidden="true"><i></i><i></i><i></i></div>
         <img src="/landing/owner_home.webp" width="1600" height="1067" alt="The owner's home screen: money collected this month, members checked in today, and a list of what needs the owner today." loading="lazy" decoding="async">
       </div>
-      <p class="cap">Real screens from a demo gym with sample data.</p>
     </div>
+    <p class="cap">Real screens from a demo gym with sample data.</p>
   </div>
 </section>
 
@@ -250,12 +260,13 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
   <div class="app__pin">
     <div class="app__tint" aria-hidden="true"></div>
     <canvas class="app__gl" aria-hidden="true"></canvas>
-    <div class="app__head"><div><h2 id="membersh">An app members open without being asked.</h2><p>Your gym in their pocket, and a reason to renew.</p></div></div>
+    <div class="app__head"><div><h2 id="membersh">An app members open without being asked.</h2></div></div>
+    <div class="app__stage" tabindex="0" role="group" aria-label="Member app, screen by screen">
     <ol class="app__steps">
-      <li><h3>Today, on one screen.</h3><p>The session, the calories left and the day's burn. No hunting for it.</p></li>
-      <li><h3>See the muscle before the lift.</h3><p>Exercises, sets and a muscle map for every session. When a lift is ready to go up, the app says so.</p></li>
-      <li><h3>Dal, roti, done.</h3><p>Indian food by the bowl, plate or piece. Calories and macros add up as estimates, and the app says they are estimates.</p></li>
-      <li><h3>Proof, in their own numbers.</h3><p>Weight trend, sessions and adherence, measured against where they started.</p></li>
+      <li><h3>Today, on one screen.</h3><p>Session, meals and calories left.</p></li>
+      <li><h3>See the muscle before the lift.</h3><p>A muscle map for every workout.</p></li>
+      <li><h3>Dal, roti, done.</h3><p>Indian food by the bowl. Calories are estimates.</p></li>
+      <li><h3>Proof, in their own numbers.</h3><p>Weight and workouts, since day one.</p></li>
     </ol>
     <div class="app__phones">
       <div class="ph"><img src="/landing/c_home.webp" width="860" height="1860" alt="Member home: today's workout, calories left and macros." loading="lazy" decoding="async"></div>
@@ -263,16 +274,18 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
       <div class="ph"><img src="/landing/c_nutrition.webp" width="860" height="1860" alt="Today's fuel: calories left as rings, protein, carbs and fat against targets, and the day's meals." loading="lazy" decoding="async"></div>
       <div class="ph"><img src="/landing/c_progress.webp" width="860" height="1860" alt="Progress: weight trend, sessions, adherence and energy balance." loading="lazy" decoding="async"></div>
     </div>
-    <p class="app__note">Screens from a demo gym with sample data.</p>
+    </div>
+    <p class="app__note">Demo gym, sample data.</p>
   </div>
 </section>
 
 <!-- 5. The 3D body from the member app. Drag it, tap it. -->
 <section class="body" id="muscles" aria-labelledby="bodyh">
+  <img class="still still--body" src="/landing/still-body.webp" width="485" height="900" alt="A 3D body with the chest, shoulders and triceps lit in red." loading="lazy" decoding="async">
   <canvas class="body__gl" role="img" aria-label="A 3D body you can turn. The muscles worked in the chosen session are lit in red."></canvas>
   <div class="body__txt">
-    <h2 id="bodyh" class="rv">Every muscle you hit. And the ones you skipped.</h2>
-    <p class="lede rv">Pick a day and watch it light up. This is the same 3D body members turn in the app.</p>
+    <h2 id="bodyh" class="rv">See every muscle they hit.</h2>
+    <p class="lede rv">The same 3D body your members turn in the app.</p>
     <div class="chips rv" role="radiogroup" aria-label="Training day">
       <button type="button" role="radio" aria-checked="true" data-day="push">Push day</button>
       <button type="button" role="radio" aria-checked="false" tabindex="-1" data-day="pull">Pull day</button>
@@ -288,11 +301,10 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
   <div class="wrap">
     <div class="head rv">
       <h2 id="moreh">Everything else on the bar.</h2>
-      <p class="lede">The parts you notice in week two.</p>
     </div>
     <div class="bento">
       <article class="tile tile--crowd rv">
-        <div class="tile__t"><h3>Live gym crowd</h3><p>Members see how busy it is before they leave home. Slide through a day.</p></div>
+        <div class="tile__t"><h3>Live gym crowd</h3><p>Members check how busy it is before they leave home.</p></div>
         <div class="crowd">
           <p class="crowd__now"><b>Quiet</b><span>6 am</span></p>
           <div class="crowd__bars" aria-hidden="true"></div>
@@ -300,58 +312,38 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
         </div>
       </article>
       <article class="tile tile--dark tile--cup rv">
-        <div class="tile__t"><h3>Tournaments</h3><p>QR entry, live scoring, and a board for the gym TV.</p></div>
+        <div class="tile__t"><h3>Tournaments</h3><p>Live scores, on the gym TV.</p></div>
         <ol class="cup" aria-hidden="true"><li><b>1</b><span>Kavya</span><i></i><em></em></li><li><b>2</b><span>Rohan</span><i></i><em></em></li><li><b>3</b><span>Isha</span><i></i><em></em></li></ol>
       </article>
       <article class="tile tile--pay rv">
         <div class="slip" aria-hidden="true"><p><span>Quarterly plan</span><b>₹4,500</b></p><p><span>Paid by</span><b>UPI</b></p><p class="slip__ok"><svg viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg>Receipt ready</p></div>
-        <div class="tile__t"><h3>Payment and receipt</h3><p>Cash, UPI, bank or card. A PDF receipt every time.</p></div>
+        <div class="tile__t"><h3>Receipts</h3><p>UPI, cash, card or bank.</p></div>
       </article>
       <article class="tile tile--qr rv">
         <svg class="qr" viewBox="0 0 25 25" aria-hidden="true"></svg>
-        <div class="tile__t"><h3>Join by link or QR</h3><p>New members sign up with your gym already filled in.</p></div>
+        <div class="tile__t"><h3>Join by QR</h3><p>Your gym is already filled in.</p></div>
       </article>
       <article class="tile tile--dark tile--ask rv">
         <div class="wave" aria-hidden="true"></div>
-        <div class="tile__t"><h3>AI voice agent <small>In testing</small></h3><p>Follow-up calls that answer questions about your plans, prices and hours, using only the facts you give it. Members agree first, every call says it is automated, and they can opt out any time.</p></div>
+        <div class="tile__t"><h3>AI voice agent <small>In testing</small></h3><p>Follow-up calls that use only the facts you give. Members agree first, and every call says it is automated.</p></div>
       </article>
     </div>
 
     <div class="cat rv">
-      <div><h3>For the owner</h3><ul>
-        <li><b>Churn and growth</b> Joins, leavers and churn by month.</li>
-        <li><b>Business insights</b> Collections, dues and renewals.</li>
-        <li><b>Staff permissions</b> Only what you allow. All of it logged.</li>
-        <li><b>Staff attendance</b> Trainer check-ins.</li>
-        <li><b>Receipts and exports</b> PDF and spreadsheet.</li>
-        <li><b>AI WhatsApp follow-ups</b> In the member's language. In testing.</li>
-      </ul></div>
-      <div><h3>At the desk</h3><ul>
-        <li><b>Register in three steps</b> Details, plan, payment.</li>
-        <li><b>Quick check-in</b> By name or phone digits.</li>
-        <li><b>Enquiries</b> From New to Joined, with follow-ups.</li>
-        <li><b>Call or WhatsApp</b> The message is typed. You press send.</li>
-        <li><b>Plans and renewals</b> Every membership, on time.</li>
-        <li><b>Fingerprint terminals</b> eSSL and ZKTeco punch-ins fill attendance. In beta.</li>
-      </ul></div>
-      <div><h3>For members</h3><ul>
-        <li><b>Plan builders</b> Workouts and meals, made by their trainer.</li>
-        <li><b>Communities</b> Private groups with friends.</li>
-        <li><b>Share cards</b> A workout or a meal, as a card.</li>
-        <li><b>Reminders</b> Workouts, meals and water.</li>
-        <li><b>Session history</b> Every day, logged.</li>
-        <li><b>Health declaration and waiver</b> Signed in the app.</li>
-      </ul></div>
+      <div><h3>Owner</h3><ul><li>Growth and churn</li><li>Staff permissions</li><li>Staff attendance</li><li>PDF and spreadsheet exports</li><li>AI WhatsApp follow-ups <small>In testing</small></li></ul></div>
+      <div><h3>Front desk</h3><ul><li>Quick check-in</li><li>Register in three steps</li><li>Enquiries</li><li>Plans and renewals</li><li>Fingerprint terminals <small>In beta</small></li></ul></div>
+      <div><h3>Members</h3><ul><li>Workout and meal plans</li><li>Communities</li><li>Share cards</li><li>Reminders</li><li>Workout history</li><li>Digital waiver</li></ul></div>
     </div>
   </div>
 </section>
 
 <!-- 7. Put your name on it. -->
 <section class="name" id="brand" aria-labelledby="nameh">
+  <img class="still still--name" src="/landing/still-name.webp" width="851" height="900" alt="A wine red weight plate with the words Your gym moulded into it." loading="lazy" decoding="async">
   <canvas class="name__gl" aria-hidden="true"></canvas>
   <div class="name__txt">
     <h2 id="nameh" class="rv">Now put your name on it.</h2>
-    <p class="lede rv">Type your gym's name. In Barbell, your logo and two colours carry through the whole member app.</p>
+    <p class="lede rv">Your logo and colours run through the whole member app.</p>
     <div class="name__form rv">
       <label for="gymName">Your gym's name</label>
       <input id="gymName" type="text" maxlength="22" placeholder="Iron House" autocomplete="organization" spellcheck="false">
@@ -369,22 +361,21 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
 
 <section class="care light" id="care" aria-labelledby="careh">
   <div class="wrap">
-    <div class="head rv"><h2 id="careh">Members trust you with their data. We handle it that way.</h2></div>
+    <div class="head rv"><h2 id="careh">Your members' data, looked after.</h2></div>
     <ul class="trio rv">
-      <li><h3>Each gym is kept apart</h3><p>Your records are walled off from every other gym.</p></li>
-      <li><h3>Staff get what you grant</h3><p>You set the permissions. Changes are logged.</p></li>
-      <li><h3>Consent, signed</h3><p>The health declaration and waiver are signed in the member's app.</p></li>
+      <li><h3>Each gym is kept apart</h3></li>
+      <li><h3>Staff see what you allow</h3></li>
+      <li><h3>Consent is signed in the app</h3></li>
     </ul>
   </div>
   <div class="wrap wrap--faq" id="faq">
-    <h2 class="rv">What gym owners ask first.</h2>
+    <h2 class="rv">Quick answers.</h2>
     <div class="faq rv">
       <details><summary>Do I need special hardware?</summary><p>No. Barbell runs in the browser at the desk and on your members' phones. If you already use eSSL or ZKTeco fingerprint terminals, check-ins from them are in beta.</p></details>
       <details><summary>How does it help me earn more?</summary><p>By showing you, every day, the fees that are due, the memberships about to end and the members who have gone quiet, with the call or message ready. What that is worth depends on your gym, so <a href="#worth">try it with your own numbers</a>.</p></details>
       <details><summary>What does it cost?</summary><p>Pricing is set for each gym. Request a demo and we will go through it with you.</p></details>
       <details><summary>Does it send reminders automatically?</summary><p>Today the front desk gets a worklist of renewals and dues, with a call and a WhatsApp message ready to send. Automated calls and WhatsApp follow-ups are being tested and are not switched on for gyms yet.</p></details>
       <details><summary>Are the calorie numbers exact?</summary><p>No. Calories and macros are estimates, and Barbell shows them as estimates. They are a guide for members and coaches, and not medical advice.</p></details>
-      <details><summary>Can we use our own logo and colours?</summary><p>Yes. Choose two colours and upload your logo, and the member app takes on your gym's look.</p></details>
       <details><summary>What happens in the demo?</summary><p>Our team sets up a demo link for you. You get 30 minutes in a fully stocked demo gym, with sample members, attendance and payments, running the real product. The clock starts when you press Start, so there is no rush.</p></details>
     </div>
   </div>
@@ -395,8 +386,8 @@ html:not(.js) .slip{transform:none}html:not(.js) :is(.body,.name,.worth){min-hei
   <div class="wrap book__in">
     <div class="book__txt">
       <h2 id="bookh" class="rv">Give it one lift.</h2>
-      <p class="lede rv">Thirty minutes in a fully stocked demo gym: the owner view, the front desk and the member app. We set up the link, and the clock starts when you press Start.</p>
-      <p class="mail rv">Prefer email? Write to <a href="mailto:skventures1111@gmail.com">skventures1111@gmail.com</a>.</p>
+      <p class="lede rv">Thirty minutes in a working demo gym. We send you the link.</p>
+      <p class="mail rv">Or write to <a href="mailto:skventures1111@gmail.com">skventures1111@gmail.com</a></p>
     </div>
     <form class="bookform rv" id="bookform" novalidate>
       <div class="field"><label for="fName">Your name</label><input id="fName" name="name" autocomplete="name" placeholder="Rahul Sharma" required><span class="tick" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg></span></div>

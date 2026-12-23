@@ -3,7 +3,7 @@
 // brass.
 import { CylinderGeometry, DirectionalLight, Group, Mesh, MeshStandardMaterial, PointLight } from 'three';
 import { makeStage, studio, makePlate, loadPlateFont, small } from './kit.js';
-import { lerp, damp } from '../util.js';
+import { lerp, damp, tall, topIn } from '../util.js';
 
 const MAX = 20;
 const W = 0.36;                  // a plate's thickness
@@ -33,17 +33,19 @@ export async function createStack(canvas, { still = false } = {}) {
 
   const seg = small() ? 64 : 88; const res = small() ? 512 : 1024;
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const brass = makePlate({ radius: 1.55, width: W, color: '#9A7130', top: 'KEPT', bottom: 'BARBELL', rim: 'KEPT', seg, res, aniso });
-  const iron = makePlate({ radius: 1.55, width: W, color: '#211D1D', ink: '#B9AFAC', top: 'LEAVING', bottom: 'LEAVING', rim: 'LEAVING', seg, res, aniso });
+  const brass = await makePlate({ radius: 1.55, width: W, color: '#9A7130', top: 'KEPT', bottom: 'BARBELL', rim: 'KEPT', seg, res, aniso });
+  const iron = await makePlate({ radius: 1.55, width: W, color: '#211D1D', ink: '#B9AFAC', top: 'LEAVING', bottom: 'LEAVING', rim: 'LEAVING', seg, res, aniso });
   brass.mat.metalness = 0.55; brass.mat.roughness = 0.36;
 
   const slots = Array.from({ length: MAX }, (_, i) => {
     const hold = new Group(); all.add(hold);
-    const [b, k] = [brass, iron].map((p) => { const c = p.root.clone(); c.rotation.z = Math.PI / 2; hold.add(c); return c; });
+    const [b, k] = [brass, iron].map((p) => { const c = p.copy(); c.rotation.z = Math.PI / 2; hold.add(c); return c; });
     return { hold, b, k, y: 12, v: 0, spin: i * 0.7, tilt: 0, kept: false };
   });
 
   const S = { leave: 6, keep: 2 };
+  // stacked: the plates take the room between the bar at the top and the words
+  let portrait = false; let room = 1;
   const cur = { top: 4, px: 0 };
   addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') cur.to = (e.clientX / innerWidth) * 2 - 1; }, { passive: true });
 
@@ -73,10 +75,7 @@ export async function createStack(canvas, { still = false } = {}) {
     glow.intensity = lerp(glow.intensity, S.keep ? 16 : 0, still ? 1 : damp(4, dt));
 
     // step back as the pile grows, so all of it stays in the picture
-    const portrait = size.w / size.h < 0.9;
-    const r = canvas.parentElement.querySelector('.worth__txt');
-    const room = portrait ? Math.max(200, r.offsetTop - 80) : size.h;
-    const share = portrait ? (room / size.h) * 0.94 : 0.74;
+    const share = portrait ? (room / size.h) * 0.96 : 0.74;
     const tall = cur.top + 1.9; const wide = 3.9;
     const f = Math.tan((FOV * Math.PI) / 360);
     const d = Math.max(tall / share / 2 / f, (wide * (size.h / size.w)) / (portrait ? 0.86 : 0.4) / 2 / f);
@@ -88,6 +87,10 @@ export async function createStack(canvas, { still = false } = {}) {
     camera.updateProjectionMatrix();
     return !still;
   });
-  st.onResize(() => {});
+  st.onResize(({ h }) => {
+    portrait = tall();
+    room = portrait ? Math.max(150, topIn(canvas.parentElement.querySelector('.worth__txt h2'), canvas.parentElement) - 76) : h;
+  });
+  await st.ready();
   return { set(n) { Object.assign(S, n); st.invalidate(); }, st };
 }

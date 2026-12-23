@@ -3,15 +3,17 @@
 import { MeshPhysicalMaterial, Color, Box3, Vector3, DirectionalLight, Raycaster, Vector2, Group, MathUtils } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { makeStage, studio } from './kit.js';
-import { lerp, damp } from '../util.js';
+import { makeStage, studio, breathe } from './kit.js';
+import { lerp, damp, tall, topIn } from '../util.js';
 
 const FOV = 26;
 const HOT = new Color('#E2525C');
 const CLAY = new Color('#8F837C');
 const FACING = { push: 0.35, pull: Math.PI - 0.4, legs: 0.5 };
 // Each day is framed on what it trains: how close, and how far up the body.
+// Upright there is room for all of it, so all of it is shown.
 const FRAME = { push: [1.5, 0.215], pull: [1.5, 0.215], legs: [1.42, -0.185] };
+const WHOLE = [1, 0];
 
 export async function createBody(canvas, { still = false, onPick }) {
   const st = makeStage(canvas, { fov: FOV });
@@ -25,6 +27,7 @@ export async function createBody(canvas, { still = false, onPick }) {
     fetch('/assets/anatomy/skos-muscle-map.json').then((r) => r.json()),
   ]);
   draco.dispose();
+  await breathe();
   // GLTFLoader drops the dot from "biceps.l", so try both spellings.
   const idOf = (n) => [n.replace(/\.[lr]$/i, ''), n.replace(/[._]?[lr]$/i, '')].find((x) => map[x]);
 
@@ -92,20 +95,25 @@ export async function createBody(canvas, { still = false, onPick }) {
     if (Math.abs(cur.zoom - frame[0]) + Math.abs(cur.up - frame[1]) > 0.002) busy = true;
     return cur.idle || busy || drag || Math.abs(cur.v) > 0.01 || cur.pulse > 0 || (cur.home !== null && Math.abs(cur.ry - cur.home) > 0.004);
   });
+  let day = 'push';
   st.onResize(({ w, h }) => {
-    const portrait = w / h < 0.9;
-    const tall = portrait ? 0.60 : 0.86; const cx = portrait ? 0.5 : 0.71; const cy = portrait ? 0.665 : 0.5;
-    let d = dim.y / tall / 2 / Math.tan(MathUtils.degToRad(FOV / 2));
+    const portrait = tall(); const sec = canvas.parentElement;
+    const h2 = sec.querySelector('h2');
+    const from = portrait ? topIn(h2, sec) + h2.offsetHeight + 14 : 0; const to = portrait ? topIn(sec.querySelector('.chips'), sec) - 14 : h;
+    const share = portrait ? Math.max(0.3, (to - from) / h) : 0.86; const cx = portrait ? 0.5 : 0.71; const cy = portrait ? (from + to) / 2 / h : 0.5;
+    frame = portrait ? WHOLE : FRAME[day];
+    let d = dim.y / share / 2 / Math.tan(MathUtils.degToRad(FOV / 2));
     const wide = (d * Math.tan(MathUtils.degToRad(FOV / 2)) * 2 * w) / h;
     if (dim.x * 1.08 > wide) d *= (dim.x * 1.08) / wide;
     dist = d;
     camera.setViewOffset(w, h, -(cx - 0.5) * w, -(cy - 0.5) * h, w, h);
   });
 
+  await st.ready();
   return {
-    light(groups, day) {
+    light(groups, next) {
       parts.forEach((p) => { p.to = groups.includes(p.group) ? 1 : 0; });
-      cur.home = FACING[day]; frame = FRAME[day]; cur.v = 0; cur.idle = !still; cur.pulse = 1;
+      cur.home = FACING[next]; day = next; frame = tall() ? WHOLE : FRAME[next]; cur.v = 0; cur.idle = !still; cur.pulse = 1;
       // the short way round
       while (cur.ry - cur.home > Math.PI) cur.ry -= Math.PI * 2;
       while (cur.ry - cur.home < -Math.PI) cur.ry += Math.PI * 2;

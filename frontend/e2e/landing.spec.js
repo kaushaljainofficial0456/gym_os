@@ -55,8 +55,49 @@ test('every scene loads under the production CSP', async ({ page }) => {
   }
   // A browser without WebGL gets the plain layout instead, on purpose.
   const calm = await page.evaluate(() => document.documentElement.classList.contains('calm'));
-  if (!calm) for (const scene of ['bar', 'worth', 'phone', 'body', 'name']) await expect(page.locator('html')).toHaveClass(new RegExp(`\\bgl-${scene}\\b`), { timeout: 20_000 });
+  if (!calm) {
+    for (const scene of ['bar', 'worth', 'phone', 'body', 'name']) await expect(page.locator('html')).toHaveClass(new RegExp(`\\bgl-${scene}\\b`), { timeout: 20_000 });
+    // One engine draws them all, so no scene may be left holding another's picture:
+    // as the member app begins, its phone is still below the edge and nothing shows.
+    const inked = (sel) => page.evaluate((s) => {
+      const c = document.querySelector(s); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let n = 0; for (let i = 3; i < d.length; i += 400) if (d[i] > 60) n += 1; return n / (d.length / 400);
+    }, sel);
+    await page.evaluate(() => document.getElementById('worth').scrollIntoView({ behavior: 'instant' }));
+    await expect.poll(() => inked('.worth__gl')).toBeGreaterThan(0.03);
+    await page.evaluate(() => document.getElementById('members').scrollIntoView({ behavior: 'instant' }));
+    await expect.poll(() => inked('.app__gl')).toBeLessThan(0.01);
+  }
   expect(bad).toEqual([]);
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true });
+
+  test('nothing is cut off, nothing waits to be revealed, and the menu leads to every part', async ({ page }) => {
+    const bad = complaints(page);
+    await page.goto('/landing.html');
+    // Anything wider than the screen makes a phone lay the whole page out wider, and pushes the menu off the edge.
+    for (const width of [320, 360, 390, 430]) {
+      await page.setViewportSize({ width, height: 760 });
+      expect(await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth]), `${width}px`).toEqual([width, width]);
+    }
+    await page.setViewportSize({ width: 390, height: 760 });
+    // A finger outruns a fade: whatever is scrolled to has to be there already.
+    expect(await page.evaluate(() => [...document.querySelectorAll('.rv')].filter((e) => getComputedStyle(e).opacity !== '1').length)).toBe(0);
+
+    const menu = page.getByRole('button', { name: 'Menu' });
+    await expect(page.getByRole('link', { name: 'Member app' })).toBeHidden();
+    for (const [name, id] of [['For owners', 'owners'], ['Member app', 'members'], ['Everything in it', 'more'], ['Questions', 'faq']]) {
+      await menu.click();
+      await page.locator('#menu').getByRole('link', { name }).click();
+      await expect(menu).toHaveAttribute('aria-expanded', 'false');
+      await expect.poll(() => page.evaluate((x) => Math.abs(Math.round(document.getElementById(x).getBoundingClientRect().top) - 64), id), { timeout: 8000 }).toBeLessThan(3);
+    }
+    await menu.click();
+    await expect(page.locator('#menu').getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login');
+    expect(bad).toEqual([]);
+  });
 });
 
 test.describe('laid out plainly for reduced motion', () => {
@@ -64,7 +105,7 @@ test.describe('laid out plainly for reduced motion', () => {
 
   test('has every word, fits every width and passes the accessibility scan', async ({ page }) => {
     await page.goto('/landing.html');
-    for (const h of ['Front desk', 'Member app', 'Loaded. Now lift.', 'See the money before it walks.', 'Collect what you have already earned.', 'Dal, roti, done.']) await expect(page.getByRole('heading', { name: h, exact: true }).first()).toBeVisible();
+    for (const h of ['Front desk', 'Member app', 'Now load it.', 'See the money before it walks.', 'Collect what you have earned.', 'Dal, roti, done.']) await expect(page.getByRole('heading', { name: h, exact: true }).first()).toBeVisible();
     for (const width of [320, 390, 820, 1280]) {
       await page.setViewportSize({ width, height: 780 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px`).toBe(width);
@@ -90,12 +131,12 @@ test('an owner can clear the dues list and work out what a member is worth', asy
   const out = page.locator('.worth__out');
   await expect(out).toContainText('₹36,000');                 // 2 kept × ₹1,500 × 12
   await page.getByLabel('Monthly fee').fill('2000');
-  await page.getByLabel('Members who leave in a month').fill('5');
+  await page.getByLabel('Leaving each month').fill('5');
   await page.getByLabel('You win back').fill('3');
   await expect(out).toContainText('₹72,000a year in fees, from the 3 you keep');
   await expect(out).toContainText('₹48,000a year still leaves with the other 2');
   // Nobody can win back more members than left.
-  await page.getByLabel('Members who leave in a month').fill('1');
+  await page.getByLabel('Leaving each month').fill('1');
   await expect(out).toContainText('₹24,000a year in fees, from the one you keep');
 });
 

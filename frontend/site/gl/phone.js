@@ -5,8 +5,8 @@ import {
   Group, Mesh, Shape, ExtrudeGeometry, ShapeGeometry, MeshPhysicalMaterial, MeshStandardMaterial, MeshBasicMaterial, ShaderMaterial, CylinderGeometry,
   CanvasTexture, SRGBColorSpace, LinearMipmapLinearFilter, DirectionalLight, PlaneGeometry, Vector2, Path, BoxGeometry,
 } from 'three';
-import { makeStage, studio } from './kit.js';
-import { clamp, lerp, span, smooth, inOut, outCubic, damp } from '../util.js';
+import { makeStage, studio, breathe, small } from './kit.js';
+import { clamp, lerp, span, inOut, outCubic, damp, tall } from '../util.js';
 
 const W = 3; const BAR = 66;                    // status strip, in screenshot pixels
 const SCR_W = 860; const SHOT_H = 1860; const SCR_H = SHOT_H + BAR;
@@ -27,8 +27,10 @@ function outline(w, h, r, C = Shape) {
 
 async function screen(src, aniso) {
   const img = new Image(); img.src = src; await img.decode();
-  const c = document.createElement('canvas'); c.width = SCR_W; c.height = SCR_H;
-  const g = c.getContext('2d');
+  await breathe();
+  const k = small() ? 0.76 : 1;                    // plenty for the size it is shown at
+  const c = document.createElement('canvas'); c.width = SCR_W * k; c.height = SCR_H * k;
+  const g = c.getContext('2d'); g.scale(k, k);
   g.fillStyle = '#0a0909'; g.fillRect(0, 0, SCR_W, SCR_H);
   g.drawImage(img, 0, BAR, SCR_W, SHOT_H);
   g.scale(SCR_W / 600, SCR_W / 600);             // the strip is laid out on a 600 px screen
@@ -50,7 +52,8 @@ export async function createPhone(canvas, srcs) {
   const { scene, camera, renderer, size } = st;
   scene.environment = studio(renderer, { fill: 0.32, power: 1.15 });
   const aniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
-  const shots = await Promise.all(srcs.map((s) => screen(s, aniso)));
+  const shots = [];
+  for (const s of srcs) shots.push(await screen(s, aniso));
 
   const phone = new Group(); scene.add(phone);
   const metal = new MeshStandardMaterial({ color: 0x8d8583, metalness: 1, roughness: 0.26 });
@@ -133,8 +136,8 @@ export async function createPhone(canvas, srcs) {
     cur.px = lerp(cur.px, ptr.x, damp(4, dt)); cur.py = lerp(cur.py, ptr.y, damp(4, dt));
     if (!drag) { cur.spin += cur.v * dt; cur.v *= 1 - damp(3.2, dt); cur.spin = lerp(cur.spin, Math.round(cur.spin / (Math.PI * 2)) * Math.PI * 2, damp(Math.abs(cur.v) < 0.8 ? 3.4 : 0, dt)); }
     const s = cur.s;
-    const portrait = size.w / size.h < 0.9;
-    const come = outCubic(span(s, 0.12, S.first + 0.2));
+    const portrait = tall();
+    const come = outCubic(span(s, portrait ? -0.16 : 0.12, S.first + 0.2));   // upright, it is already rising under the headline
 
     // which screen, and how far through the change
     const p = clamp((s - S.first) / S.each, 0, 3);
@@ -154,14 +157,17 @@ export async function createPhone(canvas, srcs) {
     shade.scale.set(5.2, 8.6, 1); shade.position.set(0.25, phone.position.y - 0.75, -1.6);
     shade.material.opacity = come * 0.75;
 
-    const tall = portrait ? 0.50 : 0.80;           // share of the window's height
-    const cy = portrait ? 0.68 : 0.525; const cx = portrait ? 0.5 : 0.665;
-    const dist = H / tall / 2 / Math.tan((24 * Math.PI) / 360);
+    // upright: under two lines of words, and never wider than the window
+    const share = portrait ? Math.min(0.655, (0.7 * size.w * (H / W)) / size.h) : 0.80;
+    const cy = portrait ? 0.965 - share / 2 : 0.525; const cx = portrait ? 0.5 : 0.665;
+    const dist = H / share / 2 / Math.tan((24 * Math.PI) / 360);
     camera.position.set(0, 0, dist); camera.lookAt(0, 0, 0);
     camera.setViewOffset(size.w, size.h, -(cx - 0.5) * size.w, -(cy - 0.5) * size.h, size.w, size.h);
     camera.updateProjectionMatrix();
     return Math.abs(cur.s - S.s) > 0.0004 || Math.abs(cur.px - ptr.x) + Math.abs(cur.py - ptr.y) > 0.002 || drag || Math.abs(cur.v) > 0.01 || Math.abs(Math.sin(cur.spin / 2)) > 0.002;
   });
   st.onResize(() => {});
+  for (const t of shots) { await breathe(); renderer.initTexture(t); }
+  await st.ready();
   return { set(n) { Object.assign(S, n); st.invalidate(); }, st };
 }
