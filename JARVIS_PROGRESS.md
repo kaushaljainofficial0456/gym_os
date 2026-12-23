@@ -29,7 +29,10 @@ laptop or the phone, live or local; layouts break on the phone.
 **Checked**
 - The real app with recorded voices: Edge 8 of 8 requests with Microsoft's service, Chrome 8 of 8 with
   Google's; answered 1.1 to 2.1 s after the words ended; a sentence not for Jarvis was left alone.
-- @@TESTS@@
+- On the final build, with `main` merged in: 166 of 166 browser tests (Edge), 376 of 376 unit tests, 202 of
+  202 Jarvis server tests. The accessibility check now covers the Jarvis page; it found two faults there, both
+  fixed, and 12 other Jarvis states (answers, a card, every sheet, Jarvis mode) were checked the same way in
+  both themes.
 
 **Not done, and why**
 - **No real phone and no real microphone.** The phone fixes follow documented behaviour and are tested with

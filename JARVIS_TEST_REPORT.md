@@ -4,7 +4,27 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
-### Latest (2026-12-23): hosted models, kept answers, the redesigned pages
+### Latest (2026-12-23, evening): hearing, the new look, phones
+
+Branch `feat/jarvis-look`, with `main` merged in. Hearing was measured in the running app with recorded computer
+voices and the browsers' real speech services; replies were stubbed.
+
+| Check | Result |
+|---|---|
+| Hearing, Edge (`scripts/jarvis-hearing/run.mjs a` and `b`, `--channel msedge`) | 8 of 8, answered 1.0 to 1.9 s after the words ended |
+| Hearing, Chrome (same, `--channel chrome`) | 8 of 8, 1.3 to 2.1 s |
+| Browser tests, Edge, production build | 166 of 166 |
+| Unit tests (vitest), 15 new in `jarvisEars.test.jsx` | 376 of 376 |
+| Jarvis server tests (6 files) | 202 of 202 |
+| Size limits | met: first JS 94.7 of 95.0 kB, first CSS 20.9 of 21.0 kB |
+| Phone layouts, 36 owner and manager pages at 360 px, others at 320, 390 and 430 | nothing slides sideways, sticks out or is cut |
+
+One unit test (two-step sign-in) failed once while a build was using the whole computer: its dialog has one second to
+appear. It passed in every run since.
+
+**Not covered:** a real phone, a real microphone, the second ear with a real key.
+
+### Earlier the same day: hosted models, kept answers, the redesigned pages
 
 No hosted model was called in any of this: each provider is a stand-in.
 
