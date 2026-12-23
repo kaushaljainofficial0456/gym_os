@@ -70,7 +70,7 @@ export default [
     async run(ctx, p) {
       const range = { from: p.range?.from || monthStart(ctx.today), to: p.range?.to || ctx.today, label: p.range?.label || `for ${monthName(ctx.today)} so far` };
       const rep = await get(ctx, '/manager/reports', { from: range.from, to: range.to });
-      return { range, ...rep };
+      return { ...rep, range }; // the report's own range has no label
     },
     summarize(ctx, p, r) {
       const f = r.finance;

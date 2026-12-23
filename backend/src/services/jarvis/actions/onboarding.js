@@ -190,7 +190,7 @@ export default [
       const n = rows.length;
       return {
         text: !r.training ? 'Nobody has a running membership, so there is no health form to chase.' : n ? `${n} of ${plural(r.training, 'member')} training now ${n === 1 ? "hasn't" : "haven't"} signed the health form: ${nameList(rows.map((m) => m.name), 5)}. They can sign it in their app, or on your device from their page.` : 'Every member training now has signed the health form.',
-        display: n ? { type: 'list', label: 'No signed health form', items: rows.slice(0, 50).map((m) => ({ id: m.id, title: m.name, sub: m.current?.planName || '' })), basis: { kind: 'actual', note: 'From each member\'s health declaration.' } } : null,
+        display: n ? { type: 'list', label: 'No signed health form', items: rows.slice(0, 50).map((m) => ({ id: m.id, title: m.name, sub: m.plan?.name || '' })), basis: { kind: 'actual', note: 'From each member\'s health declaration.' } } : null,
         list: n ? { kind: 'members', label: 'members with no signed health form', items: rows.map(slimRow) } : undefined,
         navigate: { page: 'members', params: { waiver: 'missing' } },
       };
