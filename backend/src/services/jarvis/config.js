@@ -62,6 +62,9 @@ export function jarvisConfig(env = process.env) {
     // Weather, news, scores, prices: about a rupee each, so on a daily limit.
     webSearch: !['off', 'false', '0', 'no'].includes(String(env.JARVIS_WEB_SEARCH || '').trim().toLowerCase()),
     webSearchDaily: num(env.JARVIS_WEB_SEARCH_DAILY, 40, 0, 5000),
+    // General answers are kept and given to the next owner who asks the same,
+    // instead of paying for them again (answers.js). Nothing of a gym is in them.
+    keepAnswers: !['off', 'false', '0', 'no'].includes(String(env.JARVIS_KEEP_ANSWERS || '').trim().toLowerCase()),
     undoWindowMin: num(env.JARVIS_UNDO_WINDOW_MIN, 15, 1, 120),
     maxSteps: num(env.JARVIS_MAX_STEPS, 6, 1, 10),
     stepTimeoutMs: num(env.JARVIS_STEP_TIMEOUT_MS, 15_000, 2000, 60_000),

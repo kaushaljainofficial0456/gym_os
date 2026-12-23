@@ -32,6 +32,7 @@ import { confirmReply, closingKind } from '../services/jarvis/replies.js';
 import { amendStep, valuesIn } from '../services/jarvis/amend.js';
 import { smallTalk, modelTalk, warmModel, figuresFor, needsFigures, offTopic } from '../services/jarvis/talk.js';
 import { consult } from '../services/jarvis/consult.js';
+import { retire, SAYS_WRONG } from '../services/jarvis/answers.js';
 import { activeProviders, canSearch, PROVIDERS, modelOf } from '../services/jarvis/brain.js';
 import { gymFigures } from '../services/jarvis/figures.js';
 import * as memory from '../services/jarvis/memory.js';
@@ -515,6 +516,13 @@ export default function jarvisRoutes(db) {
       const bc = !out ? briefing.briefingCommand(text) : null;
       if (bc) out = await briefingReply(req, bc);
       let mc = !out ? memory.memoryCommand(text) : null;
+      // "that's wrong", just after an answer that is kept for others: it is
+      // taken out for everyone, and the model is asked again with that said
+      const lastKept = c.lastKept;
+      delete c.lastKept; // only ever about the reply just before
+      if (lastKept && Date.now() - (lastKept.at || 0) < LEARN_TTL_MS && (SAYS_WRONG.test(text.trim()) || mc?.kind === 'correct')) {
+        await retire(db, lastKept.id).catch((e) => log('jarvis_answers_failed', 'retire', e.message));
+      }
       if (mc?.kind === 'correct' && /^[a-z][\w'.-]*(?:\s+[a-z][\w'.-]*){0,2}$/i.test(mc.meaning) && !looksLikeCommand(mc.meaning, penv)) mc = null;
       if (mc && mc.kind !== 'correct') out = await memoryReply(req, c, mc, penv);
       if (mc?.kind === 'correct') {
@@ -864,7 +872,7 @@ export default function jarvisRoutes(db) {
     const history = (c.talkLog || []).filter((h) => Date.now() - (h.at || 0) < TALK_TTL_MS).map((h) => h.text);
     c.talkLog = [...(c.talkLog || []).filter((h) => Date.now() - (h.at || 0) < TALK_TTL_MS), { text: said, at: Date.now() }].slice(-3);
     let r = null;
-    if (p.talk === 'answer') r = { text: p.answer.text, offer: p.answer.offer, model: true, cloud: true, sources: p.answer.sources, web: p.answer.web, saw: p.answer.saw, chat: p.answer.chat, options: p.answer.options };
+    if (p.talk === 'answer') r = { text: p.answer.text, offer: p.answer.offer, model: true, cloud: true, sources: p.answer.sources, web: p.answer.web, webAt: p.answer.webAt, saw: p.answer.saw, chat: p.answer.chat, options: p.answer.options };
     else if (p.chit) r = smallTalk(p.chit, { tz: req.tz, name: req.user?.name, said: text });
     else if (p.talk === 'advice') r = { text: p.advice.text, offer: p.advice.offer };
     else if (p.talk === 'guide') r = { text: p.guide.text, offer: p.guide.offer };
@@ -879,7 +887,7 @@ export default function jarvisRoutes(db) {
       } catch (e) { log('jarvis_talk_failed', e.message); }
       if (!r) r = { text: "I couldn't reach the AI model just now, so I can't talk that through. Ask me about your members, money or attendance instead." };
     } else r = { text: offTopic(text, { down: !!p.brainDown, talk: true }) };
-    const item = { status: 'ok', actionId: null, title: 'Jarvis', text: r.text, talk: r.model ? 'model' : 'built-in', ...(r.saw ? { saw: r.saw } : {}), ...(r.web ? { web: true } : {}), ...(r.chat ? { chat: true } : {}), ...(r.sources?.length ? { sources: r.sources } : {}) };
+    const item = { status: 'ok', actionId: null, title: 'Jarvis', text: r.text, talk: r.model ? 'model' : 'built-in', ...(r.saw ? { saw: r.saw } : {}), ...(r.web ? { web: true, ...(r.webAt ? { webAt: r.webAt } : {}) } : {}), ...(r.chat ? { chat: true } : {}), ...(r.sources?.length ? { sources: r.sources } : {}) };
     const out = { items: [item] };
     if (r.options?.length) {
       out.ask = { question: r.text, options: r.options };

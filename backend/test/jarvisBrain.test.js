@@ -365,7 +365,7 @@ test('cloud: live questions are looked up, with safe links to where the answer c
   assert.equal(sent.length, 3, 'the model asked for a search');
   assert.match(r.text, /Gold is up/);
   process.env.JARVIS_WEB_SEARCH = 'off';
-  await w.say('A', "what's the gold price today", { fresh: true });
+  await w.say('A', "what's the silver price today", { fresh: true });
   assert.ok(!sent.at(-1).body.tools?.some((x) => /search/.test(x.name)));
 });
 

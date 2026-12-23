@@ -6,12 +6,17 @@
 // never comes here: those stay instant and free. A chat, a general
 // question, or a request the rules only half followed does. If the brain
 // can't be reached, the built-in reading stands, so Jarvis never goes quiet.
+//
+// A general question is answered once and kept for every gym (answers.js):
+// it is looked for there first, and asked with nothing of this gym in it.
 // ============================================================
-import { getAction } from './registry.js';
-import { brainOn, think, useToday, LIVE } from './brain.js';
+import { allActions, getAction } from './registry.js';
+import { brainOn, think, useToday, writtenAnswer, handbook, LIVE } from './brain.js';
+import * as kept from './answers.js';
 import { hasGymWord } from './everyday.js';
 import { hintsFrom, likelyFor } from './planner.js';
-import { isCompose } from './talk.js';
+import { validatePlan } from './llm.js';
+import { isCompose, needsFigures, spokenAnswer } from './talk.js';
 import { looksHinglish } from './hinglish.js';
 import { gymPeople, masker } from './mask.js';
 
@@ -82,6 +87,98 @@ export function talkHistory(messages, { limit = 12 } = {}) {
 const nowText = (tz) => { try { return new Intl.DateTimeFormat('en-IN', { timeZone: tz || 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date()); } catch { return new Date().toISOString(); } };
 export const langOf = (t) => (/[ऀ-ॿ]/.test(t) ? 'hindi' : looksHinglish(t) ? 'hinglish' : 'en');
 
+/** "tell me about creatine", read as a member of that name, when nobody here has it: it's a question. */
+async function nobodyByThatName(p, chat) {
+  const st = p.steps?.length === 1 ? p.steps[0] : null;
+  const name = st?.action === 'members.profile' && !st.params.focus && st.params.member?.name;
+  if (!name || p.unsupported?.length) return false;
+  const people = await gymPeople(chat.db, chat.orgId).catch(() => null);
+  if (!people) return false;
+  const of = (s) => String(s).toLowerCase().split(/[^\p{L}\p{M}]+/u).filter((w) => w.length > 1);
+  const here = new Set(people.flatMap((x) => of(x.name)));
+  // near enough counts: a name that was misheard is still a member's
+  const near = (w) => here.has(w) || (w.length > 3 && [...here].some((h) => h[0] === w[0] && Math.abs(h.length - w.length) <= 2 && (h.startsWith(w.slice(0, 4)) || h.slice(-3) === w.slice(-3))));
+  return !of(name).some(near);
+}
+
+const appNow = () => kept.appVersion(() => `${handbook()}\n${allActions().map((a) => `${a.id} ${a.description}`).join('\n')}`);
+const REPLAYS = 12;
+
+/** What is kept for this turn, and how to give it. Never throws: without the table Jarvis just asks the model. */
+function keeper(p, text, { cfg, penv, portal, context, chat, log, how, inTalk }) {
+  if (!cfg.keepAnswers) return null;
+  const q = kept.questionOf(text, { how, chit: p.chit || null, lang: langOf(text), voice: chat.voice, inTalk, live: LIVE.test(text) });
+  // with the gym's totals in it, an answer is this gym's own
+  if (cfg.cloudData === 'totals' && needsFigures(text)) q.general = false;
+  if (!q.general && !q.live && !q.alone) return null;
+  const versions = [appNow(), `web:${chat.day}`];
+  const safely = async (what, run) => { try { return await run(); } catch (e) { log('jarvis_answers_failed', what, e.message); return null; } };
+  const said = () => context.saidKept || [];
+  const remember = (id) => { context.lastKept = { id, at: Date.now() }; context.saidKept = [...said().filter((x) => x !== id), id].slice(-REPLAYS); };
+  let found = null;
+  const give = async (row) => {
+    let out;
+    if (row.kind === 'plan') {
+      // planned and permission-checked again for whoever is asking now
+      const steps = validatePlan({ steps: row.body.steps || [] }, penv, { maxSteps: cfg.maxSteps, portal });
+      if (!steps.length || steps.some(isChange)) return null;
+      out = { steps, brain: 'kept' };
+    } else {
+      // [gym name] and [owner name] are this owner's
+      const words = masker([], { gym: await chat.gym(), owner: chat.owner }).show(row.body.text);
+      const answer = chat.voice && how !== 'write' ? spokenAnswer(words) : writtenAnswer(words);
+      if (!answer) return null;
+      const offer = p.talk === 'advice' ? p.advice?.offer : p.talk === 'guide' ? p.guide?.offer : null;
+      out = { talk: 'answer', answer: { text: answer, sources: row.body.sources || [], web: !!row.body.web, webAt: row.body.web ? row.body.at : undefined, offer: offer || null, chat: how === 'chat', draft: how === 'write' }, brain: 'kept' };
+    }
+    remember(row.id);
+    await safely('count', () => kept.used(chat.db, row.id));
+    log('jarvis_answer_reused', row.kind);
+    return out;
+  };
+  return {
+    q, give,
+    /** A kept answer to give without asking the model. */
+    async ready() {
+      found = await safely('find', () => kept.find(chat.db, q, versions));
+      const row = found && kept.choose(q, found, said());
+      return row ? give(row) : null;
+    },
+    /** The model can't be reached: any of them will do. */
+    async spare() {
+      const row = found && !found.blocked && q.general && found.rows.find((r) => r.kind !== 'plan');
+      return row ? give(row) : null;
+    },
+    /** Asked so that the answer can be shared; the questions it might be another wording of. */
+    async asking() {
+      if (!found || found.blocked || !(q.general || q.live)) return null;
+      const others = q.kind === 'answer' && q.general ? await safely('close', () => kept.close(chat.db, q, versions)) || [] : [];
+      return { timeless: q.general, others: others.map((o) => o.question), rows: others, told: q.pool > 1 ? found.rows.slice(0, 8).map((r) => String(r.body.text || '').slice(0, 140)) : [] };
+    },
+    async same(row) {
+      const id = await safely('keep', () => kept.keep(chat.db, q, { body: row.body, version: row.version, sameAs: row.root }));
+      return give({ ...row, kind: 'answer', id: id || row.id });
+    },
+    async add(r) {
+      if (!found || found.blocked) return;
+      let row = null;
+      if (r.kind === 'steps') {
+        const steps = q.alone && kept.plainSteps(r.steps);
+        if (steps) row = { kind: 'plan', body: { steps }, version: appNow() };
+      } else if (r.kind === 'answer' && !r.once && (q.general || q.live) && kept.keepable(r.raw, q)) {
+        const web = !!r.web;
+        if (q.live && !web) return; // only what was really looked up
+        // no need for the same joke twice
+        if (q.pool > 1 && found.rows.some((x) => String(x.body.text).toLowerCase() === String(r.raw).trim().toLowerCase())) return;
+        row = { body: { text: String(r.raw).trim(), ...(web ? { web: true, at: new Date().toISOString(), sources: r.sources || [] } : {}) }, version: web ? `web:${chat.day}` : kept.aboutApp(text, r.raw) ? appNow() : '', ...(web ? { ttl: kept.TTL.web } : {}) };
+      }
+      if (!row) return;
+      const id = await safely('keep', () => kept.keep(chat.db, q, { ...row, provider: r.provider }));
+      if (id) remember(id);
+    },
+  };
+}
+
 /**
  * The plan, or a better one from the cloud brain.
  * chat: { db, orgId, day, tz, voice, overheard, gym(), owner, notes, figures(), messages() }
@@ -89,32 +186,55 @@ export const langOf = (t) => (/[ऀ-ॿ]/.test(t) ? 'hindi' : looksHinglish(t) ?
 export async function consult(p, text, { cfg, env: penv, portal, context = {}, chat, log = () => {} }) {
   if (!chat || !brainOn(cfg)) return p;
   const inTalk = !!context.brainTalk && Date.now() - context.brainTalk < TALK_TTL_MS;
-  const how = wantsBrain(p, text, { inTalk });
+  let how = wantsBrain(p, text, { inTalk });
+  const stranger = !how && await nobodyByThatName(p, chat);
+  if (stranger) how = 'full';
   if (!how) return p;
   // Heard after a reply, without "Jarvis": only while the two are talking, or
   // it is a question. Other people's words at the desk stay in the room.
-  if (chat.overheard && !inTalk && !/\?\s*$|^(?:and |but |so |ok(?:ay)? )?(?:what|who|how|why|when|where|which|can|could|should|is|are|do|does|did|tell me|kya|kaise|kyun|kab|kaun|kitn\w+)\b/i.test(text.trim())) return p;
-  const down = (why) => { log('jarvis_brain_unused', why); return { ...p, brainDown: why }; };
+  const question = /\?\s*$|^(?:and |but |so |ok(?:ay)? )?(?:what|who|how|why|when|where|which|can|could|should|is|are|do|does|did|tell me|kya|kaise|kyun|kab|kaun|kitn\w+)\b/i.test(text.trim());
+  if (chat.overheard && !inTalk && !question) return p;
+  const keep = keeper(p, text, { cfg, penv, portal, context, chat, log, how, inTalk });
+  // overheard words that aren't a question: only the model can tell who they were for
+  const ready = keep && (!chat.overheard || question) ? await keep.ready() : null;
+  if (ready) return ready;
+  const down = async (why) => { log('jarvis_brain_unused', why); return (await keep?.spare()) || { ...p, brainDown: why }; };
   try {
-    if (!(await useToday(chat.orgId, chat.day, 'brain', cfg.dailyModelCalls))) return down('daily limit');
-    const [people, gym, rows, figures] = await Promise.all([
-      gymPeople(chat.db, chat.orgId), chat.gym(), chat.messages(), how === 'chat' ? [] : chat.figures(text).catch(() => []),
-    ]);
-    // the last row is what was just said
-    const { history, shown } = talkHistory(rows.slice(0, -1));
-    const r = await think(cfg, {
-      say: `${how === 'full' ? shown : ''}${text}`,
-      history: how === 'write' ? history.slice(-4) : history.slice(-10),
-      mask: masker(people, { gym, owner: chat.owner }),
-      portal, hints: hintsFrom(context), penv, when: nowText(chat.tz), tz: chat.tz, voice: chat.voice, write: how === 'write', chat: how === 'chat',
-      lang: langOf(text), notes: chat.notes || [], figures, likely: how === 'full' ? likelyFor(text) : null, overheard: !!chat.overheard, log,
-      searchAllowed: () => useToday(chat.orgId, chat.day, 'search', cfg.webSearchDaily),
-    });
-    if (!r) return down('no provider answered');
+    if (!(await useToday(chat.orgId, chat.day, 'brain', cfg.dailyModelCalls))) return await down('daily limit');
+    const [people, gym] = await Promise.all([gymPeople(chat.db, chat.orgId), chat.gym()]);
+    const mask = masker(people, { gym, owner: chat.owner });
+    // someone or something of this gym in the words: this gym's own question.
+    // Read as a name nobody here has: it may be given a kept answer, but it
+    // could be a person, so it is never kept itself.
+    const nobody = !stranger && mask.hide(text) === text;
+    let share = nobody && keep ? await keep.asking() : null;
+    const ask = async () => {
+      const [rows, figures] = share ? [[], []] : await Promise.all([chat.messages(), how === 'chat' ? [] : chat.figures(text).catch(() => [])]);
+      // the last row is what was just said
+      const { history, shown } = share ? { history: [], shown: '' } : talkHistory(rows.slice(0, -1));
+      const r = await think(cfg, {
+        say: `${how === 'full' ? shown : ''}${text}`,
+        history: how === 'write' ? history.slice(-4) : history.slice(-10),
+        mask, portal, hints: share ? {} : hintsFrom(context), penv, when: nowText(chat.tz), tz: chat.tz, voice: chat.voice, write: how === 'write', chat: how === 'chat',
+        lang: langOf(text), notes: share ? [] : chat.notes || [], figures, likely: how === 'full' ? likelyFor(text) : null, overheard: !!chat.overheard, share, log,
+        searchAllowed: () => useToday(chat.orgId, chat.day, 'search', cfg.webSearchDaily),
+      });
+      return { r, figures };
+    };
+    let { r, figures } = await ask();
+    // it hangs on who is asking or on what was said before: asked again with that
+    if (r?.once && share && (inTalk || chat.notes?.length) && (await useToday(chat.orgId, chat.day, 'brain', cfg.dailyModelCalls))) {
+      share = null;
+      const again = await ask();
+      if (again.r) ({ r, figures } = again);
+    }
+    if (!r) return await down('no provider answered');
     const brain = `cloud:${r.provider}`;
+    if (r.kind === 'same') { const was = await keep.same(share.rows[r.index]); return was || await down('nothing kept'); }
     // it couldn't answer without making something up: what the rules made of it, if anything
     if (r.kind === 'misled') return p.steps?.length || p.talk === 'advice' || p.talk === 'guide' || p.chit ? p : { talk: 'answer', answer: { text: r.text, chat: true, options: r.why === 'figure' ? LOOK_UPS : null }, brain: 'talk' };
     if (r.kind === 'ignore') return { unknown: true, overheardOnly: true, brain };
+    if (nobody && (share || r.kind === 'steps')) await keep?.add(r);
     if (r.kind === 'steps') return { steps: r.steps.map((st) => (isChange(st) ? { ...st, guessed: true } : st)), brain };
     // the words are the model's; the button under them is still ours
     const offer = p.talk === 'advice' ? p.advice?.offer : p.talk === 'guide' ? p.guide?.offer : null;

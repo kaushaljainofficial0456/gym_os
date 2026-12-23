@@ -82,6 +82,9 @@ export default [
     output: 'answer',
     slots: { about: { type: 'enum', values: ['balance', 'hours', 'reach', 'today'] } },
     examples: ['how many call minutes are left', 'what are the calling hours for AI reminders', 'how many members can be contacted', 'did any AI calls go out today'],
+    // The page's own look-up, so it does what opening the page does: a gym's
+    // one-time trial units are added the first time, and a test server plays a
+    // simulated round. It never sends anything from a live server.
     async run(ctx) { return get(ctx, '/followups/overview'); },
     summarize(ctx, p, o) {
       const s = o.settings; const t = o.today; const bal = left(o.wallet);

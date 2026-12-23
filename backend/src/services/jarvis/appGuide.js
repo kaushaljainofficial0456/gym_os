@@ -36,7 +36,7 @@ export const GUIDE = [
   {
     key: 'jarvis_learning',
     re: /\b(?:you|jarvis)\b.*\b(?:learn|remember|teach|memory|forget)\b|\b(?:learn|teach|train|remember)\b.*\b(?:you|jarvis)\b/,
-    text: "I learn your words as we go. When I get something wrong and you pick the right one, or say \"no, I meant…\", I remember it for next time; you can also teach me directly: \"when I say collection, I mean pending payments\". Say \"what have you learned\" to see it all, and \"forget that\" to undo the last one.",
+    text: "I learn your words as we go: when I get something wrong and you pick the right one, or say \"no, I meant…\", I remember it, and you can teach me directly: \"when I say collection, I mean pending payments\". Say \"what have you learned\" to see it all, and \"forget that\" to undo the last one. I also keep my answers to general questions, with nothing about you or your gym in them, so the same question is answered at once next time.",
   },
   {
     key: 'jarvis_mode',

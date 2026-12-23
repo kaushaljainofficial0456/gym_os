@@ -811,6 +811,8 @@ BEGIN
 END $$;
 
 -- ---- Gym OS Jarvis (owner assistant): conversations, pending runs, audit ----
+-- jarvis_answers is platform-level (no org_id, no policy -- like sk_packages):
+-- answers to general questions, shared by every gym, with nothing of a gym in them.
 ALTER TABLE jarvis_conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE jarvis_conversations FORCE ROW LEVEL SECURITY;
 ALTER TABLE jarvis_messages      ENABLE ROW LEVEL SECURITY;

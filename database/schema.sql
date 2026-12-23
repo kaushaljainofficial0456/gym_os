@@ -3865,6 +3865,33 @@ CREATE TABLE IF NOT EXISTS jarvis_memory (
 );
 CREATE INDEX IF NOT EXISTS idx_jarvis_memory_user ON jarvis_memory(org_id, user_id, kind);
 
+-- Answers a hosted model has already written to GENERAL questions ("what is
+-- creatine"), so the next owner who asks gets them without another paid call
+-- (services/jarvis/answers.js). Shared by every gym on purpose: no org_id and
+-- no user, and nothing from a gym may ever be in it. The question is sent
+-- without the conversation, notes or figures, so there is nothing private to
+-- keep. kind 'plan' is what a request meant (a look-up), without its words.
+CREATE TABLE IF NOT EXISTS jarvis_answers (
+  id          TEXT PRIMARY KEY,
+  qkey        TEXT NOT NULL,
+  kind        TEXT NOT NULL CHECK (kind IN ('answer','chat','draft','plan')),
+  lang        TEXT NOT NULL,
+  style       TEXT NOT NULL CHECK (style IN ('voice','text')),
+  version     TEXT NOT NULL DEFAULT '',
+  question    TEXT,
+  terms       TEXT,
+  body        TEXT NOT NULL,
+  same_as     TEXT,
+  provider    TEXT,
+  uses        INTEGER NOT NULL DEFAULT 0,
+  retired     INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL,
+  used_at     TEXT,
+  expires_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jarvis_answers_key ON jarvis_answers(qkey, expires_at);
+CREATE INDEX IF NOT EXISTS idx_jarvis_answers_recent ON jarvis_answers(kind, lang, style, uses);
+
 -- ============================================================
 -- EXISTING-MEMBER ONBOARDING (backend/src/routes/memberOnboarding.js).
 -- A gym that already has hundreds of members brings them onto Barbell
