@@ -28,7 +28,7 @@ function MembershipPill({ membership }) {
   if (!membership) {
     return <span style={{ fontSize: 13.5, color: 'var(--faint)' }}>No membership</span>;
   }
-  const owing = ['pending', 'overdue', 'failed'].includes(membership.paymentStatus);
+  const owing = membership.owes;
   const days = membership.endDate
     ? Math.round((Date.parse(`${membership.endDate}T00:00:00Z`) - Date.now()) / 86400000)
     : null;
@@ -121,7 +121,7 @@ export default function Clients() {
         if (money === 'NONE') return !m;
         if (!m) return false;
         if (money === 'OWING') {
-          if (['pending', 'overdue', 'failed'].includes(m.paymentStatus)) return true;
+          if (m.owes) return true;
           // A membership past its end date is money to collect too, even
           // when the row still claims to be active -- see MembershipPill.
           return m.status === 'active' && m.endDate

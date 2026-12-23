@@ -22,7 +22,7 @@
 // ============================================================
 import { id, now } from '../../ids.js';
 import { track } from '../events.js';
-import { REMINDER_GROUPS, reminderText } from './ownerTools.js';
+import { REMINDER_GROUPS, reminderText, membersWhoOwe } from './ownerTools.js';
 
 export const MAX_REMINDERS_PER_SEND = 200;
 
@@ -48,6 +48,12 @@ export async function sendMemberReminders(db, { orgId, senderId, reason, memberI
     if (!cur || (!live(cur) && live(s))) subBy.set(s.client_id, s);
   }
 
+  // A payment reminder names what is STILL owed, which is what the owner saw
+  // in the draft -- the plan's full price would ask a part-paid member to
+  // pay twice.
+  const owedBy = reason === 'dues'
+    ? new Map((await membersWhoOwe(db, { orgId, today, clientIds: ids })).rows.map((r) => [r.client_id, r])) : null;
+
   const sent = [];
   const skipped = [];
   for (const m of members) {
@@ -56,10 +62,12 @@ export async function sendMemberReminders(db, { orgId, senderId, reason, memberI
       skipped.push({ name: m.name, why: `membership is ${s.lifecycle_status.toLowerCase()}` });
       continue;
     }
+    const due = owedBy?.get(m.id);
+    if (owedBy && !due) { skipped.push({ name: m.name, why: 'nothing left to pay' }); continue; }
     const dedupKey = `owner_reminder:${reason}:${m.id}:${today}`;
     const already = await db.q1('SELECT id FROM notifications WHERE user_id = ? AND dedup_key = ?', [m.user_id, dedupKey]);
     if (already) { skipped.push({ name: m.name, why: 'already reminded today' }); continue; }
-    const text = reminderText(reason, { name: m.name, plan: s?.plan_name, endDate: s?.end_date, amount: s?.amount, gymName });
+    const text = reminderText(reason, { name: m.name, plan: due ? due.plan_name : s?.plan_name, endDate: s?.end_date, amount: due ? due.amount : s?.amount, gymName });
     const at = now();
     await db.run(
       `INSERT INTO notifications (id, org_id, user_id, client_id, type, title, body, data_json, dedup_key, read, created_at)

@@ -91,10 +91,18 @@ test('outstanding money comes from subscriptions, not from payments', async () =
   const o = await gym(db);
   const c1 = await client(db, o); const c2 = await client(db, o); const c3 = await client(db, o);
 
-  const sub = (cid, status, pay, amount) => db.run(
-    `INSERT INTO subscriptions (id, org_id, client_id, plan_name, amount, start_date, end_date, status, payment_status)
-     VALUES (?,?,?,'Monthly',?, '2026-01-01','2026-12-31',?,?)`,
-    [uid('s'), o, cid, amount, status, pay]);
+  const sub = async (cid, status, pay, amount) => {
+    const s = uid('s');
+    await db.run(
+      `INSERT INTO subscriptions (id, org_id, client_id, plan_name, amount, start_date, end_date, status, payment_status)
+       VALUES (?,?,?,'Monthly',?, '2026-01-01','2026-12-31',?,?)`,
+      [s, o, cid, amount, status, pay]);
+    // Paid means the money is on record, as every real way of selling a membership does.
+    if (pay === 'paid') {
+      await db.run(`INSERT INTO payments (id, org_id, client_id, subscription_id, amount, status, paid_at) VALUES (?,?,?,?,?,'paid','2020-01-01')`,
+        [uid('p'), o, cid, s, amount]);
+    }
+  };
 
   await sub(c1, 'active', 'paid', 5000);
   await sub(c2, 'overdue', 'overdue', 4999);
@@ -104,7 +112,7 @@ test('outstanding money comes from subscriptions, not from payments', async () =
   assert.equal(p.money.outstandingCount, 2, 'the pending one and the overdue one');
   assert.equal(p.money.outstandingAmount, 9998);
   assert.equal(p.money.overdueCount, 1, 'only the genuinely overdue one is urgent');
-  assert.equal(p.money.collectedThisMonth, 0, 'no payments were recorded');
+  assert.equal(p.money.collectedThisMonth, 0, 'no payments were recorded this month');
 });
 
 test('only paid payments count as collected', async () => {

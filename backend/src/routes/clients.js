@@ -11,6 +11,7 @@ import { validateProgram } from '../services/programValidation.js';
 import { track } from '../services/events.js';
 import { rateLimit } from '../rateLimit.js';
 import { audit as gymAudit } from '../services/manager/audit.js';
+import { loadLedger, owesMoney } from '../services/manager/ledger.js';
 import { unclaimedMemberWithEmail } from '../services/onboarding/memberInvites.js';
 
 export default function clientRoutes(db) {
@@ -201,7 +202,7 @@ export default function clientRoutes(db) {
 
   // Bulk list builder: loads evaluations + user meta + last workout + 7-day
   // weight change for ALL rows in ~12 queries total (vs ~13 per client).
-  async function withEvaluationBulk(rows) {
+  async function withEvaluationBulk(rows, orgId) {
     if (!rows.length) return [];
     const { evaluateClients } = await import('../services/atRisk.js');
     const ids = rows.map((c) => c.id);
@@ -219,7 +220,7 @@ export default function clientRoutes(db) {
      * Bulk, not per-client: this list runs to 500 rows, and a query per
      * client is how a client list stops loading at 200 members. */
     const trainerIds = [...new Set(rows.map((c) => c.trainer_id).filter(Boolean))];
-    const [users, lastWos, w7s, subs, trainerUsers] = await Promise.all([
+    const [users, lastWos, w7s, subs, trainerUsers, ledger] = await Promise.all([
       db.q(`SELECT id, name, email, avatar, phone FROM users WHERE id IN (${inClause})`, rows.map((c) => c.user_id)),
       db.q(`SELECT client_id, MAX(scheduled_date) AS d FROM workouts WHERE client_id IN (${inClause}) AND status = 'completed' GROUP BY client_id`, ids),
       db.q(`SELECT client_id, date, weight FROM weight_logs WHERE client_id IN (${inClause}) AND date >= ? ORDER BY client_id, date`, [...ids, daysAgoIso(7)]),
@@ -231,7 +232,10 @@ export default function clientRoutes(db) {
       trainerIds.length
         ? db.q(`SELECT id, name FROM users WHERE id IN (${trainerIds.map(() => '?').join(',')})`, trainerIds)
         : Promise.resolve([]),
+      loadLedger(db, orgId, { today: dayKey(), clientIds: ids }),
     ]);
+    // Yes or no only -- a trainer reads this list too, and amounts are the owner's.
+    const owing = new Set(ledger.rows.filter(owesMoney).map((m) => m.id));
     const subBy = new Map();
     for (const sub of subs) if (!subBy.has(sub.client_id)) subBy.set(sub.client_id, sub);
     const trainerBy = new Map(trainerUsers.map((u) => [u.id, u.name]));
@@ -260,6 +264,8 @@ export default function clientRoutes(db) {
           return {
             status: sub.status,
             paymentStatus: sub.payment_status,
+            // From the ledger, not the label: see services/manager/ledger.js.
+            owes: owing.has(c.id),
             endDate: sub.end_date || null,
             planName: sub.plan_name || null,
           };
@@ -290,7 +296,7 @@ export default function clientRoutes(db) {
     } else {
       rows = await db.q('SELECT * FROM clients WHERE org_id = ? ORDER BY created_at DESC LIMIT ?', [req.orgId, limit]);
     }
-    let out = await withEvaluationBulk(rows);
+    let out = await withEvaluationBulk(rows, req.orgId);
     if (q) out = out.filter(x => (x.name || '').toLowerCase().includes(String(q).toLowerCase()));
     if (status) out = out.filter(x => x.status === status);
     if (goal) out = out.filter(x => x.goal === goal);
@@ -429,7 +435,7 @@ export default function clientRoutes(db) {
     const isOwner = req.user.role === 'GYM_OWNER' || req.user.role === 'SUPER_ADMIN';
     const today = todayKey(req.tz);
 
-    const [subs, payments, attendance, attCount] = await Promise.all([
+    const [subs, payments, attendance, attCount, ledger] = await Promise.all([
       db.q(`SELECT id, plan_name, amount, currency, start_date, end_date, renewal_date, status, payment_status
               FROM subscriptions WHERE client_id = ? ORDER BY start_date DESC`, [client.id]),
       isOwner
@@ -439,6 +445,7 @@ export default function clientRoutes(db) {
       db.q(`SELECT date FROM attendance WHERE client_id = ? AND present = 1 AND date >= ?
              ORDER BY date DESC`, [client.id, daysAgoIso(90)]),
       db.q1('SELECT COUNT(*) AS n FROM attendance WHERE client_id = ? AND present = 1', [client.id]),
+      loadLedger(db, client.org_id, { tz: req.tz, today, clientIds: [client.id] }),
     ]);
 
     const current = subs[0] || null;
@@ -453,6 +460,9 @@ export default function clientRoutes(db) {
         ...current,
         lapsed,
         effectiveStatus: lapsed ? 'lapsed' : current.status,
+        // Yes or no for everyone; how much is the owner's to see.
+        owes: ledger.rows.some(owesMoney),
+        ...(isOwner ? { outstanding: ledger.rows[0]?.outstanding || 0 } : null),
       },
       history: subs.slice(1),
       // null (not []) when the caller may not see money, so the UI can

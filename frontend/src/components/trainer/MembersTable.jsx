@@ -15,10 +15,10 @@ import Chips from './Chips.jsx';
 
 const PAGE = 25;
 
-/** Money still owed on the current membership, whichever way it is recorded. */
-export const owesMoney = (m) => !!m.subscription_id
-  && ['overdue', 'pending', 'failed', 'due'].includes(m.payment_status)
-  && !['CANCELLED', 'REFUNDED'].includes(m.lifecycle_status);
+/** Money still owed, as the server's ledger works it out (price less what was
+ *  paid): never from payment_status, which can say pending after the last
+ *  part payment. The same people as Home's "to collect". */
+export const owesMoney = (m) => !!m.owes;
 
 /** Days from today to an ISO date. Negative means it already passed. */
 export function daysUntil(iso) {

@@ -10,6 +10,7 @@ import { dayKey, shiftDayKey, addDays, daysAgoIso } from '../utils/time.js';
 import { track } from '../services/events.js';
 import { liveCrowd } from '../services/access/liveCrowd.js';
 import { transitionMembership, effectiveMembershipStatus } from '../services/enterprise/membershipLifecycle.js';
+import { loadLedger, duesSummary, owesMoney } from '../services/manager/ledger.js';
 import { runReconciliationSweep, listReconciliationIssues, resolveReconciliationIssue } from '../services/payments/reconciliation.js';
 import { initiateRefund, listRefunds } from '../services/payments/refunds.js';
 import { requirePermission } from '../permissions.js';
@@ -115,7 +116,7 @@ export default function adminRoutes(db) {
     // from the wider set, so it keeps reporting exactly what it did before.
     const trendStart = (() => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 5); return d.toISOString().slice(0, 10); })();
 
-    const [payments, subs, renewalsDue, overdue, attendance, packages, activeSubs] = await Promise.all([
+    const [payments, subs, renewalsDue, ledger, attendance, packages, activeSubs] = await Promise.all([
       /* Selected `amount, paid_at` only, so the payments table on the
          business page could show a date and a figure and nothing else --
          no member name, which is the first thing an owner wants from a
@@ -146,12 +147,10 @@ export default function adminRoutes(db) {
       // Upper bound stepped on the same calendar as `today`, so the
       // window is 30 of the gym's days rather than 30 of UTC's.
       [orgId, today, shiftDayKey(today, 30)]),
-      /* Money owed is not only the rows literally labelled 'overdue' --
-         a pending or failed payment_status is money the gym has not
-         been paid either, and was being reported as nothing owed. */
-      db.q(`SELECT COUNT(*) AS n FROM subscriptions
-             WHERE org_id = ? AND (status = 'overdue'
-                OR payment_status IN ('overdue', 'failed', 'pending'))`, [orgId]),
+      /* Who owes money: the price of each membership less what was paid on
+         it, the same ledger Home and the Manager Portal read -- not a
+         count of rows whose payment_status label says so. */
+      loadLedger(db, orgId, { tz: req.tz, today }),
       /* `present` was never filtered, so a member explicitly marked
          ABSENT counted towards "attendance today". The column exists
          precisely to record that they did not come. */
@@ -182,7 +181,7 @@ export default function adminRoutes(db) {
       totalMembers: clients.length,
       monthlyRevenue,
       renewalsThisMonth: Number(renewalsDue[0]?.n || 0),
-      overdue: Number(overdue[0]?.n || 0),
+      overdue: duesSummary(ledger.rows).count,
       attendanceToday: Number(attendance[0]?.n || 0),
       revenueTrend: trend,
       packages,
@@ -600,7 +599,7 @@ export default function adminRoutes(db) {
   });
 
   r.get('/members', async (req, res) => {
-    const rows = await db.q(
+    const [rows, ledger] = await Promise.all([db.q(
       `SELECT c.id, COALESCE(u.name, c.display_name) AS name, c.status, c.goal, c.current_weight, s.id AS subscription_id, s.plan_name, s.amount AS plan_amount, s.start_date, s.end_date, s.payment_status, s.lifecycle_status
          FROM clients c
          LEFT JOIN users u ON u.id = c.user_id
@@ -611,15 +610,20 @@ export default function adminRoutes(db) {
              -- dropped them from this list as "no plan").
              SELECT s2.id FROM subscriptions s2 WHERE s2.client_id = c.id
               ORDER BY CASE WHEN s2.status = 'active' THEN 0 ELSE 1 END, s2.start_date DESC, s2.id DESC LIMIT 1)
-        WHERE c.org_id = ? ORDER BY COALESCE(u.name, c.display_name)`, [req.orgId]);
+        WHERE c.org_id = ? ORDER BY COALESCE(u.name, c.display_name)`, [req.orgId]),
+    loadLedger(db, req.orgId, { tz: req.tz, today: dayKey(new Date(), req.tz) })]);
+    // Money comes from the ledger, across ALL of a member's memberships:
+    // the label on the one shown here can say pending after it was paid.
+    const moneyOf = new Map(ledger.rows.map((m) => [m.id, { outstanding: m.outstanding, owes: owesMoney(m) }]));
     /* Same derivation the client's own membership card uses. Without it
        the owner's roster and the member's own screen disagree about the
        same subscription -- the roster saying ACTIVE while the member is
        told they have expired. */
     res.json({
-      members: rows.map((m) => (m.subscription_id
-        ? { ...m, lifecycle_status: effectiveMembershipStatus(m, { tz: req.tz }) }
-        : m)),
+      members: rows.map((m) => ({
+        ...m, ...moneyOf.get(m.id),
+        ...(m.subscription_id ? { lifecycle_status: effectiveMembershipStatus(m, { tz: req.tz }) } : null),
+      })),
     });
   });
 

@@ -54,6 +54,7 @@ A MANAGER account has no trainer or member app. Every existing `requireRole` che
 - Method: Cash, UPI, Bank transfer, Card or Other.
 - Discount, payable and outstanding amounts are computed on the server in paise.
 - Overpayment is refused.
+- "Money owed" has one definition, in `backend/src/services/manager/ledger.js`: price minus recorded payments and adjustments, leaving out cancelled and refunded memberships and deactivated members. The owner's Home, Payments, Members, Reports, Ask Barbell and Jarvis all read it. The `payment_status` label is never summed.
 - Payment rows are never edited. Refunds and corrections are separate signed adjustments with a reason and the staff member's name.
 - A same-amount payment within 30 seconds is refused as a likely duplicate.
 

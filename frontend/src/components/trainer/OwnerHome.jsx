@@ -184,7 +184,7 @@ export default function OwnerHome({ user, kpis, pulse, pulseError, onPulseRetry,
       title: `Collect ${money(m.outstandingAmount, m.currency)}`,
       sub: m.overdueCount > 0
         ? `${m.overdueCount} overdue${pending > 0 ? ` · ${pending} pending` : ''}`
-        : `${plural(m.outstandingCount, 'payment')} pending`,
+        : `${plural(m.outstandingCount, 'member')} still to pay`,
       action: <Link to="/app/trainer/business" className="btn-primary btn-sm oh-row-act">Collect</Link>,
     });
   }

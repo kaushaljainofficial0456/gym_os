@@ -24,10 +24,12 @@ describe('Needs attention: one row per person', () => {
 
 describe('Memberships: one word each', () => {
   const m = (over) => ({ subscription_id: 's', lifecycle_status: 'ACTIVE', payment_status: 'paid', ...over });
-  it('money owed wins, unless the membership was cancelled', () => {
+  it('money owed wins, and only the ledger says who owes', () => {
     expect(membershipState(m())[0]).toBe('Active');
-    for (const payment_status of ['pending', 'overdue', 'failed']) expect(membershipState(m({ payment_status }))[0]).toBe('Not paid');
-    expect(owesMoney(m({ payment_status: 'overdue', lifecycle_status: 'CANCELLED' }))).toBe(false);
+    expect(membershipState(m({ owes: true, outstanding: 800 }))[0]).toBe('Not paid');
+    // The label can still say pending after the last part payment.
+    for (const payment_status of ['pending', 'overdue', 'failed']) expect(membershipState(m({ payment_status, owes: false }))[0]).toBe('Active');
+    expect(owesMoney(m({ payment_status: 'overdue', lifecycle_status: 'CANCELLED', owes: false }))).toBe(false);
     expect(membershipState({})[0]).toBe('No plan');
     expect(membershipState(m({ lifecycle_status: 'SUSPENDED' }))[0]).toBe('Paused');
     expect(membershipState(m({ lifecycle_status: 'REFUND_PENDING' }))[0]).toBe('Refund due');

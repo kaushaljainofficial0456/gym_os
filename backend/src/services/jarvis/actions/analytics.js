@@ -321,7 +321,8 @@ export default [
       const t = ctx.today;
       const [rep, { members, truncated }] = await Promise.all([get(ctx, '/manager/reports', { from: monthStart(t), to: t }), allMembers(ctx, {})]);
       const running = members.filter((m) => RUNNING.has(m.status));
-      const owing = members.filter((m) => Number(m.outstanding) > 0).sort((a, b) => b.outstanding - a.outstanding);
+      // Deactivated members are off the to-collect list, as on Home and Members.
+      const owing = members.filter((m) => m.status !== 'DEACTIVATED' && Number(m.outstanding) > 0).sort((a, b) => b.outstanding - a.outstanding);
       const age = { fresh: 0, month: 0, old: 0 };
       for (const m of owing) {
         const d = m.startDate ? daysBetween(m.startDate, t) : 0;
