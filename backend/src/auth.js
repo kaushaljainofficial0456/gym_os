@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { config } from './config.js';
@@ -302,15 +303,20 @@ export function signToken(user, { authTime } = {}) {
   );
 }
 
-// A short-lived token for work the server does for a user while they are
-// away (Jarvis's morning briefing). Same claims, signature and checks as a
-// sign-in token, so every route re-checks the account, the gym and the
-// permissions as usual. It never leaves the process: it is not stored,
-// logged, or sent anywhere.
-export function signShortToken(user, seconds = 120) {
+// A credential for work the server does for a user while they are away
+// (Jarvis's morning briefing). It is NOT a session (A-12 review,
+// 2026-12-23): it is signed with a key of its own, so every place that
+// checks a sign-in refuses it, and requireAuth takes it only from a request
+// this process made itself (SERVER_SESSION, a symbol no HTTP request can
+// carry), only for reading, and only for two minutes. The account, the gym,
+// the permissions and the two-step requirement are still checked on every
+// call; auth_time 0 means it never counts as a fresh sign-in.
+export const SERVER_SESSION = Symbol('barbell.server-session');
+const serverSessionKey = () => crypto.createHmac('sha256', config.jwtSecret).update('barbell/server-session/v1').digest();
+export function signServerSession(user, seconds = 120) {
   return jwt.sign(
-    { sub: user.id, role: user.role, org: user.org_id, name: user.name, email: user.email },
-    config.jwtSecret,
+    { sub: user.id, role: user.role, org: user.org_id, name: user.name, email: user.email, auth_time: 0, iat_ms: Date.now() },
+    serverSessionKey(),
     { expiresIn: Math.max(10, Math.min(600, Math.round(seconds))), algorithm: JWT_ALGORITHM }
   );
 }
@@ -433,8 +439,10 @@ export async function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : (req.cookies?.sk_token || null);
   if (!token) return res.status(401).json({ error: 'Authentication required' });
+  const byServer = req[SERVER_SESSION] === true;
+  if (byServer && !/^(?:GET|HEAD)$/.test(req.method)) return res.status(403).json({ error: 'This credential can only read.' });
   try {
-    req.user = jwt.verify(token, config.jwtSecret, { algorithms: [JWT_ALGORITHM] });
+    req.user = jwt.verify(token, byServer ? serverSessionKey() : config.jwtSecret, { algorithms: [JWT_ALGORITHM] });
   } catch {
     return res.status(401).json({ error: 'Invalid or expired token' });
   }

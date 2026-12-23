@@ -26,7 +26,7 @@ import { makeTokenCaller } from './inject.js';
 import { jarvisConfig } from './config.js';
 import { plural, inr, nameList, firstName } from './text.js';
 import { addressOf } from './memory.js';
-import { signShortToken } from '../../auth.js';
+import { signServerSession } from '../../auth.js';
 import { resolvePortalAccess } from '../manager/permissions.js';
 import { dayKey, getOrgTzCached, shiftDayKey } from '../../utils/time.js';
 import { id, now } from '../../ids.js';
@@ -194,7 +194,7 @@ export async function ownerContext(app, db, { orgId, userId }) {
   const portal = await resolvePortalAccess(db, { userId: user.id, role: user.role, orgId });
   if (!portal) return null;
   const tz = await getOrgTzCached(db, orgId);
-  const call = makeTokenCaller(app, signShortToken(user, 120), { timeoutMs: 15_000, readOnly: true });
+  const call = makeTokenCaller(app, signServerSession(user, 120), { timeoutMs: 15_000, readOnly: true });
   return {
     user,
     ctx: { call, db, orgId, userId: user.id, tz, today: dayKey(new Date(), tz), portal, conv: null, idem: () => { throw new Error('The briefing only reads.'); } },

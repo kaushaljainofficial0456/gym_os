@@ -21,6 +21,7 @@
 // ============================================================
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
+import { SERVER_SESSION } from '../../auth.js';
 
 export const JARVIS_CALL_HEADER = 'x-jarvis-call';
 
@@ -30,7 +31,7 @@ const toBuf = (chunk, enc) => (Buffer.isBuffer(chunk) ? chunk : Buffer.from(Stri
  * Run one request through `app` in process.
  * @returns {Promise<{ status:number, headers:object, body:any }>}
  */
-export function inject(app, { method = 'GET', url, headers = {}, body, ip = '127.0.0.1', timeoutMs = 15_000 }) {
+export function inject(app, { method = 'GET', url, headers = {}, body, ip = '127.0.0.1', timeoutMs = 15_000, serverSession = false }) {
   return new Promise((resolve, reject) => {
     const socket = new Socket();
     Object.defineProperty(socket, 'remoteAddress', { value: ip, configurable: true });
@@ -45,6 +46,7 @@ export function inject(app, { method = 'GET', url, headers = {}, body, ip = '127
     if (body !== undefined) h['content-type'] = 'application/json';
     req.headers = h;
     if (body !== undefined) req.body = body;
+    if (serverSession) req[SERVER_SESSION] = true; // auth.js: a server-held credential, read-only
     req.complete = true;
     req.push(null);
 
@@ -156,6 +158,7 @@ export function makeTokenCaller(app, token, { timeoutMs = 15_000, onCall, ip, re
       body,
       ip: ip || '127.0.0.1',
       timeoutMs,
+      serverSession: readOnly,
     });
     if (onCall) onCall({ method, path, status: out.status, ms: Date.now() - started });
     return out;
