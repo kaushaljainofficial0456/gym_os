@@ -95,6 +95,41 @@ html.ws.light .ws-seg-thumb { background: var(--panel); box-shadow: 0 1px 2px rg
   .ws-seg-item { padding: 0 14px; font-size: 14px; }
 }
 
+/* ── a row that goes on sideways fades out at that end, so it reads as
+   "there is more" and not as a word cut in half. Nothing happens to a row
+   that fits: a scroll timeline without anything to scroll is inactive. ── */
+@property --ws-fade-l { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --ws-fade-r { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes wsEdges {
+  0% { --ws-fade-l: 0px; --ws-fade-r: 40px; }
+  12% { --ws-fade-l: 32px; }
+  88% { --ws-fade-r: 40px; }
+  100% { --ws-fade-l: 32px; --ws-fade-r: 0px; }
+}
+@supports (animation-timeline: scroll(self inline)) {
+  html.ws :is(.ws-seg, .ws-chips, .segmented, .mp-tabs) {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--ws-fade-l), #000 calc(100% - var(--ws-fade-r)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--ws-fade-l), #000 calc(100% - var(--ws-fade-r)), transparent);
+    animation: wsEdges linear both !important;
+    animation-timeline: scroll(self inline) !important;
+  }
+}
+
+/* ── small phones ── */
+@media (max-width: 380px) {
+  .ws-seg-item { padding: 0 12px; }
+  html.ws .segmented-item { padding-inline: 11px; }
+  .ws-top { gap: 8px; padding-inline: 12px; }
+  .ws-top .gym-lockup--stack { gap: 9px; }
+  .ws-top .gym-lockup--stack .gym-lockup__name { font-size: 15.5px; letter-spacing: -.035em; }
+  .ws-top > .ml-auto { gap: 6px; }
+}
+@media (max-width: 345px) {
+  /* the whole name on two lines, rather than half of it on one */
+  .ws-top .gym-lockup--stack .gym-lockup__name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; font-size: 13.5px; line-height: 1.12; }
+  .ws-top .gym-lockup--stack .gym-lockup__by { font-size: 11px; margin-top: 1px; }
+}
+
 /* ── cards: depth, and a lift you can feel on a computer ── */
 html.ws .card { border-color: var(--ws-hair); }
 @media (hover: hover) and (pointer: fine) {
@@ -262,7 +297,7 @@ a.ws-row:hover .ws-row-chev { transform: translateX(2px); }
 @media (min-width: 900px) { .td-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; } }
 .td-kpi { gap: 4px; padding: 16px 18px 18px; min-height: 124px; border-radius: 20px; }
 /* One line, so the four numbers sit level with each other. */
-.td-kpi-label { font-size: 14px; font-weight: 600; letter-spacing: -.01em; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.td-kpi-label { font-size: 14px; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; color: var(--mute); }
 .td-kpi-value { margin-top: 6px; font-size: 2rem; font-weight: 750; letter-spacing: -.035em; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .td-kpi-say { display: flex; align-items: center; gap: 5px; margin-top: auto; padding-top: 8px; font-size: 13.5px; color: var(--mute); }
 
@@ -334,6 +369,7 @@ a.ws-row:hover .ws-row-chev { transform: translateX(2px); }
   table.ls-table td[data-ls="meta"] ~ td[data-ls="meta"]::before { content: "·"; margin-right: 6px; color: var(--faint); }
   table.ls-table td[data-ls="meta"]:empty { display: none; }
   table.ls-table td[data-ls="end"] { order: 3; margin-left: auto; }
+  table.ls-table td[data-ls="end"] > .btn-sm:only-child { padding-inline: 8px; margin-right: -8px; }
   table.ls-table td[data-ls="end"]:empty { display: none; }
   table.ls-table tr + tr { border-top: 1px solid var(--ws-hair, var(--line)); }
 }

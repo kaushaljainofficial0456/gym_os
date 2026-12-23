@@ -311,7 +311,7 @@ export default function EnterpriseBilling() {
           </div>
           <button className="btn-primary" disabled={busy || !customCapacity} onClick={() => startUpgrade(customCapacity)}>Get quote</button>
         </div>
-        <button className="btn" disabled={busy} onClick={() => startUpgrade(currentCapacity, { renew: true })}>Renew current plan (same capacity)</button>
+        <button className="btn max-sm:w-full max-sm:!px-3" disabled={busy} onClick={() => startUpgrade(currentCapacity, { renew: true })}>Renew current plan (same capacity)</button>
       </Card>
 
       <Card className="p-5 space-y-3">

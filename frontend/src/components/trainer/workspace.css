@@ -481,20 +481,18 @@ html.ws .stat-label { font-size: .8125rem; font-weight: 500; letter-spacing: -.0
 /* ── Jarvis mode: one switch under Ask Jarvis (and a mic in the phone bar) ── */
 .ws-jmode {
   display: flex; align-items: center; gap: 10px; flex-shrink: 0; width: 100%;
-  min-height: 38px; margin: -6px 0 14px; padding: 0 10px 0 13px;
-  border-radius: 12px; border: 1px solid transparent; background: none;
+  min-height: 38px; margin: -8px 0 12px; padding: 0 11px 0 42px; /* lines up under "Ask Jarvis" */
+  border-radius: 12px; border: 0; background: none;
   font: inherit; font-size: 14px; font-weight: 500; color: var(--mute); cursor: pointer;
-  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+  transition: background-color .15s ease, color .15s ease;
 }
 .ws-jmode:hover { background: rgb(var(--tint-rgb) / .05); color: var(--ink); }
 .ws-jmode:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ws-jmode-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; margin: 0 4px 0 2px; background: rgb(var(--tint-rgb) / .28); }
 .ws-jmode-switch { flex: none; width: 30px; height: 18px; border-radius: 999px; padding: 2px; background: rgb(var(--tint-rgb) / .16); transition: background-color .2s ease; }
-.ws-jmode-switch > span { display: block; width: 14px; height: 14px; border-radius: 50%; background: var(--bg, #fff); box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform .2s ease; }
-.ws-jmode.is-on { color: var(--ink); border-color: rgb(var(--accent-rgb) / .3); background: rgb(var(--accent-rgb) / .08); }
-.ws-jmode.is-on .ws-jmode-dot { background: #4CC38A; box-shadow: 0 0 0 3px rgb(76 195 138 / .22); }
-.ws-jmode.is-on .ws-jmode-switch { background: var(--accent); }
+.ws-jmode-switch > span { display: block; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform .2s ease; }
+.ws-jmode.is-on { color: var(--ink); }
+.ws-jmode.is-on .ws-jmode-switch { background: rgb(var(--good-rgb)); }
 .ws-jmode.is-on .ws-jmode-switch > span { transform: translateX(12px); }
 .ws-jmode-error { margin: 4px 10px 6px; font-size: 11.5px; line-height: 1.4; color: var(--bad, #c0392b); }
-.ws-jmode-top.is-on { color: #4CC38A; box-shadow: inset 0 0 0 1.5px rgb(76 195 138 / .55); }
+.ws-jmode-top.is-on { color: rgb(var(--good-rgb)); box-shadow: inset 0 0 0 1.5px rgb(var(--good-rgb) / .55); }
 @media (prefers-reduced-motion: reduce) { .ws-jmode-switch, .ws-jmode-switch > span { transition: none; } }

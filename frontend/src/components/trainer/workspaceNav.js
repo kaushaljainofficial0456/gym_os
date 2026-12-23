@@ -58,7 +58,7 @@ const MORE = { to: '/app/trainer/more', label: 'More', icon: 'grid' };
 /** Jarvis, the owner's assistant: not one of the eight places but a way
  *  to reach all of them, so it sits above the sidebar's list, in the phone
  *  top bar, first on More, and behind Cmd/Ctrl+J. */
-export const JARVIS = { to: '/app/trainer/jarvis', label: 'Jarvis', icon: 'sparkle', tint: TINT.blue, keywords: 'jarvis assistant ai ask voice talk command help' };
+export const JARVIS = { to: '/app/trainer/jarvis', label: 'Jarvis', icon: 'jarvis', tint: TINT.blue, keywords: 'jarvis assistant ai ask voice talk command help' };
 /* A trainer's read-only list of equipment and hygiene concerns. */
 const GYM_CONCERNS = { to: '/app/trainer/concerns', label: 'Gym concerns', icon: 'lock', tint: TINT.orange };
 

@@ -11,7 +11,7 @@ product owner (who was asleep and delegated them) are marked **Decision**.
  ───────────────                              ──────────────────────────
  Jarvis mode (lazy chunk)                     /api/jarvis  (routes/jarvis.js)
    voice: Web Speech API (STT + TTS)            requireAuth → owner gate → rate limits
-   text box, orb, waveform                      │
+   text box, voice bar                          │
    confirmation sheet  ─── POST /chat ───────►  planner ── rules parser (always)
    activity panel      ◄── reply, steps,  ───   │          └ optional LLM (env), validated
    navigation          ◄── pending, navigate    executor (bounded)
@@ -319,37 +319,71 @@ fails otherwise; see `skos-prod-deploy-db-check-gate`).
 - Rendered as a full-viewport layer portalled to `document.body` (memory:
   transformed ancestors break `position: fixed`).
 
-### 3.2 Reconciling the look with the owner design rules
+### 3.2 The look (redesigned 2026-12-23)
 
-The owner workspace must keep the client app's warm palette with tinted round
-line icons; saturated iOS colour tiles were rejected as childish. The owner
-asked for a dark graphite/navy Jarvis with an electric-blue accent.
+The first version was a dark graphite "mode" with an electric-blue orb. The
+owner called it bad and generic, and they were right: it looked like every AI
+demo and like nothing else in Barbell.
 
-**Decision:** Jarvis is a self-contained immersive *mode*, not a restyle of
-the workspace. Inside the `.jv` layer: graphite/navy surfaces, one restrained
-electric-blue accent (orb glow, waveform, focus ring, primary button), and
-nothing else bright. It reuses the workspace's font (`--font-ui`: SF Pro,
-Inter), sentence-case labels, thin line icons in soft round chips, and the
-same spring (`wsMotion` SPRING / `--ws-spring`). No gradients outside the orb,
-no emoji, no colour tiles. Leaving Jarvis returns to the warm workspace
-unchanged.
+Now Jarvis is a page of the same app: its colours, both themes, the gym's own
+branding, one column. The one thing that is its own is **the bar**
+(`VoiceBar.jsx`): a loaded barbell, drawn the way the Barbell logo is, whose
+plates come off and become the voice. Rules it follows:
+
+- Before anything is said: a greeting, the bar, what needs the owner today.
+  After that, only the conversation. Everything rare is behind More.
+- The greeting and the words being heard are the only serif text.
+- An answer is words, then its data on one surface with hairlines. No boxes in
+  boxes, no coloured tiles, no badges.
+- The accent colour means a live voice, nothing else.
+- Motion only while something happens. Idle draws nothing.
 
 ### 3.3 States
 
-`idle → listening → thinking → executing → done | error`, plus `confirm`
-(waiting on the sheet) and `muted`. The orb, the waveform, the status line and
-an `aria-live` region all follow the same state. With
-`prefers-reduced-motion` the orb does not pulse or scale; state is carried by
-text and colour.
+`idle, standby, awake, followup, listening, transcribing, thinking, executing,
+confirm, speaking, error, paused, disabled`. The bar, the words beside it and
+an `aria-live` region follow the same state:
+
+| State | The bar |
+|---|---|
+| idle, confirm | a barbell, still |
+| standby | a barbell; the shaft hums when the microphone hears a sound |
+| listening, awake, followup | the owner's voice, newest in the middle |
+| thinking, executing | one soft swell along the bar |
+| speaking | Jarvis's own voice |
+
+With `prefers-reduced-motion` each state is one still shape. The words always
+say the state too.
 
 ### 3.4 Voice
 
 - **Speech to text:** `SpeechRecognition` / `webkitSpeechRecognition`,
-  push-to-talk (tap the orb or hold Space), interim results shown live,
-  `en-IN` by default. No wake word, no always-on microphone.
-- **Mic permission:** feature-detected; `not-allowed` shows how to enable it;
-  unsupported browsers get text input with an explanation. Production needs
-  `Permissions-Policy: microphone=(self)` (changed in `vercel.json`).
+  `en-IN`, interim results shown live. Tap to talk (`useVoice.js`), or Jarvis
+  mode (`wake.js`), which is off until switched on and pauses with the tab.
+- **What each browser really does** (measured 2026-12-23 with recorded voices
+  against the real services; the phone rows come from documented behaviour and
+  scripted tests, not from a phone):
+
+  | Browser | Behaviour | What Jarvis does |
+  |---|---|---|
+  | Edge, computer | handed the 48 kHz microphone track, its service answers with *empty* finals for ever | feeds it a 16 kHz track; two blank results in a row fall back to the plain microphone |
+  | Chrome, computer | takes the track at any rate | 16 kHz track as well |
+  | Brave | every session ends at once with `network` | second ear, or says which browser to open |
+  | Chrome, Android | one sentence per session, repeats finals | `continuous` off, repeats collapsed, a request split over sessions is joined |
+  | Safari, iPhone | a session can stop without saying so | watchdog restart; half duplex |
+  | other iPhone browsers, Home Screen app, Firefox | no recogniser | second ear, or says what to open |
+
+  A result with no words in it proves nothing: "the track works" is only
+  believed once words arrive.
+- **Phones are half duplex:** Jarvis stops listening while it speaks, or it
+  hears itself. It keeps the screen awake while Jarvis mode is on.
+- **The second ear** (`clipEar.js`): where the browser has no recogniser and
+  `JARVIS_STT_*` is set. It has the recogniser's own interface, so `wake.js`
+  can't tell the difference. The device cuts the sound into sentences and
+  posts each to `/stt`; the wake word is still checked on the device.
+- **Mic permission:** feature-detected; a refusal, or a browser that can't
+  hear, gets one plain sentence on what to do (`hearing.js`). Production needs
+  `Permissions-Policy: microphone=(self)` (in `vercel.json`).
 - **Text to speech:** `speechSynthesis` with a system voice (no cloned
   voices), a short spoken summary, mute toggle remembered on the device.
 - **Stop / interrupt:** cancels speech, stops listening and aborts the
@@ -372,13 +406,19 @@ client maps it with `navigate()`. Unknown keys are ignored.
 
 | File | Role |
 |---|---|
-| `pages/jarvis/JarvisMode.jsx` | the layer: header, orb, conversation, composer, panels |
+| `pages/jarvis/JarvisMode.jsx` | the page: greeting, bar, conversation, composer |
+| `pages/jarvis/JarvisHost.jsx` | Jarvis mode's small bar and answer card on every other page |
+| `pages/jarvis/VoiceBar.jsx` | the bar: barbell at rest, voice while there is one |
+| `pages/jarvis/Panels.jsx` | the sheet behind More: what you can ask, voice, briefing, learned, activity, conversations |
 | `pages/jarvis/useJarvis.js` | state machine and API calls, conversation persistence |
-| `pages/jarvis/useVoice.js` | STT/TTS, mic permission, analyser levels |
-| `pages/jarvis/Orb.jsx` | the circular orb + waveform (canvas, draws only while listening/speaking) |
+| `pages/jarvis/useVoice.js` | tap to talk |
+| `pages/jarvis/wake.js` | Jarvis mode: the ear, "Jarvis", requests, replies |
+| `pages/jarvis/hearing.js` | what this device can hear with, and what to do when it can't |
+| `pages/jarvis/clipEar.js` | the second ear: sentences to the server's speech-to-text |
+| `pages/jarvis/speech.js` | the voice, its levels, the chimes |
 | `pages/jarvis/ConfirmSheet.jsx` | confirmation sheet (portal, `useDialog` focus trap) |
-| `pages/jarvis/Activity.jsx` | execution activity panel: steps, status, verification, undo |
-| `pages/jarvis/Results.jsx` | structured result cards (numbers, member lists, comparisons) |
+| `pages/jarvis/Activity.jsx` | what was done: steps, status, verification, undo |
+| `pages/jarvis/Results.jsx` | an answer's data (numbers, lists, comparisons, reports) |
 | `pages/jarvis/navRegistry.js` | navigation registry |
 | `pages/jarvis/jarvis.css` | scoped `.jv` styles |
 
@@ -387,11 +427,10 @@ client maps it with `navigate()`. Unknown keys are ignored.
 - Keyboard: every control reachable; Esc closes the sheet, then Jarvis;
   ⌘/Ctrl + J toggles; Enter sends; focus returns to the opener.
 - Screen readers: the conversation is a `log` with `aria-live="polite"`;
-  the state line is `role="status"`; the orb button has a state-specific
+  the state line is `role="status"`; the bar is one button with a state-specific
   label.
-- 320–1440 px with no horizontal scroll: single column under 900 px, the
-  activity panel becomes a section below the conversation; `minmax(0,1fr)`
-  grids; text fields at 16 px on touch devices (iOS zoom rule).
+- 320–1440 px with no horizontal scroll: one column everywhere, at most
+  720 px wide; `minmax(0,1fr)` grids; text fields at 16 px on touch devices (iOS zoom rule).
 - Hit targets ≥ 44 px; safe-area insets respected.
 
 ## 4. Configuration
@@ -422,18 +461,17 @@ client maps it with `navigate()`. Unknown keys are ignored.
 
 ## 6. Decisions made while building (where this differs from the plan above)
 
-- **An in-page stage, not a full-viewport layer.** Jarvis renders inside the
-  workspace like any page: a dark graphite rounded stage, with the activity
-  panel beside it on a computer. The sidebar, phone tab bar and iOS-style
+- **An ordinary page, not a full-viewport layer.** Jarvis is one column in the
+  workspace, in the app's own colours (§3.2). The sidebar, phone tab bar and
   compact title keep working, so the owner never loses their place. Only the
-  sheets (confirmation, history, activity on a phone) are portalled to
-  `<body>`, through the app's own `Sheet`.
+  sheets (confirmation, and everything behind More) are portalled to `<body>`,
+  through the app's own `Sheet`.
 - **Confirmations use the app's own Sheet, in the app's theme.** A
   confirmation is the app asking, so it looks like every other app dialog
   and not like the assistant.
 - **Where the entry points sit.** "Ask Jarvis" is a search-field-like pill
-  above the eight owner sections, not a ninth section. On a phone it is a
-  sparkle button in the top bar. On More it is first, under "Assistant".
+  above the eight owner sections, not a ninth section. On a phone it is the
+  barbell button in the top bar, beside the Jarvis mode mic. On More it is first, under "Assistant".
   ⌘/Ctrl+J opens it from anywhere. The More tab stays lit while Jarvis is
   open.
 - **Voice confirmation.** A spoken "yes" confirms L2 only. L3 needs the
@@ -447,7 +485,7 @@ client maps it with `navigate()`. Unknown keys are ignored.
 - **The duplicate-member pre-check** reads the same rows the registration
   route checks and gives the same answers. The route stays the authority.
 - **Verification shown honestly.** "Verified" appears only on writes whose
-  result was read back. Reads are labelled "Actual" or "Estimate" instead.
+  result was read back. Reads are labelled "From your records" or "Estimate" instead.
 
 See JARVIS_SETUP.md for deployment and limits, and JARVIS_PROGRESS.md for
 status.

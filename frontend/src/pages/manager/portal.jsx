@@ -85,10 +85,12 @@ export function PayStatus({ state }) {
 
 /** One number in a tile, the same as the owner's Home. Links or filters when given. */
 export function Stat({ label, value, sub, delta, to, onClick, tone }) {
+  const shown = typeof value === 'number' ? value.toLocaleString('en-IN') : value;
   const body = (
     <>
       <span className="mp-stat-label">{label}</span>
-      <span className="mp-stat-value" style={tone ? { color: tone } : undefined}>{typeof value === 'number' ? value.toLocaleString('en-IN') : value}</span>
+      {/* how long it is, so ₹12,34,567 gets smaller instead of breaking in two */}
+      <span className="mp-stat-value" style={{ '--n': typeof shown === 'string' ? shown.length : 6, ...(tone ? { color: tone } : null) }}>{shown}</span>
       {(delta || sub) && <span className="mp-stat-say">{delta}{sub && <span>{sub}</span>}</span>}
     </>
   );

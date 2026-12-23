@@ -134,7 +134,7 @@ export default function Trainers() {
               className="input text-[13px] flex-1 min-w-0 sm:max-w-[320px]"
               style={{ minHeight: 40 }}
             />
-            <div className="w-48 ml-auto shrink-0">
+            <div className="w-40 sm:w-48 ml-auto shrink-0">
               <Select aria-label="Sort trainers" value={sort} onChange={setSort}
                 options={[['load', 'Sort: Busiest'], ['clients', 'Sort: Most clients'], ['name', 'Sort: Name']].map(([value, label]) => ({ value, label }))} />
             </div>
@@ -183,9 +183,9 @@ function TrainerCard({ t }) {
                 style={{ color: 'var(--mute)', border: '1px solid var(--line)' }}>INACTIVE</span>
             )}
           </div>
-          <div className="text-[11px] truncate" style={{ color: 'var(--faint)' }}>{t.email}</div>
+          <div className="text-[13px] truncate" style={{ color: 'var(--mute)' }}>{t.email}</div>
           {t.specialization && (
-            <div className="text-[11px] mt-1 truncate" style={{ color: 'var(--mute)' }}>{t.specialization}</div>
+            <div className="text-[13px] mt-0.5 leading-snug" style={{ color: 'var(--mute)' }}>{t.specialization}</div>
           )}
         </div>
 

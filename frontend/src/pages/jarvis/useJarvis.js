@@ -18,6 +18,7 @@
 import { useSyncExternalStore } from 'react';
 import { api, getStoredUser } from '../../api.js';
 import { configureSpeech, holdOn } from './speech.js';
+import { isPhone } from './hearing.js';
 
 /* A local model is loaded when Jarvis opens, not on the first question
    (a cold start is several seconds). At most every ten minutes. */
@@ -170,7 +171,8 @@ export async function send(raw, source = 'text', { origin = 'page', alts, addres
   const meta = { kind: 'chat', origin, source };
   // Spoken to: if the answer takes a moment, Jarvis says so rather than going quiet.
   // (Not for words said without "Jarvis": they may not be for Jarvis at all.)
-  const answered = (source === 'voice' || source === 'wake') && addressed !== false ? holdOn() : () => {};
+  // (Nor on a phone in Jarvis mode: it is still listening, and can't do both.)
+  const answered = (source === 'voice' || (source === 'wake' && !isPhone())) && addressed !== false ? holdOn() : () => {};
   try {
     const res = await api('/jarvis/chat', {
       method: 'POST', signal: ctrl.signal, timeoutMs: CHAT_TIMEOUT_MS,

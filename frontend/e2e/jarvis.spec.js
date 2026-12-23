@@ -28,15 +28,21 @@ test.describe('Jarvis (owner)', () => {
     await page.getByRole('link', { name: /Ask Jarvis/ }).click();
     await expect(page).toHaveURL(/\/app\/trainer\/jarvis$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Jarvis' })).toBeVisible();
-    await expect(page.getByText('Built-in rules')).toBeVisible();
+    // How it answers is behind More, not on the page.
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    const more = page.getByRole('dialog', { name: 'Jarvis' });
+    await expect(more.getByText(/Jarvis works everything out by itself/i)).toBeVisible();
+    await more.getByRole('button', { name: 'Close' }).click();
 
     await page.getByRole('button', { name: 'New conversation' }).click();
-    await page.getByRole('listitem').filter({ hasText: 'Show pending payments' }).click();
+    await page.getByRole('button', { name: 'Show pending payments' }).click();
     const card = page.getByRole('article', { name: 'Pending payments' });
     await expect(card).toContainText(/₹|nobody owes|no one owes/i);
-    await expect(card.getByRole('button', { name: 'Actual' })).toBeVisible();
-    // The activity panel logs it.
-    await expect(page.getByRole('region', { name: 'Jarvis activity' }).getByText('Pending payments').first()).toBeVisible();
+    await expect(card.getByRole('button', { name: 'From your records' })).toBeVisible();
+    // Activity logs it.
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await more.getByRole('button', { name: 'Activity' }).click();
+    await expect(page.getByRole('list', { name: 'Jarvis activity' }).getByText('Pending payments').first()).toBeVisible();
   });
 
   test('a change waits for confirmation, and Cancel changes nothing', async ({ page }) => {
@@ -51,7 +57,7 @@ test.describe('Jarvis (owner)', () => {
 
     const sheet = page.getByRole('dialog', { name: `Renew ${m.name}` });
     await expect(sheet).toBeVisible();
-    await expect(sheet).toContainText('Changes a record');
+    await expect(sheet).toContainText('Nothing changes until you confirm');
     await expect(sheet.getByRole('button', { name: 'Confirm' })).toBeEnabled();
     await sheet.getByRole('button', { name: 'Cancel' }).click();
     await expect(sheet).toBeHidden();
@@ -212,14 +218,15 @@ test.describe('Jarvis (owner)', () => {
     await expect(bar).toContainText('Say “Jarvis…”');
     await page.getByRole('link', { name: /Ask Jarvis/ }).click();
     await expect(page.locator('.jv-you', { hasText: 'show pending payments' }).first()).toContainText('Jarvis mode');
-    await page.getByRole('button', { name: 'Voice settings' }).click();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Jarvis' }).getByRole('button', { name: /^Voice/ }).click();
     const sheet = page.getByRole('dialog', { name: 'Voice' });
-    await expect(sheet.getByText('Where your voice goes.')).toBeVisible();
-    await expect(sheet.getByRole('checkbox', { name: /Jarvis mode/ })).toBeChecked();
+    await expect(sheet.getByText('Where your voice and words go')).toBeVisible();
+    await expect(sheet.getByRole('switch', { name: /Jarvis mode/ })).toBeChecked();
     await sheet.getByRole('button', { name: 'Close' }).click();
 
     await hear('Jarvis go to sleep');
-    await expect(page.locator('.jv-mode')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.ws-jmode')).toHaveAttribute('aria-pressed', 'false');
     expect(await page.evaluate(() => (window.__srs || []).filter((x) => x.started).length)).toBe(0);
   });
 

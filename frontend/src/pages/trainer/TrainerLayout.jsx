@@ -200,7 +200,7 @@ export default function TrainerLayout() {
         {isOwner && (
           <Link to={JARVIS.to} className={`ws-jarvis${onJarvis ? ' is-active' : ''}`} aria-current={onJarvis ? 'page' : undefined}
             aria-keyshortcuts="Control+J Meta+J">
-            <Icon name="sparkle" size={18} strokeWidth={1.8} />
+            <Icon name="jarvis" size={19} strokeWidth={2} />
             <span className="flex-1 truncate">Ask Jarvis</span>
             <kbd className="ws-jarvis-kbd" aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘J' : 'Ctrl J'}</kbd>
           </Link>
@@ -208,7 +208,6 @@ export default function TrainerLayout() {
         {isOwner && (
           <button type="button" className={`ws-jmode${jm.on ? ' is-on' : ''}`} onClick={jm.toggle} onPointerEnter={jm.preload} onFocus={jm.preload}
             aria-pressed={jm.on} title="Always listening on every page; acts only when you say “Jarvis”">
-            <span className="ws-jmode-dot" aria-hidden="true" />
             <span className="flex-1 truncate text-left">Jarvis mode</span>
             <span className="ws-jmode-switch" aria-hidden="true"><span /></span>
           </button>
@@ -280,7 +279,7 @@ export default function TrainerLayout() {
           )}
           {isOwner && (
             <Link to={JARVIS.to} className="ws-top-btn" aria-label="Ask Jarvis" aria-current={onJarvis ? 'page' : undefined}>
-              <Icon name="sparkle" size={19} strokeWidth={1.8} />
+              <Icon name="jarvis" size={20} strokeWidth={2} />
             </Link>
           )}
           {isOwner && (

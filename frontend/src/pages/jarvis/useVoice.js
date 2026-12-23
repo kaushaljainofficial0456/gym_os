@@ -18,8 +18,12 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { api } from '../../api.js';
 import * as speech from './speech.js';
 import { wakeStore, summon } from './wake.js';
+import { browserRecogniser, isBrave, isIOS, noSpeechMessage, blockedMessage } from './hearing.js';
 
-const SR = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+const SR = browserRecogniser();
+// An iPhone goes on listening until it is told to stop.
+const IOS_QUIET_MS = 1_500;
+const IOS_NOTHING_MS = 8_000;
 const MAX_CLIP_MS = 15_000;
 const SILENCE_MS = 1_400;
 const NO_SPEECH_MS = 7_000;
@@ -37,7 +41,7 @@ export function audioRoute(serverStt) {
 export function voiceSupport() {
   if (typeof window === 'undefined') return { stt: false, tts: false, record: false };
   return {
-    stt: !!SR,
+    stt: !!SR && !isBrave(),
     tts: 'speechSynthesis' in window,
     record: !!navigator.mediaDevices?.getUserMedia && typeof window.MediaRecorder !== 'undefined',
   };
@@ -52,9 +56,7 @@ function micBlockedByPolicy() {
 }
 
 const MIC_ERRORS = {
-  'not-allowed': 'Microphone access is blocked. Allow the microphone for this site in your browser settings, or type instead.',
-  'service-not-allowed': "This browser won't run speech recognition here. Type instead.",
-  'no-speech': "I didn't hear anything. Tap the orb and speak, or type.",
+  'no-speech': "I didn't hear anything. Tap and speak, or type.",
   'audio-capture': 'No microphone was found. Type instead.',
   network: "The browser's speech service couldn't be reached. Type instead, or try again.",
   'language-not-supported': "This browser can't recognise English (India) speech. Type instead.",
@@ -106,8 +108,17 @@ export default function useVoice({ serverStt = false, onFinal, lang = 'en-IN' } 
     rec.continuous = false;
     rec.maxAlternatives = 4;
     let finalText = '';
+    let unfinished = ''; // some phones end without ever calling it final
     let altTexts = [];
+    let quiet = 0;
+    const endAfter = (ms) => {
+      if (!isIOS()) return;
+      clearTimeout(quiet);
+      quiet = setTimeout(() => { try { rec.stop(); } catch { /* */ } quiet = setTimeout(() => { if (recRef.current === rec) rec.onend(); }, 1500); }, ms);
+    };
+    endAfter(IOS_NOTHING_MS);
     rec.onresult = (e) => {
+      endAfter(IOS_QUIET_MS);
       let now = '';
       for (let i = e.resultIndex; i < e.results.length; i += 1) {
         const r = e.results[i];
@@ -119,6 +130,7 @@ export default function useVoice({ serverStt = false, onFinal, lang = 'en-IN' } 
           altTexts = others.length ? others.map((o) => `${finalText.slice(0, finalText.length - r[0].transcript.length - 1)}${o}`.trim()) : altTexts;
         } else now += r[0].transcript;
       }
+      unfinished = now;
       setInterim(`${finalText}${now}`.trim());
       setLevel(0.55 + Math.random() * 0.35);
     };
@@ -127,14 +139,16 @@ export default function useVoice({ serverStt = false, onFinal, lang = 'en-IN' } 
     rec.onerror = (e) => {
       if (e.error === 'aborted') return;
       if (e.error === 'not-allowed') setPermission('denied');
-      setError(MIC_ERRORS[e.error] || 'Voice input stopped. Type instead, or try again.');
+      setError(e.error === 'not-allowed' ? blockedMessage('Then try again, or type.') : e.error === 'service-not-allowed' ? noSpeechMessage() : MIC_ERRORS[e.error] || 'Voice input stopped. Type instead, or try again.');
     };
     rec.onend = () => {
+      clearTimeout(quiet);
+      if (recRef.current !== rec) return;
       recRef.current = null;
       setListening(false);
       setLevel(0);
       setInterim('');
-      const text = finalText.trim();
+      const text = `${finalText}${unfinished}`.trim();
       if (text && !cancelledRef.current) onFinalRef.current?.(text, 'voice', altTexts);
     };
     recRef.current = rec;
@@ -148,7 +162,7 @@ export default function useVoice({ serverStt = false, onFinal, lang = 'en-IN' } 
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch (e) {
       setListening(false);
-      if (e?.name === 'NotAllowedError') { setPermission('denied'); setError(MIC_ERRORS['not-allowed']); } else setError(MIC_ERRORS['audio-capture']);
+      if (e?.name === 'NotAllowedError') { setPermission('denied'); setError(blockedMessage('Then try again, or type.')); } else setError(MIC_ERRORS['audio-capture']);
       return;
     }
     setPermission('granted');
@@ -223,7 +237,7 @@ export default function useVoice({ serverStt = false, onFinal, lang = 'en-IN' } 
     autoRef.current = false;
     setError(null);
     if (micBlockedByPolicy()) { setError('The microphone is switched off for this site. Type instead.'); return; }
-    if (!canListen) { setError("This browser can't take voice input. Type instead -- Chrome, Edge and Safari can."); return; }
+    if (!canListen) { setError(noSpeechMessage()); return; }
     speech.unlockAudio();
     speech.stopSpeaking();
     cancelledRef.current = false;

@@ -88,7 +88,7 @@ export default function Onboarding() {
           ))}
         </div>
         <div className="mp-toolbar">
-          <input className="input" type="search" placeholder="Search by name, email or phone" aria-label="Search members" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input" type="search" placeholder="Name, email or phone" aria-label="Search members" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         {canInvite && picked.size > 0 && (
           <div className="flex flex-wrap items-center gap-2" role="region" aria-label="Invite selected members">

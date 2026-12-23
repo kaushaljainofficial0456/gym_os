@@ -1,9 +1,11 @@
 /**
  * Jarvis hearing check, step 3: plays each scene into Jarvis mode in the
- * real app, in installed Google Chrome, with Chrome's real speech service,
+ * real app, in installed Google Chrome or Microsoft Edge (--channel msedge),
+ * with that browser's real speech service,
  * and scores what reached Jarvis by what the server would do with it.
  *
- *   node scripts/jarvis-hearing/run.mjs [clean] [quiet] [noisy] [--dir <folder>] [--url http://localhost:5173] [--log]
+ *   node scripts/jarvis-hearing/run.mjs [clean] [quiet] [noisy] [--dir <folder>] [--url http://localhost:5173]
+ *     [--channel chrome|msedge] [--log]
  *
  * Needs: the app running at --url with its API (the seeded owner signs
  * in), Google Chrome installed, and the scenes from make-voices.ps1 and
@@ -30,6 +32,7 @@ const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : d; };
 const dir = opt('--dir', path.join(os.tmpdir(), 'jarvis-hearing'));
 const baseURL = opt('--url', 'http://localhost:5173');
+const channel = opt('--channel', 'chrome');
 const showLog = args.includes('--log');
 const scenes = args.filter((a) => !a.startsWith('--'));
 
@@ -43,7 +46,7 @@ async function runScene(name) {
   const wav = path.join(dir, `scene_${name}.wav`);
   const meta = JSON.parse(fs.readFileSync(wav.replace(/\.wav$/, '.json'), 'utf8'));
   const browser = await chromium.launch({
-    channel: 'chrome',
+    channel,
     headless: true,
     args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}%noloop`, '--autoplay-policy=no-user-gesture-required'],
   });
@@ -89,7 +92,7 @@ async function runScene(name) {
     sent.push({ t, text: body.text, addressed: body.addressed !== false, alts: body.alts || [] });
     await route.fulfill({ json: { conversationId: 'hearing-check', reply: { text: 'Okay.', speak: 'Okay.', items: [], ask: null, pending: null } } });
   });
-  await signInAndLand(page, 'owner');
+  await signInAndLand(page, 'owner').catch(() => signInAndLand(page, 'owner')); // a busy computer: once more
   await page.locator('.ws-jmode').click();
   await page.waitForFunction(() => window.__hear.t0 > 0, null, { timeout: 15_000 });
   await page.waitForTimeout((meta.seconds + 8) * 1000);
@@ -109,7 +112,7 @@ async function runScene(name) {
     const what = got.map((c) => `"${c.text}"${c.addressed ? '' : ' (maybe for Jarvis)'} -> ${c.actions.join(' + ') || 'nothing'}`).join('; ') || 'nothing reached Jarvis';
     const speed = hit ? ` [${(hit.t - r.end).toFixed(1)} s after the words ended]` : '';
     const heard = log.filter((l) => l.t >= r.start - 0.2 && l.t < until && /\dF:/.test(l.ev)).map((l) => l.ev.replace(/^heard /, '')).join(' / ');
-    rows.push(`${ok ? 'PASS' : 'MISS'} ${r.id} ${said}\n       ${what}${speed}${ok ? '' : `\n       Chrome heard: ${heard || '(no words)'}`}`);
+    rows.push(`${ok ? 'PASS' : 'MISS'} ${r.id} ${said}\n       ${what}${speed}${ok ? '' : `\n       The browser heard: ${heard || '(no words)'}`}`);
   }
   const refused = log.filter((l) => /^refused/.test(l.ev)).length;
   console.log(`\n${name}: ${pass}/${meta.timeline.length}${refused ? ` (${refused} starts refused for not using the recording)` : ''}`);

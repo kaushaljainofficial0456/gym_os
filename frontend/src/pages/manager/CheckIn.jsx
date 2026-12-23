@@ -67,7 +67,7 @@ export default function CheckIn() {
             <label className="field">
               <span className="field-label">Find the member</span>
               <input ref={input} className="input" style={{ fontSize: 17, minHeight: 54 }} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
-                placeholder="Name, or the last 4 digits of their phone" aria-label="Find a member to check in" autoComplete="off" />
+                placeholder="Name or last 4 phone digits" aria-label="Find a member to check in" autoComplete="off" />
             </label>
             {found.length > 0 && (
               <ul className="mp-list mt-3" role="listbox">

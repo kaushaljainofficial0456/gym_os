@@ -21,6 +21,8 @@
  *
  * Stock voices only: nothing here clones or imitates a real person.
  */
+import { isPhone } from './hearing.js';
+
 const MUTE_KEY = 'jarvis-muted';
 const VOICE_KEY = 'jarvis-voice';
 const RATE_KEY = 'jarvis-rate';
@@ -47,10 +49,21 @@ export const speechStore = {
   get: () => snap,
 };
 
-/* ── level: the orb listens to this without re-rendering React ── */
+/* ── level: the bar listens to this without re-rendering React ── */
 const levelSubs = new Set();
 export const onLevel = (f) => { levelSubs.add(f); return () => levelSubs.delete(f); };
 const emitLevel = (v) => levelSubs.forEach((f) => f(v));
+
+/* ── the same for the owner's voice, while Jarvis mode listens ── */
+const micSubs = new Set();
+let micTimer = 0;
+export const onMic = (f) => { micSubs.add(f); return () => micSubs.delete(f); };
+/** `forMs`: back to silence by itself after this long. */
+export function emitMic(v, forMs = 0) {
+  clearTimeout(micTimer);
+  micSubs.forEach((f) => f(v));
+  if (forMs) micTimer = setTimeout(() => micSubs.forEach((f) => f(0)), forMs);
+}
 
 /* ── the browser's voices, best first ── */
 const NATURAL = /natural|neural|online|premium|enhanced|wavenet|studio/i;
@@ -127,8 +140,14 @@ function audioCtx() {
  *  interacted with the page, and this "spends" that permission early. */
 export function unlockAudio() {
   const c = audioCtx();
-  if (c?.state === 'suspended') c.resume().catch(() => {});
+  if (c && c.state !== 'running') c.resume().catch(() => {});
+  // A phone's own voice is blocked until something is said straight after a tap.
+  if (synth && !voiceUnlocked && isPhone()) {
+    voiceUnlocked = true;
+    try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); } catch { /* */ }
+  }
 }
+let voiceUnlocked = false;
 
 function stopMeter() { cancelAnimationFrame(raf); raf = 0; emitLevel(0); }
 
@@ -295,8 +314,12 @@ function speakBrowser(parts, my) {
     // Chrome's voices sometimes never say they finished (or never start
     // after a pause): don't wait for ever -- Jarvis listens again after.
     let over = false;
-    const end = () => { if (over) return; over = true; clearTimeout(guard); emitLevel(0); resolve(); };
+    const end = () => { if (over) return; over = true; clearTimeout(guard); clearTimeout(unheard); emitLevel(0); resolve(); };
     const guard = setTimeout(() => { if (my === token) { try { synth.cancel(); } catch { /* */ } } end(); }, Math.min(60_000, 3000 + (bits.join(' ').length * 95) / (snap.rate || 1)));
+    // Blocked (no tap yet, a voice that isn't there): it never begins.
+    // Jarvis carries on listening instead of waiting for it.
+    let began = false;
+    const unheard = setTimeout(() => { if (!began && my === token) { try { synth.cancel(); } catch { /* */ } end(); } }, 4000);
     try { if (synth.paused) synth.resume(); } catch { /* */ }
     bits.forEach((part, i) => {
       const u = new SpeechSynthesisUtterance(part);
@@ -304,6 +327,7 @@ function speakBrowser(parts, my) {
       if (voice) u.voice = voice;
       u.rate = snap.rate;
       u.pitch = 1;
+      u.onstart = () => { began = true; clearTimeout(unheard); };
       u.onboundary = () => { if (my === token) { pulse = pulse > 0.5 ? 0.35 : 0.75; emitLevel(pulse); } };
       if (i === bits.length - 1) {
         u.onend = end;
@@ -400,6 +424,8 @@ const CHIMES = {
   off: [[784, 0, 0.08], [523, 0.08, 0.14]],
 };
 export function chime(kind) {
+  // a phone in a loud gym: feel that it's listening, or that it went wrong
+  try { if (isPhone()) navigator.vibrate?.({ wake: 14, on: 14, done: 10, error: [18, 70, 18] }[kind] || 0); } catch { /* not on this phone */ }
   const c = audioCtx();
   const notes = CHIMES[kind];
   if (!c || !notes || snap.muted) return;

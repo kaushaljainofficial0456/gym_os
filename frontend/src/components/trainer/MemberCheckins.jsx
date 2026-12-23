@@ -40,9 +40,9 @@ export default function MemberCheckins() {
             {present}<span className="text-[16px] font-bold" style={{ color: 'var(--faint)' }}> of {rows.length}</span>
           </div>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <input className="input !w-auto" type="search" placeholder="Find a member" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a member" />
-          <input className="input !w-auto" type="date" max={localDateKey()} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="Day" />
+        <div className="flex items-center gap-2 w-full flex-wrap sm:w-auto sm:flex-nowrap">
+          <input className="input min-w-0 !w-auto flex-[1_1_150px] sm:flex-none" type="search" placeholder="Find a member" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a member" />
+          <input className="input !w-auto max-[359px]:flex-1 shrink-0" type="date" max={localDateKey()} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="Day" />
         </div>
       </div>
 
@@ -55,18 +55,20 @@ export default function MemberCheckins() {
         <Card className="!p-0 overflow-hidden">
           {shown.map((r, i) => (
             <div key={r.client_id} className="flex items-center gap-3 px-4 sm:px-5 py-3" style={i ? { borderTop: '1px solid var(--line)' } : undefined}>
-              <Avatar name={r.client_name} size={38} />
-              <div className="flex-1 min-w-0 text-[15px] font-bold truncate" style={{ color: 'var(--ink)' }}>{r.client_name}</div>
+              {/* the whole name, on two lines if it needs them: a cut one ("Ama…")
+                  can't be told from the next */}
+              <span className="shrink-0 max-[359px]:hidden"><Avatar name={r.client_name} size={38} /></span>
+              <div className="flex-1 min-w-0 text-[15px] font-bold leading-tight" style={{ color: 'var(--ink)', overflowWrap: 'break-word' }}>{r.client_name}</div>
               <div className="segmented !w-auto shrink-0" role="group" aria-label={`${r.client_name}: attendance`}>
-                <button type="button" className="segmented-item !px-3.5 !min-h-[38px]" aria-pressed={r.present === true} disabled={busy === r.client_id}
+                <button type="button" className="segmented-item !px-2.5 sm:!px-3.5 !min-h-[38px]" aria-pressed={r.present === true} disabled={busy === r.client_id}
                   onClick={() => mark(r, true)}
                   style={r.present === true ? { background: 'rgb(var(--good-rgb) / .22)', color: 'var(--ink)', fontWeight: 800 } : undefined}>
-                  {r.present === true ? '✓ Present' : 'Present'}
+                  {r.present === true && <span className="max-[479px]:hidden">✓&nbsp;</span>}Present
                 </button>
-                <button type="button" className="segmented-item !px-3.5 !min-h-[38px]" aria-pressed={r.present === false} disabled={busy === r.client_id}
+                <button type="button" className="segmented-item !px-2.5 sm:!px-3.5 !min-h-[38px]" aria-pressed={r.present === false} disabled={busy === r.client_id}
                   onClick={() => mark(r, false)}
                   style={r.present === false ? { background: 'rgb(var(--bad-rgb) / .18)', color: 'var(--ink)', fontWeight: 800 } : undefined}>
-                  {r.present === false ? '✕ Absent' : 'Absent'}
+                  {r.present === false && <span className="max-[479px]:hidden">✕&nbsp;</span>}Absent
                 </button>
               </div>
             </div>
