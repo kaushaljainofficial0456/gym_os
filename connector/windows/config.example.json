@@ -1,0 +1,31 @@
+{
+  "barbell": {
+    "url": "https://YOUR-BARBELL-DOMAIN",
+    "connectionId": "PASTE-THE-CONNECTION-ID-FROM-BARBELL",
+    "connectorSecret": "PASTE-THE-64-CHARACTER-CONNECTOR-SECRET (or leave empty and set BARBELL_CONNECTOR_SECRET)"
+  },
+  "devices": [
+    {
+      "name": "Reception terminal",
+      "host": "192.168.1.64",
+      "port": 80,
+      "https": false,
+      "username": "admin",
+      "password": "",
+      "expectedSerial": null
+    }
+  ],
+  "heartbeatSeconds": 60,
+  "batchSize": 50,
+  "stream": {
+    "idleTimeoutSeconds": 120,
+    "maxBackoffSeconds": 300,
+    "authFailureBackoffMinutes": 15
+  },
+  "events": {
+    "historicalWindowMinutes": 10
+  },
+  "dataDir": "data",
+  "logDir": "logs",
+  "logLevel": "info"
+}

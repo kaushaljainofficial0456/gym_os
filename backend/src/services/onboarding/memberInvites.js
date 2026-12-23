@@ -24,6 +24,7 @@ import { hashPassword } from '../../auth.js';
 import { sendEmail } from '../notifications/emailProvider.js';
 import { syncPrimaryMembership } from '../enterprise/gymMemberships.js';
 import { audit } from '../manager/audit.js';
+import { attachAccount } from '../access/identity.js';
 
 export const MEMBER_INVITE_TTL_MS = 14 * 24 * 60 * 60_000;
 export const CHANNELS = ['email', 'sms', 'whatsapp', 'link', 'qr'];
@@ -129,6 +130,7 @@ export async function claimMembership(db, { invite, client, email, password, ip 
       const linked = await tx.run('UPDATE clients SET user_id = ?, onboarding_declined_at = NULL WHERE id = ? AND org_id = ? AND user_id IS NULL',
         [userId, client.id, invite.org_id]);
       if (linked.changes !== 1) throw Object.assign(new Error('used'), { reason: 'used' });
+      await attachAccount(tx, { orgId: invite.org_id, clientId: client.id, userId });
       await tx.run('UPDATE member_invites SET consumed_user_id = ? WHERE id = ?', [userId, invite.id]);
       // Every other open link for this member stops working.
       await tx.run(`UPDATE member_invites SET status = 'REVOKED' WHERE client_id = ? AND status = 'AVAILABLE'`, [client.id]);

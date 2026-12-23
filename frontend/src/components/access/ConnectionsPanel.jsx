@@ -18,6 +18,8 @@ import { api } from '../../api.js';
 import { Modal, Empty, useConfirm } from '../UI.jsx';
 import { localDateKey } from '../../utils.js';
 import InfoDot from '../InfoDot.jsx';
+import { ConnectorSecretOnce, HikvisionSheet } from './HikvisionSetup.jsx';
+import TerminalSettings from './TerminalSettings.jsx';
 import { Pill, Label, Field, ErrorLine, Loading, When, PROVIDER_STATE } from './shared.jsx';
 
 const STATUS = {
@@ -72,96 +74,6 @@ function SecretOnce({ value, webhookUrl, onDone }) {
           than five minutes are refused.
         </p>
         <button className="btn btn-primary w-full" onClick={onDone}>I have saved it</button>
-      </div>
-    </Modal>
-  );
-}
-
-/* ── eSSL / ZKTeco terminal setup ─────────────────────────────────── */
-
-/**
- * What to type into the terminal itself. ADMS has no URL field -- the
- * terminal takes a host and a port and always calls /iclock/... -- so the
- * owner is given exactly those two values, plus the two settings this
- * connection has (pinned IP, how members punch), editable here.
- */
-function TerminalSetup({ provider, fresh, onClose, onSaved }) {
-  const cfg = provider.config || {};
-  const [ips, setIps] = useState(cfg.allowed_ips || '');
-  const [mode, setMode] = useState(cfg.punch_mode || 'toggle');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const host = window.location.hostname;
-  const https = window.location.protocol === 'https:';
-
-  const save = async () => {
-    setSaving(true); setError('');
-    try {
-      const res = await api(`/admin/access/providers/${provider.id}`, {
-        method: 'PATCH', body: JSON.stringify({ config: { allowed_ips: ips.trim() || null, punch_mode: mode } }),
-      });
-      onSaved(res.provider);
-    } catch (e) { setError(e.message || 'Could not save.'); }
-    setSaving(false);
-  };
-
-  const Step = ({ n, children }) => (
-    <li className="flex gap-2.5">
-      <span className="w-5 h-5 shrink-0 rounded-full grid place-items-center text-[10.5px] font-bold"
-            style={{ background: 'var(--accent-soft)', color: 'var(--ink)' }}>{n}</span>
-      <div className="text-[12.5px] leading-snug" style={{ color: 'var(--ink)' }}>{children}</div>
-    </li>
-  );
-  const Val = ({ children }) => (
-    <code className="rounded-md px-1.5 py-0.5 text-[11.5px] font-mono"
-          style={{ background: 'var(--bg2)', border: '1px solid var(--line)', color: 'var(--ink)' }}>{children}</code>
-  );
-
-  return (
-    <Modal open onClose={onClose} title={fresh ? 'Connected — now set up the terminal' : 'Terminal setup'} wide>
-      <div className="space-y-4">
-        <ol className="space-y-2.5">
-          <Step n={1}>
-            On the terminal open <b>Menu → Comm. → Cloud Server Setting</b> (some models: <b>ADMS</b>). Set
-            Server address <Val>{host}</Val>, port <Val>{https ? '443' : (window.location.port || '80')}</Val>,
-            {https ? <> turn <b>HTTPS</b> on,</> : null} and enable it.
-          </Step>
-          <Step n={2}>
-            Under <b>Devices</b>, add the terminal with its <b>serial number</b> as the device ID (Menu → System Info →
-            Device Info) and choose this connection. Unregistered serials are refused.
-          </Step>
-          <Step n={3}>
-            Under <b>Members</b>, map each member to their <b>user ID / PIN</b> on the terminal. Punches from
-            unmapped PINs are kept for review, not lost.
-          </Step>
-          <Step n={4}>Press <b>Test connection</b>. It turns green once the terminal has called in.</Step>
-        </ol>
-        {https && (
-          <p className="text-[11px] leading-relaxed" style={{ color: 'var(--faint)' }}>
-            Older terminals can only use plain HTTP. If yours has no HTTPS option it cannot reach this server
-            directly — ask your eSSL dealer for a firmware update.
-          </p>
-        )}
-        <div className="space-y-3 pt-1" style={{ borderTop: '1px solid var(--line)' }}>
-          <Field label="How members punch" help="In and out: each punch alternates — arriving, then leaving. Use it when members press no keys.">
-            <select className="input" value={mode} onChange={(e) => setMode(e.target.value)}>
-              <option value="toggle">One terminal, in and out</option>
-              <option value="status">Members press In / Out keys</option>
-            </select>
-          </Field>
-          <Field label="Gym public IP (optional)" help="Only accept punches from this address. Comma-separate several.">
-            <input className="input" value={ips} onChange={(e) => setIps(e.target.value)} placeholder="e.g. 203.0.113.7" autoComplete="off" />
-          </Field>
-          <ErrorLine>{error}</ErrorLine>
-          <div className="flex gap-2">
-            <button className="btn flex-1" onClick={onClose}>Close</button>
-            <button className="btn btn-primary flex-1" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
-          </div>
-        </div>
-        <p className="text-[11px] leading-relaxed" style={{ color: 'var(--faint)' }}>
-          ADMS has no signature, so every punch is recorded as unverified. Pinning your IP is the strongest check
-          available. Fingerprints and faces never leave the terminal.
-        </p>
       </div>
     </Modal>
   );
@@ -472,7 +384,7 @@ function ImportSheet({ provider, onClose, onStarted }) {
           <Field label="To"><input className="input" type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></Field>
         </div>
         <p className="text-[11px]" style={{ color: 'var(--faint)' }}>
-          Runs in the background in small pieces; follow it in Settings, Updates. Events already imported are recognised and skipped.
+          Runs in the background in small pieces; follow it in Settings, Advanced, Updates. Events already imported are recognised and skipped.
         </p>
         <ErrorLine>{error}</ErrorLine>
         <button className="btn btn-primary w-full" onClick={start} disabled={busy}>{busy ? 'Starting…' : 'Start import'}</button>
@@ -577,7 +489,7 @@ function DemoSimulator({ provider, onEvent }) {
         duplicate_entry: 'Already inside — ignored, exactly as a real double scan would be.',
         duplicate_exit: 'Nobody to let out — ignored.',
         denied: 'Denied — recorded, does not count.',
-        unmatched: 'That access ID is not mapped to anyone. Map it in Members.',
+        unmatched: 'That access ID is not mapped to anyone. Map it under Member mapping.',
       }[r.outcome] || r.outcome);
       onEvent?.();
     } catch (e) { setLast(e.message || 'Failed.'); }
@@ -601,7 +513,7 @@ function DemoSimulator({ provider, onEvent }) {
 
 /* ── one connection ───────────────────────────────────────────────── */
 
-function ProviderCard({ p, health, busy, onAction }) {
+function ProviderCard({ p, health, busy, onAction, canConnect }) {
   const s = STATUS[p.status] || STATUS.CONFIGURED;
   const caps = p.capabilities || {};
   const h = health ? PROVIDER_STATE[health.state] : null;
@@ -627,6 +539,12 @@ function ProviderCard({ p, health, busy, onAction }) {
         Last scan: <When at={p.lastEventAt} fallback="none yet" />
         {caps.supportsPolling && <> · Last poll: <When at={p.lastPolledAt} fallback="never" /></>}
       </div>
+      {live && p.providerKey === 'hikvision' && (
+        <div className="text-[11px] mt-0.5" style={{ color: p.connector && !p.connector.online ? 'var(--warn)' : 'var(--faint)' }}>
+          {p.connector ? <>Connector {p.connector.online ? 'online' : 'offline'} · last heartbeat: <When at={p.connector.lastHeartbeatAt} fallback="never" /></>
+            : 'Connector has not reported yet.'}
+        </div>
+      )}
       {health?.reasons?.length > 0 && health.state !== 'healthy' && (
         <ul className="mt-1.5 text-[14px] space-y-0.5" style={{ color: 'var(--warn)' }}>
           {health.reasons.map((r) => <li key={r}>{r}</li>)}
@@ -636,9 +554,10 @@ function ProviderCard({ p, health, busy, onAction }) {
       {live && (
         <div className="flex flex-wrap items-center gap-2 mt-3">
           {caps.supportsTestConnection && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('test', p)}>Test it</button>}
-          {p.providerKey === 'essl' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('terminal', p)}>Set up machine</button>}
+          {canConnect && p.providerKey === 'essl' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('terminal', p)}>Set up machine</button>}
+          {p.providerKey === 'hikvision' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('connector', p)}>Connector</button>}
           {p.providerKey === 'csv_import' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('csv', p)}>Upload file</button>}
-          <button className="btn-ghost btn-sm" aria-expanded={more} onClick={() => setMore((v) => !v)}>{more ? 'Less' : 'More'}</button>
+          {canConnect && <button className="btn-ghost btn-sm" aria-expanded={more} onClick={() => setMore((v) => !v)}>{more ? 'Less' : 'More'}</button>}
         </div>
       )}
       {/* What the person who installed it needs once, and nobody needs daily. */}
@@ -654,12 +573,13 @@ function ProviderCard({ p, health, busy, onAction }) {
             </div>
           )}
           <div className="flex flex-wrap gap-1.5">
-            {p.providerKey !== 'demo' && p.providerKey !== 'essl' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('configure', p)}>Configure</button>}
+            {!['demo', 'essl', 'hikvision'].includes(p.providerKey) && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('configure', p)}>Configure</button>}
             {caps.supportsPolling && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('sync', p)}>Sync now</button>}
             {caps.supportsHistoricalImport && p.providerKey === 'generic_rest' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('import', p)}>Import history</button>}
             {caps.supportsWebhooks && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('test-event', p)}>Send test event</button>}
             {caps.supportsWebhooks && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('webhook', p)}>Webhook</button>}
             {caps.supportsWebhooks && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('rotate', p)}>Rotate secret</button>}
+            {p.providerKey === 'hikvision' && <button className="btn btn-sm" disabled={busy} onClick={() => onAction('rotate-connector', p)}>Rotate secret</button>}
             <button className="btn btn-sm" style={{ color: 'rgb(var(--bad-rgb))' }} disabled={busy} onClick={() => onAction('disconnect', p)}>Disconnect</button>
           </div>
         </div>
@@ -669,7 +589,7 @@ function ProviderCard({ p, health, busy, onAction }) {
   );
 }
 
-export default function ConnectionsPanel({ onToast, onJob }) {
+export default function ConnectionsPanel({ onToast, onJob, canConnect = true }) {
   const [catalogue, setCatalogue] = useState([]);
   const [providers, setProviders] = useState(null);
   const [health, setHealth] = useState({});
@@ -699,7 +619,7 @@ export default function ConnectionsPanel({ onToast, onJob }) {
 
   const act = async (kind, p) => {
     if (kind === 'refresh') return load();
-    if (['configure', 'import', 'csv', 'webhook', 'terminal'].includes(kind)) return setSheet({ kind, provider: p });
+    if (['configure', 'import', 'csv', 'webhook', 'terminal', 'connector'].includes(kind)) return setSheet({ kind, provider: p });
     setBusy(true);
     try {
       if (kind === 'test') {
@@ -720,6 +640,14 @@ export default function ConnectionsPanel({ onToast, onJob }) {
         }))) { setBusy(false); return; }
         const r = await api(`/admin/access/providers/${p.id}/rotate-secret`, { method: 'POST', body: JSON.stringify({ kind: 'webhook_secret' }) });
         setSheet({ kind: 'secret', provider: p, data: { value: r.shownOnce, webhookUrl: `/api/access/hook/${p.id}` } });
+      } else if (kind === 'rotate-connector') {
+        if (!(await confirm({
+          title: 'Rotate the connector secret?',
+          body: 'Barbell refuses the connector on the gym PC until it has the new secret. Scans wait in its queue meanwhile and are delivered once it does.',
+          confirmLabel: 'Rotate secret',
+        }))) { setBusy(false); return; }
+        const r = await api(`/admin/access/providers/${p.id}/rotate-secret`, { method: 'POST', body: JSON.stringify({ kind: 'hmac_secret' }) });
+        setSheet({ kind: 'connector-secret', provider: p, data: { connectionId: p.id, secret: r.shownOnce, fresh: false } });
       } else if (kind === 'disconnect') {
         if (!(await confirm({
           title: `Disconnect ${p.name}?`,
@@ -739,7 +667,7 @@ export default function ConnectionsPanel({ onToast, onJob }) {
 
   return (
     <div className="space-y-3">
-      {providers.length > 0 && (
+      {providers.length > 0 && canConnect && (
         <div className="flex justify-end">
           <button className="btn btn-primary btn-sm" onClick={() => setSheet({ kind: 'connect' })}>Connect another</button>
         </div>
@@ -748,18 +676,20 @@ export default function ConnectionsPanel({ onToast, onJob }) {
         <Empty
           title="No door connected yet"
           hint="Connect your fingerprint, card or face machine. Pick Demo to try it out first."
-          action={<button className="btn btn-primary" onClick={() => setSheet({ kind: 'connect' })}>Connect a door</button>}
+          action={canConnect ? <button className="btn btn-primary" onClick={() => setSheet({ kind: 'connect' })}>Connect a door</button> : null}
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          {providers.map((p) => <ProviderCard key={p.id} p={p} health={health[p.id]} busy={busy} onAction={act} />)}
+          {providers.map((p) => <ProviderCard key={p.id} p={p} health={health[p.id]} busy={busy} onAction={act} canConnect={canConnect} />)}
         </div>
       )}
 
       {sheet?.kind === 'connect' && (
         <ConnectSheet catalogue={catalogue} branches={branches} onClose={() => setSheet(null)}
           onConnected={(res) => {
-            if (res.signingSecretShownOnce) {
+            if (res.connector?.secretShownOnce) {
+              setSheet({ kind: 'connector-secret', data: { connectionId: res.connector.providerId, secret: res.connector.secretShownOnce, fresh: true } });
+            } else if (res.signingSecretShownOnce) {
               setSheet({ kind: 'secret', data: { value: res.signingSecretShownOnce, webhookUrl: res.webhookUrl } });
             } else if (res.provider?.providerKey === 'essl') {
               // The connection is only half of it: the terminal needs setting up.
@@ -776,20 +706,29 @@ export default function ConnectionsPanel({ onToast, onJob }) {
       {sheet?.kind === 'stages' && <StagesSheet title="Test event" result={sheet.data} onClose={() => setSheet(null)} />}
       {sheet?.kind === 'import' && (
         <ImportSheet provider={sheet.provider} onClose={() => setSheet(null)}
-          onStarted={(job) => { setSheet(null); onToast('Import started — follow it in Settings, Updates.'); onJob?.(job); }} />
+          onStarted={(job) => { setSheet(null); onToast('Import started — follow it in Settings, Advanced, Updates.'); onJob?.(job); }} />
       )}
       {sheet?.kind === 'csv' && (
         <CsvSheet provider={sheet.provider} onClose={() => setSheet(null)}
           onStarted={(job, truncated) => {
             setSheet(null);
-            onToast(truncated ? 'Import started. The file was over 20,000 rows; only the first 20,000 were taken.' : 'Import started — follow it in Settings, Updates.');
+            onToast(truncated ? 'Import started. The file was over 20,000 rows; only the first 20,000 were taken.' : 'Import started — follow it in Settings, Advanced, Updates.');
             onJob?.(job);
           }} />
       )}
       {sheet?.kind === 'webhook' && <WebhookSheet provider={sheet.provider} onClose={() => setSheet(null)} />}
       {sheet?.kind === 'terminal' && (
-        <TerminalSetup provider={sheet.provider} fresh={!!sheet.fresh} onClose={() => setSheet(null)}
+        <TerminalSettings provider={sheet.provider} fresh={!!sheet.fresh} onClose={() => setSheet(null)}
           onSaved={() => { setSheet(null); onToast('Terminal settings saved.'); load(); }} />
+      )}
+      {sheet?.kind === 'connector-secret' && (
+        <ConnectorSecretOnce connectionId={sheet.data.connectionId} secret={sheet.data.secret} fresh={sheet.data.fresh}
+          onDone={() => setSheet(null)} />
+      )}
+      {sheet?.kind === 'connector' && (
+        <HikvisionSheet canConnect={canConnect} provider={sheet.provider} onClose={() => setSheet(null)}
+          onSaved={() => { setSheet(null); onToast('Connector settings saved.'); load(); }}
+          onRotate={() => { const p = sheet.provider; setSheet(null); act('rotate-connector', p); }} />
       )}
       {confirmDialog}
     </div>

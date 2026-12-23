@@ -1,72 +1,17 @@
 /**
- * MEMBERS — which access ID belongs to which person, and whether the door
- * should let them in.
+ * MEMBER MAPPING -- which Employee No. on the machine is which member.
  *
- * Two columns of status on purpose, because they are two different facts:
- *
- *   Should be   what Barbell thinks from the membership (or an override).
- *   Door        what the access system has actually been told.
- *
- * When they differ, that difference is the thing an owner needs to act
- * on -- most often a lapsed member at a door Barbell cannot update, which
- * has to be fixed at the device by hand. Showing one merged status would
- * hide exactly that case.
- *
- * Nothing biometric is stored or shown. An access ID is the card number
- * or user id the access system already uses.
+ * One row per person, mapped or not, so the work left is a filter away.
+ * Nothing biometric is stored or shown: the machine keeps fingerprints and
+ * faces, Barbell keeps only the number.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { Modal, Empty, useConfirm } from '../UI.jsx';
-import InfoDot from '../InfoDot.jsx';
-import { Pill, Label, Field, ErrorLine, Loading, When, ACCESS_STATUS } from './shared.jsx';
-
-function MapForm({ unmapped, providers, onClose, onSaved }) {
-  const [userId, setUserId] = useState(unmapped[0]?.id || '');
-  const [externalUserId, setExt] = useState('');
-  const [providerId, setProviderId] = useState(providers[0]?.id || '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const save = async () => {
-    setBusy(true); setError('');
-    try {
-      if (!userId) throw new Error('Choose a member.');
-      if (!externalUserId.trim()) throw new Error('Enter the access ID your system uses for them.');
-      await api('/admin/access/mappings', {
-        method: 'POST', body: JSON.stringify({ userId, externalUserId: externalUserId.trim(), providerId: providerId || null }),
-      });
-      onSaved();
-    } catch (e) { setError(e.message || 'Could not map the member.'); }
-    setBusy(false);
-  };
-  return (
-    <Modal open onClose={onClose} title="Map a member">
-      <div className="space-y-3">
-        <Field label="Member">
-          <select className="input" value={userId} onChange={(e) => setUserId(e.target.value)}>
-            {unmapped.map((u) => <option key={u.id} value={u.id}>{u.name}{u.role && u.role !== 'CLIENT' ? ` (${u.role.toLowerCase()})` : ''}</option>)}
-          </select>
-        </Field>
-        <Field label="Access ID" help="The card number, badge ID or user ID your access system uses for this person. Not a fingerprint — Barbell never stores one.">
-          <input className="input font-mono" value={externalUserId} onChange={(e) => setExt(e.target.value)} placeholder="GYM-0042" autoComplete="off" />
-        </Field>
-        {providers.length > 0 && (
-          <Field label="Connection">
-            <select className="input" value={providerId} onChange={(e) => setProviderId(e.target.value)}>
-              <option value="">Any connection</option>
-              {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </Field>
-        )}
-        <ErrorLine>{error}</ErrorLine>
-        <div className="flex gap-2">
-          <button className="btn flex-1" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary flex-1" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Map member'}</button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
+import Chips from '../trainer/Chips.jsx';
+import { Pill, Field, ErrorLine, Loading, LoadError, Note, ACCESS_STATUS } from './shared.jsx';
+import MapForm from './MapForm.jsx';
+import MapList from './MapList.jsx';
 
 function OverrideForm({ mapping, onClose, onSaved }) {
   const [access, setAccess] = useState(mapping.overrideAccess || (mapping.desiredAccess === 'DENIED' ? 'ALLOWED' : 'DENIED'));
@@ -108,163 +53,161 @@ function OverrideForm({ mapping, onClose, onSaved }) {
   );
 }
 
-export default function MembersPanel({ onToast, canManage }) {
+/** Map the Employee Nos. a member import brought in, however many calls it takes. */
+export async function mapImported(providerId) {
+  let mapped = 0; let conflicts = []; let more = true;
+  while (more) {
+    const r = await api(`/admin/access/providers/${providerId}/map-imported`, { method: 'POST' });
+    mapped += r.mapped; conflicts = r.conflicts || []; more = r.remaining > 0 && r.mapped > 0;
+  }
+  const first = conflicts[0];
+  return `${mapped} ${mapped === 1 ? 'member' : 'members'} mapped.${first
+    ? ` ${conflicts.length} not mapped: Employee No. ${first.employeeNo} (${first.name}) already belongs to ${first.heldBy}${conflicts.length > 1 ? ', and others' : ''}.` : ''}`;
+}
+
+function PersonRow({ p, can, busy, manyConnections, onMap, onAction }) {
+  const [more, setMore] = useState(false);
+  const mapped = p.mappings.length > 0;
+  return (
+    <div className="px-4 py-3" style={{ borderTop: '1px solid var(--line)' }}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1" style={{ flexBasis: 170 }}>
+          <div className="text-[14.5px] font-semibold truncate" style={{ color: 'var(--ink)' }}>{p.name}</div>
+          <div className="text-[12.5px] truncate" style={{ color: 'var(--mute)' }}>
+            {p.phone || 'No phone'}{p.role === 'TRAINER' ? ' · Trainer' : p.noLogin ? ' · not on the app yet' : ''}{p.inactive ? ' · no longer active' : ''}
+          </div>
+        </div>
+        <div className="text-[13.5px]" style={{ color: 'var(--ink)', minWidth: 90 }}>
+          {mapped ? p.mappings.map((m) => (
+            <div key={m.id}><span className="font-mono font-semibold">{m.employeeNo}</span>{manyConnections && <span className="text-[12px]" style={{ color: 'var(--mute)' }}> {m.providerName || 'any device'}</span>}</div>
+          )) : null}
+        </div>
+        <Pill tone={mapped ? 'good' : 'warn'}>{mapped ? 'Mapped' : 'Not mapped'}</Pill>
+        {can.manage && (mapped
+          ? <button className="btn btn-sm" aria-expanded={more} onClick={() => setMore((v) => !v)}>{more ? 'Close' : 'Edit'}</button>
+          : <button className="btn btn-primary btn-sm" onClick={() => onMap({ person: p })}>Map</button>)}
+      </div>
+      {more && (
+        <div className="mt-3 space-y-2">
+          {p.mappings.map((m) => (
+            <div key={m.id} className="rounded-xl p-3" style={{ background: 'var(--bg2)', border: '1px solid var(--line)' }}>
+              <div className="text-[13px]" style={{ color: 'var(--ink)' }}>Employee No. <b className="font-mono">{m.employeeNo}</b> on {m.providerName || 'any device'}</div>
+              {m.overrideAccess && <div className="text-[12.5px] mt-0.5" style={{ color: 'var(--warn)' }}>Always {m.overrideAccess === 'ALLOWED' ? 'allowed' : 'refused'}: {m.overrideReason}</div>}
+              {m.desiredAccess === 'DENIED' && m.accessStatus !== 'DENIED' && <div className="text-[12.5px] mt-0.5" style={{ color: 'var(--warn)' }}>Their membership has ended, but the machine may still open for them ({(ACCESS_STATUS[m.accessStatus] || ACCESS_STATUS.NOT_SUPPORTED).label.toLowerCase()}).</div>}
+              {m.syncError && <div className="text-[12.5px] mt-0.5" style={{ color: 'var(--bad)' }}>{m.syncError}</div>}
+              <div className="flex flex-wrap gap-2 mt-2">
+                <button className="btn btn-sm" disabled={busy} onClick={() => onMap({ person: p, mapping: m })}>Change number</button>
+                <button className="btn btn-sm" disabled={busy} onClick={() => onAction('override', p, m)}>Allow or block</button>
+                <button className="btn btn-sm" style={{ color: 'rgb(var(--bad-rgb))' }} disabled={busy} onClick={() => onAction('unmap', p, m)}>Unmap</button>
+              </div>
+            </div>
+          ))}
+          {manyConnections && <button className="btn btn-sm" onClick={() => onMap({ person: p })}>Add a number on another device</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function MembersPanel({ onToast, can, go }) {
+  const [status, setStatus] = useState('all');
+  const [text, setText] = useState('');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
-  const [providers, setProviders] = useState([]);
   const [error, setError] = useState('');
-  const [query, setQuery] = useState('');
   const [sheet, setSheet] = useState(null);
   const [busy, setBusy] = useState('');
   const [confirm, confirmDialog] = useConfirm();
 
+  useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 300); return () => clearTimeout(t); }, [text]);
   const load = useCallback(async () => {
     try {
-      const [m, p] = await Promise.all([api('/admin/access/mappings'), api('/admin/access/providers')]);
-      setData(m);
-      setProviders((p.providers || []).filter((x) => x.status !== 'DISABLED'));
+      setData(await api(`/admin/access/people?${new URLSearchParams({ q, status, page: String(page) })}`));
       setError('');
-    } catch (e) { setError(e.message || 'Could not load members.'); }
-  }, []);
+    } catch (e) { setError(e.message || 'Could not load the members.'); }
+  }, [q, status, page]);
   useEffect(() => { load(); }, [load]);
 
-  const pushable = useMemo(() => new Set(providers.filter((p) => p.capabilities?.supportsAccessPermissionSync).map((p) => p.id)), [providers]);
-
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = data?.mappings || [];
-    if (!q) return list;
-    return list.filter((m) => [m.userName, m.userEmail, m.externalUserId].some((v) => String(v || '').toLowerCase().includes(q)));
-  }, [data, query]);
-
-  const counts = useMemo(() => {
-    const list = data?.mappings || [];
-    return {
-      denied: list.filter((m) => m.desiredAccess === 'DENIED').length,
-      mismatch: list.filter((m) => m.desiredAccess === 'DENIED' && m.accessStatus !== 'DENIED').length,
-      failed: list.filter((m) => m.accessStatus === 'SYNC_FAILED').length,
-    };
-  }, [data]);
-
-  const run = async (kind, m) => {
-    setBusy(kind + (m?.id || ''));
+  const act = async (kind, p, m) => {
+    if (kind === 'override') { setSheet({ kind: 'override', mapping: { ...m, userName: p.name } }); return; }
+    if (kind === 'unmap' && !(await confirm({
+      title: `Unmap ${p.name}?`, body: 'Their next scans will show as not mapped and give no attendance until they are mapped again. Past attendance stays.', confirmLabel: 'Unmap',
+    }))) return;
+    setBusy(kind);
     try {
+      if (kind === 'unmap') { await api(`/admin/access/mappings/${m.id}`, { method: 'DELETE' }); onToast(`${p.name} is no longer mapped.`); }
+      if (kind === 'imported') onToast(await mapImported(p.id));
+      if (kind === 'earlier') {
+        const r = await api('/admin/access/events/reprocess-unmatched', { method: 'POST' });
+        onToast(r.examined === 0 ? 'No earlier scans are waiting.' : `${r.matched} of ${r.examined} earlier scans now belong to a member.`);
+      }
       if (kind === 'check') {
         const r = await api('/admin/access/access-sync/run', { method: 'POST' });
-        onToast(`Checked ${r.evaluated}: ${r.denied} should be denied, ${r.pushed} updated at the door${r.failed ? `, ${r.failed} failed` : ''}.`);
-      } else if (kind === 'reprocess') {
-        const r = await api('/admin/access/events/reprocess-unmatched', { method: 'POST' });
-        onToast(r.examined === 0 ? 'No unmatched scans to reprocess.' : `${r.matched} of ${r.examined} unmatched scans are now attributed.`);
-      } else if (kind === 'sync') {
-        const r = await api(`/admin/access/mappings/${m.id}/sync`, { method: 'POST' });
-        onToast(r.message || `Door access is now ${ACCESS_STATUS[r.accessStatus]?.label.toLowerCase() || r.accessStatus}.`);
-      } else if (kind === 'unmap') {
-        if (!(await confirm({
-          title: `Unmap ${m.userName}?`,
-          body: 'Their future scans will be recorded as unrecognised until they are mapped again. Past attendance stays.',
-          confirmLabel: 'Unmap',
-        }))) { setBusy(''); return; }
-        await api(`/admin/access/mappings/${m.id}`, { method: 'DELETE' });
-        onToast('Unmapped.');
+        onToast(`Checked ${r.evaluated}: ${r.denied} should be refused, ${r.pushed} updated at the door${r.failed ? `, ${r.failed} failed` : ''}.`);
       }
       await load();
     } catch (e) { onToast(e.message || 'That did not work.'); }
     setBusy('');
   };
 
-  if (error) return <ErrorLine>{error}</ErrorLine>;
-  if (!data) return <Loading />;
+  if (error && !data) return <LoadError message={error} onRetry={load} />;
+  if (!data) return <Loading label="Loading members…" />;
+  const { people, counts, connections, pages, total } = data;
+  const terminals = connections.filter((c) => c.terminal);
+  const saved = (msg) => { setSheet(null); onToast(msg); load(); };
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2 items-center">
-        <input className="input flex-1 min-w-[180px]" placeholder="Search name, email or access ID"
-               value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search members" />
-        {canManage && (
-          <>
-            <button className="btn btn-sm" onClick={() => run('check')} disabled={!!busy}>{busy === 'check' ? 'Checking…' : 'Check memberships'}</button>
-            <button className="btn btn-sm" onClick={() => run('reprocess')} disabled={!!busy}>{busy === 'reprocess' ? 'Working…' : 'Reprocess unmatched scans'}</button>
-            <button className="btn btn-primary btn-sm" onClick={() => setSheet({ kind: 'map' })} disabled={!data.unmapped?.length}>Map a member</button>
-          </>
-        )}
+      {!connections.length && <Note tone="warn">No device is connected yet, so nobody can be mapped. <button className="link" onClick={() => go('devices')}>Go to Devices</button></Note>}
+      <div className="flex flex-wrap gap-2">
+        <input className="input flex-1" style={{ minWidth: 200 }} type="search" placeholder="Search name, phone or Employee No." aria-label="Search members" value={text} onChange={(e) => setText(e.target.value)} />
+        {can.manage && terminals.length > 0 && <button className="btn btn-primary" onClick={() => setSheet({ kind: 'list' })}>Map many</button>}
       </div>
-
-      {(counts.mismatch > 0 || counts.failed > 0) && (
-        <div className="rounded-xl p-3 text-[12px]" style={{ border: '1px solid var(--warn)', background: 'var(--bg2)', color: 'var(--ink)' }}>
-          {counts.mismatch > 0 && <div>{counts.mismatch} {counts.mismatch === 1 ? 'person whose membership has lapsed may' : 'people whose memberships have lapsed may'} still open the door.</div>}
-          {counts.failed > 0 && <div>{counts.failed} access {counts.failed === 1 ? 'update' : 'updates'} failed; Barbell retries on the next check.</div>}
-        </div>
+      <Chips label="Show" value={status} onChange={(v) => { setStatus(v); setPage(1); }}
+             options={[['all', 'Everyone', counts.mapped + counts.unmapped], ['unmapped', 'Not mapped', counts.unmapped], ['mapped', 'Mapped', counts.mapped]]} />
+      {can.manage && data.importedNumbersPending > 0 && terminals.length > 0 && (
+        <Note>
+          {data.importedNumbersPending} {data.importedNumbersPending === 1 ? 'member has' : 'members have'} an Employee No. from your member import that is not mapped yet.
+          <span className="flex flex-wrap gap-2 mt-2">
+            {terminals.map((c) => <button key={c.id} className="btn btn-sm" disabled={!!busy} onClick={() => act('imported', c)}>{busy === 'imported' ? 'Mapping…' : `Map them on ${c.name}`}</button>)}
+          </span>
+        </Note>
       )}
-
-      <div className="card" style={{ padding: 0 }}>
-        <div className="px-3 pt-3">
-          <Label right={
-            <InfoDot label="the two statuses" title="Should be vs door" size={26} align="end">
-              &ldquo;Should be&rdquo; follows the membership. &ldquo;Door&rdquo; is what the access system
-              has been told. If they differ and the system can&rsquo;t be updated, remove the person at the device.
-            </InfoDot>
-          }>Mapped ({data.mappings.length})</Label>
-        </div>
-        {shown.length === 0 ? (
-          <div className="p-4 text-[12px]" style={{ color: 'var(--mute)' }}>
-            {data.mappings.length ? 'Nobody matches that search.' : 'Nobody is mapped yet, so scans cannot be attributed to anyone.'}
-          </div>
-        ) : shown.map((m) => {
-          const door = ACCESS_STATUS[m.accessStatus] || ACCESS_STATUS.NOT_SUPPORTED;
-          return (
-            <div key={m.id} className="p-3 flex flex-wrap items-center gap-x-3 gap-y-2" style={{ borderTop: '1px solid var(--line)' }}>
-              <div className="min-w-0 flex-1 basis-[180px]">
-                <div className="text-[13px] font-grotesk font-semibold truncate" style={{ color: 'var(--ink)' }}>{m.userName || 'Unknown'}</div>
-                <div className="text-[10.5px] truncate" style={{ color: 'var(--faint)' }}>
-                  <span className="font-mono">{m.externalUserId}</span>{m.providerName ? ` · ${m.providerName}` : ''}
-                  {m.lastSyncedAt && <> · synced <When at={m.lastSyncedAt} /></>}
-                </div>
-                {m.overrideAccess && (
-                  <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--warn)' }}>
-                    Override: {m.overrideAccess.toLowerCase()} — {m.overrideReason}
-                  </div>
-                )}
-                {m.syncError && <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--bad)' }}>{m.syncError}</div>}
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[9.5px] uppercase tracking-[.1em]" style={{ color: 'var(--faint)' }}>Should be</span>
-                <Pill tone={m.desiredAccess === 'DENIED' ? 'bad' : m.desiredAccess === 'ALLOWED' ? 'good' : 'mute'}>
-                  {m.desiredAccess ? m.desiredAccess.toLowerCase() : 'not checked'}
-                </Pill>
-                <span className="text-[9.5px] uppercase tracking-[.1em]" style={{ color: 'var(--faint)' }}>Door</span>
-                <Pill tone={door.tone}>{door.label}</Pill>
-              </div>
-              {canManage && (
-                <div className="flex gap-1.5">
-                  {pushable.has(m.providerId) && <button className="btn btn-sm" onClick={() => run('sync', m)} disabled={!!busy}>Sync</button>}
-                  <button className="btn btn-sm" onClick={() => setSheet({ kind: 'override', mapping: m })}>Override</button>
-                  <button className="btn btn-sm" onClick={() => run('unmap', m)} disabled={!!busy}>Unmap</button>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {data.unmapped?.length > 0 && (
-        <div className="card p-3">
-          <Label>Not yet mapped ({data.unmapped.length})</Label>
-          <div className="text-[11px] mb-2" style={{ color: 'var(--mute)' }}>
-            Their scans are recorded but not attributed to them until they are mapped.
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {data.unmapped.slice(0, 60).map((u) => <span key={u.id} className="chip text-[11px]">{u.name}</span>)}
+      <ErrorLine>{error}</ErrorLine>
+      {people.length === 0 ? (
+        q || status !== 'all'
+          ? <Empty icon="search" title={status === 'unmapped' && !q ? 'Everyone is mapped' : 'Nobody matches'} hint={q ? 'Check the spelling, or search by phone.' : undefined} />
+          : <Empty icon="users" title="No members yet" hint="Add or import your members first, then map them here." />
+      ) : (
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div style={{ marginTop: -1 }}>
+            {people.map((p) => (
+              <PersonRow key={p.key} p={p} can={can} busy={!!busy} manyConnections={connections.length > 1} onAction={act}
+                         onMap={(x) => (connections.length ? setSheet({ kind: 'map', ...x }) : onToast('Connect a device first.'))} />
+            ))}
           </div>
         </div>
       )}
-
-      {sheet?.kind === 'map' && (
-        <MapForm unmapped={data.unmapped} providers={providers} onClose={() => setSheet(null)}
-                 onSaved={() => { setSheet(null); onToast('Mapped. Use “Reprocess unmatched scans” to attribute their earlier scans.'); load(); }} />
+      {pages > 1 && (
+        <div className="flex items-center justify-between gap-2">
+          <button className="btn btn-sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+          <span className="text-[13px]" style={{ color: 'var(--mute)' }}>Page {page} of {pages} · {total} people</span>
+          <button className="btn btn-sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
+        </div>
       )}
-      {sheet?.kind === 'override' && (
-        <OverrideForm mapping={sheet.mapping} onClose={() => setSheet(null)}
-                      onSaved={(msg) => { setSheet(null); onToast(msg); load(); }} />
+      {can.manage && connections.length > 0 && (
+        <details className="card p-4">
+          <summary className="text-[13.5px] font-semibold" style={{ cursor: 'pointer', color: 'var(--ink)' }}>More tools</summary>
+          <div className="flex flex-wrap gap-2 mt-3">
+            <button className="btn btn-sm" disabled={!!busy} onClick={() => act('earlier')}>{busy === 'earlier' ? 'Working…' : 'Match earlier scans again'}</button>
+            <button className="btn btn-sm" disabled={!!busy} onClick={() => act('check')}>{busy === 'check' ? 'Checking…' : 'Check who has lapsed'}</button>
+          </div>
+        </details>
       )}
+      {sheet?.kind === 'map' && <MapForm person={sheet.person} mapping={sheet.mapping} connections={connections} onClose={() => setSheet(null)} onSaved={saved} />}
+      {sheet?.kind === 'list' && <MapList connections={terminals} onClose={() => { setSheet(null); load(); }} onDone={() => load()} />}
+      {sheet?.kind === 'override' && <OverrideForm mapping={sheet.mapping} onClose={() => setSheet(null)} onSaved={saved} />}
       {confirmDialog}
     </div>
   );

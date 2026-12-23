@@ -21,7 +21,9 @@
 // ============================================================
 import { randomUUID } from 'node:crypto';
 import { applyAccessEvent, parseInstant } from './presence.js';
+import { markPresentFromScan } from './dailyAttendance.js';
 import { writeAudit } from './audit.js';
+import { getOrgTzCached } from '../../utils/time.js';
 
 const nowIso = () => new Date().toISOString();
 
@@ -85,6 +87,53 @@ export function resolveEventType(rawType, device) {
   return 'UNKNOWN';
 }
 
+const PROCESSING = {
+  entered: 'PROCESSED', exited: 'PROCESSED', denied: 'PROCESSED',
+  duplicate_entry: 'IGNORED_DUPLICATE', duplicate_exit: 'IGNORED_DUPLICATE',
+  unmatched: 'UNMATCHED', invalid: 'REJECTED',
+};
+
+/** A scan that reaches us later than this is history being loaded (a new
+ *  terminal sending its whole log, a CSV of last year): it is recorded, but
+ *  does not rewrite old days of the attendance register. */
+export const REGISTER_WINDOW_MS = 7 * 24 * 3600_000;
+
+/** Apply a recorded event to presence and to the daily register, then store
+ *  the outcome. The one place either is touched for a live scan. */
+async function applyRecorded(db, ev, { tz = null } = {}) {
+  const isDemo = ev.source === 'demo';
+  const result = await applyAccessEvent(db, {
+    id: ev.id, orgId: ev.org_id, branchId: ev.branch_id, userId: ev.user_id, clientId: ev.client_id,
+    eventType: ev.event_type, occurredAt: ev.occurred_at,
+    // Tagged on the SESSION, not just the event: occupancy counts sessions.
+    isDemo,
+  });
+  // The visit, for every screen that reads the daily attendance register.
+  if (!isDemo && (result.outcome === 'entered' || result.outcome === 'duplicate_entry')
+    && Date.parse(ev.received_at) - Date.parse(ev.occurred_at) < REGISTER_WINDOW_MS) {
+    await markPresentFromScan(db, {
+      orgId: ev.org_id, clientId: ev.client_id, occurredAt: ev.occurred_at,
+      tz: tz || await getOrgTzCached(db, ev.org_id), overrideAbsent: result.outcome === 'entered',
+    });
+  }
+  const processing = PROCESSING[result.outcome] || 'ERROR';
+  await db.run(
+    'UPDATE access_events SET processing_status = ?, error_reason = ?, affected_occupancy = ? WHERE id = ?',
+    [processing, result.reason || null, result.affectedOccupancy || 0, ev.id]);
+  return { ...result, processing };
+}
+
+/**
+ * The same event delivered again. Normally nothing to do -- but the first
+ * delivery may have failed half way (recorded, never applied). The sender
+ * retries exactly because of that, so the retry finishes the job. Applying
+ * twice is harmless: presence resolves a repeat to a duplicate.
+ */
+export async function resumeEvent(db, ev, { tz = null } = {}) {
+  if (ev.processing_status !== 'PENDING') return;
+  await applyRecorded(db, ev, { tz });
+}
+
 /**
  * Ingest one normalized event.
  *
@@ -104,6 +153,12 @@ export async function ingestAccessEvent(db, {
   source = 'webhook',
   payload = null,
   actorUserId = null,
+  /* Optional: a member the caller has ALREADY resolved and checked (the
+     Hikvision connector path verifies the mapping belongs to this gym).
+     { userId, clientId }, or null to record the event as unmatched. userId
+     may be null for a member who has no login yet.
+     Omitted -> resolved here from externalUserId, as before. */
+  resolvedMember = undefined,
 }) {
   const receivedAt = nowIso();
   const at = parseInstant(occurredAt);
@@ -147,16 +202,21 @@ export async function ingestAccessEvent(db, {
      by a unique index so a genuinely concurrent redelivery still cannot
      get through. */
   if (externalEventId) {
+    // CAST: Postgres cannot infer a type for a bare `? IS NULL` parameter
+    // ("could not determine data type of parameter $4").
     const existing = await db.q1(
-      `SELECT id, processing_status FROM access_events
-        WHERE org_id = ? AND external_event_id = ? AND (provider_id = ? OR (provider_id IS NULL AND ? IS NULL))`,
+      `SELECT * FROM access_events
+        WHERE org_id = ? AND external_event_id = ? AND (provider_id = ? OR (provider_id IS NULL AND CAST(? AS TEXT) IS NULL))`,
       [orgId, String(externalEventId), providerId, providerId]);
     if (existing) {
+      await resumeEvent(db, existing);
       return { status: 'duplicate', eventId: existing.id, outcome: 'duplicate_event', duplicate: true, occupancyDelta: 0 };
     }
   }
 
-  const { userId, clientId } = await resolveMember(db, { orgId, providerId, externalUserId });
+  const { userId, clientId } = resolvedMember !== undefined
+    ? { userId: resolvedMember?.userId || null, clientId: resolvedMember?.clientId || null }
+    : await resolveMember(db, { orgId, providerId, externalUserId });
   const eventId = randomUUID();
 
   /* THE EVENT ROW IS WRITTEN FIRST, then processed.
@@ -185,26 +245,10 @@ export async function ingestAccessEvent(db, {
     throw e;
   }
 
-  const result = await applyAccessEvent(db, {
-    id: eventId, orgId, branchId: resolvedBranchId, userId, clientId,
-    eventType: type, occurredAt: at,
-    // Tagged on the SESSION, not just the event: occupancy counts sessions.
-    isDemo: source === 'demo',
+  const result = await applyRecorded(db, {
+    id: eventId, org_id: orgId, branch_id: resolvedBranchId, user_id: userId, client_id: clientId,
+    event_type: type, occurred_at: at, received_at: receivedAt, source,
   });
-
-  const processing = {
-    entered: 'PROCESSED',
-    exited: 'PROCESSED',
-    duplicate_entry: 'IGNORED_DUPLICATE',
-    duplicate_exit: 'IGNORED_DUPLICATE',
-    denied: 'PROCESSED',
-    unmatched: 'UNMATCHED',
-    invalid: 'REJECTED',
-  }[result.outcome] || 'ERROR';
-
-  await db.run(
-    `UPDATE access_events SET processing_status = ?, error_reason = ?, affected_occupancy = ? WHERE id = ?`,
-    [processing, result.reason || null, result.affectedOccupancy || 0, eventId]);
 
   // Devices are considered alive because they spoke, not because they
   // were configured.
@@ -234,7 +278,7 @@ export async function ingestAccessEvent(db, {
     outcome: result.outcome,
     duplicate: result.outcome.startsWith('duplicate'),
     occupancyDelta: result.affectedOccupancy || 0,
-    processingStatus: processing,
+    processingStatus: result.processing,
   };
 }
 
@@ -252,29 +296,30 @@ export async function ingestAccessEvent(db, {
  * in, and we still do not know when they left.
  */
 export async function reprocessUnmatched(db, orgId, { limit = 500, externalUserId = null } = {}) {
+  const select = `SELECT e.*, p.provider_key
+                    FROM access_events e
+                    LEFT JOIN access_providers p ON p.id = e.provider_id AND p.org_id = e.org_id
+                   WHERE e.org_id = ? AND e.processing_status = 'UNMATCHED'`;
   const rows = externalUserId
-    ? await db.q(`SELECT * FROM access_events WHERE org_id = ? AND processing_status = 'UNMATCHED'
-                    AND external_user_id = ? ORDER BY occurred_at LIMIT ?`, [orgId, externalUserId, limit])
-    : await db.q(`SELECT * FROM access_events WHERE org_id = ? AND processing_status = 'UNMATCHED'
-                    ORDER BY occurred_at LIMIT ?`, [orgId, limit]);
+    ? await db.q(`${select} AND e.external_user_id = ? ORDER BY e.occurred_at, e.created_at LIMIT ?`, [orgId, externalUserId, limit])
+    : await db.q(`${select} ORDER BY e.occurred_at, e.created_at LIMIT ?`, [orgId, limit]);
   const summary = { examined: rows.length, matched: 0, stillUnmatched: 0 };
+  const { reconcileUnmatched } = await import('./scan.js');   // lazy: scan.js imports this module
+  const cache = new Map();
   for (const e of rows) {
-    const { userId, clientId } = await resolveMember(db, { orgId, providerId: e.provider_id, externalUserId: e.external_user_id });
-    if (!userId) { summary.stillUnmatched += 1; continue; }
-    const result = await applyAccessEvent(db, {
-      id: e.id, orgId, branchId: e.branch_id, userId, clientId,
-      eventType: e.event_type, occurredAt: e.occurred_at, isDemo: e.source === 'demo',
-    });
-    const processing = {
-      entered: 'PROCESSED', exited: 'PROCESSED', denied: 'PROCESSED',
-      duplicate_entry: 'IGNORED_DUPLICATE', duplicate_exit: 'IGNORED_DUPLICATE',
-      unmatched: 'UNMATCHED', invalid: 'REJECTED',
-    }[result.outcome] || 'ERROR';
-    await db.run(
-      `UPDATE access_events SET user_id = ?, client_id = ?, processing_status = ?, error_reason = ?, affected_occupancy = ?
-        WHERE id = ?`,
-      [userId, clientId, processing, result.reason || null, result.affectedOccupancy || 0, e.id]);
-    summary.matched += 1;
+    let matched;
+    if (e.source !== 'demo' && e.provider_key) {
+      ({ matched } = await reconcileUnmatched(db, e, cache));
+    } else {
+      // The sandbox, and events typed in with no connection behind them.
+      const { userId, clientId } = await resolveMember(db, { orgId, providerId: e.provider_id, externalUserId: e.external_user_id });
+      matched = !!(userId || clientId);
+      if (matched) {
+        await db.run('UPDATE access_events SET user_id = ?, client_id = ? WHERE id = ?', [userId, clientId, e.id]);
+        await applyRecorded(db, { ...e, user_id: userId, client_id: clientId });
+      }
+    }
+    if (matched) summary.matched += 1; else summary.stillUnmatched += 1;
   }
   return summary;
 }

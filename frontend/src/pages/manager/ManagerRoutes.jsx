@@ -33,6 +33,7 @@ const Leads = lazy(() => import('./Leads.jsx'));
 const ImportMembers = lazy(() => import('./ImportMembers.jsx'));
 const Onboarding = lazy(() => import('./Onboarding.jsx'));
 const Setup = lazy(() => import('./Setup.jsx'));
+const Biometric = lazy(() => import('./Biometric.jsx'));
 const More = lazy(() => import('./More.jsx'));
 
 // Inside the portal's shell the wait is a spinner in the content area.
@@ -60,6 +61,7 @@ export default function ManagerRoutes() {
         <Route path="reports" element={page(Reports)} />
         <Route path="staff" element={page(Staff)} />
         <Route path="settings" element={page(Settings)} />
+        <Route path="biometric" element={page(Biometric)} />
         <Route path="more" element={page(More)} />
         <Route path="*" element={<Navigate to="/manager" replace />} />
       </Route>

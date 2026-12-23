@@ -81,6 +81,8 @@ async function memDb() {
   const raw = new DatabaseSync(':memory:');
   raw.exec('PRAGMA foreign_keys = ON;');
   raw.exec(schema);
+  // Added by init-db.js on every real database.
+  raw.exec('ALTER TABLE subscriptions ADD COLUMN lifecycle_status TEXT');
   const mk = () => ({
     driver: 'sqlite',
     async q(sql, p = []) { const st = raw.prepare(sql); return p.length ? st.all(...p) : st.all(); },

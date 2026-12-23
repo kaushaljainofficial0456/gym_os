@@ -1,0 +1,19 @@
+{
+  "name": "barbell-hikvision-connector",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Barbell Connector: forwards verified Hikvision (ISAPI) access events from the gym LAN to Barbell over signed outbound HTTPS.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "bin": {
+    "barbell-connector": "src/cli.js"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/cli.js run",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-timeout=30000 \"test/*.test.js\"",
+    "build:windows": "node scripts/build-windows.mjs"
+  },
+  "dependencies": {}
+}

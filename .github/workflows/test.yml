@@ -30,6 +30,9 @@ jobs:
       # communityPg.test.js self-skips without TEST_DATABASE_URL, so this job
       # stays fast and service-free.
       - run: npm test
+      # The gym-PC connector (no dependencies of its own). Its end-to-end
+      # tests drive the real backend routes, installed above.
+      - run: npm test --prefix connector
 
   postgres:
     name: database integration (PostgreSQL + RLS)
@@ -104,6 +107,25 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
         run: node --test --test-concurrency=1 backend/test/followups.test.js backend/test/followupsHardening.test.js backend/test/followupsPg.test.js
+      # Hikvision: the signed connector endpoint and the owner's setup flow on
+      # PostgreSQL, as a restricted role under RLS. Each test builds its own
+      # schema, like the step above.
+      - name: Hikvision connector on PostgreSQL (endpoint, setup, RLS)
+        env:
+          TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
+        run: node --test --test-concurrency=1 backend/test/hikvisionConnectorPg.test.js backend/test/hikvisionSetup.test.js backend/test/hikvisionAccessControl.test.js backend/test/hikvisionAttendance.test.js
+      # eSSL / ZKTeco punches through the real /iclock route. The SQLite suite
+      # cannot see a query only PostgreSQL refuses, which once failed them all.
+      - name: eSSL / ZKTeco terminals on PostgreSQL (RLS)
+        env:
+          TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
+        run: node --test --test-concurrency=1 backend/test/admsTerminalPg.test.js
+      # One day at the gym on each brand must end in the same attendance, and
+      # a manager may do only what the owner allowed.
+      - name: Biometric access on PostgreSQL (every brand, permissions, RLS)
+        env:
+          TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
+        run: node --test --test-concurrency=1 backend/test/accessBrandParity.test.js
       # The whole Manager Portal suite on PostgreSQL. Its row-level-security
       # test (health declarations included) runs every statement as a
       # NOSUPERUSER NOBYPASSRLS role and asserts so: skos_test is a superuser,
@@ -119,6 +141,11 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
         run: node --test backend/test/dbCheckPg.test.js
+      # The SQL a person pastes into the production database for this release.
+      - name: Release SQL (refusals, same result as the schema)
+        env:
+          TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
+        run: node --test backend/test/releaseSqlPg.test.js
 
   build:
     name: production build
@@ -160,11 +187,11 @@ jobs:
       # database (playwright.config.js). Owner adds a manager, setup link,
       # manager sign-in, check-in, health.view grant/revoke, other-gym and
       # unauthenticated refusals, expired session, deactivation.
-      - name: Manager Portal journeys
+      - name: Manager Portal and biometric access journeys
         working-directory: frontend
         env:
           CI: 'true'
-        run: npx playwright test --project=desktop e2e/managerPortal.spec.js
+        run: npx playwright test --project=desktop e2e/managerPortal.spec.js e2e/biometric.spec.js
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

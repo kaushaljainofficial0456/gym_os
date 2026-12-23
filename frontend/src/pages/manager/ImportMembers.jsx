@@ -18,10 +18,10 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, downloadFile } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { PageHeader, Button, Spinner, ErrorState, Modal } from '../../components/UI.jsx';
-import { usePortal, Table, Pager, Notice, Forbidden, Chip, errText, fmtDate, inr } from './portal.jsx';
+import { usePortal, Table, Pager, Notice, Forbidden, Chip, Stat, errText, fmtDate, inr } from './portal.jsx';
 
 const MAX_BYTES = 5 * 1024 * 1024;
-const MANUAL_COLS = [['name', 'Full name'], ['phone', 'Phone'], ['email', 'Email'], ['plan', 'Plan'], ['startDate', 'Start date'], ['endDate', 'Expiry date'], ['amountPaid', 'Amount paid']];
+const MANUAL_COLS = [['name', 'Full name'], ['phone', 'Phone'], ['email', 'Email'], ['plan', 'Plan'], ['startDate', 'Start date'], ['endDate', 'Expiry date'], ['amountPaid', 'Amount paid'], ['employeeNo', 'Employee No. on the machine']];
 const blankRow = () => Object.fromEntries(MANUAL_COLS.map(([k]) => [k, '']));
 const ROW_STATUS = {
   READY: ['Ready', 'good'], WARNING: ['Ready, with a note', 'warn'], ERROR: ['Needs fixing', 'bad'],
@@ -187,12 +187,13 @@ function MapColumns({ upload, setErr, onChecked, onBack }) {
   const fields = useFetch(() => api('/manager/onboarding/fields'), []);
   const plans = useFetch(() => api('/manager/plans'), []);
   const [mapping, setMapping] = useState(upload.suggestedMapping || {});
-  const [opts, setOpts] = useState({ defaultPlanId: upload.options?.defaultPlanId || '', allowSharedPhones: !!upload.options?.allowSharedPhones, dateOrder: upload.options?.dateOrder || 'AUTO' });
+  const [opts, setOpts] = useState({ defaultPlanId: upload.options?.defaultPlanId || '', allowSharedPhones: !!upload.options?.allowSharedPhones, dateOrder: upload.options?.dateOrder || 'AUTO', accessProviderId: upload.options?.accessProviderId || '' });
   const [busy, setBusy] = useState(false);
   const used = useMemo(() => new Set(Object.values(mapping).filter(Boolean)), [mapping]);
 
   if (fields.error) return <ErrorState error={fields.error} onRetry={fields.reload} />;
   if (!fields.data) return <Spinner />;
+  const hik = fields.data.hikvisionConnections || [];
   const colIndex = (h) => upload.headers.indexOf(h);
   const sampleOf = (h) => {
     const i = colIndex(h);
@@ -203,7 +204,7 @@ function MapColumns({ upload, setErr, onChecked, onBack }) {
   const check = async () => {
     setErr(''); setBusy(true);
     try {
-      await api(`/manager/onboarding/imports/${upload.batchId}/validate`, { method: 'POST', body: JSON.stringify({ mapping, options: { ...opts, defaultPlanId: opts.defaultPlanId || null } }) });
+      await api(`/manager/onboarding/imports/${upload.batchId}/validate`, { method: 'POST', body: JSON.stringify({ mapping, options: { ...opts, defaultPlanId: opts.defaultPlanId || null, accessProviderId: (mapping.employeeNo && opts.accessProviderId) || null } }) });
       onChecked();
     } catch (ex) { setErr(errText(ex)); } finally { setBusy(false); }
   };
@@ -243,6 +244,20 @@ function MapColumns({ upload, setErr, onChecked, onBack }) {
             <option value="MDY">Month first (01/31/2027)</option>
           </select>
         </label>
+        {mapping.employeeNo && hik.length > 1 && (
+          <label className="grid gap-1 text-sm" style={{ maxWidth: 360 }}>
+            <span className="font-semibold">Employee Nos. are from</span>
+            <select className="input" value={opts.accessProviderId} onChange={(e) => setOpts((o) => ({ ...o, accessProviderId: e.target.value }))}>
+              <option value="">Choose a device connection</option>
+              {hik.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+        )}
+        {mapping.employeeNo && hik.length < 2 && (
+          <p className="t-sub text-sm">{hik.length
+            ? `Each Employee No. is linked to the member on ${hik[0].name}, so their door scans count as visits.`
+            : 'No fingerprint, face or card machine is connected yet. The Employee Nos. are kept, and you can map them in one step under Biometric access once it is.'}</p>
+        )}
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={opts.allowSharedPhones} onChange={(e) => setOpts((o) => ({ ...o, allowSharedPhones: e.target.checked }))} />
           Family members share one phone number (keep them as separate members)
@@ -311,6 +326,7 @@ function CheckAndImport({ batchId, stage, setStage, setErr, onRestart, onRemap }
           <ul className="t-sub text-sm grid gap-1">
             {c.withMembership > 0 && <li>{c.withMembership} with their membership dates carried over{c.expired ? ` (${c.expired} already expired, marked so)` : ''}</li>}
             {c.withPayment > 0 && <li>{c.withPayment} payments recorded, exactly as in your file</li>}
+            {c.withEmployeeNo > 0 && <li>{c.withEmployeeNo} with an Employee No.{b.options?.accessProviderId ? ', linked for door attendance' : ', kept until a terminal is connected'}</li>}
             {(by.EXISTING || 0) > 0 && <li>{by.EXISTING} were already members here: left unchanged</li>}
             {(by.DUPLICATE || 0) > 0 && <li>{by.DUPLICATE} were repeated in the file: added once</li>}
             {(by.ERROR || 0) > 0 && <li style={{ color: 'rgb(var(--bad-rgb))' }}>{by.ERROR} need fixing and were not added: press Fix on each one below</li>}
@@ -337,6 +353,7 @@ function CheckAndImport({ batchId, stage, setStage, setErr, onRestart, onRemap }
           </div>
           <p className="t-sub text-sm">
             {c.withMembership || 0} with membership dates{c.expired ? ` (${c.expired} expired)` : ''} · {c.withPayment || 0} with a payment · {c.noEmail || 0} without email (invite by WhatsApp or link)
+            {c.withEmployeeNo ? ` · ${c.withEmployeeNo} with an Employee No.` : ''}
             {c.barbellAccounts ? ` · ${c.barbellAccounts} already use Barbell elsewhere` : ''}
           </p>
           {stage === 'importing' && progress ? (
@@ -370,7 +387,7 @@ function CheckAndImport({ batchId, stage, setStage, setErr, onRestart, onRemap }
               <td className="t-sub">{r.row}</td>
               <td>
                 <div className="font-semibold">{r.member?.name || r.raw.filter(Boolean).slice(0, 2).join(' · ') || '—'}</div>
-                <div className="t-sub" style={{ fontSize: '.75rem' }}>{[r.member?.phone, r.member?.email].filter(Boolean).join(' · ')}</div>
+                <div className="t-sub" style={{ fontSize: '.75rem' }}>{[r.member?.phone, r.member?.email, r.member?.employeeNo && `Employee No. ${r.member.employeeNo}`].filter(Boolean).join(' · ')}</div>
               </td>
               <td className="text-sm">{r.member?.end ? `${r.member.plan ? `${r.member.plan} · ` : ''}${fmtDate(r.member.start)} – ${fmtDate(r.member.end)}${r.member.expired ? ' (expired)' : ''}` : <span className="t-sub">No membership</span>}</td>
               <td className="text-sm">{r.member?.paid != null ? inr(r.member.paid) : <span className="t-sub">—</span>}</td>

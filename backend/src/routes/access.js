@@ -28,7 +28,8 @@ import { Router } from 'express';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { requireAuth, requireRole, orgScope } from '../auth.js';
-import { requirePermission } from '../permissions.js';
+import { hasPermission } from '../permissions.js';
+import { parseStoredPermissions } from '../services/manager/permissions.js';
 import { rateLimit } from '../rateLimit.js';
 import { getCrowdStatus, getFreshness } from '../services/crowdStatus.js';
 import {
@@ -43,6 +44,10 @@ import { createJob, runChunk, getJob, listJobs, retryJob, cancelJob, parseCsv } 
 import { syncMapping, evaluateOrgAccess, setOverride } from '../services/access/membershipSync.js';
 import { evaluateAlerts, listAlerts, acknowledgeAlert } from '../services/access/alerts.js';
 import { hourlyAnalytics, maybeSnapshot, tallyToday } from '../services/access/analytics.js';
+import {
+  EMPLOYEE_NO, usesConnector, isTerminal, terminalConnections, findMappingConflict, mapOnTerminal, pendingSavedNumbers, applySavedNumbers, forgetSavedNumber,
+} from '../services/access/identity.js';
+import { dayKey } from '../utils/time.js';
 import { validHhmm } from '../services/access/localTime.js';
 import { maybeTick, runAllOrgs, cronAuthorized } from '../services/access/tick.js';
 import { liveCrowd } from '../services/access/liveCrowd.js';
@@ -50,6 +55,10 @@ import { readSecret } from '../services/access/secrets.js';
 import { createHmac } from 'node:crypto';
 import { assertSafeUrl as checkUrl } from '../services/access/safeUrl.js';
 import '../services/access/providers/builtin.js';   // registers the adapters
+import { publicConnector, unregisteredSerials } from '../services/access/hikvision.js';
+import { deviceHealth, isDeviceOnline } from '../services/access/health.js';
+import { BRANDS } from '../services/access/providers/models.js';
+import { loadPeople, searchPeople, mappingCounts, mapList, dayRange } from '../services/access/people.js';
 
 const nowIso = () => new Date().toISOString();
 const safeParse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
@@ -63,11 +72,28 @@ function badRequest(message, code) {
   return Object.assign(new Error(message), { status: 400, code });
 }
 
+/** Check settings against the adapter's own schema, when it has one. */
+function checkAdapterConfig(adapter, config) {
+  if (!adapter?.configSchema) return config;
+  const r = adapter.configSchema.safeParse(config);
+  if (r.success) return r.data;
+  const i = r.error.issues[0];
+  throw badRequest(`That setting is not valid for this connection${i.path.length ? ` (${i.path[0]})` : ''}: ${i.message}`, 'invalid_config');
+}
+
+/** A disconnected connection stays disconnected: its secrets are gone, and
+ *  testing, rotating or editing it must not bring it back. */
+const isDisconnected = (row) => row.status === 'DISABLED';
+const disconnected = (res) => res.status(409).json({
+  error: 'This connection was disconnected. Add the device again to reconnect it.', code: 'connection_disconnected',
+});
+
 /** Everything an owner may see about a connection. Note what is absent. */
 function publicProvider(row, secrets = [], adapter = null) {
   return {
     id: row.id,
     providerKey: row.provider_key,
+    usesConnector: usesConnector(row),
     name: row.display_name,
     branchId: row.branch_id,
     status: row.status,
@@ -93,23 +119,23 @@ export default function accessRoutes(db) {
     return res.status(e.status).json({ error: e.message, code: e.code });
   };
   const r = Router();
-  r.use(requireAuth, requireRole('GYM_OWNER', 'TRAINER'), orgScope);
+  r.use(requireAuth, requireRole('GYM_OWNER', 'TRAINER', 'MANAGER'), orgScope);
 
   /**
    * THE ROLE THAT MATTERS HERE IS THE PER-GYM ONE.
    *
    * `users.role` -- which is what signToken puts in the JWT -- can only be
-   * SUPER_ADMIN, GYM_OWNER, TRAINER or CLIENT; the schema's CHECK
-   * constraint says so, deliberately (see gym_memberships' header: new
-   * per-gym roles were added as a new table rather than by widening a
-   * CHECK on a live column). MANAGER and STAFF therefore exist ONLY in
-   * gym_memberships, and never arrive in req.user.role.
+   * SUPER_ADMIN, GYM_OWNER, TRAINER, CLIENT or MANAGER (a Manager Portal
+   * account). A trainer's account may also be MANAGER or STAFF at this gym
+   * through gym_memberships alone. So the effective role for THIS gym is
+   * resolved here, from gym_memberships when a row exists and from the JWT
+   * otherwise, and the permission checks run against that.
    *
-   * Gating these routes on requireRole('MANAGER') would have been a gate
-   * that can never open -- it would read as though front-desk staff were
-   * supported while denying every one of them. So the effective role for
-   * THIS gym is resolved here, from gym_memberships when a row exists and
-   * from the JWT otherwise, and the permission checks run against that.
+   * WHAT A MANAGER MAY DO IS THE OWNER'S CHOICE, person by person: the
+   * access.* keys in their permissions_json (services/manager/permissions.js).
+   * By default they see and map; connecting, disconnecting and new connector
+   * codes need access.connect, which only the owner can grant. A manager
+   * whose membership is not active has nothing.
    *
    * Deliberately local to this feature rather than pushed into the shared
    * auth middleware: changing what req.user.role means globally would
@@ -119,25 +145,64 @@ export default function accessRoutes(db) {
   r.use(async (req, res, next) => {
     try {
       const membership = await db.q1(
-        `SELECT role FROM gym_memberships
+        `SELECT * FROM gym_memberships
           WHERE user_id = ? AND org_id = ? AND status = 'ACTIVE'
           ORDER BY created_at LIMIT 1`, [req.user?.sub, req.orgId]);
       // The JWT role stays the floor: a gym cannot grant someone more
       // than their account role by adding a membership row, and an owner
       // does not lose ownership by not having one.
-      req.accessRole = req.user?.role === 'GYM_OWNER' ? 'GYM_OWNER' : (membership?.role || req.user?.role);
+      const role = req.user?.role === 'GYM_OWNER' ? 'GYM_OWNER'
+        : req.user?.role === 'MANAGER' && membership?.role !== 'MANAGER' ? 'NONE'
+          : (membership?.role || req.user?.role);
+      req.accessRole = role;
+      let allowed = (p) => hasPermission(role, p);
+      if (role === 'MANAGER') {
+        const granted = parseStoredPermissions(membership.permissions_json);
+        const connect = granted.includes('access.connect');
+        const manage = connect || granted.includes('access.manage');
+        const own = { 'access.connect': connect, 'access.manage': manage, 'access.view': manage || granted.includes('access.view') };
+        allowed = (p) => own[p] === true;
+      }
+      req.accessCan = { view: allowed('access.view'), manage: allowed('access.manage'), connect: allowed('access.connect') };
       next();
     } catch (e) { next(e); }
   });
 
-  const can = (permission) => (req, res, next) =>
-    requirePermission(permission)({ ...req, user: { ...req.user, role: req.accessRole } }, res, next);
+  const can = (key) => (req, res, next) => (req.accessCan?.[key.slice('access.'.length)]
+    ? next()
+    : res.status(403).json({
+      error: key === 'access.connect' ? 'Only the gym owner, or a manager the owner has allowed, can do this.' : 'Insufficient permissions',
+      required: key,
+    }));
 
   const readable = can('access.view');
   const manageable = can('access.manage');
   const connectable = can('access.connect');
 
-  const actor = (req) => ({ actorUserId: req.user?.sub, actorRole: req.user?.role });
+  const actor = (req) => ({ actorUserId: req.user?.sub, actorRole: req.accessRole });
+
+  /** This gym's devices with what is needed to say whether each one works. */
+  const deviceRows = (orgId, id = null) => db.q(
+    `SELECT d.*, b.name AS branch_name, p.display_name AS provider_name, p.provider_key, p.status AS provider_status,
+            p.config_json AS provider_config, c.last_heartbeat_at, c.devices_json
+       FROM access_devices d
+       LEFT JOIN branches b ON b.id = d.branch_id
+       LEFT JOIN access_providers p ON p.id = d.provider_id
+       LEFT JOIN access_connectors c ON c.provider_id = d.provider_id
+      WHERE d.org_id = ? AND ${id ? 'd.id = ?' : "d.status != 'REMOVED'"}
+      ORDER BY d.created_at`, id ? [orgId, id] : [orgId]);
+  const oneDevice = async (orgId, id) => publicDevice((await deviceRows(orgId, id))[0]);
+
+  /** Which brand and model the owner said a serial is. Kept with the
+   *  connection's settings: it only decides which instructions to show. */
+  const saveModel = async (orgId, providerId, serial, brand, model) => {
+    if (!providerId || (!brand && !model)) return;
+    const p = await db.q1('SELECT config_json FROM access_providers WHERE id = ? AND org_id = ?', [providerId, orgId]);
+    const config = safeParse(p?.config_json) || {};
+    const known = config.terminals?.[serial] || {};
+    config.terminals = { ...(config.terminals || {}), [serial]: { brand: brand || known.brand || null, model: model || known.model || null } };
+    await db.run('UPDATE access_providers SET config_json = ?, updated_at = ? WHERE id = ? AND org_id = ?', [JSON.stringify(config), nowIso(), providerId, orgId]);
+  };
 
   /* ── catalogue ─────────────────────────────────────────────────── */
 
@@ -145,7 +210,13 @@ export default function accessRoutes(db) {
   // vendor entries come back with implemented:false so the UI can show
   // them as recognised-but-not-built rather than offering a dead button.
   r.get('/providers/catalogue', readable, (_req, res) => {
-    res.json({ providers: listProviders() });
+    res.json({ providers: listProviders(), brands: BRANDS });
+  });
+
+  /** What the signed-in person may do here. The buttons follow this; the
+   *  routes above and below enforce it. */
+  r.get('/me', readable, (req, res) => {
+    res.json({ role: req.accessRole, can: req.accessCan });
   });
 
   /* ── connections ───────────────────────────────────────────────── */
@@ -154,7 +225,12 @@ export default function accessRoutes(db) {
     const rows = await db.q('SELECT * FROM access_providers WHERE org_id = ? ORDER BY created_at', [req.orgId]);
     const out = [];
     for (const row of rows) {
-      out.push(publicProvider(row, await describeSecrets(db, row.id), getProvider(row.provider_key)));
+      const pub = publicProvider(row, await describeSecrets(db, row.id), getProvider(row.provider_key));
+      if (getProvider(row.provider_key)?.connectorSecret) {
+        pub.connector = publicConnector(await db.q1('SELECT * FROM access_connectors WHERE provider_id = ?', [row.id]));
+        pub.connectorEndpointPath = `/api/access/connector/${row.id}`;
+      }
+      out.push(pub);
     }
     res.json({ providers: out });
   });
@@ -184,16 +260,30 @@ export default function accessRoutes(db) {
         const b = await db.q1('SELECT id FROM branches WHERE id = ? AND org_id = ?', [body.branchId, req.orgId]);
         if (!b) return res.status(400).json({ error: 'That branch does not belong to this gym.' });
       }
-      const config = { ...(body.config || {}) };
+      const config = { ...checkAdapterConfig(adapter, body.config || {}) };
       for (const k of ['baseUrl', 'permissionUrl']) if (config[k]) config[k] = checkUrl(config[k]);
       // SEC-31: a connection that needs a stored secret is refused BEFORE
       // anything is written when this server cannot encrypt one, rather
       // than leaving a half-made connection with no secret.
-      const needsSecret = adapter.capabilities.supportsWebhooks || Object.keys(body.secrets || {}).length > 0;
+      const needsSecret = adapter.capabilities.supportsWebhooks || !!adapter.connectorSecret || Object.keys(body.secrets || {}).length > 0;
       if (needsSecret && !accessSecretsWritable()) return secretsUnavailable(res);
 
       const id = randomUUID();
       const ts = nowIso();
+      /* Names are unique per gym and provider, and a disconnected row keeps
+         its name forever -- so connecting the terminal again under the same
+         name would fail. The disconnected one gives the name up; one still
+         in use is a plain conflict. */
+      const same = await db.q1(
+        'SELECT id, status FROM access_providers WHERE org_id = ? AND provider_key = ? AND display_name = ?',
+        [req.orgId, body.providerKey, body.displayName]);
+      if (same && same.status !== 'DISABLED') {
+        return res.status(409).json({ error: `This gym already has a connection called "${body.displayName}". Choose another name.`, code: 'connection_name_taken' });
+      }
+      if (same) {
+        await db.run('UPDATE access_providers SET display_name = ?, updated_at = ? WHERE id = ? AND org_id = ?',
+          [`${body.displayName} (disconnected ${same.id.slice(0, 8)})`, ts, same.id, req.orgId]);
+      }
       await db.run(
         `INSERT INTO access_providers
            (id, org_id, branch_id, provider_key, display_name, status, auth_type, config_json, capabilities_json, created_at, updated_at)
@@ -211,7 +301,22 @@ export default function accessRoutes(db) {
         generatedSecret = randomBytes(32).toString('hex');
         await storeSecret(db, { orgId: req.orgId, providerId: id, kind: 'webhook_secret', value: generatedSecret });
       }
+      /* A local-connector provider (Hikvision) authenticates the connector
+         on the gym PC with a per-connection HMAC secret. Same rule as the
+         webhook secret: generated, returned once, never again. */
+      let connectorSecret = null;
+      if (adapter.connectorSecret) {
+        connectorSecret = randomBytes(32).toString('hex');
+        try {
+          await storeSecret(db, { orgId: req.orgId, providerId: id, kind: 'hmac_secret', value: connectorSecret });
+        } catch (e) {
+          // No secret, no connection: never leave a row nothing can sign for.
+          await db.run('DELETE FROM access_providers WHERE id = ? AND org_id = ?', [id, req.orgId]);
+          throw e;
+        }
+      }
       for (const [kind, value] of Object.entries(body.secrets || {})) {
+        if (adapter.connectorSecret) break;   // its one secret is generated, never owner-chosen
         await storeSecret(db, { orgId: req.orgId, providerId: id, kind, value });
       }
 
@@ -227,14 +332,20 @@ export default function accessRoutes(db) {
         webhookUrl: adapter.capabilities.supportsWebhooks ? `/api/access/hook/${id}` : null,
         // Shown once, with that fact stated plainly in the UI.
         signingSecretShownOnce: generatedSecret,
+        connector: connectorSecret ? {
+          providerId: id,
+          endpointPath: `/api/access/connector/${id}`,
+          secretShownOnce: connectorSecret,
+        } : null,
       });
     } catch (e) { next(e); }
   });
 
-  r.post('/providers/:id/test', connectable, rateLimit({ windowMs: 60_000, max: 20 }), async (req, res, next) => {
+  r.post('/providers/:id/test', manageable, rateLimit({ windowMs: 60_000, max: 20 }), async (req, res, next) => {
     try {
       const row = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
       if (!row) return res.status(404).json({ error: 'Connection not found.' });
+      if (isDisconnected(row)) return disconnected(res);
       const adapter = getProvider(row.provider_key);
       if (!adapter?.capabilities?.supportsTestConnection) {
         return res.status(400).json({ error: 'This provider cannot be tested from here.', code: 'capability_unsupported' });
@@ -268,12 +379,19 @@ export default function accessRoutes(db) {
     try {
       const row = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
       if (!row) return res.status(404).json({ error: 'Connection not found.' });
+      if (isDisconnected(row)) return disconnected(res);
+      const usesConnector = !!getProvider(row.provider_key)?.connectorSecret;
+      if (usesConnector && req.body?.kind && req.body.kind !== 'hmac_secret') {
+        return res.status(400).json({ error: 'This connection has only a connector secret.', code: 'wrong_secret_kind' });
+      }
       const kind = z.enum(['webhook_secret', 'api_key', 'bearer', 'client_secret', 'hmac_secret'])
-        .parse(req.body?.kind || 'webhook_secret');
+        .parse(req.body?.kind || (usesConnector ? 'hmac_secret' : 'webhook_secret'));
       // SEC-31: refused before the old secret is replaced (storeSecret
       // deletes then inserts), so a failed rotation never loses the key.
       if (!accessSecretsWritable()) return secretsUnavailable(res);
-      const value = kind === 'webhook_secret'
+      const generated = kind === 'webhook_secret'
+        || (kind === 'hmac_secret' && usesConnector);
+      const value = generated
         ? randomBytes(32).toString('hex')
         : z.string().min(8).max(4096).parse(req.body?.value);
       await storeSecret(db, { orgId: req.orgId, providerId: row.id, kind, value });
@@ -282,25 +400,29 @@ export default function accessRoutes(db) {
         entityType: 'access_provider', entityId: row.id, after: { kind },
       });
       // The generated value is returned once; a supplied one never is.
-      res.json({ ok: true, shownOnce: kind === 'webhook_secret' ? value : null });
+      res.json({ ok: true, shownOnce: generated ? value : null });
     } catch (e) { next(e); }
   });
+
+  const disconnectProvider = async (req, row) => {
+    /* Disabled, not deleted. The event history references this
+       connection and is what explains months of attendance; deleting
+       the row would orphan it. Disabling stops all traffic, which is
+       what the owner actually wants. */
+    await db.run("UPDATE access_providers SET status = 'DISABLED', updated_at = ? WHERE id = ?", [nowIso(), row.id]);
+    await db.run('DELETE FROM access_provider_secrets WHERE provider_id = ?', [row.id]);
+    await writeAudit(db, {
+      orgId: req.orgId, ...actor(req), action: 'access.provider.disconnected',
+      entityType: 'access_provider', entityId: row.id,
+      before: { status: row.status }, after: { status: 'DISABLED', secretsDeleted: true },
+    });
+  };
 
   r.delete('/providers/:id', connectable, async (req, res, next) => {
     try {
       const row = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
       if (!row) return res.status(404).json({ error: 'Connection not found.' });
-      /* Disabled, not deleted. The event history references this
-         connection and is what explains months of attendance; deleting
-         the row would orphan it. Disabling stops all traffic, which is
-         what the owner actually wants. */
-      await db.run("UPDATE access_providers SET status = 'DISABLED', updated_at = ? WHERE id = ?", [nowIso(), row.id]);
-      await db.run('DELETE FROM access_provider_secrets WHERE provider_id = ?', [row.id]);
-      await writeAudit(db, {
-        orgId: req.orgId, ...actor(req), action: 'access.provider.disconnected',
-        entityType: 'access_provider', entityId: row.id,
-        before: { status: row.status }, after: { status: 'DISABLED', secretsDeleted: true },
-      });
+      await disconnectProvider(req, row);
       res.json({ ok: true, status: 'DISABLED', note: 'Event history is kept; credentials were deleted.' });
     } catch (e) { next(e); }
   });
@@ -308,14 +430,7 @@ export default function accessRoutes(db) {
   /* ── devices ───────────────────────────────────────────────────── */
 
   r.get('/devices', readable, async (req, res) => {
-    const rows = await db.q(
-      `SELECT d.*, b.name AS branch_name, p.display_name AS provider_name
-         FROM access_devices d
-         LEFT JOIN branches b ON b.id = d.branch_id
-         LEFT JOIN access_providers p ON p.id = d.provider_id
-        WHERE d.org_id = ? AND d.status != 'REMOVED'
-        ORDER BY d.created_at`, [req.orgId]);
-    res.json({ devices: rows.map(publicDevice) });
+    res.json({ devices: (await deviceRows(req.orgId)).map(publicDevice) });
   });
 
   const deviceSchema = z.object({
@@ -325,9 +440,12 @@ export default function accessRoutes(db) {
     direction: z.enum(['entry', 'exit', 'both']).default('both'),
     branchId: z.string().max(40).nullish(),
     providerId: z.string().max(40).nullish(),
+    brand: z.string().trim().max(40).nullish(),
+    model: z.string().trim().max(60).nullish(),
   });
 
-  r.post('/devices', manageable, async (req, res, next) => {
+  // Adding a device is connecting it: its scans count from then on.
+  r.post('/devices', connectable, async (req, res, next) => {
     try {
       const b = deviceSchema.parse(req.body);
       if (b.branchId) {
@@ -335,8 +453,41 @@ export default function accessRoutes(db) {
         if (!br) return res.status(400).json({ error: 'That branch does not belong to this gym.' });
       }
       if (b.providerId) {
-        const p = await db.q1('SELECT id FROM access_providers WHERE id = ? AND org_id = ?', [b.providerId, req.orgId]);
+        const p = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [b.providerId, req.orgId]);
         if (!p) return res.status(400).json({ error: 'That connection does not belong to this gym.' });
+        if (isDisconnected(p)) return disconnected(res);
+        /* A device being registered again: its serial is unique in the gym,
+           and the row from before (removed, or left behind by a
+           disconnected connection) still holds it. That row is moved to the
+           new connection so its history stays attached. One in use by a
+           live connection is not taken over: the insert below conflicts. */
+        {
+          const old = await db.q1(
+            `SELECT d.*, op.status AS provider_status, op.provider_key AS old_key FROM access_devices d
+               LEFT JOIN access_providers op ON op.id = d.provider_id
+              WHERE d.org_id = ? AND d.device_identifier = ?`, [req.orgId, b.deviceIdentifier]);
+          if (old && (old.status === 'REMOVED' || old.provider_status === 'DISABLED')) {
+            await db.run(
+              `UPDATE access_devices SET device_name = ?, branch_id = ?, provider_id = ?, device_type = ?, direction = ?,
+                 status = 'ACTIVE', last_seen_at = NULL, updated_at = ? WHERE id = ? AND org_id = ?`,
+              [b.name, b.branchId || null, p.id, b.deviceType, b.direction, nowIso(), old.id, req.orgId]);
+            await writeAudit(db, {
+              orgId: req.orgId, ...actor(req), action: 'access.device.added',
+              entityType: 'access_device', entityId: old.id, branchId: b.branchId || null,
+              before: { providerId: old.provider_id, status: old.status }, after: b,
+            });
+            await saveModel(req.orgId, p.id, b.deviceIdentifier, b.brand, b.model);
+            /* The same machine under a new connection: the numbers mapped on
+               the old one can be brought back, but only if the owner says
+               so -- a machine that was reset may have given them to others. */
+            const before = old.provider_id && old.provider_id !== p.id && old.provider_status === 'DISABLED' && isTerminal({ provider_key: old.old_key })
+              ? await db.q1('SELECT COUNT(*) AS n FROM access_member_mappings WHERE org_id = ? AND provider_id = ?', [req.orgId, old.provider_id]) : null;
+            return res.status(201).json({
+              device: await oneDevice(req.orgId, old.id),
+              previousMappings: Number(before?.n) ? { providerId: old.provider_id, count: Number(before.n) } : null,
+            });
+          }
+        }
       }
       const id = randomUUID();
       const ts = nowIso();
@@ -360,8 +511,8 @@ export default function accessRoutes(db) {
         orgId: req.orgId, ...actor(req), action: 'access.device.added',
         entityType: 'access_device', entityId: id, branchId: b.branchId || null, after: b,
       });
-      const row = await db.q1('SELECT * FROM access_devices WHERE id = ?', [id]);
-      res.status(201).json({ device: publicDevice(row) });
+      await saveModel(req.orgId, b.providerId, b.deviceIdentifier, b.brand, b.model);
+      res.status(201).json({ device: await oneDevice(req.orgId, id) });
     } catch (e) { next(e); }
   });
 
@@ -370,6 +521,11 @@ export default function accessRoutes(db) {
       const before = await db.q1('SELECT * FROM access_devices WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
       if (!before) return res.status(404).json({ error: 'Device not found.' });
       const b = deviceSchema.partial().extend({ status: z.enum(['ACTIVE', 'DISABLED']).optional() }).parse(req.body);
+      if (before.status === 'REMOVED') return res.status(409).json({ error: 'This device was removed. Add it again with the same serial number.', code: 'device_removed' });
+      // Pausing stops its scans, which is disconnecting it by another name.
+      if (b.status && b.status !== before.status && !req.accessCan.connect) {
+        return res.status(403).json({ error: 'Only the gym owner, or a manager the owner has allowed, can pause or resume a device.', required: 'access.connect' });
+      }
       if (b.branchId) {
         const br = await db.q1('SELECT id FROM branches WHERE id = ? AND org_id = ?', [b.branchId, req.orgId]);
         if (!br) return res.status(400).json({ error: 'That branch does not belong to this gym.' });
@@ -378,19 +534,20 @@ export default function accessRoutes(db) {
         `UPDATE access_devices SET device_name = ?, branch_id = ?, device_type = ?, direction = ?, status = ?, updated_at = ?
           WHERE id = ? AND org_id = ?`,
         [b.name ?? before.device_name, b.branchId === undefined ? before.branch_id : b.branchId,
-          b.deviceType ?? before.device_type, b.direction ?? before.direction,
+          // The schema fills these two in when they are not sent.
+          req.body.deviceType ? b.deviceType : before.device_type, req.body.direction ? b.direction : before.direction,
           b.status ?? before.status, nowIso(), before.id, req.orgId]);
       await writeAudit(db, {
         orgId: req.orgId, ...actor(req), action: 'access.device.updated',
         entityType: 'access_device', entityId: before.id,
         before: { name: before.device_name, branchId: before.branch_id, status: before.status }, after: b,
       });
-      const row = await db.q1('SELECT * FROM access_devices WHERE id = ?', [before.id]);
-      res.json({ device: publicDevice(row) });
+      await saveModel(req.orgId, before.provider_id, before.device_identifier, b.brand, b.model);
+      res.json({ device: await oneDevice(req.orgId, before.id) });
     } catch (e) { next(e); }
   });
 
-  r.delete('/devices/:id', manageable, async (req, res, next) => {
+  r.delete('/devices/:id', connectable, async (req, res, next) => {
     try {
       const row = await db.q1('SELECT * FROM access_devices WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
       if (!row) return res.status(404).json({ error: 'Device not found.' });
@@ -401,7 +558,16 @@ export default function accessRoutes(db) {
         orgId: req.orgId, ...actor(req), action: 'access.device.removed',
         entityType: 'access_device', entityId: row.id, before: { name: row.device_name },
       });
-      res.json({ ok: true });
+      /* ?disconnect=1: the person removed the device, not one of several on
+         a connection. With none left the connection goes too, so its secret
+         does not outlive it. */
+      let disconnectedProvider = false;
+      if (req.query.disconnect === '1' && row.provider_id) {
+        const left = await db.q1("SELECT COUNT(*) AS n FROM access_devices WHERE org_id = ? AND provider_id = ? AND status != 'REMOVED'", [req.orgId, row.provider_id]);
+        const p = await db.q1("SELECT * FROM access_providers WHERE id = ? AND org_id = ? AND status != 'DISABLED'", [row.provider_id, req.orgId]);
+        if (p && isTerminal(p) && !Number(left?.n)) { await disconnectProvider(req, p); disconnectedProvider = true; }
+      }
+      res.json({ ok: true, disconnected: disconnectedProvider });
     } catch (e) { next(e); }
   });
 
@@ -409,25 +575,43 @@ export default function accessRoutes(db) {
 
   r.get('/mappings', readable, async (req, res) => {
     const rows = await db.q(
-      `SELECT m.*, u.name AS user_name, u.email AS user_email, p.display_name AS provider_name
+      `SELECT m.*, COALESCE(u.name, c.display_name) AS user_name, COALESCE(u.email, c.email) AS user_email, p.display_name AS provider_name
          FROM access_member_mappings m
          LEFT JOIN users u ON u.id = m.user_id
+         LEFT JOIN clients c ON c.id = m.client_id
          LEFT JOIN access_providers p ON p.id = m.provider_id
         WHERE m.org_id = ?
-        ORDER BY u.name
-        LIMIT 500`, [req.orgId]);
+        ORDER BY COALESCE(u.name, c.display_name)
+        LIMIT 5000`, [req.orgId]);
     /* People with no mapping at all -- the list an owner works through.
        Trainers included: staff scan in too, and an unmapped trainer's
        scans would otherwise sit in the unrecognised queue forever. */
     const unmapped = await db.q(
       `SELECT u.id, u.name, u.email, u.role FROM users u
         WHERE u.org_id = ? AND u.role IN ('CLIENT','TRAINER') AND u.active = 1
-          AND NOT EXISTS (SELECT 1 FROM access_member_mappings m WHERE m.user_id = u.id AND m.org_id = u.org_id)
-        ORDER BY u.name LIMIT 300`, [req.orgId]);
+          AND NOT EXISTS (SELECT 1 FROM access_member_mappings m
+                            LEFT JOIN access_providers p ON p.id = m.provider_id
+                           WHERE m.user_id = u.id AND m.org_id = u.org_id
+                             AND (m.provider_id IS NULL OR p.status != 'DISABLED'))
+        ORDER BY u.name LIMIT 5000`, [req.orgId]);
+    /* Members the gym imported who have no login yet. They can be mapped on
+       a terminal connection only, so a gym without one is not shown people
+       it could do nothing with. */
+    const connectors = await terminalConnections(db, req.orgId);
+    const noLogin = connectors.length ? await db.q(
+      `SELECT c.id, c.display_name AS name, c.email FROM clients c
+        WHERE c.org_id = ? AND c.user_id IS NULL AND c.status != 'INACTIVE'
+          AND NOT EXISTS (SELECT 1 FROM access_member_mappings m
+                            LEFT JOIN access_providers p ON p.id = m.provider_id
+                           WHERE m.client_id = c.id AND m.org_id = c.org_id
+                             AND (m.provider_id IS NULL OR p.status != 'DISABLED'))
+        ORDER BY c.display_name LIMIT 5000`, [req.orgId]) : [];
+    const pending = connectors.length ? await pendingSavedNumbers(db, req.orgId) : [];
     res.json({
       mappings: rows.map((m) => ({
         id: m.id,
         userId: m.user_id,
+        clientId: m.client_id,
         userName: m.user_name,
         userEmail: m.user_email,
         providerId: m.provider_id,
@@ -442,21 +626,53 @@ export default function accessRoutes(db) {
         syncError: m.sync_error,
         lastSyncedAt: m.last_synced_at,
       })),
-      unmapped,
+      unmapped: [
+        ...unmapped,
+        ...noLogin.map((c) => ({ id: c.id, clientId: c.id, name: c.name, email: c.email, role: 'CLIENT', noLogin: true })),
+      ],
+      // Employee Nos. from a member import still waiting for a connection.
+      importedNumbersPending: pending.length,
     });
   });
 
   r.post('/mappings', manageable, async (req, res, next) => {
     try {
       const b = z.object({
-        userId: z.string().min(1).max(40),
+        userId: z.string().min(1).max(40).nullish(),
+        // A member with no login yet: their member record instead.
+        clientId: z.string().min(1).max(40).nullish(),
         providerId: z.string().max(40).nullish(),
         externalUserId: z.string().min(1).max(120),
-      }).parse(req.body);
+      }).refine((x) => x.userId || x.clientId, { message: 'Choose a member.' }).parse(req.body);
 
-      const user = await db.q1('SELECT id FROM users WHERE id = ? AND org_id = ?', [b.userId, req.orgId]);
-      if (!user) return res.status(404).json({ error: 'That member is not at this gym.' });
-      const client = await db.q1('SELECT id FROM clients WHERE user_id = ? AND org_id = ?', [b.userId, req.orgId]);
+      let provider = null;
+      if (b.providerId) {
+        provider = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [b.providerId, req.orgId]);
+        if (!provider) return res.status(400).json({ error: 'That connection does not belong to this gym.' });
+      }
+      let userId = b.userId || null;
+      let client = null;
+      if (!userId) {
+        client = await db.q1('SELECT id, user_id, status FROM clients WHERE id = ? AND org_id = ?', [b.clientId, req.orgId]);
+        if (!client || (!client.user_id && client.status === 'INACTIVE')) return res.status(404).json({ error: 'That member is not at this gym.' });
+        userId = client.user_id || null; // they may have set up their login since the list was loaded
+        if (!userId && !(provider && isTerminal(provider) && provider.status !== 'DISABLED')) {
+          return res.status(400).json({
+            error: 'This member has no Barbell login yet. Choose a connected device for them, or invite them to Barbell first.',
+            code: 'member_without_login',
+          });
+        }
+      }
+      if (userId) {
+        const user = await db.q1('SELECT id FROM users WHERE id = ? AND org_id = ?', [userId, req.orgId]);
+        if (!user) return res.status(404).json({ error: 'That member is not at this gym.' });
+        client = await db.q1('SELECT id FROM clients WHERE user_id = ? AND org_id = ?', [userId, req.orgId]);
+      }
+      // A terminal never sends an ID in any other form, so a typo here would
+      // be a mapping that silently matches nothing.
+      if (provider && isTerminal(provider) && !EMPLOYEE_NO.test(b.externalUserId)) {
+        return res.status(400).json({ error: 'An Employee No. is letters, digits, dots, dashes or underscores, up to 64 characters.', code: 'bad_employee_no' });
+      }
 
       /* ONE IDENTIFIER, ONE PERSON — checked here rather than left to the
          unique index, because the index cannot express it.
@@ -472,17 +688,19 @@ export default function accessRoutes(db) {
          (one physical card, two readers), but two DIFFERENT people may
          never share one. That is a condition across rows, so it is
          enforced in code -- and the index stays as the backstop for the
-         provider-scoped case. */
-      const heldByAnother = await db.q1(
-        `SELECT m.user_id, u.name FROM access_member_mappings m
-           LEFT JOIN users u ON u.id = m.user_id
-          WHERE m.org_id = ? AND m.external_user_id = ? AND m.user_id != ?
-          LIMIT 1`, [req.orgId, b.externalUserId, b.userId]);
+         provider-scoped case.
+
+         The one exception is a terminal connection next to another one:
+         each terminal numbers its own people. See findMappingConflict. */
+      const heldByAnother = await findMappingConflict(db, {
+        orgId: req.orgId, provider, externalUserId: b.externalUserId, userId, clientId: client?.id || null,
+      });
       if (heldByAnother) {
         return res.status(409).json({
           error: `That access ID is already mapped to ${heldByAnother.name || 'another member'}.`,
           code: 'mapping_conflict',
           existingUserId: heldByAnother.user_id,
+          existingClientId: heldByAnother.client_id,
         });
       }
 
@@ -492,16 +710,17 @@ export default function accessRoutes(db) {
           `INSERT INTO access_member_mappings
              (id, org_id, user_id, client_id, provider_id, external_user_id, created_at, updated_at)
            VALUES (?,?,?,?,?,?,?,?)`,
-          [randomUUID(), req.orgId, b.userId, client?.id || null, b.providerId || null, b.externalUserId, ts, ts]);
+          [randomUUID(), req.orgId, userId, client?.id || null, b.providerId || null, b.externalUserId, ts, ts]);
       } catch (e) {
         if (/UNIQUE|duplicate key/i.test(String(e?.message || ''))) {
           /* Two people cannot share one card. Reported as a conflict
              naming the existing holder, because the owner's next question
              is always "then who has it?" */
           const existing = await db.q1(
-            `SELECT m.user_id, u.name FROM access_member_mappings m
+            `SELECT m.user_id, COALESCE(u.name, c.display_name) AS name FROM access_member_mappings m
                LEFT JOIN users u ON u.id = m.user_id
-              WHERE m.org_id = ? AND m.external_user_id = ?`, [req.orgId, b.externalUserId]);
+               LEFT JOIN clients c ON c.id = m.client_id
+              WHERE m.org_id = ? AND m.external_user_id = ? AND m.provider_id = ?`, [req.orgId, b.externalUserId, b.providerId || null]);
           return res.status(409).json({
             error: `That access ID is already mapped to ${existing?.name || 'another member'}.`,
             code: 'mapping_conflict',
@@ -512,9 +731,47 @@ export default function accessRoutes(db) {
       }
       await writeAudit(db, {
         orgId: req.orgId, ...actor(req), action: 'access.member.mapped',
-        entityType: 'user', entityId: b.userId, after: { externalUserId: b.externalUserId },
+        entityType: userId ? 'user' : 'member', entityId: userId || client.id, after: { externalUserId: b.externalUserId, providerId: b.providerId || null },
       });
-      res.status(201).json({ ok: true });
+      // Scans of this number that came before the mapping are now this
+      // person's. A failure here must not undo the mapping: the next
+      // "check again" picks them up.
+      const earlier = await reprocessUnmatched(db, req.orgId, { limit: 200, externalUserId: b.externalUserId })
+        .catch((e) => { console.error('[access] earlier scans not matched', e?.message); return null; });
+      res.status(201).json({ ok: true, matchedEarlier: earlier?.matched || 0 });
+    } catch (e) { next(e); }
+  });
+
+  /** Correct a number in place: the person, connection and override stay. */
+  r.patch('/mappings/:id', manageable, async (req, res, next) => {
+    try {
+      const { externalUserId } = z.object({ externalUserId: z.string().trim().min(1).max(120) }).parse(req.body);
+      const row = await db.q1('SELECT * FROM access_member_mappings WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
+      if (!row) return res.status(404).json({ error: 'Mapping not found.' });
+      if (row.external_user_id === externalUserId) return res.json({ ok: true, matchedEarlier: 0 });
+      const provider = row.provider_id ? await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [row.provider_id, req.orgId]) : null;
+      if (provider && isTerminal(provider) && !EMPLOYEE_NO.test(externalUserId)) {
+        return res.status(400).json({ error: 'An Employee No. is letters, digits, dots, dashes or underscores, up to 64 characters.', code: 'bad_employee_no' });
+      }
+      const taken = (name) => res.status(409).json({ error: `That access ID is already mapped to ${name || 'another member'}.`, code: 'mapping_conflict' });
+      const held = await findMappingConflict(db, { orgId: req.orgId, provider, externalUserId, userId: row.user_id, clientId: row.client_id });
+      if (held) return taken(held.name);
+      try {
+        // What the machine was told about the old number says nothing about the new one.
+        await db.run("UPDATE access_member_mappings SET external_user_id = ?, access_status = 'ALLOWED', sync_status = 'NEVER', sync_error = NULL, updated_at = ? WHERE id = ? AND org_id = ?",
+          [externalUserId, nowIso(), row.id, req.orgId]);
+      } catch (e) {
+        if (/UNIQUE|duplicate key/i.test(String(e?.message || ''))) return taken('this member');
+        throw e;
+      }
+      await forgetSavedNumber(db, { orgId: req.orgId, clientId: row.client_id, externalUserId: row.external_user_id });
+      await writeAudit(db, {
+        orgId: req.orgId, ...actor(req), action: 'access.member.number_changed',
+        entityType: row.user_id ? 'user' : 'member', entityId: row.user_id || row.client_id,
+        before: { externalUserId: row.external_user_id }, after: { externalUserId },
+      });
+      const earlier = await reprocessUnmatched(db, req.orgId, { limit: 200, externalUserId }).catch(() => null);
+      res.json({ ok: true, matchedEarlier: earlier?.matched || 0 });
     } catch (e) { next(e); }
   });
 
@@ -523,11 +780,86 @@ export default function accessRoutes(db) {
       const row = await db.q1('SELECT * FROM access_member_mappings WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
       if (!row) return res.status(404).json({ error: 'Mapping not found.' });
       await db.run('DELETE FROM access_member_mappings WHERE id = ?', [row.id]);
+      await forgetSavedNumber(db, { orgId: req.orgId, clientId: row.client_id, externalUserId: row.external_user_id });
       await writeAudit(db, {
         orgId: req.orgId, ...actor(req), action: 'access.member.unmapped',
-        entityType: 'user', entityId: row.user_id, before: { externalUserId: row.external_user_id },
+        entityType: row.user_id ? 'user' : 'member', entityId: row.user_id || row.client_id, before: { externalUserId: row.external_user_id },
       });
       res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  /** Map the Employee Nos. a member import brought in, on this connection.
+   *  For a gym that imported its members before connecting the terminal. */
+  r.post('/providers/:id/map-imported', manageable, rateLimit({ windowMs: 60_000, max: 60 }), async (req, res, next) => {
+    try {
+      const row = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
+      if (!row) return res.status(404).json({ error: 'Connection not found.' });
+      if (!isTerminal(row)) return res.status(400).json({ error: 'Imported Employee Nos. are for fingerprint, face and card devices.' });
+      if (row.status === 'DISABLED') return res.status(400).json({ error: 'This connection is disconnected.' });
+      res.json(await applySavedNumbers(db, { orgId: req.orgId, provider: row, ...actor(req) }));
+    } catch (e) { next(e); }
+  });
+
+  /** Everyone at the gym with their number, or without one. */
+  r.get('/people', readable, async (req, res) => {
+    const people = await loadPeople(db, req.orgId);
+    const found = searchPeople(people, { q: String(req.query.q || '').slice(0, 80), status: req.query.status });
+    const size = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const connections = await db.q("SELECT id, display_name, provider_key FROM access_providers WHERE org_id = ? AND status != 'DISABLED' ORDER BY created_at", [req.orgId]);
+    const terminals = connections.filter(isTerminal);
+    res.json({
+      people: found.slice((page - 1) * size, page * size),
+      total: found.length, page, pages: Math.max(1, Math.ceil(found.length / size)),
+      counts: mappingCounts(people),
+      connections: connections.map((c) => ({ id: c.id, name: c.display_name, terminal: isTerminal(c) })),
+      importedNumbersPending: terminals.length ? (await pendingSavedNumbers(db, req.orgId)).length : 0,
+    });
+  });
+
+  const terminalFor = async (req, res) => {
+    const row = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
+    if (!row) { res.status(404).json({ error: 'Connection not found.' }); return null; }
+    if (isDisconnected(row)) { disconnected(res); return null; }
+    if (!isTerminal(row)) { res.status(400).json({ error: 'This is for fingerprint, face and card devices.' }); return null; }
+    return row;
+  };
+
+  /** Many at once, from a list exported out of the machine. `dryRun` shows
+   *  what would happen; nothing uncertain is ever mapped. */
+  r.post('/providers/:id/map-list', manageable, rateLimit({ windowMs: 60_000, max: 60 }), async (req, res, next) => {
+    try {
+      const provider = await terminalFor(req, res);
+      if (!provider) return;
+      const text = z.union([z.string().max(200), z.number()]).nullish().transform((v) => (v == null ? '' : String(v)));
+      const b = z.object({
+        rows: z.array(z.object({ employeeNo: text, name: text, phone: text, email: text })).min(1).max(500),
+        dryRun: z.boolean().default(true),
+      }).parse(req.body);
+      const out = await mapList(db, { orgId: req.orgId, provider, rows: b.rows, dryRun: b.dryRun, ...actor(req) });
+      if (!b.dryRun && out.summary.mapped) await reprocessUnmatched(db, req.orgId, { limit: 500 }).catch(() => null);
+      res.json(out);
+    } catch (e) { next(e); }
+  });
+
+  /** The same machine, connected again: bring back who was mapped on it. */
+  r.post('/providers/:id/restore-mappings', manageable, async (req, res, next) => {
+    try {
+      const provider = await terminalFor(req, res);
+      if (!provider) return;
+      const { fromProviderId } = z.object({ fromProviderId: z.string().min(1).max(40) }).parse(req.body);
+      const from = await db.q1("SELECT * FROM access_providers WHERE id = ? AND org_id = ? AND status = 'DISABLED'", [fromProviderId, req.orgId]);
+      if (!from || !isTerminal(from)) return res.status(404).json({ error: 'That earlier connection was not found.' });
+      let mapped = 0;
+      let skipped = 0;
+      for (const m of await db.q('SELECT * FROM access_member_mappings WHERE org_id = ? AND provider_id = ? ORDER BY created_at, id', [req.orgId, from.id])) {
+        const done = await mapOnTerminal(db, {
+          orgId: req.orgId, provider, externalUserId: m.external_user_id, userId: m.user_id, clientId: m.client_id, ...actor(req), via: 'reconnected_device',
+        });
+        if (done.status === 'mapped') mapped += 1; else skipped += 1;
+      }
+      res.json({ mapped, skipped });
     } catch (e) { next(e); }
   });
 
@@ -537,20 +869,36 @@ export default function accessRoutes(db) {
     const where = ['e.org_id = ?'];
     const params = [req.orgId];
     for (const [q, col] of [['status', 'e.processing_status'], ['type', 'e.event_type'],
-      ['branchId', 'e.branch_id'], ['deviceId', 'e.device_id']]) {
+      ['branchId', 'e.branch_id'], ['deviceId', 'e.device_id'], ['providerId', 'e.provider_id']]) {
       if (req.query[q]) { where.push(`${col} = ?`); params.push(req.query[q]); }
     }
-    if (req.query.before) { where.push('e.occurred_at < ?'); params.push(req.query.before); }
+    // Dates are the gym's days, first and last included.
+    const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !Number.isNaN(Date.parse(v)) ? v : null);
+    const { start, end } = dayRange(day(req.query.from), day(req.query.to), req.tz);
+    if (start) { where.push('e.occurred_at >= ?'); params.push(start); }
+    if (end) { where.push('e.occurred_at < ?'); params.push(end); }
+    const q = String(req.query.q || '').trim().slice(0, 80).toLowerCase();
+    if (q) {
+      where.push("(LOWER(COALESCE(u.name, c.display_name, '')) LIKE ? ESCAPE '!' OR LOWER(e.external_user_id) = ?)");
+      params.push(`%${q.replace(/[!%_]/g, '!$&')}%`, q);
+    }
+    // "time|id": terminals record whole seconds, so a time alone would skip
+    // the other scans of that second at the edge of a page.
+    if (req.query.before) {
+      const [at, id] = String(req.query.before).split('|');
+      if (id) { where.push('(e.occurred_at < ? OR (e.occurred_at = ? AND e.id < ?))'); params.push(at, at, id); } else { where.push('e.occurred_at < ?'); params.push(at); }
+    }
     const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
     params.push(limit);
     const rows = await db.q(
-      `SELECT e.*, u.name AS user_name, d.device_name, b.name AS branch_name
+      `SELECT e.*, COALESCE(u.name, c.display_name) AS user_name, d.device_name, b.name AS branch_name
          FROM access_events e
          LEFT JOIN users u ON u.id = e.user_id
+         LEFT JOIN clients c ON c.id = e.client_id
          LEFT JOIN access_devices d ON d.id = e.device_id
          LEFT JOIN branches b ON b.id = e.branch_id
         WHERE ${where.join(' AND ')}
-        ORDER BY e.occurred_at DESC LIMIT ?`, params);
+        ORDER BY e.occurred_at DESC, e.id DESC LIMIT ?`, params);
     res.json({
       events: rows.map((e) => ({
         id: e.id,
@@ -559,6 +907,7 @@ export default function accessRoutes(db) {
         receivedAt: e.received_at,
         member: e.user_name || null,
         externalUserId: e.external_user_id,
+        providerId: e.provider_id,
         device: e.device_name || null,
         branch: e.branch_name || null,
         source: e.source,
@@ -567,7 +916,63 @@ export default function accessRoutes(db) {
         occupancyDelta: e.affected_occupancy,
         verification: e.verification_status,
       })),
-      nextBefore: rows.length === limit ? rows[rows.length - 1].occurred_at : null,
+      nextBefore: rows.length === limit ? `${rows[rows.length - 1].occurred_at}|${rows[rows.length - 1].id}` : null,
+    });
+  });
+
+  /* ── the overview ──────────────────────────────────────────────── */
+
+  r.get('/overview', readable, async (req, res) => {
+    const orgId = req.orgId;
+    const now = new Date();
+    const [rows, people, providers, inside, recent, waiting] = await Promise.all([
+      deviceRows(orgId),
+      loadPeople(db, orgId),
+      db.q("SELECT * FROM access_providers WHERE org_id = ? AND status != 'DISABLED'", [orgId]),
+      liveOccupancy(db, orgId),
+      db.q(`SELECT event_type, affected_occupancy, processing_status, occurred_at, source, user_id, client_id
+              FROM access_events WHERE org_id = ? AND occurred_at >= ?`, [orgId, new Date(now.getTime() - 36 * 3600_000).toISOString()]),
+      db.q1(`SELECT COUNT(DISTINCT external_user_id) AS n FROM access_events
+              WHERE org_id = ? AND processing_status = 'UNMATCHED' AND source != 'demo' AND occurred_at >= ?`,
+      [orgId, new Date(now.getTime() - 7 * 86400_000).toISOString()]),
+    ]);
+    const devices = rows.map(publicDevice);
+    const today = dayKey(now, req.tz);
+    const todays = recent.filter((e) => e.source !== 'demo' && dayKey(new Date(e.occurred_at), req.tz) === today);
+    const counts = tallyToday(recent, req.tz, now);
+    const warnings = [];
+    for (const d of devices) {
+      if (['offline', 'disconnected', 'paused'].includes(d.health.state)) {
+        warnings.push({ key: `device:${d.id}`, level: d.health.state === 'paused' ? 'info' : 'warning', title: `${d.name}: ${d.health.state}`, detail: d.health.problem, section: 'devices' });
+      }
+    }
+    const withDevice = new Set(rows.map((d) => d.provider_id));
+    for (const p of providers) {
+      if (isTerminal(p) && !withDevice.has(p.id)) {
+        warnings.push({ key: `empty:${p.id}`, level: 'warning', title: `${p.display_name}: setup not finished`, detail: 'No device is registered on this connection, so no scans are accepted.', section: 'devices' });
+      }
+    }
+    if (Number(waiting?.n)) {
+      warnings.push({ key: 'unmatched', level: 'warning', title: `${waiting.n} Employee No${Number(waiting.n) === 1 ? '.' : 's.'} scanned but not mapped this week`, detail: 'These scans are kept but give nobody attendance until you map them.', section: 'members' });
+    }
+    res.json({
+      can: req.accessCan,
+      devices: {
+        total: devices.length,
+        online: devices.filter((d) => d.online).length,
+        offline: devices.filter((d) => !d.online).length,
+        list: devices,
+      },
+      members: mappingCounts(people),
+      today: {
+        present: new Set(todays.filter((e) => e.event_type === 'ENTRY' && e.processing_status === 'PROCESSED').map((e) => e.client_id || e.user_id).filter(Boolean)).size,
+        entries: Number(counts.entries) || 0,
+        exits: Number(counts.exits) || 0,
+        inside,
+        unmapped: Number(counts.unmatched) || 0,
+      },
+      warnings,
+      checkedAt: now.toISOString(),
     });
   });
 
@@ -606,8 +1011,9 @@ export default function accessRoutes(db) {
 
     const stale = await staleSessions(db, req.orgId, { maxHours: 12 });
     const devices = await db.q(
-      "SELECT id, device_name, status, last_seen_at FROM access_devices WHERE org_id = ? AND status = 'ACTIVE'", [req.orgId]);
-    const deviceOnlineCutoff = new Date(Date.now() - 30 * 60_000).toISOString();
+      `SELECT d.id, d.last_seen_at, p.provider_key FROM access_devices d
+         LEFT JOIN access_providers p ON p.id = d.provider_id
+        WHERE d.org_id = ? AND d.status = 'ACTIVE'`, [req.orgId]);
 
     const calculatedAt = nowIso();
     res.json({
@@ -638,7 +1044,7 @@ export default function accessRoutes(db) {
       devices: {
         total: devices.length,
         // "Online" means it spoke recently, not that it was configured.
-        online: devices.filter((d) => d.last_seen_at && d.last_seen_at > deviceOnlineCutoff).length,
+        online: devices.filter((d) => isDeviceOnline(d.last_seen_at, d.provider_key)).length,
       },
       calculatedAt,
     });
@@ -778,7 +1184,12 @@ export default function accessRoutes(db) {
     try {
       const row = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
       if (!row) return res.status(404).json({ error: 'Connection not found.' });
+      if (isDisconnected(row)) return disconnected(res);
+      const adapter = getProvider(row.provider_key);
       const body = configSchema.parse(req.body);
+      // The schema above knows the generic builder's keys and silently drops
+      // any other, so an adapter with its own settings validates them itself.
+      if (adapter?.configSchema) body.config = checkAdapterConfig(adapter, req.body?.config || {});
       if (body.branchId) {
         const b = await db.q1('SELECT id FROM branches WHERE id = ? AND org_id = ?', [body.branchId, req.orgId]);
         if (!b) return res.status(400).json({ error: 'That branch does not belong to this gym.' });
@@ -882,8 +1293,9 @@ export default function accessRoutes(db) {
           : 'The field map could not find a member and a timestamp in the sample.',
       });
       if (n) {
-        const mapped = await db.q1('SELECT user_id FROM access_member_mappings WHERE org_id = ? AND external_user_id = ?',
-          [req.orgId, n.externalUserId]);
+        const mapped = await db.q1(
+          'SELECT id FROM access_member_mappings WHERE org_id = ? AND external_user_id = ? AND (provider_id = ? OR provider_id IS NULL)',
+          [req.orgId, n.externalUserId, row.id]);
         stages.push({
           stage: 'member', ok: !!mapped,
           detail: mapped ? 'That access ID is mapped to a member.' : 'That access ID is not mapped yet; a real event would be kept as unmatched.',
@@ -1037,7 +1449,7 @@ export default function accessRoutes(db) {
 
   r.get('/health', readable, async (req, res) => {
     const providers = await db.q("SELECT * FROM access_providers WHERE org_id = ? AND status != 'DISABLED'", [req.orgId]);
-    const devices = await db.q("SELECT * FROM access_devices WHERE org_id = ? AND status != 'REMOVED'", [req.orgId]);
+    const devices = await deviceRows(req.orgId);
     const hourAgo = new Date(Date.now() - 3600_000).toISOString();
     const rejects = await db.q(
       `SELECT entity_id, COUNT(*) AS n FROM access_audit_logs
@@ -1080,7 +1492,47 @@ export default function accessRoutes(db) {
         ...stateFor(p),
       })),
       devices: devices.map(publicDevice),
+      connectors: (await db.q(
+        `SELECT c.* FROM access_connectors c JOIN access_providers p ON p.id = c.provider_id
+          WHERE c.org_id = ? AND p.status != 'DISABLED'`, [req.orgId]))
+        .map((c) => ({ providerId: c.provider_id, ...publicConnector(c) })),
       alerts: await listAlerts(db, req.orgId),
+    });
+  });
+
+  /* ── local connector status (Hikvision) ─────────────────────────── */
+
+  r.get('/providers/:id/connector', readable, async (req, res) => {
+    const row = await db.q1('SELECT * FROM access_providers WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
+    if (!row) return res.status(404).json({ error: 'Connection not found.' });
+    if (!getProvider(row.provider_key)?.connectorSecret) {
+      return res.status(400).json({ error: 'This connection does not use the Barbell Connector.' });
+    }
+    const c = await db.q1('SELECT * FROM access_connectors WHERE provider_id = ? AND org_id = ?', [row.id, req.orgId]);
+    const since = new Date(Date.now() - 86400000).toISOString();
+    const counts = await db.q1(
+      `SELECT COUNT(*) AS total,
+              SUM(CASE WHEN processing_status = 'PROCESSED' THEN 1 ELSE 0 END) AS processed,
+              SUM(CASE WHEN processing_status = 'UNMATCHED' THEN 1 ELSE 0 END) AS unmatched,
+              SUM(CASE WHEN processing_status IN ('REJECTED','ERROR') THEN 1 ELSE 0 END) AS rejected,
+              SUM(CASE WHEN processing_status = 'IGNORED_DUPLICATE' THEN 1 ELSE 0 END) AS duplicates
+         FROM access_events WHERE org_id = ? AND provider_id = ? AND received_at >= ?`, [req.orgId, row.id, since]);
+    const rejections = await db.q(
+      `SELECT reason, created_at FROM access_audit_logs
+        WHERE org_id = ? AND entity_id = ? AND action = 'access.webhook.rejected' AND created_at >= ?
+        ORDER BY created_at DESC LIMIT 10`, [req.orgId, row.id, since]);
+    res.json({
+      providerId: row.id,
+      endpointPath: `/api/access/connector/${row.id}`,
+      unregisteredDevices: await unregisteredSerials(db, row, safeParse(c?.devices_json)),
+      secret: (await describeSecrets(db, row.id)).find((x) => x.kind === 'hmac_secret') || null,
+      connector: publicConnector(c),
+      last24h: {
+        events: Number(counts?.total) || 0, processed: Number(counts?.processed) || 0,
+        unmatched: Number(counts?.unmatched) || 0, rejected: Number(counts?.rejected) || 0,
+        duplicates: Number(counts?.duplicates) || 0, authFailures: rejections.length,
+      },
+      recentAuthFailures: rejections.map((x) => ({ reason: x.reason, at: x.created_at })),
     });
   });
 
@@ -1119,9 +1571,11 @@ export default function accessRoutes(db) {
    */
   r.get('/sessions', manageable, async (req, res) => {
     const rows = await db.q(
-      `SELECT s.id, s.entered_at, s.branch_id, s.is_demo, u.name, u.role, b.name AS branch_name
+      `SELECT s.id, s.entered_at, s.branch_id, s.is_demo, COALESCE(u.name, c.display_name) AS name,
+              COALESCE(u.role, CASE WHEN s.client_id IS NOT NULL THEN 'CLIENT' END) AS role, b.name AS branch_name
          FROM gym_presence_sessions s
          LEFT JOIN users u ON u.id = s.user_id
+         LEFT JOIN clients c ON c.id = s.client_id
          LEFT JOIN branches b ON b.id = s.branch_id
         WHERE s.org_id = ? AND s.status = 'OPEN'
         ORDER BY s.entered_at DESC LIMIT 300`, [req.orgId]);
@@ -1140,7 +1594,7 @@ export default function accessRoutes(db) {
   /* ── device removal impact ──────────────────────────────────────── */
 
   r.get('/devices/:id/impact', readable, async (req, res) => {
-    const d = await db.q1('SELECT * FROM access_devices WHERE id = ? AND org_id = ?', [req.params.id, req.orgId]);
+    const [d] = await deviceRows(req.orgId, req.params.id);
     if (!d) return res.status(404).json({ error: 'Device not found.' });
     const events = await db.q1('SELECT COUNT(*) AS n, MAX(occurred_at) AS last FROM access_events WHERE device_id = ?', [d.id]);
     const others = await db.q1(
@@ -1158,7 +1612,9 @@ export default function accessRoutes(db) {
         Number(others?.n) === 0
           ? 'It is your only active device, so live occupancy will stop updating from the door.'
           : `${others.n} other active device${Number(others.n) === 1 ? '' : 's'} will keep occupancy updating.`,
-        'Events that name this device after removal will still be recorded, but not attributed to a door.',
+        isTerminal(d)
+          ? 'Its scans are refused until you add it again. Fingerprints and faces stay on the machine.'
+          : 'Events that name this device after removal will still be recorded, but not attributed to a door.',
       ],
     });
   });
@@ -1260,7 +1716,9 @@ export default function accessRoutes(db) {
 }
 
 function publicDevice(d) {
-  const online = !!d.last_seen_at && d.last_seen_at > new Date(Date.now() - 30 * 60_000).toISOString();
+  const health = deviceHealth(d,
+    { provider: d.provider_key ? { provider_key: d.provider_key, status: d.provider_status } : null, connector: d });
+  const made = safeParse(d.provider_config)?.terminals?.[d.device_identifier] || {};
   return {
     id: d.id,
     name: d.device_name,
@@ -1270,13 +1728,20 @@ function publicDevice(d) {
     status: d.status,
     branchId: d.branch_id,
     branch: d.branch_name || null,
+    providerId: d.provider_id || null,
+    providerKey: d.provider_key || null,
     provider: d.provider_name || null,
+    usesConnector: usesConnector(d),
+    terminal: isTerminal(d),
+    brand: made.brand || null,
+    model: made.model || null,
     lastSeenAt: d.last_seen_at,
     lastEventAt: d.last_event_at,
     // Derived, and deliberately not stored: a device is online because it
     // spoke recently, and a stored flag would keep saying "online" long
     // after it stopped.
-    online,
+    online: health.state === 'online',
+    health,
   };
 }
 

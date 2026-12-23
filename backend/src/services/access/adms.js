@@ -45,6 +45,19 @@
 // device -- the device's first handshake shows up as "last seen".
 // ============================================================
 
+import { isIP } from 'node:net';
+import { z } from 'zod';
+
+/* What an owner may set on an eSSL / ZKTeco connection. Strict, like
+   Hikvision's: an unknown key is refused, never stored. Null clears a
+   setting back to its default. */
+export const admsConfigSchema = z.strictObject({
+  allowed_ips: z.string().trim().max(400)
+    .refine((v) => v.split(/[\s,]+/).filter(Boolean).every((ip) => isIP(ip) > 0), 'use IP addresses like 203.0.113.7, separated by commas').nullish(),
+  punch_mode: z.enum(['toggle', 'status']).nullish(),
+  ineligible_policy: z.enum(['record', 'deny']).nullish(),
+});
+
 /** Tables we acknowledge but never read: biometric templates and photos. */
 export const BIOMETRIC_TABLES = new Set([
   'FPLOG', 'FINGERTMP', 'BIODATA', 'FACE', 'FVEIN', 'BIOPHOTO', 'USERPIC', 'ATTPHOTO',

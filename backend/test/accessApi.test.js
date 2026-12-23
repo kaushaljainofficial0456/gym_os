@@ -333,9 +333,9 @@ test('a device cannot be attached to another gym branch', async (t) => {
 /* ── role boundaries ───────────────────────────────────────────────── */
 
 test('only the owner holds the keys to the front door', async (t) => {
-  /* A manager runs the gym day to day and can add a device or map a
-     member. Pointing the gym at a different access system, or rotating
-     the signing secret, is a different level of trust. */
+  /* A manager runs the gym day to day: they see devices and map members.
+     Connecting a device, or rotating the signing secret, is a different
+     level of trust. */
   const { call, close } = await startApi();
   t.after(() => close());
 
@@ -347,7 +347,7 @@ test('only the owner holds the keys to the front door', async (t) => {
   // But a manager can run the floor.
   assert.equal((await call('mgr1', 'GET', '/api/admin/access/live')).status, 200);
   assert.equal((await call('mgr1', 'POST', '/api/admin/access/devices',
-    { name: 'Side', deviceIdentifier: 'SIDE' })).status, 201);
+    { name: 'Side', deviceIdentifier: 'SIDE' })).status, 403, 'adding a door is connecting one');
 
   // Front-desk staff can look, not change.
   assert.equal((await call('stf1', 'GET', '/api/admin/access/live')).status, 200);
@@ -551,4 +551,51 @@ test('a closed gym reports no head-count in its description', async (t) => {
 
   const open = getCrowdStatus({ occupancyCount: 1, capacity: 150, open: true });
   assert.match(open.description, /1 of 150 people/, 'an open gym still says it');
+});
+
+/* ── Hikvision via the Barbell Connector ──────────────────────────── */
+
+test('connecting Hikvision issues a connector secret once, never again, and only to this gym', async (t) => {
+  const { call, close } = await startApi();
+  t.after(() => close());
+
+  const cat = await (await call('own1', 'GET', '/api/admin/access/providers/catalogue')).json();
+  const hik = cat.providers.find((p) => p.key === 'hikvision');
+  assert.equal(hik.implemented, true);
+  assert.equal(hik.usesConnector, true);
+
+  const res = await call('own1', 'POST', '/api/admin/access/providers', {
+    providerKey: 'hikvision', displayName: 'Reception terminal',
+    config: { direction_mode: 'toggle' },
+    secrets: { hmac_secret: 'owner-chosen-weak-secret' },   // must be ignored
+  });
+  assert.equal(res.status, 201);
+  const created = await res.json();
+  assert.match(created.connector.secretShownOnce, /^[0-9a-f]{64}$/);
+  assert.equal(created.connector.endpointPath, `/api/access/connector/${created.provider.id}`);
+  assert.equal(created.signingSecretShownOnce, null, 'no generic webhook secret for a connector provider');
+
+  // Never again: not in the list, not in the connector status.
+  const list = await (await call('own1', 'GET', '/api/admin/access/providers')).text();
+  assert.equal(list.includes(created.connector.secretShownOnce), false);
+  assert.equal(list.includes('owner-chosen-weak-secret'), false);
+  const status = await call('own1', 'GET', `/api/admin/access/providers/${created.provider.id}/connector`);
+  assert.equal(status.status, 200);
+  const st = await status.json();
+  assert.equal(JSON.stringify(st).includes(created.connector.secretShownOnce), false);
+  assert.equal(st.secret.kind, 'hmac_secret');
+  assert.equal(st.connector, null, 'no heartbeat yet');
+
+  // Another gym cannot read it.
+  assert.equal((await call('own2', 'GET', `/api/admin/access/providers/${created.provider.id}/connector`)).status, 404);
+
+  // The test button reports the truth: no connector has spoken.
+  const tested = await (await call('own1', 'POST', `/api/admin/access/providers/${created.provider.id}/test`)).json();
+  assert.equal(tested.ok, false);
+  assert.match(tested.message, /Connector has not contacted/);
+
+  // Rotation issues a new generated secret, shown once.
+  const rot = await (await call('own1', 'POST', `/api/admin/access/providers/${created.provider.id}/rotate-secret`, { kind: 'hmac_secret' })).json();
+  assert.match(rot.shownOnce, /^[0-9a-f]{64}$/);
+  assert.notEqual(rot.shownOnce, created.connector.secretShownOnce);
 });

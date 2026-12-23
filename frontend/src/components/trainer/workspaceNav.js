@@ -85,7 +85,7 @@ export const OWNER_HUBS = [
     pages: [
       page('/app/trainer/attendance', 'Attendance', 'calendar', TINT.orange, { keywords: 'check in check-in present mark trainers roster' }),
       page('/app/trainer/crowd', 'Live crowd', 'body', TINT.pink, { keywords: 'occupancy inside now busy floor capacity' }),
-      page('/app/trainer/access', 'Door access', 'shield', TINT.graphite, { keywords: 'access control door biometric device essl entry gate' }),
+      page('/app/trainer/access', 'Biometric access', 'shield', TINT.graphite, { keywords: 'access control door biometric fingerprint face attendance zkteco hikvision device essl entry gate' }),
       page('/app/trainer/enterprise/qr', 'Join codes', 'qr', TINT.graphite, { keywords: 'invite join qr code trainer member signup' }),
     ],
   },

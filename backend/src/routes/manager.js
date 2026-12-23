@@ -39,7 +39,7 @@ import { syncPrimaryMembership } from '../services/enterprise/gymMemberships.js'
 import { isValidTransition } from '../services/enterprise/membershipLifecycle.js';
 import { receiptManualPayment } from '../services/payments/receipts.js';
 import {
-  resolvePortalAccess, PERMISSION_CATALOGUE, DEFAULT_MANAGER_PERMISSIONS, sanitizePermissions, parseStoredPermissions,
+  resolvePortalAccess, PERMISSION_CATALOGUE, DEFAULT_MANAGER_PERMISSIONS, sanitizePermissions, parseStoredPermissions, storedPermissions,
 } from '../services/manager/permissions.js';
 import {
   toPaise, toRupees, isDayKey, membershipEndDate, approxDays, planDuration, durationLabel,
@@ -1629,7 +1629,7 @@ export default function managerRoutes(db) {
         await tx.run(`INSERT INTO users (id, org_id, email, password_hash, role, name, phone, active, email_verified, created_at) VALUES (?, ?, ?, ?, 'MANAGER', ?, ?, 1, 0, ?)`,
           [userId, req.orgId, b.email, hash, b.name, b.phone || null, ts]);
         await tx.run(`INSERT INTO gym_memberships (id, user_id, org_id, role, status, joined_at, created_at, updated_at, permissions_json, invited_by)
-                      VALUES (?, ?, ?, 'MANAGER', 'ACTIVE', ?, ?, ?, ?, ?)`, [memId, userId, req.orgId, ts, ts, ts, JSON.stringify(perms), req.user.sub]);
+                      VALUES (?, ?, ?, 'MANAGER', 'ACTIVE', ?, ?, ?, ?, ?)`, [memId, userId, req.orgId, ts, ts, ts, storedPermissions(perms), req.user.sub]);
         await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'manager.created', entityType: 'staff', entityId: memId, after: { name: b.name, email: b.email, permissions: perms }, ip: req.ip });
       });
     } catch (e) {
@@ -1648,7 +1648,7 @@ export default function managerRoutes(db) {
       const m = await getStaff(tx, req.orgId, req.params.id);
       if (!m) return false;
       const perms = sanitizePermissions(req.body.permissions);
-      await tx.run('UPDATE gym_memberships SET permissions_json = ?, updated_at = ? WHERE id = ? AND org_id = ?', [JSON.stringify(perms), now(), m.id, req.orgId]);
+      await tx.run('UPDATE gym_memberships SET permissions_json = ?, updated_at = ? WHERE id = ? AND org_id = ?', [storedPermissions(perms), now(), m.id, req.orgId]);
       await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'manager.permissions_changed', entityType: 'staff', entityId: m.id,
         before: { permissions: parseStoredPermissions(m.permissions_json) }, after: { permissions: perms }, ip: req.ip });
       return true;

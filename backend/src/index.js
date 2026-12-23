@@ -38,6 +38,7 @@ import trainerRoutes from './routes/trainer.js';
 import notificationRoutes from './routes/notifications.js';
 import accessRoutes, { accessWebhookRoutes } from './routes/access.js';
 import admsRoutes from './routes/adms.js';
+import accessConnectorRoutes from './routes/accessConnector.js';
 import communityRoutes from './routes/community.js';
 import concernRoutes from './routes/concerns.js';
 import communitiesRoutes from './routes/communities.js';
@@ -272,6 +273,8 @@ export async function buildApp({ db: injectedDb } = {}) {
   // providers/builtin.js is computed over the exact bytes the panel sent,
   // so a re-serialized body would fail a valid signature.
   app.use('/api/access/hook', express.raw({ type: 'application/json', limit: '512kb' }));
+  // Hikvision local connector: HMAC over the exact bytes, any content type.
+  app.use('/api/access/connector', express.raw({ type: () => true, limit: '1mb' }));
   // AI Communication: ElevenLabs signs the RAW body; Exotel posts forms; a
   // cloned-voice sample is bigger than the default JSON limit.
   app.use(['/api/followups/hooks/elevenlabs', '/api/followups/hooks/agent'], express.raw({ type: 'application/json', limit: '2mb' }));
@@ -349,6 +352,7 @@ app.use('/api/me', meRoutes(db));      // client personalization: prefs, metrics
 app.use('/api/share', shareRoutes(db)); // PUBLIC: preview a shared meals/foods link (no auth) -- saving it requires auth, see POST /api/me/share/:id/save
 app.use('/api/workout-share', workoutShareRoutes(db)); // PUBLIC: preview a shared workout link (no auth) -- importing requires auth, see POST /api/me/workout-share/:id/import
 app.use('/api/client-error', clientErrorRoutes(db)); // PUBLIC: frontend ErrorBoundary crash reports -- see clientError.js
+app.use('/api/access/connector', accessConnectorRoutes(db)); // PUBLIC: signed gym-PC connector (Hikvision ISAPI) -- see accessConnector.js
 app.use('/api/access', accessWebhookRoutes(db));   // PUBLIC: signed door events -- see access.js's own header
 app.use('/api/followups', followupPublicRoutes(db)); // PUBLIC: provider webhooks, signed audio, the scheduler tick -- see followups.js
 app.use('/api/followups', followupRoutes(db));        // AI Communication: owner API, a member's own preferences, trainers' callbacks

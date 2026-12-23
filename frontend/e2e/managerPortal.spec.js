@@ -187,6 +187,55 @@ test('medical answers need health.view: refused, granted by the owner, refused a
   await ctx.close();
 });
 
+test('biometric access: a manager sees and maps, but connects only once the owner allows it', async ({ browser }) => {
+  const { ctx, page } = await managerPage(browser);
+  const refused = [];
+  page.on('response', (r) => { if (r.url().includes('/api/admin/access') && r.status() >= 400) refused.push(`${r.status()} ${r.url()}`); });
+  const connect = () => page.request.post('/api/admin/access/providers', { data: { providerKey: 'essl', displayName: 'Side door', config: {}, secrets: {} } });
+
+  await page.goto('/manager/biometric');
+  await expect(page.getByRole('heading', { name: 'Biometric access' })).toBeVisible();
+  // Every screen works for them: nothing they are shown is refused by the server.
+  for (const name of ['Devices', 'Member mapping', 'Attendance', 'Settings']) {
+    await page.getByRole('tab', { name, exact: true }).click();
+    await page.waitForLoadState('networkidle');
+  }
+  await page.getByRole('radio', { name: 'Advanced' }).or(page.getByRole('button', { name: 'Advanced' })).first().click();
+  for (const name of ['All connections', 'Updates', 'Change history']) {
+    await page.getByRole('radio', { name }).or(page.getByRole('button', { name })).first().click();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('button', { name: 'Connect a door' })).toHaveCount(0);
+  }
+  expect(refused).toEqual([]);
+  await page.getByRole('tab', { name: 'Devices', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Add a device' })).toHaveCount(0);
+  // The missing button is not the protection: the server says no as well.
+  expect((await connect()).status()).toBe(403);
+
+  const owner = await ownerContext(browser);
+  const op = await owner.newPage();
+  const allowConnect = async (on) => {
+    await op.goto('/manager/staff');
+    await op.locator('.card, [class*="card"]').filter({ hasText: MANAGER.email }).first().getByRole('button', { name: 'Permissions' }).click();
+    const dialog = op.getByRole('dialog', { name: 'Permissions' });
+    await dialog.getByLabel(/^Connect and disconnect biometric devices/).setChecked(on);
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toBeHidden();
+  };
+  await allowConnect(true);
+  const made = await connect();
+  expect(made.status()).toBe(201);
+  await page.goto('/manager/biometric?tab=devices');
+  await expect(page.getByRole('button', { name: 'Add a device' }).first()).toBeVisible();
+  await expect(page.getByText('Setup not finished')).toBeVisible();
+  await allowConnect(false);
+  const { provider } = await made.json();
+  expect((await page.request.delete(`/api/admin/access/providers/${provider.id}`)).status(), 'revocation is immediate').toBe(403);
+  expect((await owner.request.delete(`/api/admin/access/providers/${provider.id}`)).status()).toBe(200);
+  await owner.close();
+  await ctx.close();
+});
+
 test('another gym\'s member is not found, and requests without a session are refused', async ({ browser, playwright }) => {
   const { ctx, page } = await managerPage(browser);
   const foreign = otherGymMember();
