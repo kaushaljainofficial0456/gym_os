@@ -97,10 +97,11 @@ export async function createBar(canvas) {
       return views;
     }
     const stack = HALF + 0.18; const end = stack + 2.02;
+    const k = f.k;                                   // the words keep to the shorter screen, toolbar showing
     views = {
       rest: fit([...rimAt(-HALF - 1.2, 2.12), ...rimAt(HALF + 1.2, 2.12), new Vector3(HALF + SLEEVE, 0, 0), new Vector3(-HALF - SLEEVE, 0, 0)], new Vector3(0.62, 0.2, 1), f.zone, 30, aspect),
-      load: fit([...rimAt(stack, 2), ...rimAt(end, 2)], new Vector3(1.12, 0.22, 1), aspect > 1 ? [0.46, 0.17, 0.97, 0.97] : [0.07, 0.13, 0.93, 0.66], 32, aspect),
-      lift: fit([...rimAt(-end, 2, 0.15), ...rimAt(end, 2, 0.15)], new Vector3(0.5, -0.14, 1), aspect > 1 ? [0.2, 0.46, 0.8, 0.98] : [0.05, 0.36, 0.95, 0.74], 32, aspect),
+      load: fit([...rimAt(stack, 2), ...rimAt(end, 2)], new Vector3(1.12, 0.22, 1), aspect > 1 ? [0.46, 0.17, 0.97, 0.97] : [0.07, 0.13 * k, 0.93, 0.71 * k], 32, aspect),
+      lift: fit([...rimAt(-end, 2, 0.15), ...rimAt(end, 2, 0.15)], new Vector3(0.5, -0.14, 1), aspect > 1 ? [0.2, 0.46, 0.8, 0.98] : [0.05, 0.42 * k, 0.95, 0.86 * k], 32, aspect),
     };
     return views;
   }
@@ -116,9 +117,20 @@ export async function createBar(canvas) {
 
     const open = inOut(span(s, ...T.open));
     const strip = span(s, ...T.strip);
-    const go = smooth(strip);
+    const bare = smooth(strip);                      // the film's black plates are off
     const lift = inOut(span(s, ...T.lift));
     const V = look(f); const up = !!V.rest;
+    // Upright, the bar takes whatever room the film leaves as it scrolls away:
+    // under it at first, then the middle of the screen, with the words below.
+    let go = bare; let sink = 0;
+    if (f.follow) {
+      const top = f.foot - s * f.k; const foot = lerp(0.97, 0.75, span(s, 0.08, 0.4)) * f.k;
+      const room = foot - top; const had = 0.97 * f.k - f.foot;
+      go = smooth(clamp((room - had) / Math.max(0.06, V.load.h - had)));
+      const at = lerp((top + foot) / 2, 0.42 * f.k, go);
+      sink = Math.max(at, top + 0.02 + lerp(V.rest.h, V.load.h, go) / 2) - lerp((f.zone[1] + f.zone[3]) / 2, 0.42 * f.k, go);
+      if (s <= 0) sink = 0;
+    }
 
     /* the bar: its shaft is exactly as wide as the film, until the film goes */
     const ppu = f.w / FILM;                               // page pixels in a unit
@@ -131,7 +143,7 @@ export async function createBar(canvas) {
     bar.root.position.y = -jolt + lerp(0, 0.35, lift);
 
     /* rolling: a slow idle turn, plus the scroll itself */
-    cur.roll += dt * 0.22 * (1 - go) + (s - before) * 2.1 * (1 - go);
+    cur.roll += dt * 0.22 * (1 - bare) + (s - before) * 2.1 * (1 - bare);
     hero.forEach((pair, i) => pair.forEach((p) => {
       const off = 0.46 + (i ? 0.5 : 0) + inOut(clamp(strip * 1.5 - (1 - i) * 0.35)) * 9;
       p.root.position.x = p.dir * off;
@@ -160,7 +172,7 @@ export async function createBar(canvas) {
     // centred under "Now load it", then aside to make room for the words
     const aside = smooth(span(s, T.plate(0)[0] - 0.12, T.plate(0)[1] - 0.1));
     let dx = lerp(up ? -V.rest.dx : (f.cx - size.w / 2) / size.w, -V.load.dx * (up ? 1 : aside), go);
-    let dy = lerp(up ? -V.rest.dy : (f.cy - size.h / 2) / size.h, -V.load.dy, go);
+    let dy = lerp(up ? -V.rest.dy : (f.cy - size.h / 2) / size.h, -V.load.dy, go) + sink;
     // drift closer as it fills up
     const full = span(s, T.plate(0)[0], T.plate(3)[1]);
     if (lift === 0) { A.pos.fromArray(V.load.aim).sub(pos); pos.addScaledVector(A.pos, full * 0.05); }

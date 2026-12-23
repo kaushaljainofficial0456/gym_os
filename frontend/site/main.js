@@ -2,10 +2,12 @@
 // any of this; three.js loads only after the first paint, one scene at a time
 // as each comes near.
 import './landing.css';
-import { $, $$, reduced, roving, watch, clamp, span, smooth, lerp, damp, fade, scroller } from './util.js';
+import { $, $$, reduced, roving, watch, scroller } from './util.js';
 import { createFilm } from './film.js';
 import { createShow } from './show.js';
 import { followUp, screens, crowd, tiles, till, worth, rail } from './play.js';
+import { sampleCall } from './call.js';
+import { createDevice } from './device.js';
 import { bookForm } from './form.js';
 
 const html = document.documentElement;
@@ -28,7 +30,7 @@ if (calm) html.classList.add('calm');
   });
 }
 
-/* nav: clear at the top, solid after, and ink that suits what is under it */
+/* nav: clear at the top, out of the way while reading on, back on the way up, in ink that suits what is under it */
 {
   const nav = $('#nav');
   const lights = $$('.light');
@@ -44,10 +46,19 @@ if (calm) html.classList.add('calm');
     lights.forEach((el) => line.observe(el));
   };
   rule(); addEventListener('resize', rule);
-  let on = false;
-  const paint = () => { const now = scrollY > 120; if (now !== on) { on = now; nav.classList.toggle('is-on', on); } };
+  let on = false; let away = false; let was = scrollY; let turn = was;     // turn: where the scroll last changed direction
+  const hide = (v) => { if (v !== away) { away = v; nav.classList.toggle('is-away', v); } };
+  const paint = () => {
+    const y = Math.max(0, scrollY); const now = y > 40;
+    if (now !== on) { on = now; nav.classList.toggle('is-on', on); }
+    if ((y - was) * (was - turn) < 0) turn = was;
+    was = y;
+    if (y < 5 || y < turn - 24) hide(false);
+    else if (y > turn + 12 && !nav.classList.contains('is-open')) hide(true);
+  };
   addEventListener('scroll', paint, { passive: true });
   paint();
+  nav.addEventListener('focusin', () => { if (nav.querySelector(':focus-visible')) hide(false); });
 
   /* the menu, on narrow windows */
   const btn = $('.nav__menu'); const menu = $('#menu');
@@ -81,7 +92,7 @@ $('[data-watch]').addEventListener('click', () => {
 });
 
 const form = bookForm();
-till(); followUp(); rail(); screens(); crowd(); tiles();
+till(); followUp(); rail(); screens(); crowd(); tiles(); sampleCall();
 
 /* ---------- 3D ---------- */
 const idle = window.requestIdleCallback || ((f) => setTimeout(f, 200));
@@ -128,54 +139,26 @@ if (!calm) {
   phoneScene();
 }
 
-/* the member app: words by the phone, one screen at a time */
+/* the member app: scrolling picks the screen, and the styles do the moving */
 function phoneScene() {
   const root = $('.app'); const pin = $('.app__pin');
-  const head = $('.app__head'); const steps = $$('.app__steps li');
-  const phones = $('.app__phones'); const cards = $$('.ph', phones);
-  const tint = $('.app__tint');
-  const hues = ['127,184,148', '155,147,224', '222,154,174', '207,180,130'];
-  let gl = null; let near = false; let cur = 0; let raf = 0; let last = 0; let hue = -1;
-  const FIRST = 0.5; let EACH = 0.85; let y0 = 0; let H = 1;
-  const measure = () => { y0 = root.offsetTop; H = pin.clientHeight || 1; EACH = (root.offsetHeight / H - 1 - FIRST) / 4.05; };
-  const target = () => clamp((scrollY - y0) / H, -1, 5);
-  const draw = (s) => {
-    const h = 1 - smooth(span(s, 0.18, 0.5));
-    head.style.opacity = h.toFixed(3);
-    head.style.transform = `translate3d(0,${(-(1 - h) * 70).toFixed(1)}px,0) scale(${(1 - (1 - h) * 0.05).toFixed(3)})`;
-    head.style.visibility = h < 0.01 ? 'hidden' : 'visible';
-    let at = 0;
-    steps.forEach((li, i) => {
-      const a = FIRST + i * EACH; const b = a + EACH;
-      const inn = smooth(span(s, a - 0.02, a + 0.18)); const out = i < 3 ? smooth(span(s, b - 0.16, b - 0.02)) : 0;
-      fade(li, clamp(inn - out), (1 - inn) * 46 - out * 46);
-      if (s > a - 0.1) at = i;
-    });
-    if (!gl) phones.style.opacity = span(s, 0.4, 0.6);
-    tint.style.opacity = span(s, 0.2, 0.7);
-    if (at !== hue) { hue = at; tint.style.setProperty('--h', hues[at]); cards.forEach((c, i) => c.classList.toggle('is-on', i === at)); }
-    gl?.set({ s, first: FIRST, each: EACH });
+  const words = [$('.app__head'), ...$$('.app__steps li')];
+  const dev = createDevice(root, $$('.app__phones img'));
+  pin.append(dev.el);
+  const FIRST = 0.42; let each = 0.5; let y0 = 0; let H = 1; let at = -1;
+  const pick = () => {
+    const s = (scrollY - y0) / H;
+    const n = s < FIRST ? 0 : Math.min(4, 1 + Math.floor((s - FIRST) / each));
+    if (n === at) return;
+    at = n; pin.dataset.step = n; dev.step(n);
+    words.forEach((el, i) => el.classList.toggle('is-on', i === n));
   };
-  const loop = (t) => {
-    raf = 0;
-    const dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
-    const to = target();
-    cur = lerp(cur, to, damp(16, dt));
-    if (Math.abs(cur - to) < 0.0005) cur = to;
-    draw(cur);
-    if (near && cur !== to) raf = requestAnimationFrame(loop);
-  };
-  const kick = () => { if (near && !raf) { last = performance.now(); raf = requestAnimationFrame(loop); } };
-  watch(root, (v) => { near = v; kick(); }, '10% 0px');
-  addEventListener('scroll', kick, { passive: true });
+  // `.app__in` is a screen with the phone's toolbar showing: a length that never changes mid-scroll.
+  const measure = () => { y0 = root.offsetTop; H = $('.app__in').clientHeight || 1; each = ((root.offsetHeight - pin.clientHeight) / H - FIRST) / 4; pick(); };
+  addEventListener('scroll', pick, { passive: true });
   // The sections above settle as images and fonts arrive, so measure again when the page changes height.
-  new ResizeObserver(() => { measure(); kick(); }).observe(document.body);
-  measure(); cur = target(); draw(cur);
-  loadGL('phone', root, async () => {
-    const { createPhone } = await import('./gl/phone.js');
-    gl = await createPhone($('.app__gl'), cards.map((c) => $('img', c).getAttribute('src')));
-    draw(cur);
-  }, '260%');
+  new ResizeObserver(measure).observe(document.body);
+  measure();
 }
 
 /* what a member is worth, in plates */
