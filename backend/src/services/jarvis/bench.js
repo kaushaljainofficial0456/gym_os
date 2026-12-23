@@ -244,6 +244,30 @@ export const BENCH = {
     ['(resume|restart|turn on) the (renewal|payment) campaign', P('followups.campaign')],
     ['renewal campaign (band|pause) kar do', P('followups.campaign')],
   ],
+  // the owner pages as they are since 2026-12-23
+  'followups.power': [
+    ['[please ](switch|turn) [the ]ai reminders (on|off)', P('followups.power')],
+    ['(pause|halt) (all|my) automatic reminders', P('followups.power')],
+    ['(automatic|ai) reminders (chalu|band) karo', P('followups.power')],
+  ],
+  'followups.overview': [
+    ['how much (calling|call) balance (is left|do i have)', P('followups.overview')],
+    ['(what|which) are (our|the) calling (hours|timings)', P('followups.overview')],
+    ['(how many|which) members (have agreed to|agreed to) reminders', P('followups.overview')],
+  ],
+  'followups.callbacks': [
+    ['(which members|who all) (asked|want) for a (callback|call back)', P('followups.callbacks')],
+    ['(is|are) (anyone|any members) waiting for a call back', P('followups.callbacks')],
+  ],
+  'followups.callback_done': [
+    ['(i|we) (rang|phoned) {name} back', P('followups.callback_done')],
+    ["{name}'s (callback|call back) is (done|over)", P('followups.callback_done')],
+  ],
+  'alerts.done': [
+    ['(mark|set) {name} (done|as done) (on|in) needs attention', P('alerts.done')],
+    ["(clear|close|dismiss) {name}'s (warning|alert)", P('alerts.done')],
+    ['(remove|take) {name} (off|from) the needs attention list', P('alerts.done')],
+  ],
   'insights.inactive_members': [
     ['(who|which members) (havent|have not) (come|shown up|visited|been in) (for|in) {n} days', P('insights.inactive_members')],
     ['(members|people) (missing|absent|not seen) for [the last ]{n} days', P('insights.inactive_members')],

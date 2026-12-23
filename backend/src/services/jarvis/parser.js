@@ -529,8 +529,8 @@ const UNSUPPORTED = [
   [/\b(expense|expenses|rent|electricity(?: bill)?|(?:spend|spent|spending) (?:on|for)|how much (?:did|do|have) (?:we|i) (?:spend|spent)|profit and loss|p ?& ?l|profits?|margins?|net (?:income|earnings|revenue)|after (?:costs?|expenses|salaries)|costs? of running)\b/, 'Gym OS records money coming in, not expenses, so I cannot work out profit. I can show revenue, refunds and dues.'],
   [/\b(gst|tax return|file tax|itr)\b/, 'Tax filing is outside Gym OS. Your reports and receipts can be exported from Reports for your accountant.'],
   [/\b(password|reset login|change my (?:email|login))\b/, "I don't change passwords or sign-in details. You change your own on the sign-in page, with \"Forgot password\", and members do it in their own app."],
-  [/^(?!.*\b(?:who|which|what) (?:leads?|enquir\w*|prospects?)\b)(?!.*\b(?:got a call|had a call|received a call|call from|phone call|missed call|called (?:in|us|me|today|yesterday))\b)(?!.*\b(?:who|which (?:people|members?))\b[^.?]*\b(?:(?:should|sould|shud|shld|do|shall|must) (?:i|we)|need(?:s)?(?: a)?|to)\b)(?:.*?)\b(call|ring|dial)\s+(?!campaigns?\b)(them|him|her|everyone|all|members?|\w+)\b(?!.*\bcampaign)|\bphone\s+(them|him|her|everyone|all|members)\b/, "I don't place calls myself. Calls run through AI Communication campaigns, with consent and calling hours. Say \"open AI Communication\" to set one up, or I can send an in-app reminder instead."],
-  [/^(?!.*\b(?:follow[- ]?ups?|campaigns?)\b.*\b(?:running|on|active|paused|status|working|chal\w*|band)\b)(?!.*\b(?:running|active|paused|status|working)\b.*\b(?:follow[- ]?ups?|campaigns?)\b).*\b(sms|text message)\b/, 'I send reminders in the app or on WhatsApp. SMS goes out through AI Communication campaigns, which handle DLT templates and TRAI rules. Say "open AI Communication" to manage them.'],
+  [/^(?!.*(?:\bcall ?backs?\b.*\b(?:done|over|completed|finished|waiting|pending|list|ho gaya)\b|\b(?:who|anyone|any ?body|koi|kisne|any|how many|which (?:members?|people|clients?)|pending|show|list)\b.*\bcall ?backs?\b|\bcall (?:minutes?|mins?|balance|credits?|hours|timings?)\b))(?!.*\b(?:who|which|what) (?:leads?|enquir\w*|prospects?)\b)(?!.*\b(?:got a call|had a call|received a call|call from|phone call|missed call|called (?:in|us|me|today|yesterday))\b)(?!.*\b(?:who|which (?:people|members?))\b[^.?]*\b(?:(?:should|sould|shud|shld|do|shall|must) (?:i|we)|need(?:s)?(?: a)?|to)\b)(?:.*?)\b(call|ring|dial)\s+(?!campaigns?\b)(them|him|her|everyone|all|members?|\w+)\b(?!.*\bcampaign)|\bphone\s+(them|him|her|everyone|all|members)\b/, "I don't place calls myself. Automatic calls run through AI reminders, with members' consent and calling hours. Say \"open AI reminders\" to set one up, or I can send an in-app reminder instead."],
+  [/^(?!.*\b(?:follow[- ]?ups?|campaigns?)\b.*\b(?:running|on|active|paused|status|working|chal\w*|band)\b)(?!.*\b(?:top ?-?up|recharge|refill|balance|credits?|left|remaining)\b)(?!.*\b(?:running|active|paused|status|working)\b.*\b(?:follow[- ]?ups?|campaigns?)\b).*\b(sms|text message)\b/, 'I send reminders in the app or on WhatsApp. SMS goes out through AI reminders, which handles DLT templates and TRAI rules. Say "open AI reminders" to manage them.'],
   // what Barbell doesn't have (2026-12-13): said plainly, with what Jarvis can do instead
   [/\b(?:loyalty|reward)\s+points?\b|\bpoints?\s+(?:to|for)\s+\w+\s+for\s+(?:coming|attendance|referring)\b/, "Barbell doesn't have loyalty points yet. To reward a member, I can add free days to their membership -- say \"give Rahul 7 free days\"."],
   [/\b(?:who|how many (?:people|members)?)\s+(?:has |have )?referred\b|\breferral(?:s| list| program(?:me)?| bonus| reward)\b|\brefer(?:\s+a)?\s+friend\b/, "Barbell doesn't track referrals yet. Each member's profile keeps how they heard about the gym, and I can show how enquiries are converting."],
@@ -546,7 +546,7 @@ const UNSUPPORTED = [
   [/^(?:please\s+)?(?:tell|message|msg|inform|notify|remind|text|whatsapp|let)\s+(?:all\s+)?(?:the\s+|my\s+|our\s+)?(?:trainers?|staff|coaches|employees|team|front desk|receptionists?|managers?)\b(?!\s*(?:'s|’s)\s)/, "I can message members, not staff, yet. Tell your trainers directly -- I can show who's on shift today if that helps."],
   // ("message everyone that we have 10 percent off" is a message, not a discount)
   [/^(?!.*\b(?:message|msg|text|tell|inform|announce|whatsapp|let (?:\w+ )?know|broadcast)\b).*(?:\b(discount|coupon|offer code)\b|\b\d+\s*(?:%|percent|per cent)\s*off\b|\b(?:create|make|run|start|launch)\s+(?:an?\s+)?(?:\w+\s+)?offer\b)/, 'I cannot apply discounts yet. Sell a discounted membership from the member\'s page in the Manager Portal.'],
-  [/^(?!.*\b(member|client|customer|assign|note|lead|enquiry|inquiry|prospect|walk-?in)\b).*\b(add|create|invite|hire)\b.*\b(trainer|manager|staff)\b/,'Adding staff needs their consent through an invite. Open Manager Portal → Staff or Front desk → Join QR codes for that.'],
+  [/^(?!.*\b(member|client|customer|assign|note|lead|enquiry|inquiry|prospect|walk-?in)\b).*\b(add|create|invite|hire)\b.*\b(trainer|manager|staff)\b/,'Adding staff needs their consent through an invite. Open Manager Portal → Staff or Front desk → Join codes for that.'],
 ];
 /** What Barbell can't do yet, each said plainly with what to do instead: also given to the cloud brain, so it never promises one. */
 export const CANT_DO = [...new Set(UNSUPPORTED.map(([, message]) => message))];
@@ -652,8 +652,65 @@ function templateRequest(t, o) {
   return { action: 'workouts.create_template', params: { name, exercises: exercises || undefined, ...(sr ? { sets: Number(sr[1]), reps: sr[2].replace(/\s+/g, '') } : {}) } };
 }
 
+/* AI reminders, the page (2026-12-23): one switch for all of them, one
+   reminder at a time by what it is about, who asked to talk to a person,
+   what is left to call and message with. "Turn off the fee reminder" used
+   to be read as "send a fee reminder". */
+const REMINDER_KINDS = [
+  [/\b(?:renewals?|expir\w*|(?:membership|plan) ending|ending)\b/, 'membership_ending'],
+  [/\b(?:fees?|payments?|dues?|pending)\b/, 'payment_due'],
+  [/\b(?:stopped coming|not coming|missed visits?|absen\w*|inactive|win ?-?back|come ?-?back)\b/, 'missed_visits'],
+  [/\b(?:new members?|welcome|onboarding)\b/, 'onboarding'],
+];
+const COMMS = (tab) => ({ action: 'nav.open', params: { page: 'communication', params: { tab } } });
+const reminderKind = (t) => (REMINDER_KINDS.find(([re]) => re.test(t)) || [])[1];
+const TURN = /\b(?:turn|switch)(?:ed)?\b.*\b(on|off)\b|\b(start|enable|resume|restart|activate|chalu|on kar\w*|on (?:do|karo))\b|\b(stop|pause|disable|halt|band|deactivate)\b/;
+function remindersSwitch(t) {
+  if (/^(?:who|what|which|when|why|how|is|are|did|does|do|has|have|show|list)\b/.test(t) || /\b(?:send\w*|remind me|set (?:a|an)|message|to do)\b/.test(t)) return null;
+  const m = t.match(TURN);
+  if (!m) return null;
+  const on = m[1] ? m[1] === 'on' : !!m[2];
+  // for one person ("stop the reminders for Rahul"): who may be contacted, never everybody's reminders
+  if (/\b(?:to|for)\s+(?!(?:all|any\w*|every\w*|members?|people|those|them|new|now|today|fees?|dues?|payments?|renewals?|the|my|our|a|while|some)\b)[a-z]/.test(t)) return on ? null : COMMS('members');
+  const kind = reminderKind(t);
+  if (kind) return { action: 'followups.campaign', params: { status: on ? 'active' : 'paused', kind, campaign: {} } };
+  return /\b(?:ai|automatic|automated|auto|all)\b/.test(t) ? { action: 'followups.power', params: { on } } : null;
+}
+const ASKS_LIST = /^(?:who|which|what|whose|any|anyone|any ?body|is|are|does|do|did|show|list|tell|give|how|koi|kis\w*|kaun)\b|\b(?:pending|waiting|list)\b|\?\s*$/;
+function callBacks(t, o) {
+  if (/\b(?:leads?|enquir\w*|inquir\w*|prospects?)\b/.test(t) || /^(?:please\s+)?call ?back\b/.test(t)) return null;
+  const back = o.match(/\b(?:i|we)(?:'ve|\s+have)?\s+(?:already\s+|just\s+)?(?:called|rang|rung|phoned)\s+(?!back\b)([A-Za-z][\w'-]*(?:\s+(?!back\b)[A-Za-z][\w'-]*)?)\s+back\b/i)
+    || o.match(/\b(?:i|we)(?:'ve|\s+have)?\s+(?:already\s+|just\s+)?(?:called|rang|rung|phoned)\s+back\s+([A-Za-z][\w'-]*(?:\s+(?!(?:today|now|already|yesterday)\b)[A-Za-z][\w'-]*)?)/i);
+  if (back) return { action: 'followups.callback_done', params: { member: { name: back[1] } } };
+  if (!/\bcall ?backs?\b/.test(t)) return { action: 'followups.callbacks', params: {} };
+  if (/\b(?:done|over|completed?|finished|ho gaya)\b/.test(t) && !/^(?:who|which|is|are|any)\b/.test(t)) {
+    const name = o.replace(/\b(?:please|mark|set|as|is|are|was|the|call ?backs?|done|over|completed?|finished|ho gaya|for|from|of|with|to|a)\b/gi, ' ').replace(/['’]s\b/g, ' ').replace(/[^\p{L}\s'-]/gu, ' ').replace(/\s+/g, ' ').trim();
+    return { action: 'followups.callback_done', params: { member: name ? { name } : undefined } };
+  }
+  return ASKS_LIST.test(t) ? { action: 'followups.callbacks', params: {} } : null;
+}
+/* "mark Rahul as done in needs attention", "Priya's alert is not a problem" */
+function alertDone(t, o) {
+  if (/^(?:who|what|which|any|show|list|how|why|is|are|do|does|open)\b/.test(t) || /\ball\b/.test(t)) return null;
+  const name = o.replace(/\b(?:i have|i've|we have|we've|please|mark|set|dismiss|clear|close|remove|take|ignore|dealt with|handled|as|is|are|it'?s|it|done|sorted|resolved|off|from|in|on|the|needs? attention|attention|list|alerts?|warnings?|not (?:a|an) (?:problem|issue)|no (?:problem|issue)|of|for|to|with|a|an|page)\b/gi, ' ')
+    .replace(/['’]s?(?=\s|$)/g, ' ').replace(/[^\p{L}\s'-]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const member = !name ? undefined : PRONOUN_ONE.test(name) || /^(?:he|she|they)$/i.test(name) ? { ref: true } : { name };
+  return { action: 'alerts.done', params: { member, outcome: /\bnot (?:a|an) (?:problem|issue)\b|\bno (?:problem|issue)\b|\bdismiss\b|\bignore\b/.test(t) ? 'not_a_problem' : 'done' } };
+}
+
 const RULES = [
   { test: /\btemplates?\b/, build: (t, o) => templateRequest(t, o) },
+  // ── AI reminders and Needs attention, as their pages have them ──
+  { test: /\b(?:top ?-?up|recharge|buy|refill)\b.*\b(?:call(?:ing)? (?:minutes?|mins?|balance|credits?)|(?:ai )?reminders?|sms|whatsapp)\b/, build: () => COMMS('plans') },
+  { test: /\b(?:change|set|update|move|edit)\b.*\bcalling (?:hours|times?|timings?)\b/, build: () => COMMS('settings') },
+  { test: /\b(?:reminders?|auto(?:matic|mated)? (?:calls?|messages?|follow ?-?ups?)|ai (?:calls?|communication))\b/, build: (t) => remindersSwitch(t) },
+  { test: /\bcall ?backs?\b|\b(?:called|rang|rung|phoned)\s+(?:back\s+[a-z]|[a-z].*\bback\b)|\b(?:who|anyone|any ?body|any members?|how many|which members?|koi)\b.*\bwants? (?:to (?:talk|speak)|a word)\b(?!.*\btrainers?\b)/, build: (t, o) => callBacks(t, o) },
+  { test: /\bcall(?:ing)? (?:minutes?|mins?|balance|credits?)\b|\b(?:ai reminders?|reminders?|whatsapp|sms)\s+(?:balance|credits?)\b|\b(?:balance|credits?)\b.*\bai reminders?\b|\bhow many\s+(?:sms|whatsapps?(?: messages?)?)\b.*\b(?:left|remaining|bach\w*)\b/, build: () => ({ action: 'followups.overview', params: { about: 'balance' } }) },
+  { test: /\bcalling (?:hours|timings?)\b|\b(?:when|what time|kab)\b.*\b(?:ai|automatic|reminder) (?:calls?|messages?|reminders?)\b.*\b(?:go|goes|made|sent|out|jaat\w*)\b/, build: () => ({ action: 'followups.overview', params: { about: 'hours' } }) },
+  { test: /\b(?:who|how many|which)\b.*\b(?:can be (?:contacted|called|messaged)|(?:agreed|consented) to (?:be )?(?:contact\w*|call\w*|messag\w*|reminders?)|(?:gave|given|have) consent|opted (?:in|out))\b/, build: () => ({ action: 'followups.overview', params: { about: 'reach' } }) },
+  { test: /\b(?:did|have|has|were|any|how many)\b.*\b(?:ai|automatic|reminder) (?:calls?|messages?|reminders?)\b.*\b(?:go out|gone out|went out|made|sent|today)\b/, build: () => ({ action: 'followups.overview', params: { about: 'today' } }) },
+  { test: /^(?:are|is)\s+(?:my |the |our )?ai reminders?\b.*\b(?:on|off|running|working|active)\b/, build: () => ({ action: 'followups.overview', params: {} }) },
+  { test: /\b(?:alerts?|warnings?|needs? attention|attention list)\b/, build: (t, o) => (/\b(?:dismiss|clear|close|remove|mark|done|handled|dealt with|sorted|resolved|not (?:a|an) (?:problem|issue)|no (?:problem|issue)|ignore|take)\b/.test(t) ? alertDone(t, o) : null) },
   { test: ADD_SHORT, build: (t, o, env) => addShort(t, o, env) },
   // "add Rahul", "register Priya Sharma": a new member with only a name (the rest is asked)
   { test: /^(?:(?:please|pls)\s+)?(?:add|register|enrol|enroll|onboard)\s+[a-z][\w'-]*(?:\s+[a-z][\w'-]*)?\s*[.!]?$/,
@@ -707,7 +764,7 @@ const RULES = [
     build: (t, o) => {
       if (/\b(membership|subscription|plan|package)\b/.test(t) || /^(?:please\s+)?(?:stop|halt)\s+(?:sending|reminding|messaging)\b.*\b(?:to|for)\s+[a-z]/.test(t)) return null;
       const status = /\b(pause|stop|halt|turn off|switch off|band)\b/.test(t) && !/\b(resume|restart|start again|turn on|switch on)\b/.test(t) ? 'paused' : 'active';
-      return { action: 'followups.campaign', params: { status, campaign: {} } };
+      return { action: 'followups.campaign', params: { status, campaign: {}, ...(reminderKind(t) ? { kind: reminderKind(t) } : {}) } };
     },
   },
 
@@ -1127,7 +1184,7 @@ const RULES = [
     build: (t, o) => {
       const status = /\b(pause|stop|turn off|switch off)\b/.test(t) ? 'paused' : 'active';
       const m = o.match(/\b(?:pause|stop|resume|restart|start|turn off|turn on|switch off|switch on)\s+(?:the\s+)?(.+?)\s+campaign\b/i) || o.match(/\bcampaign\s+(?:called\s+|named\s+)?["“]?([^"”,.]+)/i);
-      return { action: 'followups.campaign', params: { status, campaign: m ? { name: m[1].trim() } : {} } };
+      return { action: 'followups.campaign', params: { status, campaign: m ? { name: m[1].trim() } : {}, ...(reminderKind(t) ? { kind: reminderKind(t) } : {}) } };
     },
   },
   {
@@ -2273,7 +2330,7 @@ export function parseSlotValue(type, text, env, { options = [], values = [] } = 
     case 'email': { const e = parseEmail(spokenEmail(o)); return e ? e.toLowerCase() : undefined; }
     case 'page': return navTarget(t) || undefined;
     case 'colours': { const c = coloursIn(o).map((x) => x.hex); return c.length ? c : undefined; }
-    case 'bool': return /^(yes|yeah|true|y)\b/.test(t) ? true : /^(no|false|n)\b/.test(t) ? false : undefined;
+    case 'bool': return /^(yes|yeah|true|y|on)\b/.test(t) ? true : /^(no|false|n|off)\b/.test(t) ? false : undefined;
     default: return undefined;
   }
 }

@@ -13,6 +13,7 @@
 import { parse, parseRange, parseDay, parseWithin, cutName, toInt, memberFocus, customText, plainSay } from './parser.js';
 import { llmAvailable, llmPlan } from './llm.js';
 import { getAction } from './registry.js';
+import { asksForPage } from './nav.js';
 import { normalizeHinglish, looksHinglish } from './hinglish.js';
 import { correctTypos, keepNames, fixHeard, allVocab } from './spell.js';
 import { smallTalkKind, adviceFor, looksConversational, isCompose } from './talk.js';
@@ -148,6 +149,7 @@ function arbitrate(text, ruled, env) {
   // asked about a member, which end of a ranking: a closer reading than
   // the classifier's, which only knows the topic.
   if (ruled.steps[0].params?.focus || ruled.steps[0].params?.rank) return null;
+  if (ruled.steps[0].action === 'nav.open' && asksForPage(text)) return null;
   let k;
   try { k = classify(text); } catch { return null; }
   const top = k.ranked[0];

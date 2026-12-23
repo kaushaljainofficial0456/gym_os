@@ -784,7 +784,7 @@ export default function jarvisRoutes(db) {
       if (s.via === 'app') return say(`Okay${sir}. Every morning from ${when} your briefing is ready here: ${BRIEF_WHAT}.`, 'Briefing on');
       const w = await wa(s);
       const inLang = s.language !== 'en' ? `, in ${LANG[s.language]}` : '';
-      if (w.canSend) return say(`Okay${sir}. Every morning at ${when} I'll send you the briefing on WhatsApp${inLang}: ${BRIEF_WHAT}. It uses one WhatsApp message a day from your AI Communication balance.`, 'Briefing on');
+      if (w.canSend) return say(`Okay${sir}. Every morning at ${when} I'll send you the briefing on WhatsApp${inLang}: ${BRIEF_WHAT}. It uses one WhatsApp message a day from your AI reminders balance.`, 'Briefing on');
       return say(`Okay${sir}. Every morning from ${when} your briefing will be ready here. It can't go to your WhatsApp yet: ${w.why}.${approvalHint(w)}`, 'Briefing on');
     }
     // "send me today's briefing on WhatsApp"

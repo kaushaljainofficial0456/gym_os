@@ -143,8 +143,8 @@ export const GUIDE = [
   {
     key: 'trainer_add',
     re: /\b(?:add|invite|hire|onboard|register|join)\b.*\b(?:trainers?|coach(?:es)?)\b/,
-    text: 'Invite a trainer from Join QR codes: they scan the trainer code, or open the link, and join your gym. Then they show up under Trainers.',
-    offer: { text: 'open join qr codes', label: 'Join QR codes' },
+    text: 'Invite a trainer from Join codes: they scan the trainer code, or open the link, and join your gym. Then they show up under Trainers.',
+    offer: { text: 'open join codes', label: 'Join codes' },
   },
   {
     key: 'trainer_assign',
@@ -179,13 +179,13 @@ export const GUIDE = [
   {
     key: 'access',
     re: /\b(?:doors?|access control|biometric|turnstile|gate|essl|fingerprint|face (?:scan|recognition)|rfid)\b/,
-    text: "Access control connects the gym's doors and biometric devices to Barbell and runs them from there. It only offers devices it really supports, and never calls a connection working just because it saved.",
-    offer: { text: 'open door access', label: 'Access control' },
+    text: "Door access, under Front desk, connects the gym's doors and biometric devices to Barbell and runs them from there. It only offers devices it really supports, and never calls a connection working just because it saved.",
+    offer: { text: 'open door access', label: 'Door access' },
   },
   {
     key: 'on_app',
     re: /\b(?:on barbell|invit\w+ (?:members?|people|everyone)|members? (?:join|get on|use|download|install) (?:the )?app|link (?:an? )?(?:existing )?(?:barbell )?account)\b/,
-    text: 'Members, On Barbell shows who has their own app account and who doesn\'t yet, and sends invites by email, WhatsApp, a link or a QR code. An invite works for 14 days; the member confirms their email with a 6-digit code, or links the Barbell account they already have. Or tell me: "invite everyone who isn\'t on the app".',
+    text: 'App invites, under Members in the Manager Portal, shows who has their own app account and who doesn\'t yet, and sends invites by email, WhatsApp, a link or a QR code. An invite works for 14 days; the member confirms their email with a 6-digit code, or links the Barbell account they already have. Or tell me: "invite everyone who isn\'t on the app".',
     offer: { text: 'who is not on the app yet', label: 'Who is not on the app' },
   },
   {
@@ -215,8 +215,8 @@ export const GUIDE = [
   {
     key: 'qr',
     re: /\b(?:qr|join (?:link|code)|sign ?up link|gym code|invite (?:members?|people|clients?))\b/,
-    text: 'Join QR codes lets people join your gym by scanning, as a member or a trainer. Your join link opens a sign-up screen in your gym\'s colours with your gym code already filled in.',
-    offer: { text: 'open join qr codes', label: 'Join QR codes' },
+    text: 'Join codes, under Front desk, lets people join your gym by scanning a QR code, as a member or a trainer. Your join link opens a sign-up screen in your gym\'s colours with your gym code already filled in.',
+    offer: { text: 'open join codes', label: 'Join codes' },
   },
   {
     key: 'app_invite',
@@ -249,27 +249,27 @@ export const GUIDE = [
   },
   {
     key: 'reminders',
-    re: /\b(?:remind\w*|whatsapp|sms|text (?:members|them)|message (?:members|everyone|all)|bulk message|broadcast)\b/,
-    text: 'I can send reminders for you, for example "remind everyone whose membership ends this week", and I show you the list before anything is sent. For automatic follow-ups by AI call, SMS and WhatsApp, there\'s AI Communication.',
+    re: /^(?!.*\bai reminders?\b).*\b(?:remind\w*|whatsapp|sms|text (?:members|them)|message (?:members|everyone|all)|bulk message|broadcast)\b/,
+    text: 'I can send reminders for you, for example "remind everyone whose membership ends this week", and I show you the list before anything is sent. For automatic ones by AI call, WhatsApp and SMS, there\'s AI reminders, under Messages.',
     offer: { text: 'who expires this week', label: 'Expiring this week' },
   },
   {
     key: 'ai_comm',
-    re: /\b(?:ai (?:communication|calls?|follow ?ups?)|campaigns?|follow ?ups?|automatic (?:calls?|messages?))\b/,
-    text: "AI Communication runs automatic follow-ups by AI voice call, AI conversation, SMS and WhatsApp, bought separately from your plan. I can show your campaigns, and pause or resume one.",
-    offer: { text: 'show ai communication campaigns', label: 'Campaigns' },
+    re: /\b(?:ai (?:communication|reminders?|calls?|follow ?ups?)|campaigns?|follow ?ups?|automatic (?:calls?|messages?))\b/,
+    text: "AI reminders, under Messages, call and message members for you when a membership is ending, a payment is pending, someone stops coming or a new member hasn't come in. Set-up is three steps, only members who agreed are contacted, and the call minutes and messages are bought separately from your plan. I can turn it on or off, pause one reminder, and tell you who wants to talk to you.",
+    offer: { text: 'which ai reminders are on', label: 'Which reminders are on' },
   },
   {
     key: 'messages',
     re: /\b(?:messages?|inbox|chats?)\b/,
-    text: 'Messages is your chat with members and trainers. Ask me "any unread messages?" to hear who has written.',
+    text: 'Messages is your inbox with members: the latest conversations first, with the unread ones marked. Ask me "any unread messages?" to hear who has written.',
     offer: { text: 'show unread messages', label: 'Unread messages' },
   },
   {
     key: 'alerts',
     re: /\b(?:needs attention|alerts?|warnings?|at risk|slipping)\b/,
-    text: 'Needs attention, under Members, lists the people who are slipping, like missed sessions and falling attendance, so someone can follow up.',
-    offer: { text: 'show open alerts', label: 'Open alerts' },
+    text: 'Needs attention, under Members, lists the people who are slipping, one row each with the reason. Tap a name to see why, then mark them done, and they stay off the list for a week unless it gets worse. Or tell me: "mark Rahul as done in needs attention".',
+    offer: { text: 'show open alerts', label: 'Who needs attention' },
   },
   {
     key: 'insights',
@@ -304,7 +304,7 @@ export const GUIDE = [
     key: 'gym_settings',
     re: /\b(?:gym (?:name|details|settings|profile|address|timings?|hours)|opening hours|community|leaderboards?)\b/,
     text: "Settings, Gym and member app, holds the gym's name and sign-up code, capacity, the live-crowd switch, what members may change in their workouts, and the community.",
-    offer: { text: 'open gym details', label: 'Gym details' },
+    offer: { text: 'open gym details', label: 'Gym and member app' },
   },
   {
     key: 'deactivate',
@@ -389,4 +389,4 @@ export function guideFacts(text, n = 2) {
 }
 
 /** One paragraph about the whole app, always given to the local model. */
-export const APP_OVERVIEW = 'About the app: Barbell is the gym management app this gym uses. The owner\'s workspace has Home, Members (with Needs attention), Concerns (private concerns raised with the owner), Front desk (Attendance, Live crowd, Access control, Join QR codes), Payments, Messages (with AI Communication), Coaching (Workouts, Nutrition, Client reports, Tournaments), Trainers, Insights and Settings. The Manager Portal is the front desk\'s screen: Today, Check-in, Members, Enquiries, Payments, Plans, Reports, Managers and Settings, plus Import (bring existing members in from Excel or CSV), On Barbell (who has the app, and inviting the rest) and Set up your gym (the checklist). Members have their own app for workouts, nutrition, progress, their membership and the gym community. Jarvis, you, can look things up and make changes in the app when the owner asks, checked against their permissions, and asks before the bigger changes.';
+export const APP_OVERVIEW = 'About the app: Barbell is the gym management app this gym uses. The owner\'s workspace has Home, Members (with Needs attention, and Concerns raised privately with the owner), Front desk (Attendance, Live crowd, Door access, Join codes), Payments (who still has to pay, memberships and plans), Messages (with AI reminders: automatic calls and messages to members, with one on/off switch), Coaching (Workouts, Nutrition, Client reports, Tournaments), Trainers, Insights and Settings (Gym and member app, Branding, Getting paid, Plan and billing, and two-step sign-in). The Manager Portal is the front desk\'s screen: Today, Check-in, Members (with Enquiries, App invites for who has the app, and Import to bring existing members in from Excel or CSV), Payments (with Plans), Insights (with Reports) and Settings (with Managers and Set up your gym, the checklist). Members have their own app for workouts, nutrition, progress, their membership and the gym community. Jarvis, you, can look things up and make changes in the app when the owner asks, checked against their permissions, and asks before the bigger changes.';

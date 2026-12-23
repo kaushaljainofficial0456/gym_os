@@ -739,4 +739,32 @@ export const TRAINING_LATER = {
     '(close|resolve) the (hygiene|equipment|trainer|latest|last) (concern|complaint)',
     'the (treadmill|ac|washroom|locker) (complaint|concern) is (fixed|sorted|resolved) now',
   ],
+  'followups.power': [
+    '(turn on|switch on|start|enable) [(the|all|my)] (ai|automatic) reminders',
+    '(turn off|switch off|stop|disable) [(the|all|my)] (ai|automatic) reminders',
+    'ai reminders (band|chalu|on|off) kar do',
+  ],
+  'followups.overview': [
+    'how many (call minutes|calling minutes|sms) (are|do we have) left',
+    '(what is|whats) (my|the) ai reminders balance',
+    'when do the ai calls go out',
+    'how many members can (be contacted|we contact)',
+    '(did|have) any (ai|reminder) calls (go|gone) out today',
+  ],
+  'followups.callbacks': [
+    '(who|which members) (wants|want) to (talk|speak) to me',
+    '(who|has anyone) asked for a call back',
+    '(any|show|list) (pending|open) call backs',
+    'kaun mujhse baat karna chahta hai',
+  ],
+  'followups.callback_done': [
+    '(mark|set) the call back (as|to) done',
+    'i (called|have called) them back',
+  ],
+  'alerts.done': [
+    '(mark|set) them as done in needs attention',
+    '(dismiss|clear|close) (his|her|their|this) (alert|warning)',
+    '(his|her|this|that) alert is not a problem',
+    'take (him|her|them) off (the needs attention list|needs attention)',
+  ],
 };

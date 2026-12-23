@@ -395,7 +395,7 @@ test('cloud: history carries the talk, and only names what the app showed', () =
 
 test('cloud: the handbook covers the app, and typed answers keep their paragraphs', () => {
   const h = handbook();
-  for (const w of ['Manager Portal', 'Check-in', 'Branding', 'AI Communication', 'Join QR codes']) assert.ok(h.includes(w), w);
+  for (const w of ['Manager Portal', 'Check-in', 'Branding', 'AI reminders', 'Join codes']) assert.ok(h.includes(w), w);
   assert.equal(writtenAnswer('## Plan\n**Day 1**: squats\n* rows\n\n\n\nRest [well](https://x.in) 💪'), 'Plan\nDay 1: squats\n- rows\n\nRest well');
 });
 

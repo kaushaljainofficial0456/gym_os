@@ -142,7 +142,7 @@ export function BriefingSettings() {
           )}
           {s.via === 'whatsapp' && (w.canSend ? (
             <p className="jv-set-hint" role="note">
-              Goes to your number ending {w.phoneEnd} from the gym&rsquo;s WhatsApp line{w.mode === 'test' ? ' (test mode: simulated)' : ''}. One WhatsApp message a day from your AI Communication balance.
+              Goes to your number ending {w.phoneEnd} from the gym&rsquo;s WhatsApp line{w.mode === 'test' ? ' (test mode: simulated)' : ''}. One WhatsApp message a day from your AI reminders balance.
               {data.sentToday && <> Today&rsquo;s: {data.sentToday.status}.</>}
             </p>
           ) : (

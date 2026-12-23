@@ -227,7 +227,7 @@ export async function resolveTrainer(ctx, raw) {
     return { trainer: t };
   }
   const name = String(raw?.name || '').trim();
-  if (!trainers.length) throw new ActionError('This gym has no trainers yet. Invite one from Front desk → Join QR codes.', { status: 422, code: 'no_trainers' });
+  if (!trainers.length) throw new ActionError('This gym has no trainers yet. Invite one from Front desk → Join codes.', { status: 422, code: 'no_trainers' });
   if (!name) return { ask: { question: 'Which trainer?', options: trainers.slice(0, 6).map((t) => ({ label: t.name, value: t.name })) } };
   const out = pick(name, trainers);
   if (out.one) return { trainer: out.one };

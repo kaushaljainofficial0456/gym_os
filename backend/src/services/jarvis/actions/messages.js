@@ -24,6 +24,7 @@ const KINDS = ['renewal', 'payment', 'general'];
 // AI Communication's message purposes
 export const WA_KINDS = ['membership_ending', 'payment_due', 'missed_visits', 'onboarding'];
 const WA_WHAT = { membership_ending: 'plan-expiry reminder', payment_due: 'payment reminder', missed_visits: 'missed-visit message', onboarding: 'welcome message' };
+const KIND_NAME = { membership_ending: 'membership ending', payment_due: 'payment', missed_visits: 'stopped coming', onboarding: 'new member' };
 const WA_LANGS = ['en', 'hi', 'kn', 'ta', 'te', 'mr', 'bn', 'gu', 'ml', 'pa'];
 
 export function reminderText(kind, m, today, custom) {
@@ -324,20 +325,20 @@ export default [
   {
     id: 'followups.status',
     module: 'ai_communication',
-    title: 'AI Communication campaigns',
-    description: 'Which AI Communication campaigns (calls, SMS, WhatsApp follow-ups) are running or paused.',
+    title: 'AI reminders running',
+    description: 'Which automatic reminders to members (AI calls, SMS, WhatsApp) are running or paused, each by name.',
     risk: 'L1',
     permissions: ['staff.manage'],
     slots: {},
-    examples: ['are my call campaigns running', 'AI communication status'],
+    examples: ['are my call campaigns running', 'which AI reminders are on'],
     async run(ctx) { return get(ctx, '/followups/rules'); },
     summarize(ctx, p, r) {
       const c = r.campaigns || [];
       const running = c.filter((x) => x.status === 'active');
       const paused = c.filter((x) => x.status !== 'active');
       return {
-        text: c.length ? `${plural(running.length, 'campaign')} running${running.length ? ` (${nameList(running.map((x) => x.name))})` : ''}, ${paused.length} paused.` : 'No AI Communication campaigns are set up yet. Open AI Communication to create one.',
-        display: { type: 'list', label: 'AI Communication campaigns', items: c.map((x) => ({ title: x.name, sub: `${x.status === 'active' ? 'Running' : 'Paused'}${x.schedule ? ` · ${typeof x.schedule === 'string' ? x.schedule : ''}` : ''}` })) },
+        text: c.length ? `${plural(running.length, 'reminder')} running${running.length ? ` (${nameList(running.map((x) => x.name))})` : ''}, ${paused.length} paused.` : 'No AI reminders are set up yet. Turn one on from the AI reminders page.',
+        display: { type: 'list', label: 'AI reminders', items: c.map((x) => ({ title: x.name, sub: `${x.status === 'active' ? 'Running' : 'Paused'}${x.schedule ? ` · ${typeof x.schedule === 'string' ? x.schedule : ''}` : ''}` })) },
         navigate: { page: 'communication' },
       };
     },
@@ -346,29 +347,34 @@ export default [
   {
     id: 'followups.campaign',
     module: 'ai_communication',
-    title: 'Pause or resume a campaign',
-    description: 'Pause an AI Communication campaign, or resume one. Resuming starts automated calls or messages, so it is always confirmed.',
+    title: 'Pause or resume a reminder',
+    description: 'Pause one automatic reminder (also called a campaign), or resume it: membership ending, payment pending, stopped coming, or new member. Resuming starts automated calls or messages, so it is always confirmed. All of them at once: followups.power.',
     risk: 'L2',
     riskFor: (p) => (p.status === 'active' ? 'L3' : 'L2'),
     confirm: true,
     permissions: ['staff.manage'],
     slots: {
-      campaign: { type: 'campaign', required: true, ask: 'Which campaign?' },
+      campaign: { type: 'campaign', required: true, ask: 'Which reminder?' },
+      kind: { type: 'enum', values: WA_KINDS },
       status: { type: 'enum', values: ['active', 'paused'], required: true, ask: 'Pause it or resume it?' },
     },
-    examples: ['pause the renewal calls campaign', 'resume payment reminders'],
-    describe: (p) => `${p.status === 'active' ? 'Resume' : 'Pause'} ${p.campaign?.name || 'the campaign'}`,
+    examples: ['pause the renewal calls campaign', 'turn off the fee reminder', 'resume payment reminders'],
+    describe: (p) => `${p.status === 'active' ? 'Resume' : 'Pause'} ${p.campaign?.name || 'the reminder'}`,
     async prepare(ctx, p) {
       const { campaigns = [] } = await get(ctx, '/followups/rules');
-      if (!campaigns.length) throw new ActionError('There are no AI Communication campaigns yet.', { status: 422, code: 'no_campaigns' });
+      if (!campaigns.length) throw new ActionError('No AI reminders are set up yet. The AI reminders page starts one with a single switch.', { status: 422, code: 'no_campaigns' });
       if (!p.campaign?.id) {
-        const out = pick(String(p.campaign?.name || ''), campaigns);
-        if (!out.one) return { ask: { slot: 'campaign', question: 'Which campaign?', options: (out.many || campaigns).slice(0, 6).map((c) => ({ label: c.name, value: c.name })) } };
+        // "the fee reminder": the one about payments, whatever it is called
+        const ofKind = WA_KINDS.includes(p.kind) ? campaigns.filter((c) => c.kind === p.kind) : null;
+        const named = pick(String(p.campaign?.name || ''), campaigns);
+        if (ofKind && !ofKind.length && !named.one) throw new ActionError(`There is no ${KIND_NAME[p.kind]} reminder yet. Switch it on once on the AI reminders page, and I can pause and resume it after that.`, { status: 422, code: 'no_such_reminder' });
+        const out = named.one || !ofKind ? named : ofKind.length === 1 ? { one: ofKind[0] } : { many: ofKind };
+        if (!out.one) return { ask: { slot: 'campaign', question: 'Which reminder?', options: (out.many || campaigns).slice(0, 6).map((c) => ({ label: c.name, value: c.name })) } };
         p.campaign = { id: out.one.id, name: out.one.name, status: out.one.status };
       }
       if (!['active', 'paused'].includes(p.status)) return { ask: { slot: 'status', question: `Pause or resume ${p.campaign.name}?`, options: [{ label: 'Pause', value: 'paused' }, { label: 'Resume', value: 'active' }] } };
       if (p.campaign.status === p.status) throw new ActionError(`${p.campaign.name} is already ${p.status === 'active' ? 'running' : 'paused'}.`, { status: 409, code: 'no_change' });
-      return { preview: { title: `${p.status === 'active' ? 'Resume' : 'Pause'} ${p.campaign.name}`, lines: [['Campaign', p.campaign.name], ['Effect', p.status === 'active' ? 'Automated calls or messages to members start again, within your calling hours and budget.' : 'Calls and messages still queued for today are skipped.']] } };
+      return { preview: { title: `${p.status === 'active' ? 'Resume' : 'Pause'} ${p.campaign.name}`, lines: [['Reminder', p.campaign.name], ['Effect', p.status === 'active' ? 'Automated calls or messages to members start again, within your calling hours and budget.' : 'Calls and messages still queued for today are skipped.']] } };
     },
     async run(ctx, p) { return send(ctx, 'POST', `/followups/rules/${encodeURIComponent(p.campaign.id)}/status`, { status: p.status }); },
     async verify(ctx, p) {
@@ -376,7 +382,7 @@ export default [
       return { ok: campaigns.find((c) => c.id === p.campaign.id)?.status === p.status };
     },
     summarize(ctx, p) {
-      return { text: `${p.campaign.name} is ${p.status === 'active' ? 'running again' : 'paused'}.`, display: { type: 'done', items: [['Campaign', p.campaign.name], ['Status', p.status === 'active' ? 'Running' : 'Paused']] }, navigate: { page: 'communication' } };
+      return { text: `${p.campaign.name} is ${p.status === 'active' ? 'running again' : 'paused'}.`, display: { type: 'done', items: [['Reminder', p.campaign.name], ['Status', p.status === 'active' ? 'Running' : 'Paused']] }, navigate: { page: 'communication' } };
     },
   },
 ];

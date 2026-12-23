@@ -36,13 +36,14 @@ import gym from './actions/gym.js';
 import workouts from './actions/workouts.js';
 import onboarding from './actions/onboarding.js';
 import concerns from './actions/concerns.js';
+import reminders from './actions/reminders.js';
 
 export const RISKS = ['L1', 'L2', 'L3'];
 export const SLOT_TYPES = ['member', 'members', 'trainer', 'plan', 'text', 'name', 'int', 'amount', 'method', 'enum', 'day', 'range', 'phone', 'email', 'page', 'bool', 'campaign', 'colours'];
 
 const ALL = [
   ...members, ...memberships, ...payments, ...finance, ...trainers, ...attendance, ...messages, ...insights, ...misc,
-  ...analytics, ...staff, ...leads, ...plans, ...memberEdits, ...notifications, ...lists, ...workflows, ...gym, ...workouts, ...onboarding, ...concerns,
+  ...analytics, ...staff, ...leads, ...plans, ...memberEdits, ...notifications, ...lists, ...workflows, ...gym, ...workouts, ...onboarding, ...concerns, ...reminders,
 ];
 
 function check(a) {

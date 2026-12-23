@@ -413,4 +413,12 @@ export const EVALSET_BATCH6 = [
   { text: 'mark the locker room complaint as in progress', plan: ['concerns.update'], params: { status: 'in_progress' } },
   { text: 'open my concerns inbox', plan: ['nav.open'] },
   { text: 'take me to import members', plan: ['nav.open'] },
+  // AI reminders and Needs attention, as their pages have them now
+  { text: 'please switch the ai reminders off', plan: ['followups.power'], params: { on: false } },
+  { text: 'stop the plan ending reminder', plan: ['followups.campaign'], params: { status: 'paused', kind: 'membership_ending' } },
+  { text: 'how many minutes of calling do i have left', plan: ['followups.overview'] },
+  { text: 'is any member waiting for a call back from me', plan: ['followups.callbacks'] },
+  { text: 'i have rung rahul back', plan: ['followups.callback_done'] },
+  { text: "close priya's alert, it is sorted", plan: ['alerts.done'], params: { outcome: 'done' } },
+  { text: 'take me to getting paid', plan: ['nav.open'], params: { page: 'payouts' } },
 ];

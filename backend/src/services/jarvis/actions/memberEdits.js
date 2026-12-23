@@ -103,7 +103,7 @@ export default [
       // only "sent" when the email really left
       return r.invite?.delivered
         ? { text: `Sent ${p.member.name} the link to set up their app.`, display: { type: 'done', items: [['Member', p.member.name], ['Invite', 'Sent by email']] }, member }
-        : { text: `The invite for ${p.member.name} didn't go out: the email could not be sent. You can share a link or QR code from Members, On Barbell.`, display: { type: 'done', items: [['Member', p.member.name], ['Invite', 'Not sent']] }, member, navigate: { page: 'onboarding', params: {} } };
+        : { text: `The invite for ${p.member.name} didn't go out: the email could not be sent. You can share a link or QR code from Members, App invites.`, display: { type: 'done', items: [['Member', p.member.name], ['Invite', 'Not sent']] }, member, navigate: { page: 'onboarding', params: {} } };
     },
   },
 

@@ -73,7 +73,7 @@ export default [
         : n ? `${plural(n, 'member')} ${APP_WORD[st]}: ${nameList(r.members.map((m) => m.name), 5)}.` : `No members ${APP_WORD[st]}.`;
       return {
         text,
-        display: n ? { type: 'list', label: `Members ${APP_WORD[st]}`, items: r.members.slice(0, 50).map((m) => ({ id: m.id, title: m.name, sub: [ONE_WORD[m.onboarding], m.email ? null : 'no email'].filter(Boolean).join(' · ') })), basis: { kind: 'actual', note: 'From Members, On Barbell.' } } : null,
+        display: n ? { type: 'list', label: `Members ${APP_WORD[st]}`, items: r.members.slice(0, 50).map((m) => ({ id: m.id, title: m.name, sub: [ONE_WORD[m.onboarding], m.email ? null : 'no email'].filter(Boolean).join(' · ') })), basis: { kind: 'actual', note: 'From Members, App invites.' } } : null,
         list: n ? { kind: 'members', label: `members ${APP_WORD[st]}`, items: r.members.map(slimRow) } : undefined,
         navigate: nav,
       };
