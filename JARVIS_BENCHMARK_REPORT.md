@@ -13,6 +13,10 @@ because only pass/fail tests cover it, and the report says so.
 
 **After** means the branch head at the end of this round.
 
+**Later, on 2026-12-23** (same commands, still no model): benchmark 7,617 requests, 93.1% right, 3.4%
+wrong; Hinglish 78.9%; sealed test 79.1% right, 12.7% wrong; external author 40.4% right, 39.0% wrong.
+The rest of this report is as it was on 2026-12-13.
+
 ## Read this first: what the numbers are worth
 
 - **One author.** The benchmark, the training text, the dataset's test

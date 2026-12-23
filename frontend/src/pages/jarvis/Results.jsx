@@ -205,6 +205,9 @@ export function Sources({ list }) {
   );
 }
 
+/** "just now", or the time for an answer Jarvis already had from earlier today. */
+const lookedUp = (at) => (at ? `at ${new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : 'just now');
+
 export function ResultCard({ item, moduleOf, onUndo, busy }) {
   const st = STATUS[item.status] || null;
   const mod = moduleOf(item.actionId);
@@ -223,7 +226,7 @@ export function ResultCard({ item, moduleOf, onUndo, busy }) {
       {item.text && <p className="jv-card-text">{item.text}</p>}
       {item.retried && <p className="jv-card-note">The first try failed on the server, so I asked again.</p>}
       <Sources list={item.sources} />
-      {item.talk === 'model' && !item.chat && <p className="jv-card-note">{item.web ? 'Looked up on the web just now by the AI model. Check the source for anything that matters.' : item.saw === 'totals' ? "An answer from the AI model, given only your gym's totals (no names). It may be wrong." : "A general answer from the AI model. It can't see your gym's data and may be wrong."}</p>}
+      {item.talk === 'model' && !item.chat && <p className="jv-card-note">{item.web ? `Looked up on the web ${lookedUp(item.webAt)} by the AI model. Check the source for anything that matters.` : item.saw === 'totals' ? "An answer from the AI model, given only your gym's totals (no names). It may be wrong." : "A general answer from the AI model. It can't see your gym's data and may be wrong."}</p>}
       <Display d={item.display} />
       {(href || item.undo) && (
         <div className="jv-card-actions">

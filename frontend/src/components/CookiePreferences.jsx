@@ -29,7 +29,7 @@ export default function CookiePreferencesModal({ onClose, onSave, current }) {
       >
         <div className="sheet-handle sm:hidden" />
         <div className="sheet-header">
-          <h2 id="cookie-prefs-title" className="t-card">Cookie preferences</h2>
+          <h2 id="cookie-prefs-title" className="t-card flex-1">Cookie preferences</h2>
           {/* Was '✕' — a text glyph that inherits the body font's weight,
               so it never optically matched the SVG icons elsewhere. */}
           <button onClick={onClose} className="chrome-btn btn-icon justify-center" aria-label="Close">

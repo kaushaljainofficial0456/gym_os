@@ -15,6 +15,7 @@ import { brainOn, think, useToday, writtenAnswer, handbook, LIVE } from './brain
 import * as kept from './answers.js';
 import { hasGymWord } from './everyday.js';
 import { hintsFrom, likelyFor } from './planner.js';
+import { knowFor } from './knowledge.js';
 import { validatePlan } from './llm.js';
 import { isCompose, needsFigures, spokenAnswer } from './talk.js';
 import { looksHinglish } from './hinglish.js';
@@ -88,17 +89,17 @@ const nowText = (tz) => { try { return new Intl.DateTimeFormat('en-IN', { timeZo
 export const langOf = (t) => (/[ऀ-ॿ]/.test(t) ? 'hindi' : looksHinglish(t) ? 'hinglish' : 'en');
 
 /** "tell me about creatine", read as a member of that name, when nobody here has it: it's a question. */
-async function nobodyByThatName(p, chat) {
+async function strangersName(p, chat) { // -> the name, or null
   const st = p.steps?.length === 1 ? p.steps[0] : null;
   const name = st?.action === 'members.profile' && !st.params.focus && st.params.member?.name;
-  if (!name || p.unsupported?.length) return false;
+  if (!name || p.unsupported?.length) return null;
   const people = await gymPeople(chat.db, chat.orgId).catch(() => null);
-  if (!people) return false;
+  if (!people) return null;
   const of = (s) => String(s).toLowerCase().split(/[^\p{L}\p{M}]+/u).filter((w) => w.length > 1);
   const here = new Set(people.flatMap((x) => of(x.name)));
   // near enough counts: a name that was misheard is still a member's
   const near = (w) => here.has(w) || (w.length > 3 && [...here].some((h) => h[0] === w[0] && Math.abs(h.length - w.length) <= 2 && (h.startsWith(w.slice(0, 4)) || h.slice(-3) === w.slice(-3))));
-  return !of(name).some(near);
+  return of(name).some(near) ? null : name;
 }
 
 const appNow = () => kept.appVersion(() => `${handbook()}\n${allActions().map((a) => `${a.id} ${a.description}`).join('\n')}`);
@@ -116,7 +117,7 @@ function keeper(p, text, { cfg, penv, portal, context, chat, log, how, inTalk })
   const said = () => context.saidKept || [];
   const remember = (id) => { context.lastKept = { id, at: Date.now() }; context.saidKept = [...said().filter((x) => x !== id), id].slice(-REPLAYS); };
   let found = null;
-  const give = async (row) => {
+  const give = async (row, { free = true } = {}) => {
     let out;
     if (row.kind === 'plan') {
       // planned and permission-checked again for whoever is asking now
@@ -132,7 +133,8 @@ function keeper(p, text, { cfg, penv, portal, context, chat, log, how, inTalk })
       out = { talk: 'answer', answer: { text: answer, sources: row.body.sources || [], web: !!row.body.web, webAt: row.body.web ? row.body.at : undefined, offer: offer || null, chat: how === 'chat', draft: how === 'write' }, brain: 'kept' };
     }
     remember(row.id);
-    await safely('count', () => kept.used(chat.db, row.id));
+    // the model was asked (briefly) to match a new wording: not a call saved
+    if (free) await safely('count', () => kept.used(chat.db, row.id));
     log('jarvis_answer_reused', row.kind);
     return out;
   };
@@ -157,7 +159,7 @@ function keeper(p, text, { cfg, penv, portal, context, chat, log, how, inTalk })
     },
     async same(row) {
       const id = await safely('keep', () => kept.keep(chat.db, q, { body: row.body, version: row.version, sameAs: row.root }));
-      return give({ ...row, kind: 'answer', id: id || row.id });
+      return give({ ...row, kind: 'answer', id: id || row.id }, { free: false });
     },
     async add(r) {
       if (!found || found.blocked) return;
@@ -184,11 +186,13 @@ function keeper(p, text, { cfg, penv, portal, context, chat, log, how, inTalk })
  * chat: { db, orgId, day, tz, voice, overheard, gym(), owner, notes, figures(), messages() }
  */
 export async function consult(p, text, { cfg, env: penv, portal, context = {}, chat, log = () => {} }) {
-  if (!chat || !brainOn(cfg)) return p;
+  if (!chat) return p;
+  const stranger = await strangersName(p, chat);
+  // what Jarvis can say about it by itself, with or without a model
+  if (stranger && knowFor(text)) p = { talk: 'none', brain: 'talk' };
+  if (!brainOn(cfg)) return p;
   const inTalk = !!context.brainTalk && Date.now() - context.brainTalk < TALK_TTL_MS;
-  let how = wantsBrain(p, text, { inTalk });
-  const stranger = !how && await nobodyByThatName(p, chat);
-  if (stranger) how = 'full';
+  const how = stranger ? 'full' : wantsBrain(p, text, { inTalk });
   if (!how) return p;
   // Heard after a reply, without "Jarvis": only while the two are talking, or
   // it is a question. Other people's words at the desk stay in the room.

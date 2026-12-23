@@ -25,18 +25,19 @@ Everything else is optional.
 
 ## 1. Deploying (required once)
 
-1. **Run the migration on production before this code goes live.** Jarvis adds five tables:
+1. **Run the migration on production before this code goes live.** Jarvis adds six tables:
    - `jarvis_conversations`
    - `jarvis_messages`
    - `jarvis_runs`
    - `jarvis_audit`
    - `jarvis_memory` (what each owner taught Jarvis; under row security like the others)
+   - `jarvis_answers` (answers to general questions, shared by every gym; holds no gym and no user)
 
    The production Vercel build runs `npm run db:check` and **fails** while they are missing. An operator runs:
    ```
-   DATABASE_URL=<production url> npm run db:init
+   npm run db:init -- --target=production
    ```
-   Without `DATABASE_URL`, `db:init` migrates the local SQLite file and still prints success. Preview deploys skip the check and would crash at runtime instead.
+   from a folder that has this code: an older checkout doesn't know these tables and leaves them out without an error. Without `DATABASE_URL`, `db:init` migrates the local SQLite file and still prints success. Preview deploys skip the check and would crash at runtime instead.
 2. **Microphone.** `vercel.json` now sends `Permissions-Policy: microphone=(self)`; it was `microphone=()`, which blocked voice input on the live site. Nothing else is needed. Browsers still ask the owner for permission on first use.
 3. Nothing else to configure. Jarvis is on by default for gym owners only.
 4. **WhatsApp from Jarvis (optional; works without it).** "remind rahul about his plan expiry on whatsapp" works with no setup: Jarvis writes the message in the member's language and the owner taps **Send on WhatsApp**, which opens their own WhatsApp with it ready. For Jarvis to send it **from the gym's WhatsApp Business line** and simply say "Done", all of these are operator or owner steps, none done by this branch:
@@ -56,6 +57,8 @@ Everything else is optional.
 6. **Jarvis mode needs Chrome, Edge or Safari with a microphone.** An app's built-in browser (for example the Claude app's browser pane) has none: Jarvis mode says so and stops.
 
 ## 2. Switches (environment variables on the backend)
+
+**The keys for production, where to get each and what it costs: JARVIS_GO_LIVE.md.**
 
 | Variable | Default | What it does |
 |---|---|---|

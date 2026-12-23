@@ -1,5 +1,7 @@
 # Jarvis: deployment guide
 
+**The keys and settings to paste in Vercel, step by step: `JARVIS_GO_LIVE.md`.**
+
 Part 15 of the "elite assistant" brief: what runs where, at what cost, and
 what happens when a piece is missing. The full list of settings and the
 one-time production steps are in `JARVIS_SETUP.md`. This guide decides
@@ -10,7 +12,7 @@ between the options.
 | Piece | Where | Cost | Needs |
 |---|---|---|---|
 | Rules (`parser.js`) and the trained tier (`intent.js`) | inside the backend, on Vercel | ₹0 | nothing: built at start-up from the repository's own text, no download |
-| Actions, permissions, Confirm, Undo, audit | the backend's existing services and database | ₹0 | the five `jarvis_*` tables (one `db:init` by an operator; `JARVIS_SETUP.md` §1) |
+| Actions, permissions, Confirm, Undo, audit | the backend's existing services and database | ₹0 | the six `jarvis_*` tables (one `db:init` by an operator; `JARVIS_SETUP.md` §1) |
 | Listening (tap to talk, Jarvis mode) | the owner's browser | ₹0 | Chrome, Edge or Safari with a microphone |
 | Speaking | the owner's browser | ₹0 | nothing |
 | A generative model (talk, writing, fallback planning) | **optional**: a server the backend can reach | ₹0 on own hardware | see below |
@@ -36,9 +38,10 @@ functions cannot reach `localhost:11434` on someone's laptop. The choices:
 | A free hosted tier (Groq, Gemini, OpenRouter `:free`) | yes | ₹0 within limits | **sentences leave for a third party** | refused unless `ALLOW_PAID_AI=true`; a hosted model never gets the gym's totals |
 | The backend not on Vercel (a VPS running Node + Ollama together) | n/a | the VPS | stays on it | needs the database and the cron tick moved too; not tested |
 
-Recommended today: **no model in production**, and Ollama on a laptop for
-development. The evaluation found that a model is not where the remaining
-errors are: a new writing style is (`JARVIS_MODEL_EVALUATION.md`).
+Since 2026-12-23 the recommended set-up for customers is
+`JARVIS_LLM_PROVIDER=cloud` with two keys (Claude first, Groq as the spare):
+hosted models answer only what Jarvis can't read or answer itself, with names,
+phone numbers and emails replaced first. With no key it works as before.
 
 ## Graceful fallback
 

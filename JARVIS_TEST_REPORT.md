@@ -4,6 +4,35 @@ Rule for every test here: **a reply that says "done" proves nothing.** Writes ar
 
 ## Results (2026-12-12, branch `claude/clever-franklin-e0a935`)
 
+### Latest (2026-12-23): hosted models, kept answers, the redesigned pages
+
+No hosted model was called in any of this: each provider is a stand-in.
+
+| Suite | Result |
+|---|---|
+| Backend, all of it | 2,620 tests: 2,593 pass, 0 fail, 27 skipped (most need PostgreSQL: next row) |
+| On a real PostgreSQL 18, in its own throwaway cluster | community, financial, reminders, sign-up, member link, GROUP BY, db:check: 42 pass; `jarvisAnswers`: 15 of 15 as it was then; `db:init` then `db:check`: OK, 178 tables |
+| Jarvis alone, after the last fixes | 220 pass with the sign-in audit |
+| Frontend unit tests | 359 pass |
+| Desktop end to end (Edge) | 160 pass, 1 skipped, before the kept answers; the Jarvis and sign-in specs again after them |
+| Bundle budgets | met (first download 94.6 of 95.0 kB) |
+| Benchmark, 7,617 requests, no model | 93.1% right, 3.4% wrong |
+| Core eval / all practice sets | 96 of 96 / 282 of 282 |
+| Sealed test / external author | 79.1% right, 12.7% wrong / 40.4%, 39.0% (4 wrong changes would run at once, with Undo) |
+
+**New: `jarvisAnswers.test.js` (16).** Two gyms and a stand-in for Claude. The second owner to ask, in
+other words, costs no call. What is sent for a question that may be shared holds no note, earlier talk,
+gym, owner or date. A question with a member in it, about the asker, or about what was said before is
+never kept. A wording the model matched is free from then on. A change is never kept. "That's wrong"
+takes an answer out for both gyms. A web answer lasts two hours, a score is never kept. Without the
+table, Jarvis just asks the model.
+
+**In the browser**, against a stand-in model on this machine: ten messages, five calls. A question
+asked again took about 50 ms instead of 760. Also looked at: AI reminders, Needs attention, the cookie
+preferences window.
+
+**Not tested:** any real key; whether a real model matches wordings well; a real microphone.
+
 ### Latest (2026-12-15, later): a strict score, and a stranger's words
 
 The local model (qwen3 4B, ₹0) wrote requests for each of the 82 actions in its own words. These

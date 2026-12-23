@@ -273,6 +273,6 @@ export const SAYS_WRONG = /^(?:(?:no+|nope|nahi|jarvis|sorry|arre)[, ]+)*(?:(?:t
 
 /** For the operator (scripts/jarvis-learned.js): what is kept and how many calls it has saved. */
 export async function learnedStats(db) {
-  const rows = await db.q('SELECT kind, COUNT(*) AS n, SUM(uses) AS uses, SUM(CASE WHEN same_as IS NULL THEN 0 ELSE 1 END) AS reworded, SUM(retired) AS wrong FROM jarvis_answers WHERE expires_at > ? GROUP BY kind ORDER BY kind', [now()]);
+  const rows = await db.q('SELECT kind, SUM(1 - retired) AS n, SUM(uses) AS uses, SUM(CASE WHEN same_as IS NULL THEN 0 ELSE 1 END) AS reworded, SUM(retired) AS wrong FROM jarvis_answers WHERE expires_at > ? GROUP BY kind ORDER BY kind', [now()]);
   return rows.map((r) => ({ kind: r.kind, kept: Number(r.n), reused: Number(r.uses || 0), reworded: Number(r.reworded || 0), wrong: Number(r.wrong || 0) }));
 }

@@ -1,37 +1,41 @@
 # Jarvis — progress
 
-Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init` once for the five Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
+Status: **Jarvis 1 and Jarvis 2.0 are built and tested on this branch. The PR is open for review, not merged.** Before production, an operator must run `npm run db:init -- --target=production` once, from a folder with this code, for the six Jarvis tables (see JARVIS_SETUP.md §1); `jarvis_memory` is new in this pass and is covered by the same run.
 
-## Cloud answers, new features, and speed (2026-12-23, latest; NOT finished)
+## Ready to sell: answers anything, learns, knows the new app (2026-12-23)
 
-Done and committed:
-- `main` merged in (c783225). Jarvis answers anything through hosted models by key (9f60e41), and knows
-  the newest Barbell features (5813183). New intents go in `TRAINING_LATER` (training.js), so they do
-  not shift older readings.
-- Speed. The teammates' release did not slow the app: database trips per call, download sizes and load
-  times match the version before it. The waits found, and what was done:
-  - Reopening a screen started from nothing. Main screens now show their last answer at once and
-    refresh behind (`frontend/src/readCache.js`; any change in the app empties it). Not Workout: it
-    restores a live session from what it reads.
-  - The first screen's code and reads start with the session check, not after it (`tabs.js`); the other
-    tabs' code is fetched while idle (`warmTabs.js`).
-  - The live site sent every code file as "do not cache". `vercel.json` now keeps `/assets` and `/fonts`
-    for a week. Takes effect on deploy.
-  - A sleeping server took over a second to wake. The PDF, S3 and Google libraries load when first
-    needed: start-up here went from about 0.8 s to 0.5 s.
-  - A member's home and the coach's reads run together instead of one after another.
+The owner asked to finish everything: answer anything, by hosted models when Jarvis can't; know
+every change in Barbell; faster pages; a list of keys; and, later, to stop paying twice for the
+same answer.
 
-Remaining, in order:
-1. `backend/test/mfaAudit.test.js` fails: "every session-issuing call site is known". It found
-   `signShortToken` (auth.js, 48e8abe, the morning briefing's in-process token), which its audited list
-   does not have. Review it against A-12 before touching the list.
-2. `npm run check:bundle` fails by about 0.1 kB (first download 95.1 kB, budget 95.0). Trim it; do not just
-   raise the number.
-3. Measure the new build's page loads: the only run was on a busy machine and proves nothing.
-4. Full backend suite, all e2e (only auth and performance were run), benchmark, sealed totals, public
-   sets, conversations, and a browser look at the new pages.
-5. Real cloud and ElevenLabs keys have never been tried: only stand-ins and the local model.
-6. Docs: `.env.example`, a go-live guide (keys, Vercel settings), the other JARVIS_*.md files, PR #34's body.
+**Done**
+- **Hosted models behind Jarvis (`brain.js`, `consult.js`, `mask.js`).** Claude, Groq, Gemini, OpenAI,
+  OpenRouter, in order, each a spare for the one before. Off until `JARVIS_LLM_PROVIDER=cloud`,
+  `ALLOW_PAID_AI=true` and a key are set. Clear requests never leave the server. Names, phones and
+  emails are replaced first. A change a model plans always waits for Confirm.
+- **Answers are paid for once (`answers.js`, table `jarvis_answers`).** A general answer is kept and
+  given to the next owner who asks, in any gym, in the same or other words. See
+  JARVIS_ARCHITECTURE.md 2.4a. `node scripts/jarvis-learned.js` shows what is kept and the calls saved.
+- **"Tell me about creatine"** is a question when nobody at the gym is called that. It used to answer
+  "I couldn't find a member called creatine".
+- **The redesigned owner pages by voice:** AI reminders (on, off, which are on, balance, calling hours,
+  who can be reached), call-back requests, marking an alert done, the new page names. 93 actions.
+- **The morning briefing's sign-in** is its own read-only credential with its own key, never a session.
+- **Speed.** First download 95.5 → 94.6 kB. On a mid-range phone on 4G: first visit to the owner's Home
+  3.0 → 2.2 s; reopening Members 433 → 130 ms, Payments 310 → 111 ms.
+- **`main` merged in**, with the simple owner redesign and the landing page.
+
+**Checked:** see JARVIS_TEST_REPORT.md, "2026-12-23".
+
+**Not done, and why**
+- No real key has been used: every provider was a stand-in in tests. After the keys are in Vercel, run
+  `node scripts/jarvis-keys-check.js`, which asks each one a question.
+- Whether a real model says "SAME" at the right times is therefore untested. A wrong one shows an
+  answer to a close but different question; "that's wrong" removes it. `JARVIS_KEEP_ANSWERS=off` stops it all.
+- Jarvis mode has not been heard with a real microphone in a real gym.
+- The strict score was not measured again. The last one is 62 of 100 (below), without a hosted model.
+- The spoken voice is generated again each time, also for a kept answer. Keeping the audio would
+  save more than keeping the text; it needs file storage set up first.
 
 ## A strict score, and a stranger's words (2026-12-15)
 

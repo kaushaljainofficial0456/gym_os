@@ -178,6 +178,36 @@ the conversation context (last member list, last single member).
 produces one question for the first missing field. The partial step is saved
 in the conversation; the next message fills it.
 
+### 2.4a The hosted models, and answers paid for once
+
+`plan()` runs first. `consult.js` then decides whether the turn needs a hosted model: small talk with
+something to say, a general question, something to write, or a request the rules only half read. Clear
+requests and refusals never go. `brain.js` asks the providers in order; if none answers, the built-in
+reading stands.
+
+**Kept answers (`answers.js`, `jarvis_answers`).** Before a model is asked, the question is looked up:
+1. It is folded to what it asks: spelling, filler, word order, a few synonyms. "Whey vs casein" is
+   "difference between casein and whey"; "kg to pounds" is not "pounds to kg".
+2. The hash of that, with the language and voice/text, finds the kept answer. It costs nothing.
+3. If there is none, up to three close kept questions go along with the question. The model may reply
+   `SAME 2`; that wording is then kept too and is free from then on. A question with another number,
+   a "not" or the opposite word is never offered.
+
+What may be shared is decided before asking. A question about the asker, about what was said before, or
+about today is asked in the normal way and never kept. One that could be shared is asked **without the
+conversation, notes, figures or date**, so there is nothing of the gym to repeat; the model marks an
+answer that depends on the asker with `[once]`. Names in the words, or words read as a name, rule it out.
+
+| Kept | For | Reused |
+|---|---|---|
+| a general answer | 180 days; one about Barbell only until the app's handbook changes | at once |
+| a joke, small talk, a written message | 90 days | after 8, 4 or 3 different ones are collected, never twice in a chat |
+| what a request meant, look-ups only | 120 days, or until the actions change | planned and permission-checked again for whoever asks |
+| something looked up on the web | 2 hours, the same day, with its sources and time; scores and share prices never | at once |
+
+"That's wrong" takes the answer out for every gym, asks the model again with that said, and keeps
+nothing for that question for 30 days.
+
 ### 2.5 Executor
 
 - At most `JARVIS_MAX_STEPS` (default 6) steps per request; extra intents are
@@ -242,8 +272,10 @@ New tables (in `database/schema.sql`, so `db:init` creates them and
 | `jarvis_messages` | user and assistant turns, with structured `data_json` |
 | `jarvis_runs` | pending/confirmed/cancelled/expired plans awaiting confirmation |
 | `jarvis_audit` | one row per executed or refused step |
+| `jarvis_memory` | what each owner taught Jarvis |
+| `jarvis_answers` | answers to general questions, for every gym (2.4a). The only one without `org_id`: platform-level, no row security, nothing of a gym in it |
 
-All carry `org_id` and are read with `org_id = ? AND user_id = ?`.
+The others carry `org_id` and are read with `org_id = ? AND user_id = ?`.
 **Production needs `npm run db:init` before deploy** (the `db:check` gate
 fails otherwise; see `skos-prod-deploy-db-check-gate`).
 

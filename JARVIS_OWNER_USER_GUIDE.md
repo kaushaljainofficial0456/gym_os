@@ -41,7 +41,11 @@ setup and no extra cost.
 | Several at the desk | "check in Amit, Neha and Priya" |
 | In your own words | "shut down Kavya's account" · "bring back Ravi's access" · "cancel Suman's gym pass, keep the payment log" · "New guy in, name is Kavi, monthly package, cash paid" · "Aman called, wants a personal trainer" · "the chase list" · "fresh faces" · "make it open from 6 to 11". A change said in an unusual way always shows a card first |
 | Tell members something | "tell Rahul that the gym is closed tomorrow" · "let everyone know we open at 7" · "message him to come at 6". Staff can't be messaged through Jarvis yet |
-| A page | "open payments" · "go to settings" |
+| AI reminders | "turn off the fee reminder" · "turn on AI reminders" (always asks first) · "which reminders are on" · "how many call minutes are left" · "what are the calling hours" |
+| Members who want a person | "who wants to talk to me" · "I called Rahul back" |
+| Needs attention | "any alerts" · "mark Rahul as done in needs attention" · "Priya's alert is not a problem" |
+| Anything else | "what is creatine" · "weather in Delhi" · "write a Diwali offer for Instagram" (live facts need an AI key: ask whoever runs your Barbell) |
+| A page | "open payments" · "open getting paid" · "go to settings" |
 | How the app works | "how do I add a trainer?" · "plans kahan hain?" |
 
 Ask **"what can you do?"** for the full list, or open **Everything Jarvis can
@@ -79,6 +83,10 @@ do** on the Jarvis page.
 - **It read you wrong.** Say "no, I meant pending payments". Jarvis learns
   your words for your gym only. **What Jarvis has learned** (Voice settings)
   lists what it learned, with Forget.
+- **A general answer was wrong** ("what is creatine"). Say "that's wrong".
+  Jarvis asks again, and stops giving that answer to anyone. General answers
+  are kept so the same question is answered at once next time, for any gym;
+  nothing about you, your members or your gym is in them.
 - **Stop it.** Esc, the stop button, or "Jarvis, stop".
 
 ## Keyboard
@@ -112,7 +120,7 @@ do** on the Jarvis page.
   card.
 - **Long requests with several steps** are often misread. Say them one at a
   time.
-- **WhatsApp from the gym's own number** needs AI Communication set up and
+- **WhatsApp from the gym's own number** needs AI reminders set up and
   approved message templates. Until then Jarvis gives you a "Send on
   WhatsApp" link that opens your own WhatsApp. It never says "sent" unless
   it was sent.

@@ -132,6 +132,7 @@ test('a different wording: the model says it is the same question, and that word
   assert.equal(b.items[0].text, a.items[0].text);
   await w.say('A', 'how do I deadlift with proper form?', { fresh: true });
   assert.equal(sent.length, 2, 'it has learned that wording');
+  assert.deepEqual((await learnedStats(w.db)).map((r) => [r.kept, r.reused, r.reworded]), [[2, 1, 1]], 'matching it was a call; only the third was free');
   // a question with a "not", another number or the opposite word is never offered
   await w.say('A', 'how to not deadlift correctly', { fresh: true });
   assert.doesNotMatch(sent.at(-1).now, /SAME/);
@@ -297,6 +298,18 @@ test('"tell me about creatine" is a question, unless somebody here is called tha
   // a member's name, a little misheard, is still a look-up
   assert.match((await w.say('A', 'tell me about Yogaa Laxmi', { fresh: true })).items[0].actionId || 'members.profile', /members/);
   assert.equal(sent.length, 2);
+});
+
+test('with no model at all, it says what it knows by itself instead of looking for a member', async (t) => {
+  cloud(t);
+  delete process.env.JARVIS_LLM_PROVIDER;
+  const w = await world(t);
+  const sent = claude(t, () => 'never');
+  const r = await w.say('A', 'tell me about creatine', { fresh: true });
+  assert.match(r.items[0].text, /creatine helps/i);
+  // a name it knows nothing about is still looked for
+  assert.match((await w.say('A', 'tell me about Ramesh Kulkarni', { fresh: true })).items[0].text, /couldn't find a member/i);
+  assert.equal(sent.length, 0);
 });
 
 test('without the table, or switched off, Jarvis just asks the model', async (t) => {
