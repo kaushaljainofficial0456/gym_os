@@ -170,9 +170,34 @@ export async function evaluateClients(db, clients) {
   return out;
 }
 
+/* How long a warning stays away once somebody has dealt with it. Without
+   this the next look at the list raised it again: only OPEN alerts were
+   checked for duplicates, so "Followed up" lasted a fraction of a second
+   while the member was still, naturally, inactive. It comes back early if
+   it has got worse (medium to high), because that is news. */
+export const QUIET_DAYS = { followed_up: 7, read: 7, dismissed: 30, dismiss: 30 };
+const DAY_MS = 86400000;
+
+async function handledRecently(db, clientIds, nowMs) {
+  const quiet = new Map();
+  if (!clientIds.length) return quiet;
+  const rows = await db.q(
+    `SELECT client_id, type, severity, status, resolved_at FROM alerts
+      WHERE client_id IN (${clientIds.map(() => '?').join(',')})
+        AND status IN ('followed_up', 'read', 'dismissed', 'dismiss') AND resolved_at >= ?`,
+    [...clientIds, new Date(nowMs - 30 * DAY_MS).toISOString()]);
+  for (const r of rows) {
+    if (nowMs - Date.parse(r.resolved_at) >= QUIET_DAYS[r.status] * DAY_MS) continue;
+    const key = `${r.client_id}|${r.type}`;
+    quiet.set(key, Math.max(quiet.get(key) || 0, SEVERITY_SCORE[r.severity] || 0));
+  }
+  return quiet;
+}
+
 // Evaluate all clients of an org and persist alerts. Idempotent:
 //   * fired rule + open alert of same client+type  -> refresh content (no duplicate)
-//   * fired rule + no open alert                   -> insert
+//   * fired rule + no open alert                   -> insert, unless somebody
+//     dealt with the same one lately (QUIET_DAYS)
 //   * condition cleared + open alert exists        -> mark resolved
 // This makes repeated evaluation safe and keeps the Alerts page current.
 export async function evaluateOrg(db, orgId, trainerId = null) {
@@ -196,6 +221,7 @@ export async function evaluateOrg(db, orgId, trainerId = null) {
         `SELECT id, type, client_id, severity, title, detail, data_json FROM alerts WHERE client_id IN (${clientIds.map(() => '?').join(',')}) AND status = 'open'`,
         clientIds)
     : [];
+  const quiet = await handledRecently(db, clientIds, Date.parse(nowIso));
   const openByClient = new Map();
   for (const a of allOpen) {
     if (!openByClient.has(a.client_id)) openByClient.set(a.client_id, []);
@@ -221,7 +247,7 @@ export async function evaluateOrg(db, orgId, trainerId = null) {
             `UPDATE alerts SET severity = ?, title = ?, detail = ?, data_json = ? WHERE id = ?`,
             [rule.severity, rule.title, rule.detail, dataJson, existing.id]);
         }
-      } else {
+      } else if ((SEVERITY_SCORE[rule.severity] || 0) > (quiet.get(`${c.id}|${rule.type}`) || 0)) {
         await db.run(
           `INSERT INTO alerts (id, org_id, client_id, trainer_id, type, severity, title, detail, data_json, status, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`,

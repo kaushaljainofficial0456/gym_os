@@ -14,8 +14,20 @@ import react from '@vitejs/plugin-react';
 // (less upgrade-insecure-requests: the preview is served over plain http)
 const PRODUCTION_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://checkout.razorpay.com https://accounts.google.com https://*.razorpay.com; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https://*.openfoodfacts.org https://*.openfoodfacts.net https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://*.razorpay.com https://accounts.google.com https://faro-collector-prod-ap-south-1.grafana.net; frame-src https://*.razorpay.com https://accounts.google.com; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
+// three's DRACOLoader names its own copies of the decoder with import.meta.url,
+// so Vite would ship ~600 kB of files nobody requests: site/gl/body.js points
+// it at public/draco, the copy the app already uses.
+const ownDracoFiles = {
+  name: 'own-draco-files',
+  apply: 'build',
+  transform(code, id) {
+    if (!/three\/examples\/jsm\/loaders\/DRACOLoader\.js$/.test(id.split('?')[0])) return null;
+    return { code: code.replace(/new URL\([^)]*libs\/draco[^)]*\)\.toString\(\)/g, "''"), map: null };
+  },
+};
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), ownDracoFiles],
   // Vitest. Component tests (*.test.jsx) render real React into jsdom; the
   // pure-function tests (*.test.js) stay in plain Node, which is faster and
   // proves they need no DOM. Playwright's browser specs live in e2e/ and are
@@ -27,6 +39,10 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
+      // Two pages: the app, and the marketing page (landing.html + site/) that
+      // scripts/landing-swap.mjs puts at "/" on Vercel. They share the lazy
+      // three.js chunk and nothing else.
+      input: { index: 'index.html', landing: 'landing.html' },
       output: {
         // Splits the React runtime into its own long-lived chunk,
         // separate from the app's own code (which changes on every

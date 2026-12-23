@@ -1,34 +1,61 @@
-import { useEffect, useRef, useState } from 'react';
+/**
+ * MESSAGES -- an inbox: people on the left, the conversation on the right,
+ * and on a phone one then the other. Whoever is waiting on a reply is at the
+ * top. It used to open on an empty box with a drop-down of every member, and
+ * four kinds of message to choose between before typing one.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { ChevronLeft } from 'lucide-react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { useFetch, localDateKey } from '../../utils.js';
-import { Card, Kicker, ErrorState, Empty, PageSkeleton } from '../../components/UI.jsx';
-import Select from '../../components/Select.jsx';
+import { Avatar, Card, ErrorState, Empty, PageSkeleton, Toast } from '../../components/UI.jsx';
 
-const TYPES = [
-  ['message', 'Message'], ['workout_update', 'Workout update'],
-  ['nutrition_update', 'Nutrition update'], ['checkin_reminder', 'Check-in reminder']
+/* One tap writes it, they can change it, Send sends it. The kind is what the
+   member's app files it under. */
+const QUICK = [
+  ['message', 'How is your training going this week?'],
+  ['checkin_reminder', 'Please send your weekly check-in when you can.'],
+  ['message', 'We missed you at the gym. When are you coming next?'],
 ];
 
+/* The reader's own calendar day: a message sent at 00:30 in India is still
+   "yesterday" in UTC, so slicing the timestamp filed it a day early. */
+const dayOf = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : localDateKey(d); };
+const dayLabel = (iso) => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const today = new Date();
+  if (dayOf(iso) === localDateKey(today)) return 'Today';
+  if (dayOf(iso) === localDateKey(new Date(today.getTime() - 86400000))) return 'Yesterday';
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+};
+const clockOf = (iso) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+const whenShort = (iso) => (dayLabel(iso) === 'Today' ? clockOf(iso) : dayLabel(iso));
+
 export default function Messages() {
-  const { user } = useAuth();
+  const { user, isOwner } = useAuth();
+  // In the address, so Back on a phone returns to the list, and "Send
+  // message" elsewhere can open one person's conversation.
+  const [params, setParams] = useSearchParams();
+  const clientId = params.get('to') || '';
   const clients = useFetch(() => api('/clients?sort=name'), [], { keep: '/clients?sort=name' });
-  const [clientId, setClientId] = useState('');
+  const threads = useFetch(() => api('/messages/threads'), [], { keep: '/messages/threads' });
+  const unread = useFetch(() => api('/messages/unread'));
+  const thread = useFetch(() => (clientId ? api(`/messages?client_id=${clientId}`) : Promise.resolve({ messages: [] })), [clientId]);
+  const [q, setQ] = useState('');
   const [type, setType] = useState('message');
   const [body, setBody] = useState('');
   const [sending, setSending] = useState(false);
   const [toast, setToast] = useState('');
-  const thread = useFetch(() => (clientId ? api(`/messages?client_id=${clientId}`) : Promise.resolve({ messages: [] })), [clientId]);
-  /* WHO IS WAITING ON A REPLY. messages.read had been written as 0 on
-     every insert since the table existed and read by nothing, so this
-     screen could not tell a new message from one answered last week --
-     you opened threads one by one to find out. */
-  const unread = useFetch(() => api('/messages/unread'));
-  const endRef = useRef(null);
+  const box = useRef(null);
+  const input = useRef(null);
 
-  useEffect(() => {
-    if (endRef.current) endRef.current.scrollIntoView({ behavior: 'smooth' });
-  }, [thread.data, clientId]);
+  // The newest message, by scrolling the conversation itself: scrollIntoView
+  // also dragged the whole page down on a phone.
+  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [thread.data, clientId]);
+  useEffect(() => { setBody(''); setType('message'); }, [clientId]);
 
   /* Opening a thread IS the read receipt -- no "mark as read" button to
      remember. Scoped server-side to messages addressed to you, so reading
@@ -39,166 +66,127 @@ export default function Messages() {
     api('/messages/read', { method: 'POST', body: JSON.stringify({ client_id: clientId }) })
       .then(() => {
         unread.reload({ silent: true });
-        /* The LAYOUT holds its own unread count for the nav badge, and it
-           has no idea this page just cleared a thread -- so the badge sat
-           at "1" over a screen that had already said zero. One event,
-           following the same pattern the app already uses for the tour,
-           rather than giving the two components a shared store. */
+        // The layout holds its own unread count for the nav badge.
         window.dispatchEvent(new Event('sk-os:messages-read'));
       })
       .catch(() => {});
   }, [clientId, thread.data]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Auto-dismiss, same pattern used everywhere else in the app -- without
-  // it the toast (including the send-failure error a few lines below)
-  // sits on screen for the rest of the session.
-  useEffect(() => {
-    if (!toast) return;
-    const h = setTimeout(() => setToast(''), 2600);
-    return () => clearTimeout(h);
-  }, [toast]);
+  const unreadBy = unread.data?.byClient || {};
+  const people = useMemo(() => {
+    const last = new Map((threads.data?.threads || []).map((t) => [t.clientId, t]));
+    const needle = q.trim().toLowerCase();
+    return (clients.data?.clients || [])
+      .filter((c) => !needle || String(c.name || '').toLowerCase().includes(needle))
+      .map((c) => ({ ...c, last: last.get(c.id), waiting: (unread.data?.byClient || {})[c.id] || 0 }))
+      // Waiting on you first, then the latest conversations, then everybody else by name.
+      .sort((a, b) => (b.waiting > 0) - (a.waiting > 0)
+        || String(b.last?.at || '').localeCompare(String(a.last?.at || ''))
+        || String(a.name || '').localeCompare(String(b.name || '')));
+  }, [clients.data, threads.data, unread.data, q]);
 
   if (clients.loading) return <PageSkeleton variant="split" label="Loading messages" />;
   if (clients.error) return <ErrorState error={clients.error} onRetry={clients.reload} />;
 
+  const all = clients.data?.clients || [];
+  const name = all.find((c) => c.id === clientId)?.name || '';
+  const msgs = thread.data?.messages || [];
+  const waiting = Object.keys(unreadBy).length;
+  const noun = isOwner ? 'member' : 'client';
+
   const send = async () => {
-    if (!body.trim() || !clientId) return;
+    if (!body.trim() || !clientId || sending) return;
     setSending(true);
     try {
       await api('/messages', { method: 'POST', body: JSON.stringify({ client_id: clientId, type, body }) });
-      setBody('');
-      thread.reload({ silent: true });
-      unread.reload({ silent: true });
+      setBody(''); setType('message');
+      thread.reload({ silent: true }); threads.reload({ silent: true }); unread.reload({ silent: true });
     } catch (e) {
-      /* Was `catch (e) { /* keep body *\/ }` -- a failed send (network
-         error, a client no longer assigned to this trainer) left no
-         trace: the input just sat there and the trainer was left to guess
-         whether it sent. Never let a refused write look like a successful
-         one, the same rule the attendance card follows. */
-      setToast(e.message || 'Could not send — the message was not delivered.');
+      // The words stay in the box, and the reason is said: a refused message
+      // must never look like a sent one.
+      setToast(e.message || 'Could not send. The message was not delivered.');
     }
     setSending(false);
   };
 
-  const msgs = thread.data?.messages || [];
-
-  /* Day separators. Every bubble showed a bare clock time, so a thread
-     spanning three weeks read as though all of it happened today -- and
-     "02:10 AM" against a message from last month is actively
-     misleading. The separator is inserted where the DAY changes, which
-     is the only place the reader needs telling. */
-  // The reader's own calendar day: a message sent at 00:30 in India is
-  // still "yesterday" in UTC, so slicing the timestamp filed it a day early.
-  const dayOf = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : localDateKey(d); };
-  const dayLabel = (iso) => {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return '';
-    const today = new Date();
-    const key = dayOf(iso);
-    const todayKey = localDateKey(today);
-    const yest = localDateKey(new Date(today.getTime() - 86400000));
-    if (key === todayKey) return 'Today';
-    if (key === yest) return 'Yesterday';
-    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-  };
-  const clientName = (clients.data?.clients || []).find((c) => c.id === clientId)?.name;
-  const unreadBy = unread.data?.byClient || {};
-  const unreadTotal = unread.data?.total || 0;
-  /* Anyone waiting on you comes first, most-waiting at the top; the rest
-     stay alphabetical so the list is still scannable when nothing is
-     outstanding. */
-  const sortedClients = [...(clients.data?.clients || [])].sort((a, b) => {
-    const ua = unreadBy[a.id] || 0;
-    const ub = unreadBy[b.id] || 0;
-    if (ua !== ub) return ub - ua;
-    return String(a.name || '').localeCompare(String(b.name || ''));
-  });
-
   return (
-    <div className="space-y-6">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="t-title">Messages</h1>
-          <p className="t-sub mt-1.5">
-            {unreadTotal > 0
-              ? `${unreadTotal} unread ${unreadTotal === 1 ? 'message' : 'messages'} waiting on a reply.`
-              : 'Message any client directly.'}
-          </p>
-        </div>
-        {/* Waiting clients FIRST, with the count in the label. The picker
-            was alphabetical with no unread signal at all, so finding who
-            had written to you meant opening threads one at a time. */}
-        <div className="w-full max-w-xs">
-          <Select aria-label="Choose a client thread" value={clientId} onChange={setClientId}
-            placeholder={unreadTotal > 0 ? `Choose a client (${unreadTotal} unread)` : 'Choose a client'}
-            options={sortedClients.map((c) => ({ value: c.id, label: c.name, hint: unreadBy[c.id] ? `${unreadBy[c.id]} unread` : undefined }))} />
-        </div>
+    <div className="space-y-5">
+      <Toast message={toast} onDone={() => setToast('')} tone="error" />
+      <div className={clientId ? 'max-[859px]:hidden' : ''}>
+        <h1 className="t-title">Messages</h1>
+        <p className="t-sub mt-1.5">{waiting ? `${waiting} ${waiting === 1 ? 'person is' : 'people are'} waiting for a reply.` : `Pick a ${noun} to write to them.`}</p>
       </div>
 
-      <Card>
-        <Kicker>{clientName ? `Thread · ${clientName}` : 'Thread'}</Kicker>
-        <div className="h-[46vh] overflow-y-auto space-y-2.5 pr-1">
-          {msgs.map((m, i) => {
-            const mine = m.from_user === user?.id || m.from_name === user?.name;
-            const newDay = i === 0 || dayOf(m.created_at) !== dayOf(msgs[i - 1].created_at);
-            return (
-              <div key={m.id}>
-                {newDay && (
-                  <div className="flex items-center gap-2 my-3" aria-hidden="true">
-                    <span className="flex-1" style={{ borderTop: '1px solid var(--line)' }} />
-                    <span className="text-[10px] font-semibold" style={{ color: 'var(--faint)' }}>
-                      {dayLabel(m.created_at)}
-                    </span>
-                    <span className="flex-1" style={{ borderTop: '1px solid var(--line)' }} />
-                  </div>
-                )}
-              <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
-                <div className={`max-w-[75%] rounded-2xl px-3.5 py-2.5 text-sm ${mine ? 'rounded-br-md' : 'rounded-bl-md'} ${mine ? 'bg-gradient-to-br from-ember/25 to-gold/15 border border-gold/30' : 'bg-tint/[.05] border border-line'}`}>
-                  {!mine && <div className="text-[10px] text-mute font-grotesk mb-1">{m.from_name}{m.type !== 'message' ? ` · ${m.type.replace(/_/g, ' ')}` : ''}</div>}
-                  <div className="leading-relaxed">{m.body}</div>
-                  <div className="text-[9px] text-faint mt-1 font-grotesk">{new Date(m.created_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</div>
-                </div>
-              </div>
-              </div>
-            );
-          })}
-          {/* Two different empty situations. Telling someone to "send the
-              first message" when they have not picked a client yet points
-              at a disabled field. */}
-          {/* And a third: a thread that failed to load is not an empty one. */}
-          {thread.error && <ErrorState error={thread.error} onRetry={thread.reload} />}
-          {!thread.error && !msgs.length && (clientId
-            ? <Empty title="No messages yet" hint={`Send the first message to ${clientName}.`} />
-            : <Empty title="Pick a client" hint="Choose a client above to open their thread." />)}
-          <div ref={endRef} />
-        </div>
+      <div className="ws-chat" data-open={!!clientId}>
+        <section className="ws-chat-people grid gap-3" aria-label="People">
+          {all.length > 8 && <input className="input" type="search" placeholder="Search a name" aria-label={`Search ${noun}s`} value={q} onChange={(e) => setQ(e.target.value)} />}
+          {/* Said, not swallowed: without it every row claimed "No messages yet". */}
+          {threads.error && <ErrorState error={threads.error} onRetry={threads.reload} />}
+          {!people.length ? (
+            <Empty title={all.length ? 'Nobody by that name' : `No ${noun}s yet`} hint={all.length ? 'Check the spelling.' : `Add a ${noun} first, then write to them here.`} />
+          ) : (
+            <div className="ws-group ws-people">
+              {people.map((c) => (
+                <button key={c.id} type="button" className={`ws-row${c.id === clientId ? ' is-active' : ''}`} aria-current={c.id === clientId ? 'true' : undefined}
+                  onClick={() => setParams({ to: c.id }, { replace: !!clientId })}>
+                  <Avatar name={c.name} size={38} />
+                  <span className="ws-row-main">
+                    <span className="flex items-baseline gap-2"><span className="ws-row-title truncate flex-1">{c.name}</span>{c.last && <span style={{ fontSize: 12.5, color: 'var(--faint)' }}>{whenShort(c.last.at)}</span>}</span>
+                    <span className="ws-row-sub truncate">{c.last ? `${c.last.mine ? 'You: ' : ''}${c.last.preview}` : threads.data ? 'No messages yet' : ''}</span>
+                  </span>
+                  {c.waiting > 0 && <span className="ws-badge">{c.waiting}<span className="sr-only"> unread</span></span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
 
-        <div className="mt-3 pt-3 border-t border-line space-y-2">
-          {/* `!py-1.5` forced a 28px box on the message-type picker -- four
-              controls in a row, all under the touch floor, on a screen a
-              coach uses one-handed. */}
-          <div className="flex gap-1.5 overflow-x-auto">
-            {TYPES.map(([v, l]) => (
-              <button key={v} aria-pressed={type === v}
-                      className={`tab !px-3 !text-[11px] ${type === v ? 'active' : ''}`}
-                      style={{ minHeight: 36 }}
-                      onClick={() => setType(v)}>{l}</button>
-            ))}
-          </div>
-          <div className="flex gap-2">
-            {/* A placeholder is not a label: it disappears the moment you
-                type, and a screen reader announced this as an unnamed
-                text box. */}
-            <input className="input flex-1"
-              aria-label={clientName ? `Message ${clientName}` : 'Message a client'}
-              placeholder={clientId ? `Message ${clientName}…` : 'Pick a client first'} disabled={!clientId}
-              value={body} onChange={(e) => setBody(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') send(); }} />
-            <button className="btn-primary shrink-0" onClick={send} disabled={sending || !clientId || !body.trim()}>{sending ? '…' : 'Send'}</button>
-          </div>
-        </div>
-      </Card>
-      {toast && <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-panel border border-gold/40 font-grotesk text-xs shadow-card">{toast}</div>}
+        <section className="ws-chat-thread" aria-label={name ? `Conversation with ${name}` : 'Conversation'}>
+          <div className="min-[860px]:hidden"><button type="button" className="ws-back" onClick={() => setParams({}, { replace: true })}><ChevronLeft size={22} strokeWidth={2.2} aria-hidden="true" />Messages</button></div>
+          <Card className="p-4 sm:p-5">
+            {!clientId ? <div className="ws-chat-scroll grid place-content-center"><Empty title={`Pick a ${noun}`} hint="Their conversation opens here." /></div> : (
+              <>
+                <div className="flex items-center gap-3 pb-3 mb-3" style={{ borderBottom: '1px solid var(--line)' }}>
+                  <Avatar name={name} size={36} />
+                  <h2 className="font-bold truncate" style={{ fontSize: 18, letterSpacing: '-.02em', color: 'var(--ink)' }}>{name || 'Conversation'}</h2>
+                </div>
+                <div className="ws-chat-scroll space-y-2 pr-1" ref={box} tabIndex={0} role="log" aria-label="Messages">
+                  {msgs.map((m, i) => {
+                    const mine = m.from_user === user?.id;
+                    const newDay = i === 0 || dayOf(m.created_at) !== dayOf(msgs[i - 1].created_at);
+                    return (
+                      <div key={m.id}>
+                        {/* The day, where it changes: "2:10 am" on last month's message misleads. */}
+                        {newDay && <div className="text-center my-3" style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--mute)' }}>{dayLabel(m.created_at)}</div>}
+                        <div className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
+                          <div className={`ws-bubble${mine ? ' is-mine' : ''}`}>{m.body}</div>
+                          <div className="ws-bubble-meta">{!mine && m.from_name !== name ? `${m.from_name} · ` : ''}{clockOf(m.created_at)}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {/* A thread that failed to load is not an empty one. */}
+                  {thread.error && <ErrorState error={thread.error} onRetry={thread.reload} />}
+                  {!thread.error && !thread.loading && !msgs.length && <Empty title="No messages yet" hint={`Say hello to ${name}.`} />}
+                </div>
+                <div className="grid gap-3 pt-3 mt-3" style={{ borderTop: '1px solid var(--line)' }}>
+                  {!body && (
+                    <div className="ws-chips" role="group" aria-label="Ready-made messages">
+                      {QUICK.map(([t, text]) => <button key={text} type="button" onClick={() => { setType(t); setBody(text); input.current?.focus(); }}>{text}</button>)}
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <input className="input flex-1 min-w-0" ref={input} aria-label={`Message ${name}`} placeholder="Write a message" maxLength={2000}
+                      value={body} onChange={(e) => { setBody(e.target.value); if (!e.target.value) setType('message'); }}
+                      onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) send(); }} />
+                    <button type="button" className="btn-primary shrink-0" onClick={send} disabled={sending || !body.trim()}>{sending ? 'Sending…' : 'Send'}</button>
+                  </div>
+                </div>
+              </>
+            )}
+          </Card>
+        </section>
+      </div>
     </div>
   );
 }

@@ -14,6 +14,8 @@ export default function Payments() {
   const portal = usePortal();
   const [f, setF] = useState({ q: '', method: '', from: '', to: '', page: 1 });
   const [problem, setProblem] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const picked = ['method', 'from', 'to'].filter((k) => f[k]).length;
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)])).toString();
   const { data, loading, error, reload } = useFetch(() => api(`/manager/payments?${qs}`), [qs], { keep: `/manager/payments?${qs}` });
 
@@ -23,17 +25,23 @@ export default function Payments() {
 
   return (
     <div className="grid gap-5">
-      <PageHeader title="Payments" sub={data ? `${data.total} payment${data.total === 1 ? '' : 's'} · ${inr(data.netTotal)} net of adjustments` : ' '} />
-      <div className="card p-4 grid gap-3 grid-cols-2 md:grid-cols-4 items-end">
-        <label className="field col-span-2 md:col-span-1"><span className="field-label">Search</span>
-          <input className="input" type="search" placeholder="Member, receipt or reference" value={f.q} onChange={set('q')} /></label>
-        <label className="field"><span className="field-label">Method</span>
-          <select className="input" value={f.method} onChange={set('method')}>
-            <option value="">Any method</option>
-            {METHOD_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select></label>
-        <label className="field"><span className="field-label">Paid from</span><input className="input" type="date" value={f.from} onChange={set('from')} /></label>
-        <label className="field"><span className="field-label">Paid to</span><input className="input" type="date" value={f.to} onChange={set('to')} /></label>
+      <PageHeader title="Payments" sub={data ? `${data.total} payment${data.total === 1 ? '' : 's'} · ${inr(data.netTotal)} in all` : ' '} />
+      <div className="grid gap-3">
+        <div className="mp-toolbar">
+          <input className="input" type="search" placeholder="Search a name or receipt number" aria-label="Search payments" value={f.q} onChange={set('q')} />
+          <button className={showFilters || picked ? 'btn-secondary' : 'btn-ghost'} aria-expanded={showFilters} onClick={() => setShowFilters((x) => !x)}>Filters{picked ? ` · ${picked}` : ''}</button>
+        </div>
+        {showFilters && (
+          <div className="card p-4 grid gap-3 grid-cols-2 md:grid-cols-3 items-end">
+            <label className="field col-span-2 md:col-span-1"><span className="field-label">Paid by</span>
+              <select className="input" value={f.method} onChange={set('method')}>
+                <option value="">Any way</option>
+                {METHOD_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select></label>
+            <label className="field"><span className="field-label">From</span><input className="input" type="date" value={f.from} onChange={set('from')} /></label>
+            <label className="field"><span className="field-label">To</span><input className="input" type="date" value={f.to} onChange={set('to')} /></label>
+          </div>
+        )}
       </div>
       {problem && <Notice tone="bad" onClose={() => setProblem('')}>{problem}</Notice>}
       {error ? <ErrorState error={error} onRetry={reload} /> : !data ? <Spinner /> : (
@@ -43,11 +51,11 @@ export default function Payments() {
             {data.payments.map((p) => (
               <tr key={p.id}>
                 <td data-ls="meta" className="whitespace-nowrap">{fmtDate(p.paidAt)}</td>
-                <td data-ls="primary"><Link to={`/manager/members/${p.memberId}`} style={{ color: 'var(--accent)', fontWeight: 600 }}>{p.memberName}</Link></td>
+                <td data-ls="primary"><Link to={`/manager/members/${p.memberId}`} className="mp-link">{p.memberName}</Link></td>
                 <td data-ls="meta">{p.planName || <span className="ls-dash">—</span>}</td>
                 <td data-ls="value" className="mp-num"><b>{inr(p.amount)}</b>{p.adjusted !== 0 && <div className="t-sub" style={{ fontSize: '.72rem' }}>adjusted {p.adjusted < 0 ? '−' : '+'}{inr(Math.abs(p.adjusted))}</div>}</td>
                 <td data-ls="meta">{METHOD_LABEL[p.method] || p.method || '—'}{p.reference && <div className="t-sub" style={{ fontSize: '.72rem' }}>{p.reference}</div>}</td>
-                <td data-ls="meta" className="whitespace-nowrap">{p.receiptNumber || '—'}{(p.recordedBy || !p.manual) && <div className="t-sub" style={{ fontSize: '.72rem' }}>{p.manual ? `by ${p.recordedBy}` : 'Paid online · verified'}</div>}</td>
+                <td data-ls="meta" className="whitespace-nowrap max-sm:!hidden">{p.receiptNumber || '—'}{(p.recordedBy || !p.manual) && <div className="t-sub" style={{ fontSize: '.72rem' }}>{p.manual ? `by ${p.recordedBy}` : 'Paid online · verified'}</div>}</td>
                 <td data-ls="end" className="text-right">{portal.can('receipts.generate') && <button className="btn-ghost btn-sm" onClick={() => receipt(p)}>Receipt</button>}</td>
               </tr>
             ))}

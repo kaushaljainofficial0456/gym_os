@@ -22,6 +22,7 @@ import { useState } from 'react';
 import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { Card, Kicker, ErrorState, PageSkeleton } from '../../components/UI.jsx';
+import Chips from '../../components/trainer/Chips.jsx';
 import { GymTrends } from '../../components/trainer/GymPulse.jsx';
 
 const WINDOWS = [[6, '6 months'], [12, '12 months'], [24, '24 months']];
@@ -53,24 +54,9 @@ export default function Analytics() {
       <div className="flex items-end justify-between flex-wrap gap-3">
         <div>
           <h1 className="t-title">Insights</h1>
-          <p className="t-sub mt-1.5">Memberships, joins, departures, revenue and footfall.</p>
+          <p className="t-sub mt-1.5">How your gym is doing.</p>
         </div>
-        <div className="flex gap-1.5">
-          {WINDOWS.map(([value, label]) => (
-            <button
-              key={value} type="button" onClick={() => setMonths(value)} aria-pressed={months === value}
-              className="rounded-lg px-2.5 text-[11.5px] font-semibold"
-              style={{
-                // 36px floor, same as every other filter control in the
-                // workspace -- these three were the last ones under it.
-                minHeight: 36,
-                background: months === value ? 'var(--accent-soft)' : 'transparent',
-                border: `1px solid ${months === value ? 'var(--accent)' : 'var(--line)'}`,
-                color: months === value ? 'var(--accent)' : 'var(--mute)',
-              }}
-            >{label}</button>
-          ))}
-        </div>
+        <Chips label="Period" options={WINDOWS} value={months} onChange={setMonths} />
       </div>
 
       {pulse.error && !pulse.data ? <ErrorState error={pulse.error} onRetry={pulse.reload} />
@@ -79,9 +65,9 @@ export default function Analytics() {
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat label="Joined" value={totals.joined} hue="var(--m-body)" sub={`over ${months} months`} />
-        <Stat label="Left" value={totals.left} hue="var(--m-energy)" sub="subscriptions ended" />
+        <Stat label="Left" value={totals.left} hue="var(--m-energy)" sub="memberships ended" />
         <Stat
-          label="Net change"
+          label="Difference"
           value={(totals.joined || 0) - (totals.left || 0)}
           hue={(totals.joined || 0) - (totals.left || 0) >= 0 ? 'var(--m-body)' : 'var(--m-energy)'}
           sub={`${activeMembers} active now`}
@@ -90,10 +76,10 @@ export default function Analytics() {
         {/* Churn against nobody is not 0% -- it is unmeasurable, and a
             green 0% on an empty gym reads as an achievement. */}
         <Stat
-          label="Churn"
+          label="Leaving rate"
           value={churnPct}
           hue={churnPct == null ? 'var(--mute)' : churnPct > 10 ? 'var(--m-energy)' : 'var(--m-body)'}
-          sub={churnPct == null ? 'no members to measure' : 'of members on the books'}
+          sub={churnPct == null ? 'no members to measure' : 'of your members'}
           suffix="%"
         />
       </div>
@@ -112,19 +98,19 @@ export default function Analytics() {
             ]}
           />
         ) : (
-          <Blank>No joins or departures recorded in this window.</Blank>
+          <Blank>Nobody joined or left in this period.</Blank>
         )}
       </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <Card>
-          <Kicker>Revenue by month</Kicker>
+          <Kicker>Money by month</Kicker>
           {hasRevenue ? (
-            <GroupedBars rows={series} series={[['revenue', 'Revenue', 'var(--m-training)']]} format={money} />
+            <GroupedBars rows={series} series={[['revenue', 'Money in', 'var(--m-training)']]} format={money} />
           ) : (
-            <Blank>No payments recorded in this window.</Blank>
+            <Blank>No payments recorded in this period.</Blank>
           )}
-          <div className="text-[11px] mt-2" style={{ color: 'var(--faint)' }}>
+          <div className="text-[13px] mt-2" style={{ color: 'var(--faint)' }}>
             Total {money(totals.revenue)} from recorded payments
           </div>
         </Card>
@@ -134,9 +120,9 @@ export default function Analytics() {
           {hasAttendance ? (
             <GroupedBars rows={series} series={[['visits', 'Visits', 'var(--m-recovery)']]} />
           ) : (
-            <Blank>No attendance marked in this window.</Blank>
+            <Blank>No attendance marked in this period.</Blank>
           )}
-          <div className="text-[11px] mt-2" style={{ color: 'var(--faint)' }}>
+          <div className="text-[13px] mt-2" style={{ color: 'var(--faint)' }}>
             {Number(totals.visits || 0).toLocaleString('en-IN')} member check-ins
           </div>
         </Card>
@@ -155,7 +141,7 @@ function Stat({ label, value, hue, sub, suffix = '', signed }) {
         style={{ fontSize: 24, letterSpacing: '-.03em', color: missing ? 'var(--mute)' : hue }}>
         {shown}
       </div>
-      <div className="text-[10px] mt-0.5" style={{ color: 'var(--faint)' }}>{sub}</div>
+      <div className="text-[12.5px] mt-0.5" style={{ color: 'var(--faint)' }}>{sub}</div>
     </div>
   );
 }

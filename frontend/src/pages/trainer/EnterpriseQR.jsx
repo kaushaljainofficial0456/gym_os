@@ -10,7 +10,7 @@ import { useQueryAction } from '../../components/trainer/useQueryAction.js';
 import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
-import { Card, PageHeader, Seg, Spinner, ErrorState, Empty, Toast } from '../../components/UI.jsx';
+import { Card, PageHeader, Seg, Spinner, ErrorState, Toast } from '../../components/UI.jsx';
 import Select from '../../components/Select.jsx';
 
 function timeLeft(iso) {
@@ -20,8 +20,7 @@ function timeLeft(iso) {
   return m < 60 ? `${m}m left` : `${Math.floor(m / 60)}h ${m % 60}m left`;
 }
 
-const STATUS_TONE = { AVAILABLE: 'text-good border-good/40 bg-good/10', CONSUMED: 'text-mute border-line bg-tint/5', EXPIRED: 'text-warn border-warn/40 bg-warn/10', REVOKED: 'text-bad border-bad/40 bg-bad/10' };
-const STATUS_LABEL = { AVAILABLE: 'Available', CONSUMED: 'Used', EXPIRED: 'Expired', REVOKED: 'Revoked' };
+const STATUS_LABEL = { AVAILABLE: 'Available', CONSUMED: 'Used', EXPIRED: 'Ran out', REVOKED: 'Cancelled' };
 // A stored AVAILABLE outlives its expiry; the clock decides (the API does
 // the same) so an expired code never offers a Revoke that can only fail.
 const effectiveStatus = (t) => (t.status === 'AVAILABLE' && Date.parse(t.expires_at) <= Date.now() ? 'EXPIRED' : t.status);
@@ -58,7 +57,7 @@ export default function EnterpriseQR() {
   const revoke = async (id) => {
     try {
       await api(`/enrollment/qr/${id}/revoke`, { method: 'POST' });
-      setToast('QR revoked'); list.reload({ silent: true });
+      setToast('Code cancelled'); list.reload({ silent: true });
       if (issued?.id === id) setIssued(null);
     } catch (e) { setToast(e.message); }
   };
@@ -84,14 +83,17 @@ export default function EnterpriseQR() {
   // not working" -- the previous fix (bigint/capacity bug, see git log) was
   // real but didn't cover this: a gym owner who hasn't created a membership
   // plan yet hits this dead end regardless of capacity.
+  const [showOld, setShowOld] = useState(false);
+  const tokens = list.data?.tokens || [];
+  const shownTokens = showOld ? tokens : tokens.filter((t) => effectiveStatus(t) === 'AVAILABLE');
   const noPackages = purpose === 'CLIENT' && plans.data && !(plans.data.packages || []).length;
 
   return (
     <div className="space-y-6">
-      <Toast message={toast} onDone={() => setToast('')} tone={toast?.toLowerCase().includes('revoked') || toast === 'Copied' ? 'success' : 'error'} />
-      <PageHeader title="Join QR codes" sub="A one-time code a new client or trainer scans to join." />
+      <Toast message={toast} onDone={() => setToast('')} tone={['Code cancelled', 'Copied'].includes(toast) ? 'success' : 'error'} />
+      <PageHeader title="Join codes" sub="They scan it with their phone and they are in." />
 
-      <Seg value={purpose} onChange={(v) => { setPurpose(v); setIssued(null); }} options={[{ value: 'CLIENT', label: 'Client' }, { value: 'TRAINER', label: 'Trainer' }]} />
+      <Seg value={purpose} onChange={(v) => { setPurpose(v); setIssued(null); }} options={[{ value: 'CLIENT', label: 'New member' }, { value: 'TRAINER', label: 'New trainer' }]} />
 
       <Card className="p-5 space-y-4">
         {purpose === 'CLIENT' && (
@@ -103,20 +105,20 @@ export default function EnterpriseQR() {
               <ErrorState error={plans.error} onRetry={plans.reload} />
             ) : noPackages ? (
               <div className="text-sm" style={{ color: 'var(--mute)' }}>
-                <Link to="/app/trainer/business" className="text-gold hover:underline">Add a membership plan</Link> to create client QR codes.
+                <Link to="/app/trainer/business?tab=plans" className="link">Add a membership plan</Link> first, then make a code for it.
               </div>
             ) : (
               <>
                 <Select aria-label="Membership plan" value={planId} onChange={setPlanId} placeholder="Choose a plan"
                   options={(plans.data?.packages || []).map((p) => ({ value: p.id, label: p.name, hint: `₹${Number(p.amount).toLocaleString('en-IN')} · ${p.period_days} days` }))} />
-                {capacityKnownZero && <div className="text-xs text-bad mt-2">No client capacity left. Buy more in Plan & billing.</div>}
+                {capacityKnownZero && <div className="text-xs text-bad mt-2">Your Barbell plan is full. Add more members in Plan & billing.</div>}
               </>
             )}
           </div>
         )}
         {!noPackages && !(purpose === 'CLIENT' && plans.error) && (
           <button className="btn-primary" disabled={busy || status.loading || (purpose === 'CLIENT' && (!planId || capacityKnownZero))} onClick={generate}>
-            {busy ? 'Generating…' : status.loading ? 'Checking capacity…' : `Generate ${purpose === 'CLIENT' ? 'client' : 'trainer'} QR`}
+            {busy ? 'Making it…' : status.loading ? 'One moment…' : 'Make a code'}
           </button>
         )}
 
@@ -129,32 +131,33 @@ export default function EnterpriseQR() {
         )}
       </Card>
 
-      <div>
-        <div className="kicker">Recent {purpose === 'CLIENT' ? 'client' : 'trainer'} QR codes</div>
-        {list.loading ? <Spinner /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data?.tokens?.length ? (
-          <Empty title="No QR codes yet" hint="Generate one above." />
-        ) : (
-          <div className="space-y-2">
-            {list.data.tokens.map((t) => { const st = effectiveStatus(t); return (
-              <Card key={t.id} className="p-3 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-sm font-grotesk font-semibold truncate">{t.membership_plan_name || (purpose === 'TRAINER' ? 'Trainer' : 'No plan')}</div>
-                  <div className="text-[11px]" style={{ color: 'var(--faint)' }}>
-                    {st === 'CONSUMED' ? `Joined by ${t.consumed_by_name || 'someone'}`
-                      : st === 'AVAILABLE' ? timeLeft(t.expires_at)
-                      : st === 'EXPIRED' ? `Expired ${shortDate(t.expires_at)}`
-                      : `Revoked · made ${shortDate(t.created_at)}`}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className={`chip border ${STATUS_TONE[st] || ''}`}>{STATUS_LABEL[st] || st}</span>
-                  {st === 'AVAILABLE' && <button className="btn-ghost" onClick={() => revoke(t.id)}>Revoke</button>}
-                </div>
-              </Card>
-            ); })}
+      {list.loading ? <Spinner /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : tokens.length > 0 && (
+        <section className="ws-group-wrap">
+          <div className="ws-group-head">
+            <h2 className="ws-group-title">{showOld ? 'All codes' : 'Codes you can still use'}</h2>
+            {tokens.some((t) => effectiveStatus(t) !== 'AVAILABLE') && <button type="button" className="btn-ghost btn-sm" onClick={() => setShowOld((v) => !v)}>{showOld ? 'Hide old ones' : 'Show old ones'}</button>}
           </div>
-        )}
-      </div>
+          {!shownTokens.length ? <p className="t-sub px-1.5">None right now. Each code works once.</p> : (
+            <div className="ws-group">
+              {shownTokens.map((t) => { const st = effectiveStatus(t); return (
+                <div key={t.id} className="ws-row ws-row--static ws-row--plain">
+                  <span className="ws-row-main">
+                    <span className="ws-row-title">{t.membership_plan_name || (purpose === 'TRAINER' ? 'Trainer' : 'No plan')}</span>
+                    <span className="ws-row-sub">
+                      {st === 'CONSUMED' ? `Joined by ${t.consumed_by_name || 'someone'}`
+                        : st === 'AVAILABLE' ? timeLeft(t.expires_at)
+                        : st === 'EXPIRED' ? `Ran out ${shortDate(t.expires_at)}`
+                        : `Cancelled · made ${shortDate(t.created_at)}`}
+                    </span>
+                  </span>
+                  {st === 'AVAILABLE' ? <button type="button" className="btn-ghost btn-sm" onClick={() => revoke(t.id)}>Cancel code</button>
+                    : <span className={`ws-tag${st === 'CONSUMED' ? ' is-good' : ''}`}>{STATUS_LABEL[st] || st}</span>}
+                </div>
+              ); })}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

@@ -60,13 +60,13 @@ export default function CheckIn() {
 
   return (
     <div className="grid gap-5">
-      <PageHeader title="Check-in" sub={`${fmtDate(portal.today)} · ${list.data?.count ?? '…'} checked in today`} />
+      <PageHeader title="Check-in" sub={`${list.data?.count ?? '…'} checked in today`} />
       <div className="grid gap-5 lg:grid-cols-5">
         <div className="lg:col-span-3 grid gap-4 content-start">
           <Card>
             <label className="field">
               <span className="field-label">Find the member</span>
-              <input ref={input} className="input" style={{ fontSize: '1.05rem', minHeight: 52 }} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
+              <input ref={input} className="input" style={{ fontSize: 17, minHeight: 54 }} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
                 placeholder="Name, or the last 4 digits of their phone" aria-label="Find a member to check in" autoComplete="off" />
             </label>
             {found.length > 0 && (
@@ -76,7 +76,7 @@ export default function CheckIn() {
                     <Avatar name={m.name} size={38} />
                     <span className="mp-row-main">
                       <span className="mp-row-title block truncate">{m.name}</span>
-                      <span className="mp-row-sub block truncate">{m.phone} · {m.planName || 'No plan'}{m.endDate ? ` · ends ${fmtDate(m.endDate)}` : ''}</span>
+                      <span className="mp-row-sub block truncate">{[m.phone, m.planName || 'No plan', m.endDate && `ends ${fmtDate(m.endDate)}`].filter(Boolean).join(' · ')}</span>
                     </span>
                     <MemberStatus status={m.status} />
                     {canCheck && (inToday.has(m.id)
@@ -112,7 +112,7 @@ export default function CheckIn() {
           )}
         </div>
         <Card className="lg:col-span-2">
-          <div className="mp-card-head"><div className="mp-section-title mb-0">In today <span className="mp-count">{list.data?.count ?? 0}</span></div></div>
+          <div className="mp-card-head"><h2 className="mp-section-title">In today</h2><span className="mp-count">{list.data?.count ?? 0}</span></div>
           {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data ? <Spinner /> : !list.data.checkins.length
             ? <Empty title="Nobody yet" hint="Members you check in appear here." /> : (
               <div className="mp-list">

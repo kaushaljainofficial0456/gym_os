@@ -328,7 +328,7 @@ async function inactiveMembers(db, ctx, args) {
     return {
       tool: 'inactive_members', args: { days },
       title: 'Not coming in',
-      headline: "Your gym hasn't recorded any visits in the last 60 days, so I can't tell who stopped coming. Connect a biometric device under Access control, or mark attendance, and I'll be able to answer this.",
+      headline: "Your gym hasn't recorded any visits in the last 60 days, so I can't tell who stopped coming. Connect a biometric device under Door access, or mark attendance, and I'll be able to answer this.",
       stats: [], items: [], more: 0, raw: [],
     };
   }

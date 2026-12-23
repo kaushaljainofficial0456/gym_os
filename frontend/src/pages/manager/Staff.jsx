@@ -49,10 +49,10 @@ export default function Staff() {
             <Card key={s.id}>
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div className="min-w-0">
-                  <div className="font-semibold">{s.name} <Chip tone={s.status === 'ACTIVE' ? 'good' : 'mute'}>{s.status === 'ACTIVE' ? 'Active' : 'Deactivated'}</Chip> {!s.accountSetUp && <InviteChip invite={s.invite} />}</div>
+                  <div className="font-semibold" style={{ fontSize: 16 }}>{s.name} <Chip tone={s.status === 'ACTIVE' ? 'good' : 'mute'}>{s.status === 'ACTIVE' ? 'Active' : 'Deactivated'}</Chip> {!s.accountSetUp && <InviteChip invite={s.invite} />}</div>
                   <div className="t-sub text-sm">{s.email}{s.phone ? ` · ${s.phone}` : ''} · added {fmtDate(s.joinedAt)}</div>
                   <div className="t-sub mt-1" style={{ fontSize: '.78rem' }}>
-                    {s.permissions.length ? `${s.permissions.length} of ${catalogue.length} permissions` : 'No permissions yet'}
+                    {s.permissions.length ? `Can do ${s.permissions.length} of ${catalogue.length} things` : 'No permissions yet'}
                   </div>
                 </div>
                 <div className="flex gap-2 flex-wrap">
@@ -69,13 +69,13 @@ export default function Staff() {
       )}
 
       <Card>
-        <div className="mp-section-title">Activity log</div>
+        <div className="mp-section-title">What managers did</div>
         {audit.error ? <p className="t-sub text-sm">Couldn't load the audit log.</p> : !audit.data ? <Spinner /> : !audit.data.entries.length ? <p className="t-sub text-sm">Nothing recorded yet.</p> : (
-          <ul className="grid gap-1.5 text-sm">
-            {audit.data.entries.slice(0, auditAll ? undefined : 15).map((e) => <li key={e.id}><b>{e.actor || 'Someone'}</b> {actionText(e.action)}{e.subject ? <> <b>{e.subject}</b></> : ''} <span className="t-sub">· {fmtDateTime(e.at)}</span></li>)}
+          <ul className="grid gap-2.5 text-sm">
+            {audit.data.entries.slice(0, auditAll ? undefined : 6).map((e) => <li key={e.id}><b>{e.actor || 'Someone'}</b> {actionText(e.action)}{e.subject ? <> <b>{e.subject}</b></> : ''} <span className="t-sub">· {fmtDateTime(e.at)}</span></li>)}
           </ul>
         )}
-        {audit.data?.entries.length > 15 && !auditAll && <button className="btn-ghost btn-sm mt-3" onClick={() => setAuditAll(true)}>Show all {audit.data.entries.length}</button>}
+        {audit.data?.entries.length > 6 && !auditAll && <button className="btn-ghost btn-sm mt-3" onClick={() => setAuditAll(true)}>Show all {audit.data.entries.length}</button>}
       </Card>
 
       {dialog?.t === 'add' && (

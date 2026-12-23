@@ -46,6 +46,25 @@ export default function messageRoutes(db) {
     res.json({ messages: rows });
   });
 
+  /* ---- the list of conversations ----
+   * The last message with each member, newest first, so Messages can open
+   * as an inbox instead of an empty box and a list of names. Same reach as
+   * opening the threads: a trainer their own clients, the owner the gym. */
+  r.get('/threads', requireRole('TRAINER', 'GYM_OWNER', 'SUPER_ADMIN'), async (req, res) => {
+    const own = req.user.role === 'TRAINER';
+    const rows = await db.q(
+      `SELECT client_id, body, created_at, from_user FROM (
+         SELECT m.client_id, m.body, m.created_at, m.from_user,
+                ROW_NUMBER() OVER (PARTITION BY m.client_id ORDER BY m.created_at DESC, m.id DESC) AS rn
+           FROM messages m
+           JOIN clients c ON c.id = m.client_id
+          WHERE c.org_id = ?${own ? ' AND c.trainer_id = ?' : ''}
+       ) latest WHERE rn = 1 ORDER BY created_at DESC LIMIT 500`, own ? [req.orgId, req.user.sub] : [req.orgId]);
+    res.json({ threads: rows.map((m) => ({
+      clientId: m.client_id, preview: String(m.body || '').slice(0, 120), at: m.created_at, mine: m.from_user === req.user.sub,
+    })) });
+  });
+
   r.post('/', validate(schemas.message), async (req, res) => {
     const { client_id, type, body } = req.body;
     const client = await db.q1('SELECT * FROM clients WHERE id = ?', [client_id]);

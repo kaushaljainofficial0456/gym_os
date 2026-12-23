@@ -1,7 +1,7 @@
 /**
- * MANAGER PORTAL SHELL -- grouped sidebar with live counts on a computer, a
- * scrolling section row on a phone, a search bar that finds anyone from
- * anywhere (Ctrl/Cmd+K), and the portal session every page reads.
+ * MANAGER PORTAL SHELL -- the owner workspace's own shell (sidebar, phone
+ * top bar, floating tab bar, section tabs), over the portal's sections
+ * (managerNav.js). Search finds anyone from anywhere (Ctrl/Cmd+K).
  *
  * The session comes from GET /api/manager/session, which answers 403 for
  * anyone who is not this gym's owner or an active manager of it. That
@@ -9,49 +9,45 @@
  * screen only turns it into a page that says so instead of a crash.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { MotionConfig, motion } from 'framer-motion';
 import { useAuth } from '../../auth.jsx';
 import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import Icon from '../../components/Icon.jsx';
 import { Avatar, Spinner, ErrorState } from '../../components/UI.jsx';
 import BrandMark from '../../components/brand/BrandMark.jsx';
+import GlassTabBar from '../../components/GlassTabBar.jsx';
+import { useBrand } from '../../brand/BrandProvider.jsx';
+import GymMark from '../../brand/GymMark.jsx';
+import SectionTabs from '../../components/trainer/SectionTabs.jsx';
 import ThemeSwitch from '../../components/trainer/ThemeSwitch.jsx';
+import useCompactTitle from '../../components/trainer/useCompactTitle.js';
+import { GLIDE } from '../../components/trainer/wsMotion.jsx';
 import CommandPalette from './CommandPalette.jsx';
 import { PortalCtx, makePortal } from './portal.jsx';
+import { portalHubs, portalHubFor, portalPageFor, portalTabs } from './managerNav.js';
 import '../../components/trainer/workspace.css';
 import '../../components/trainer/workspace-premium.css';
 import './manager.css';
 
-const SECTIONS = [
-  {
-    title: 'Front desk',
-    items: [
-      { to: '/manager/today', label: 'Today', icon: 'sunrise', perm: ['dashboard.view'], badge: 'today' },
-      { to: '/manager/checkin', label: 'Check-in', icon: 'qr', perm: ['checkin.record', 'attendance.view'] },
-      { to: '/manager/members', label: 'Members', icon: 'users', perm: ['members.view'] },
-      { to: '/manager/members/onboarding', label: 'On Barbell', icon: 'phone', perm: ['members.view'] },
-      { to: '/manager/leads', label: 'Enquiries', icon: 'inbox', perm: ['leads.manage'], badge: 'leads' },
-    ],
-  },
-  {
-    title: 'Business',
-    items: [
-      { to: '/manager', label: 'Dashboard', icon: 'chart', end: true, perm: ['dashboard.view'] },
-      { to: '/manager/payments', label: 'Payments', icon: 'wallet', perm: ['payments.record', 'reports.financial'] },
-      { to: '/manager/plans', label: 'Plans', icon: 'card', perm: ['members.view', 'plans.manage'] },
-      { to: '/manager/reports', label: 'Reports', icon: 'doc', perm: ['reports.financial'] },
-    ],
-  },
-  {
-    title: 'Admin',
-    items: [
-      { to: '/manager/setup', label: 'Set up', icon: 'clipboard', owner: true },
-      { to: '/manager/staff', label: 'Managers', icon: 'shield', owner: true },
-      { to: '/manager/settings', label: 'Settings', icon: 'settings' },
-    ],
-  },
-];
+const SearchGlyph = ({ size = 19 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+);
+
+/** The gym's own mark and name, with "Manager Portal" under it. */
+function PortalBrand({ name, size }) {
+  const { brand } = useBrand();
+  return (
+    <>
+      {brand ? <GymMark brand={brand} size={size} /> : <BrandMark className="shrink-0" style={{ width: size, height: size, color: 'var(--ink)' }} />}
+      <span className="min-w-0 text-left">
+        <span className="ws-brand-name truncate block">{name || 'Your gym'}</span>
+        <span className="ws-brand-gym truncate block">Manager Portal</span>
+      </span>
+    </>
+  );
+}
 
 export default function ManagerLayout() {
   const { user, logout } = useAuth();
@@ -61,10 +57,11 @@ export default function ManagerLayout() {
   const portal = useMemo(() => (data ? makePortal(data, reload) : null), [data, reload]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [counts, setCounts] = useState({});
+  const compactTitle = useCompactTitle(`${loc.pathname}${portal ? '' : '-loading'}`);
 
   useEffect(() => {
-    document.documentElement.classList.add('ws', 'mp-portal');
-    return () => document.documentElement.classList.remove('ws', 'mp-portal');
+    document.documentElement.classList.add('ws');
+    return () => document.documentElement.classList.remove('ws');
   }, []);
 
   // Ctrl/Cmd+K, or "/" outside a text field, opens search from any screen.
@@ -111,48 +108,50 @@ export default function ManagerLayout() {
     );
   }
 
-  const allowed = (it) => (it.owner ? portal.isOwner : !it.perm || portal.can(...it.perm));
-  const sections = SECTIONS.map((s) => ({ ...s, items: s.items.filter(allowed) })).filter((s) => s.items.length);
-  const flat = sections.flatMap((s) => s.items);
+  const hubs = portalHubs(portal);
+  const current = portalHubFor(hubs, loc.pathname.replace(/\/+$/, ''));
+  const here = portalPageFor(hubs, loc.pathname);
+  const flat = hubs.flatMap((h) => h.pages);
   const roleLabel = portal.isOwner ? 'Gym owner' : 'Manager';
+  const home = hubs[0]?.to || '/manager/settings';
+  const settings = hubs.find((h) => h.key === 'settings');
+  const item = (h) => {
+    const on = current?.key === h.key;
+    const badge = h.pages.reduce((n, p) => n + (p.badge ? counts[p.badge] || 0 : 0), 0);
+    return (
+      <Link key={h.key} to={h.to} aria-current={on ? 'page' : undefined} className={`ws-nav-item${on ? ' is-active' : ''}`}>
+        {on && <motion.span layoutId="mp-nav-pill" className="ws-nav-pill" transition={GLIDE} aria-hidden="true" />}
+        <Icon name={h.icon} size={20} strokeWidth={1.8} />
+        <span className="flex-1 truncate">{h.label}</span>
+        {badge > 0 && <span className="ws-badge">{badge}</span>}
+      </Link>
+    );
+  };
 
   return (
-    <PortalCtx.Provider value={{ ...portal, openSearch: () => setSearchOpen(true) }}>
-      <div className="ws-shell mp-shell min-h-screen" style={{ background: 'var(--bg)', color: 'var(--ink)' }}>
+    <PortalCtx.Provider value={{ ...portal, hubs, counts, openSearch: () => setSearchOpen(true) }}>
+      <MotionConfig reducedMotion="user">
+      <div className="ws-shell min-h-screen" style={{ background: 'var(--bg)', color: 'var(--ink)' }}>
         <aside className="ws-side" aria-label="Manager Portal">
-          <button className="ws-brand" onClick={() => nav('/manager')} aria-label="Manager Portal home">
-            <BrandMark className="w-9 h-9 shrink-0" style={{ color: 'var(--ink)' }} />
-            <span className="min-w-0 text-left">
-              <span className="ws-brand-name">{portal.gym?.name || 'Your gym'}</span>
-              <span className="ws-brand-gym">Manager Portal</span>
-            </span>
+          <button className="ws-brand" onClick={() => nav(home)} aria-label="Manager Portal home">
+            <PortalBrand name={portal.gym?.name} size={36} />
           </button>
           <button className="mp-searchbar" onClick={() => setSearchOpen(true)} aria-label="Search members and enquiries">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            <SearchGlyph size={16} />
             <span className="flex-1 text-left">Search</span>
             <kbd>Ctrl K</kbd>
           </button>
-          <nav className="ws-nav" aria-label="Main">
-            {sections.map((sec) => (
-              <div key={sec.title} className="ws-nav-group">
-                <div className="ws-nav-title">{sec.title}</div>
-                {sec.items.map((it) => (
-                  <NavLink key={it.to} to={it.to} end={!!it.end} className={({ isActive }) => `ws-nav-item${isActive ? ' is-active' : ''}`}>
-                    <Icon name={it.icon} size={19} strokeWidth={1.8} />
-                    <span className="flex-1 truncate">{it.label}</span>
-                    {it.badge && counts[it.badge] > 0 && <span className="ws-badge">{counts[it.badge]}</span>}
-                  </NavLink>
-                ))}
-              </div>
-            ))}
-            {portal.isOwner && (
-              <div className="ws-nav-group ws-nav-group--sep">
-                <NavLink to="/app/trainer" className="ws-nav-item">
-                  <Icon name="grid" size={19} strokeWidth={1.8} />
+          <nav className="ws-nav ws-nav--simple" aria-label="Main">
+            <div className="ws-nav-group">{hubs.filter((h) => h !== settings).map(item)}</div>
+            <div className="ws-nav-group ws-nav-group--sep">
+              {settings && item(settings)}
+              {portal.isOwner && (
+                <Link to="/app/trainer" className="ws-nav-item">
+                  <Icon name="grid" size={20} strokeWidth={1.8} />
                   <span className="flex-1 truncate">Owner workspace</span>
-                </NavLink>
-              </div>
-            )}
+                </Link>
+              )}
+            </div>
           </nav>
           <div className="ws-side-foot">
             <ThemeSwitch compact />
@@ -171,34 +170,27 @@ export default function ManagerLayout() {
           </div>
         </aside>
 
-        <header className="ws-top app-header">
-          <button className="flex items-center gap-2.5 min-w-0" onClick={() => nav('/manager')} aria-label="Manager Portal home">
-            <BrandMark className="w-8 h-8 shrink-0" style={{ color: 'var(--ink)' }} />
-            <span className="min-w-0 text-left">
-              <span className="ws-brand-name truncate block">{portal.gym?.name}</span>
-              <span className="ws-brand-gym">Manager Portal</span>
-            </span>
+        <header className={`ws-top app-header${compactTitle ? ' is-compact' : ''}`}>
+          <button className="ws-top-home flex items-center gap-2.5 min-w-0" onClick={() => nav(home)} aria-label="Manager Portal home">
+            <PortalBrand name={portal.gym?.name} size={32} />
           </button>
-          <div className="ml-auto flex gap-1.5">
-            <button onClick={() => setSearchOpen(true)} className="btn-secondary btn-sm" aria-label="Search">Search</button>
-            <button onClick={() => logout('/manager/login')} className="btn-ghost btn-sm">Sign out</button>
+          <span className="ws-top-title" aria-hidden="true">{compactTitle}</span>
+          <div className="ml-auto shrink-0 flex items-center gap-2">
+            <button type="button" className="ws-top-btn" onClick={() => setSearchOpen(true)} aria-label="Search" aria-haspopup="dialog"><SearchGlyph /></button>
           </div>
         </header>
-        <nav className="mp-mobile-nav" aria-label="Sections">
-          {flat.map((it) => (
-            <NavLink key={it.to} to={it.to} end={!!it.end} className={({ isActive }) => (isActive ? 'is-active' : '')}>
-              {it.label}{it.badge && counts[it.badge] > 0 ? ` · ${counts[it.badge]}` : ''}
-            </NavLink>
-          ))}
-        </nav>
 
         <main className="ws-main">
           <div className="ws-content">
+            <SectionTabs badges={counts} at={here} />
             <div key={loc.pathname} className="ws-route"><Outlet /></div>
           </div>
         </main>
+
+        <div className="ws-tabs"><GlassTabBar items={portalTabs(hubs)} ariaLabel="Manager Portal" /></div>
         {searchOpen && <CommandPalette onClose={() => setSearchOpen(false)} items={flat} />}
       </div>
+      </MotionConfig>
     </PortalCtx.Provider>
   );
 }

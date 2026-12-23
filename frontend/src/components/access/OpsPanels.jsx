@@ -235,17 +235,17 @@ export function AlertList({ alerts, onAcknowledge }) {
         <div key={a.id} className="rounded-xl p-3" style={{ border: `1px solid var(--${SEV[a.severity] === 'bad' ? 'bad' : SEV[a.severity] === 'warn' ? 'warn' : 'line'})`, background: 'var(--bg2)' }}>
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <div className="text-[12.5px] font-grotesk font-semibold" style={{ color: 'var(--ink)' }}>{a.title}</div>
-              {a.detail && <div className="text-[11.5px] mt-0.5 leading-snug" style={{ color: 'var(--mute)' }}>{a.detail}</div>}
+              <div className="text-[15px] font-semibold" style={{ color: 'var(--ink)' }}>{a.title}</div>
+              {a.detail && <div className="text-[14px] mt-0.5 leading-snug" style={{ color: 'var(--mute)' }}>{a.detail}</div>}
               <div className="text-[10.5px] mt-1" style={{ color: 'var(--faint)' }}>
                 Since <When at={a.firstSeenAt} />
-                {a.status === 'ACKNOWLEDGED' && <> · acknowledged by {a.acknowledgedBy || 'someone'}</>}
+                {a.status === 'ACKNOWLEDGED' && <> · seen by {a.acknowledgedBy || 'someone'}</>}
               </div>
             </div>
             <div className="flex flex-col items-end gap-1.5 shrink-0">
-              <Pill tone={SEV[a.severity] || 'mute'}>{a.severity}</Pill>
+              <Pill tone={SEV[a.severity] || 'mute'}>{SEV[a.severity] === 'bad' ? 'Fix now' : SEV[a.severity] === 'warn' ? 'Check this' : 'For your information'}</Pill>
               {a.status === 'OPEN' && onAcknowledge && (
-                <button className="btn btn-sm" onClick={() => onAcknowledge(a)}>Acknowledge</button>
+                <button className="btn btn-sm" onClick={() => onAcknowledge(a)}>Got it</button>
               )}
             </div>
           </div>

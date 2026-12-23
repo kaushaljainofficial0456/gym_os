@@ -1,17 +1,16 @@
 /**
- * AI COMMUNICATION -- automated follow-ups by AI voice call, AI
- * conversation, SMS and WhatsApp, bought separately from the gym's
- * capacity. One tab with sections; ?tab= opens a section directly.
+ * AI REMINDERS (was "AI Communication") -- the gym reminds members by AI
+ * call, WhatsApp or SMS, by itself.
  *
- * Every section is its own lazily loaded file under
- * components/trainer/comms/, so the overview is quick to open.
+ * One simple screen (comms/Home.jsx). Everything deeper is a page of its
+ * own with a way back, opened with ?tab=, so the phone's Back button and
+ * old links keep working. Each is its own lazily loaded file.
  */
-import { lazy, Suspense, useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { useQueryAction } from '../../components/trainer/useQueryAction.js';
+import { lazy, Suspense } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { ChevronLeft } from 'lucide-react';
 import { Spinner } from '../../components/UI.jsx';
-import { Pill } from '../../components/trainer/comms/shared.jsx';
-import Overview from '../../components/trainer/comms/Overview.jsx';
+import Home, { NavRow } from '../../components/trainer/comms/Home.jsx';
 
 const Campaigns = lazy(() => import('../../components/trainer/comms/Campaigns.jsx'));
 const Studio = lazy(() => import('../../components/trainer/comms/Studio.jsx'));
@@ -21,32 +20,58 @@ const Activity = lazy(() => import('../../components/trainer/comms/Activity.jsx'
 const Billing = lazy(() => import('../../components/trainer/comms/Billing.jsx'));
 const Settings = lazy(() => import('../../components/trainer/comms/Settings.jsx'));
 
-const TABS = [
-  ['overview', 'Overview'], ['campaigns', 'Campaigns'], ['messages', 'Messages'], ['voices', 'Voices & AI agents'],
-  ['members', 'Members'], ['callbacks', 'Call backs'], ['history', 'History'], ['plans', 'Plans & usage'], ['settings', 'Settings'],
-];
+function Advanced({ go }) {
+  return (
+    <div className="ws-group">
+      <NavRow icon="chat" tone="body" title="WhatsApp and SMS messages" sub="Write them and get them approved" onClick={() => go('messages')} />
+      <NavRow icon="wave" tone="training" title="Voices and AI agents" sub="Who the calls sound like" onClick={() => go('voices')} />
+      <NavRow icon="clipboard" tone="strength" title="All reminders in detail" sub="Order, tries, budgets and end dates" onClick={() => go('campaigns')} />
+      <NavRow icon="settings" tone="recovery" title="Expert settings" sub="Limits, call wording, SMS registration" onClick={() => go('expert')} />
+    </div>
+  );
+}
+
+/* [title, one line saying what it is for, the screen, where Back goes] */
+const PAGES = {
+  callbacks: ['Want to talk to you', 'Automatic reminders pause for them until you mark them done.', People],
+  history: ['History', 'Every call and message, and who is next.', Activity],
+  members: ['Who can be contacted', 'Only members who agreed hear from you. They can also change this in their own app.', People],
+  plans: ['Balance', 'Buy call minutes and messages. They never expire.', Billing],
+  settings: ['Calling hours and language', '', Settings],
+  advanced: ['Advanced', 'You never need these for everyday reminders.', Advanced],
+  messages: ['WhatsApp and SMS messages', '', Studio, 'advanced'],
+  voices: ['Voices and AI agents', '', VoicesAgents, 'advanced'],
+  campaigns: ['All reminders in detail', '', Campaigns, 'advanced'],
+  expert: ['Expert settings', 'The standard values suit most gyms.', Settings, 'advanced'],
+};
 
 export default function Communication() {
-  const [tab, setTab] = useState('overview');
-  const nav = useNavigate();
-  const loc = useLocation();
-  useQueryAction('tab', (v) => { if (TABS.some(([k]) => k === v)) setTab(v); });
-  const go = (t) => { setTab(t); nav(`${loc.pathname}?tab=${t}`, { replace: true }); window.scrollTo({ top: 0 }); };
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab');
+  const go = (t) => { setParams(t && t !== 'overview' ? { tab: t } : {}); window.scrollTo({ top: 0 }); };
+  const at = PAGES[tab];
 
-  const Body = { overview: Overview, campaigns: Campaigns, messages: Studio, voices: VoicesAgents, members: People, callbacks: People, history: Activity, plans: Billing, settings: Settings }[tab];
-
+  if (!at) {
+    return (
+      <div className="space-y-5">
+        <div>
+          <h1 className="t-title">AI reminders</h1>
+          <p className="t-sub mt-1.5">Your members get called and messaged for you.</p>
+        </div>
+        <Home go={go} />
+      </div>
+    );
+  }
+  const [title, sub, Body, back] = at;
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="t-title">AI Communication</h1>
-        <p className="text-[15px] mt-1" style={{ color: 'var(--mute)' }}>Follow up with members by AI call, SMS and WhatsApp, automatically.</p>
+        <button type="button" className="ws-back" onClick={() => go(back)}><ChevronLeft size={20} strokeWidth={2.2} aria-hidden="true" />{back ? PAGES[back][0] : 'AI reminders'}</button>
+        <h1 className="t-title">{title}</h1>
+        {sub && <p className="t-sub mt-1.5">{sub}</p>}
       </div>
-      <nav aria-label="AI Communication sections" className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pr-6"
-        style={{ maskImage: 'linear-gradient(to right, #000 calc(100% - 28px), transparent)', WebkitMaskImage: 'linear-gradient(to right, #000 calc(100% - 28px), transparent)' }}>
-        {TABS.map(([k, label]) => <Pill key={k} on={tab === k} onClick={() => go(k)} aria-current={tab === k ? 'page' : undefined}>{label}</Pill>)}
-      </nav>
       <Suspense fallback={<Spinner label="Loading" />}>
-        <Body go={go} view={tab} />
+        <Body key={tab} go={go} view={tab} />
       </Suspense>
     </div>
   );
