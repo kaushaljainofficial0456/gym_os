@@ -178,6 +178,8 @@ export default function Business() {
   const payFrom = (m) => { setManaging(null); setPayForm({ ...blankPayment(), client_id: m?.id || '' }); setPayOpen(true); };
   const sellTo = (m) => { setManaging(null); setSubForm({ client_id: m?.id || '', package_id: '', start_date: '' }); setSubOpen(true); };
   const payingFor = roster.find((m) => m.id === payForm.client_id);
+  const price = Math.round(payingFor?.plan_amount || 0);
+  const offer = payingFor?.outstanding > 0 ? Math.min(payingFor.outstanding, price || payingFor.outstanding) : price;
   const payments = d.recentPayments || [];
 
   return (
@@ -359,9 +361,11 @@ export default function Business() {
                 options={[['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card'], ['bank_transfer', 'Bank transfer'], ['cheque', 'Cheque']].map(([value, label]) => ({ value, label }))} />
             </div>
           </div>
-          {/* The price, offered rather than filled in: they may have paid part of it already. */}
-          {payingFor?.plan_amount > 0 && !payForm.amount && (
-            <button type="button" className="btn-secondary btn-sm" onClick={() => setPayForm((f) => ({ ...f, amount: String(Math.round(payingFor.plan_amount)) }))}>{payingFor.plan_name}: {money(payingFor.plan_amount)}</button>
+          {/* What is left to pay, offered rather than filled in; more than that
+              is refused. The price when nothing is owed, or when they owe on
+              more than one membership: each is paid on its own. */}
+          {offer > 0 && !payForm.amount && (
+            <button type="button" className="btn-secondary btn-sm" onClick={() => setPayForm((f) => ({ ...f, amount: String(offer) }))}>{offer === payingFor.outstanding ? 'Still to pay' : payingFor.plan_name}: {money(offer)}</button>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="block">

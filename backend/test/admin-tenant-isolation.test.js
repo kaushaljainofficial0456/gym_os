@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import jwt from 'jsonwebtoken';
 import express from 'express';
 import { config } from '../src/config.js';
+import { applyManagerPortalSqlite } from '../scripts/lib/managerPortalSchema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
@@ -33,6 +34,7 @@ async function memDb() {
   // same way (see e.g. hardeningPass2.test.js, refunds.test.js). Needed
   // here since admin.js's POST /subscriptions now sets it on insert.
   db.exec(`ALTER TABLE subscriptions ADD COLUMN lifecycle_status TEXT CHECK (lifecycle_status IN ('PENDING_PAYMENT','ACTIVE','PAUSED','SUSPENDED','EXPIRED','CANCELLED','REFUND_PENDING','REFUNDED','TRANSFERRED'))`);
+  applyManagerPortalSqlite(db); // the desk-payment columns, for the same reason
   const mk = () => ({
     driver: 'sqlite',
     async q(sql, params = []) { const stmt = db.prepare(sql); return params.length ? stmt.all(...params) : stmt.all(); },

@@ -11,6 +11,8 @@ import { track } from '../services/events.js';
 import { liveCrowd } from '../services/access/liveCrowd.js';
 import { transitionMembership, effectiveMembershipStatus } from '../services/enterprise/membershipLifecycle.js';
 import { loadLedger, duesSummary, owesMoney } from '../services/manager/ledger.js';
+import { toPaise, toRupees } from '../services/manager/memberships.js';
+import { activationPolicyOf, insertDeskPayment, lockMemberPayments, membershipToPay, recordMembershipPayment } from '../services/manager/membershipPayments.js';
 import { runReconciliationSweep, listReconciliationIssues, resolveReconciliationIssue } from '../services/payments/reconciliation.js';
 import { initiateRefund, listRefunds } from '../services/payments/refunds.js';
 import { requirePermission } from '../permissions.js';
@@ -286,63 +288,78 @@ export default function adminRoutes(db) {
     const today = dayKey(new Date(), req.tz); // the gym's today, not UTC's
     if (b.paid_on && b.paid_on > today) return res.status(422).json({ error: 'A payment cannot be dated in the future.' });
     const paidAt = b.paid_on && b.paid_on !== today ? `${b.paid_on}T12:00:00.000Z` : now();
+    const amountPaise = toPaise(b.amount);
+    if (amountPaise <= 0) return res.status(422).json({ error: 'Enter an amount greater than zero.' });
+    const activationPolicy = await activationPolicyOf(db, req.orgId);
+    const entry = {
+      orgId: req.orgId, clientId: client.id, method: b.method, paidAt, reference: b.reference || null,
+      actor: { id: req.user.sub, role: req.user.role }, ip: req.ip,
+    };
 
-    /* A DOUBLE-CLICK MUST NOT BOOK THE MONEY TWICE.
-     *
-     * Two identical concurrent POSTs both returned 201 and wrote two
-     * payment rows -- so a double tap, or a retry after a connection
-     * blip, silently recorded a member as having paid twice. That is
-     * wrong in the direction that inflates revenue and clears a debt
-     * nobody settled, and it is the exact case spec 47 names.
-     *
-     * The guard is a short window rather than a client-supplied
-     * idempotency key: this is a human filling in a form, and the real
-     * failure is the same hand hitting the same button twice within a
-     * couple of seconds. A member genuinely paying the identical amount
-     * twice inside 60 seconds is not a thing that happens at a gym
-     * counter -- and if it ever did, the second one is a minute away.
-     *
-     * REPORTED, NOT SWALLOWED. A silent 201 would tell the owner it
-     * saved when it deliberately did not; they need to know the first
-     * one landed. */
-    const since = new Date(Date.now() - 60_000).toISOString();
-    // When it was RECORDED, not the date typed in: an owner entering last
-    // week's payment twice in a row is the same double tap. (Older rows
-    // have no receipt order yet, so the paid_at window still covers them.)
-    const dupe = await db.q1(
-      `SELECT p.id, p.paid_at FROM payments p
-         LEFT JOIN payment_orders o ON o.id = p.external_ref AND o.provider = 'manual'
-        WHERE p.org_id = ? AND p.client_id = ? AND p.amount = ? AND p.status = 'paid'
-          AND (o.created_at >= ? OR p.paid_at >= ?)
-        ORDER BY p.paid_at DESC`,
-      [req.orgId, b.client_id, b.amount, since, since]);
-    if (dupe) {
-      return res.status(409).json({
-        error: 'An identical payment for this member was recorded moments ago. '
-             + 'If this is a second, separate payment, try again in a minute.',
-        existingPaymentId: dupe.id,
-      });
-    }
+    // One transaction, one payment per member at a time: everything below
+    // reads what has been recorded so far and then adds to it.
+    const out = await db.tx(async (tx) => {
+      await lockMemberPayments(tx, client.id);
 
-    // A member who joined to pay at the desk has a membership marked due;
-    // this is that payment, so it is booked against it, and paying it in
-    // full clears it from what the gym is owed.
-    const due = b.subscription_id
-      ? await db.q1('SELECT * FROM subscriptions WHERE id = ? AND org_id = ? AND client_id = ?', [b.subscription_id, req.orgId, b.client_id])
-      : await db.q1(
-        `SELECT * FROM subscriptions WHERE org_id = ? AND client_id = ? AND payment_status IN ('pending', 'overdue')
-          ORDER BY end_date DESC LIMIT 1`, [req.orgId, b.client_id]);
-    const payId = id('pay');
-    await db.run(
-      `INSERT INTO payments (id, org_id, client_id, subscription_id, amount, currency, method, status, paid_at)
-       VALUES (?, ?, ?, ?, ?, 'INR', ?, 'paid', ?)`,
-      [payId, req.orgId, b.client_id, due?.id || null, b.amount, b.method, paidAt]);
-    if (due && ['pending', 'overdue'].includes(due.payment_status) && b.amount >= Number(due.amount || 0)) {
-      await db.run(`UPDATE subscriptions SET payment_status = 'paid' WHERE id = ?`, [due.id]);
+      /* A DOUBLE-CLICK MUST NOT BOOK THE MONEY TWICE.
+       *
+       * Two identical concurrent POSTs both returned 201 and wrote two
+       * payment rows -- so a double tap, or a retry after a connection
+       * blip, silently recorded a member as having paid twice. That is
+       * wrong in the direction that inflates revenue and clears a debt
+       * nobody settled, and it is the exact case spec 47 names.
+       *
+       * The guard is a short window rather than a client-supplied
+       * idempotency key: this is a human filling in a form, and the real
+       * failure is the same hand hitting the same button twice within a
+       * couple of seconds. A member genuinely paying the identical amount
+       * twice inside 60 seconds is not a thing that happens at a gym
+       * counter -- and if it ever did, the second one is a minute away.
+       *
+       * REPORTED, NOT SWALLOWED. A silent 201 would tell the owner it
+       * saved when it deliberately did not; they need to know the first
+       * one landed. */
+      const since = new Date(Date.now() - 60_000).toISOString();
+      // When it was RECORDED, not the date typed in: an owner entering last
+      // week's payment twice in a row is the same double tap. (Rows from
+      // before created_at was kept go by their receipt order, and older
+      // ones still by paid_at.)
+      const dupe = await tx.q1(
+        `SELECT p.id, p.paid_at FROM payments p
+           LEFT JOIN payment_orders o ON o.id = p.external_ref AND o.provider = 'manual'
+          WHERE p.org_id = ? AND p.client_id = ? AND p.amount = ? AND p.status = 'paid'
+            AND (p.created_at >= ? OR o.created_at >= ? OR p.paid_at >= ?)
+          ORDER BY p.paid_at DESC`,
+        [req.orgId, client.id, toRupees(amountPaise), since, since, since]);
+      if (dupe) {
+        return {
+          status: 409, existingPaymentId: dupe.id,
+          error: 'An identical payment for this member was recorded moments ago. '
+               + 'If this is a second, separate payment, try again in a minute.',
+        };
+      }
+
+      // Which membership this is for comes from what is owed, not from
+      // payment_status: a cancelled or settled one can still say pending,
+      // and one that says failed (or paid) can still be owed.
+      let subscriptionId = b.subscription_id || null;
+      if (!subscriptionId) {
+        const ledger = await loadLedger(tx, req.orgId, { tz: req.tz, today, clientIds: [client.id] });
+        const pick = membershipToPay(ledger.rows[0], amountPaise);
+        if (!pick.ok) return { status: 422, error: pick.error };
+        subscriptionId = pick.membership?.id || null;
+      }
+      if (subscriptionId) return recordMembershipPayment(tx, { ...entry, subscriptionId, amount: b.amount, activationPolicy });
+      // They owe nothing: a day pass, a locker, personal training. It is
+      // income with a receipt, and belongs to no membership.
+      return { status: 201, payId: await insertDeskPayment(tx, { ...entry, amountPaise }) };
+    }, { orgId: req.orgId });
+    if (out.status !== 201) {
+      return res.status(out.status).json({ error: out.error, ...(out.existingPaymentId ? { existingPaymentId: out.existingPaymentId } : null) });
     }
-    const payment = await db.q1('SELECT * FROM payments WHERE id = ?', [payId]);
+    const payment = await db.q1('SELECT * FROM payments WHERE id = ?', [out.payId]);
     const receipt = await receiptManualPayment(db, payment, { reference: b.reference || null }).catch(() => null);
-    res.status(201).json({ ok: true, paymentId: payId, receipt: receipt ? { number: receipt.invoice_number } : null });
+    res.status(201).json({ ok: true, paymentId: out.payId, receipt: receipt ? { number: receipt.invoice_number } : null });
   });
 
   /* MEMBER CHECK-INS for one of the gym's days: EVERY member, with their

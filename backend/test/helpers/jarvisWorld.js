@@ -63,8 +63,9 @@ export async function seedGym(db, org) {
 export const tokenFor = (claims) => jwt.sign({ name: 'Tester', ...claims }, config.jwtSecret, { algorithm: JWT_ALGORITHM, expiresIn: '1h' });
 export const owner = (org) => tokenFor({ sub: `owner_${org}`, role: 'GYM_OWNER', org });
 
-export async function world(t) {
-  const db = await memDb();
+/** `db`: a database of your own (a pooled one, to test races); otherwise a fresh memDb(). */
+export async function world(t, { db = null } = {}) {
+  db ??= await memDb();
   await prepareDb(db);
   await seedGym(db, 'A');
   await seedGym(db, 'B');

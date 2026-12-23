@@ -36,18 +36,18 @@ import { requireDeliverableEmail } from '../services/signupVerification.js';
 import { track } from '../services/events.js';
 import { notify, notifyOwners } from '../services/enterprise/notifications.js';
 import { syncPrimaryMembership } from '../services/enterprise/gymMemberships.js';
-import { isValidTransition } from '../services/enterprise/membershipLifecycle.js';
 import { receiptManualPayment } from '../services/payments/receipts.js';
 import {
   resolvePortalAccess, PERMISSION_CATALOGUE, DEFAULT_MANAGER_PERMISSIONS, sanitizePermissions, parseStoredPermissions,
 } from '../services/manager/permissions.js';
 import {
   toPaise, toRupees, isDayKey, membershipEndDate, approxDays, planDuration, durationLabel,
-  settleRegistration, validateAdditionalPayment, paymentStateFor, legacyPaymentStatus, activationSatisfied,
+  settleRegistration, paymentStateFor, legacyPaymentStatus, activationSatisfied,
   membershipView, pickCurrent, memberStatus, DURATION_UNITS, PAYMENT_METHODS, ACTIVATION_POLICIES,
 } from '../services/manager/memberships.js';
 import { loadLedger, duesSummary, owesMoney, owedMemberships, countsAsOwed, outstandingOn, isActiveMember } from '../services/manager/ledger.js';
 import { audit } from '../services/manager/audit.js';
+import { COARSE, applyTransition, activationPolicyOf, paidOn, recordMembershipPayment } from '../services/manager/membershipPayments.js';
 import { issueInvite, sendInviteEmail, unusablePasswordHash, previewInvite, acceptInvite, revokeInvites } from '../services/manager/invites.js';
 import { renderMembershipReceiptPdf } from '../services/manager/receiptPdf.js';
 import memberOnboardingRoutes from './memberOnboarding.js';
@@ -60,15 +60,6 @@ import {
 const isUniqueViolation = (e) => e?.code === '23505' || /UNIQUE constraint|duplicate key/i.test(String(e?.message || ''));
 const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 const normPhone = (p) => String(p || '').replace(/\D/g, '').slice(-10);
-
-// Coarse status kept in step with lifecycle_status -- the same map
-// membershipLifecycle.js uses, so every existing screen reads these rows
-// the same way it reads every other subscription.
-const COARSE = {
-  ACTIVE: 'active', PAUSED: 'active', SUSPENDED: 'active', REFUND_PENDING: 'active',
-  EXPIRED: 'expired', CANCELLED: 'cancelled', REFUNDED: 'cancelled', TRANSFERRED: 'cancelled',
-  PENDING_PAYMENT: 'overdue', // a membership awaiting payment is money owed, which is what 'overdue' means to the owner views
-};
 
 const money = z.number().finite().min(0).max(10_000_000);
 const dayStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
@@ -152,8 +143,7 @@ export default function managerRoutes(db) {
   r.use('/onboarding', memberOnboardingRoutes(db, { can, scoped, write, actorOf, today }));
 
   async function gymSettings(q, orgId) {
-    const row = await q.q1('SELECT membership_activation FROM gym_settings WHERE org_id = ?', [orgId]).catch(() => null);
-    const policy = ACTIVATION_POLICIES.includes(row?.membership_activation) ? row.membership_activation : 'ON_CREATE';
+    const policy = await activationPolicyOf(q, orgId);
     // Read on its own: on a database not yet migrated the column is missing,
     // and that must not reset the activation policy above to its default.
     const health = await q.q1('SELECT health_form_in_app FROM gym_settings WHERE org_id = ?', [orgId]).catch(() => null);
@@ -168,15 +158,6 @@ export default function managerRoutes(db) {
        FROM clients c LEFT JOIN users u ON u.id = c.user_id
       WHERE c.id = ? AND c.org_id = ?`, [clientId, orgId]);
   const getMembership = (q, orgId, subId) => q.q1('SELECT * FROM subscriptions WHERE id = ? AND org_id = ?', [subId, orgId]);
-
-  /** Paid so far on one membership, in paise: payments + adjustments. */
-  async function paidOn(q, orgId, subId) {
-    const [p, a] = await Promise.all([
-      q.q1(`SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE org_id = ? AND subscription_id = ? AND status = 'paid'`, [orgId, subId]),
-      q.q1(`SELECT COALESCE(SUM(amount), 0) AS s FROM payment_adjustments WHERE org_id = ? AND subscription_id = ?`, [orgId, subId]),
-    ]);
-    return toPaise(n(p?.s)) + toPaise(n(a?.s));
-  }
 
   /** Every member of the gym with their memberships and money -- the one
    *  dataset the directory, dashboard and reports all derive from, so they
@@ -894,15 +875,7 @@ export default function managerRoutes(db) {
   /* ───────────────────────── memberships ───────────────────────── */
 
   /** Insert one lifecycle transition, with its history row, inside `tx`. */
-  async function transition(tx, req, sub, to, reason) {
-    const from = sub.lifecycle_status || 'ACTIVE';
-    if (!isValidTransition(from, to)) return { ok: false, error: `A ${from.toLowerCase().replace('_', ' ')} membership can't be changed to ${to.toLowerCase().replace('_', ' ')}.` };
-    await tx.run('UPDATE subscriptions SET lifecycle_status = ?, status = ? WHERE id = ? AND org_id = ?', [to, COARSE[to] || sub.status, sub.id, req.orgId]);
-    await tx.run(
-      `INSERT INTO membership_status_history (id, subscription_id, org_id, previous_status, new_status, reason, changed_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [id('msh'), sub.id, req.orgId, from, to, reason, req.user.sub, now()]);
-    return { ok: true };
-  }
+  const transition = (tx, req, sub, to, reason) => applyTransition(tx, { orgId: req.orgId, sub, to, reason, changedBy: req.user.sub });
 
   /** What a new membership for this member would be: dates, price, and
    *  (for a plan change) a suggested credit for the unused part of the
@@ -1122,34 +1095,13 @@ export default function managerRoutes(db) {
     let out;
     try {
       out = await write(req, async (tx) => {
-        const sub = await getMembership(tx, req.orgId, req.params.id);
-        if (!sub) return { status: 404, error: 'Membership not found' };
-        if (['CANCELLED', 'REFUNDED', 'TRANSFERRED'].includes(sub.lifecycle_status)) return { status: 422, error: 'This membership is cancelled. Payments cannot be added to it.' };
-        // A second tab or a second person entering the same payment: the
-        // same amount on the same membership seconds apart.
-        const since = new Date(Date.now() - 30_000).toISOString();
-        const recent = await tx.q1(`SELECT id FROM payments WHERE org_id = ? AND subscription_id = ? AND amount = ? AND created_at >= ?`, [req.orgId, sub.id, toRupees(toPaise(b.amount)), since]);
-        if (recent) return { status: 409, error: 'The same amount was recorded on this membership a few seconds ago. Check the payment history before recording it again.' };
-        const paid = await paidOn(tx, req.orgId, sub.id);
-        const payable = toPaise(sub.amount);
-        const check = validateAdditionalPayment({ outstandingPaise: Math.max(0, payable - paid), amountPaise: toPaise(b.amount) });
-        if (!check.ok) return { status: 422, error: check.error };
-        const payId = id('pay');
-        const ts = now();
-        await tx.run(
-          `INSERT INTO payments (id, org_id, client_id, subscription_id, amount, currency, method, status, paid_at, recorded_by, reference, notes, created_at, idempotency_key)
-           VALUES (?, ?, ?, ?, ?, 'INR', ?, 'paid', ?, ?, ?, ?, ?, ?)`,
-          [payId, req.orgId, sub.client_id, sub.id, toRupees(toPaise(b.amount)), b.method, paidAtFor(req, b.paidOn), req.user.sub, b.reference, b.notes, ts, b.idempotencyKey]);
-        const state = paymentStateFor(payable, paid + toPaise(b.amount));
-        await tx.run('UPDATE subscriptions SET payment_status = ? WHERE id = ? AND org_id = ?', [legacyPaymentStatus(state), sub.id, req.orgId]);
-        let activated = false;
-        if (sub.lifecycle_status === 'PENDING_PAYMENT' && activationSatisfied(activationPolicy, state)) {
-          activated = (await transition(tx, req, sub, 'ACTIVE', 'Payment received')).ok;
-        }
-        await audit(tx, { orgId: req.orgId, actor: actorOf(req), action: 'payment.recorded', entityType: 'member', entityId: sub.client_id, ip: req.ip,
-          after: { paymentId: payId, membershipId: sub.id, amount: toRupees(toPaise(b.amount)), method: b.method, reference: b.reference, paymentState: state } });
-        const user = await tx.q1('SELECT user_id FROM clients WHERE id = ?', [sub.client_id]);
-        return { status: 201, payId, state, activated, userId: user?.user_id, outstanding: toRupees(Math.max(0, payable - paid - toPaise(b.amount))) };
+        const done = await recordMembershipPayment(tx, {
+          orgId: req.orgId, subscriptionId: req.params.id, amount: b.amount, method: b.method, paidAt: paidAtFor(req, b.paidOn),
+          reference: b.reference, notes: b.notes, idempotencyKey: b.idempotencyKey, activationPolicy, actor: actorOf(req), ip: req.ip,
+        });
+        if (done.status !== 201) return done;
+        const user = await tx.q1('SELECT user_id FROM clients WHERE id = ?', [done.clientId]);
+        return { ...done, userId: user?.user_id };
       });
     } catch (e) {
       if (isUniqueViolation(e)) {
@@ -1158,6 +1110,7 @@ export default function managerRoutes(db) {
       }
       throw e;
     }
+    if (out.status === 200) return res.status(200).json({ replayed: true, paymentId: out.payId });
     if (out.status !== 201) return res.status(out.status).json({ error: out.error });
     const payment = await db.q1('SELECT * FROM payments WHERE id = ?', [out.payId]);
     const receipt = await receiptManualPayment(db, payment, { reference: b.reference }).catch(() => null);
