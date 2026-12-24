@@ -76,7 +76,7 @@ export default function SavingOverlay({ open, stage = 'saving', label, sublabel,
   const textBlock = (
     <div className={mode === 'inline' ? '' : 'mt-3 text-center'}>
       <div className="font-grotesk font-bold" style={{ fontSize: mode === 'inline' ? 12 : 14, color: 'var(--ink)' }}>{label}</div>
-      {sublabel && <div className="font-grotesk mt-0.5" style={{ fontSize: 11, color: 'var(--mute)' }}>{sublabel}</div>}
+      {sublabel && <div className="font-grotesk mt-0.5" style={{ fontSize: 12.5, color: 'var(--mute)' }}>{sublabel}</div>}
     </div>
   );
 

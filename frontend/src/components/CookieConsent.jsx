@@ -150,13 +150,13 @@ function CookieBanner({ onAcceptAll, onRejectOptional, onManage }) {
           as the main content of the page it was covering. */}
       <div ref={boxRef} className="max-w-md mx-auto px-3.5 py-3"
         style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 'var(--r-lg)', boxShadow: 'var(--e-3)' }}>
-        <p className="text-[11.5px] leading-snug" style={{ color: 'var(--ink)' }}>
+        <p className="text-[12px] leading-snug" style={{ color: 'var(--ink)' }}>
           We use cookies to keep you signed in. Analytics and marketing cookies are optional.
         </p>
         <div className="flex items-center gap-1.5 mt-2.5">
-          <button onClick={onAcceptAll} className="btn-primary btn-sm flex-1 !text-[11.5px]">Accept all</button>
-          <button onClick={onRejectOptional} className="btn btn-sm flex-1 !text-[11.5px]">Reject optional</button>
-          <button onClick={onManage} className="btn-ghost btn-sm !text-[11.5px] shrink-0">Manage</button>
+          <button onClick={onAcceptAll} className="btn-primary btn-sm flex-1 !text-[12px]">Accept all</button>
+          <button onClick={onRejectOptional} className="btn btn-sm flex-1 !text-[12px]">Reject optional</button>
+          <button onClick={onManage} className="btn-ghost btn-sm !text-[12px] shrink-0">Manage</button>
         </div>
       </div>
     </div>

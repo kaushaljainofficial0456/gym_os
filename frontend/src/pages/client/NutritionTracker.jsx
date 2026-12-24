@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useFetch, cls } from '../../utils.js';
-import { ErrorState, Empty, Seg, Kpi, Bar, PageSkeleton } from '../../components/UI.jsx';
+import { ErrorState, Empty, Seg, Bar, PageSkeleton } from '../../components/UI.jsx';
 import { WeekBars, TrendChart } from '../../components/charts.jsx';
 import Icon from '../../components/Icon.jsx';
 
@@ -130,7 +130,7 @@ export default function NutritionTracker() {
     calories: s.calories + d.calories, protein: s.protein + d.protein, carbs: s.carbs + d.carbs, fat: s.fat + d.fat
   }), { calories: 0, protein: 0, carbs: 0, fat: 0 });
   const avgCal = loggedCount ? Math.round(sums.calories / loggedCount) : 0;
-  const chartRows = histDates.map((date) => ({ date, label: date.slice(5), value: Math.round(histByDate.get(date)?.calories || 0) }));
+  const chartRows = histDates.map((date) => ({ date, label: new Date(`${date}T12:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }), value: Math.round(histByDate.get(date)?.calories || 0) || null }));
   /* A chart axis has to end on a number a person can read. This was
      `peak * 1.15`, so a 3,165 kcal day produced an axis labelled
      3639.7499999999995 -- floating-point noise printed at full precision
@@ -147,8 +147,8 @@ export default function NutritionTracker() {
   return (
     <div className="space-y-5 pb-2">
       <div>
-        <h1 className="font-grotesk font-bold text-xl">Nutrition Tracker</h1>
-        <div className="text-xs text-mute mt-0.5">Your full logging history, day by day.</div>
+        <h1 className="t-title">Nutrition tracker</h1>
+        <div className="t-sub mt-1">Your full logging history, day by day.</div>
       </div>
 
       {/* ═══ 1. CALENDAR ═══
@@ -163,10 +163,10 @@ export default function NutritionTracker() {
           aria-expanded={calendarOpen}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <span className="shrink-0" style={{ color: 'var(--accent)' }}><Icon name="chart" size={16} /></span>
+            <span className="shrink-0" style={{ color: 'var(--accent)' }}><Icon name="calendar" size={18} /></span>
             <span className="font-grotesk font-bold text-sm truncate">{calendarOpen ? monthLabel(cursor.y, cursor.m) : dayLabel(selected)}</span>
           </div>
-          <span className="flex items-center gap-1 text-[11px] text-mute font-grotesk shrink-0">
+          <span className="flex items-center gap-1 text-[12px] text-mute font-grotesk shrink-0">
             {calendarOpen ? 'Collapse' : 'Browse dates'}
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
                  style={{ transform: calendarOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s ease' }}>
@@ -183,7 +183,7 @@ export default function NutritionTracker() {
               </button>
               <div className="flex items-center gap-2.5">
                 <div className="font-grotesk font-bold text-sm">{monthLabel(cursor.y, cursor.m)}</div>
-                <button className="chip border-line text-[10px]" onClick={goToday}>Today</button>
+                <button className="chip border-line text-[12px]" onClick={goToday}>Today</button>
               </div>
               <button className="btn-ghost !p-2" onClick={() => goMonth(1)} aria-label="Next month">
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 3l5 5-5 5" /></svg>
@@ -217,7 +217,7 @@ export default function NutritionTracker() {
                           background: isSelected ? 'var(--accent-soft)' : isToday ? 'var(--panel2)' : 'var(--panel)',
                         }}
                       >
-                        <span className="text-[11px] font-grotesk" style={{ color: isSelected ? 'var(--accent)' : 'var(--ink)', fontWeight: isToday || isSelected ? 700 : 400 }}>{d}</span>
+                        <span className="text-[12px] font-grotesk" style={{ color: isSelected ? 'var(--accent)' : 'var(--ink)', fontWeight: isToday || isSelected ? 700 : 400 }}>{d}</span>
                         {logged && (
                           <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full" style={{ background: isSelected ? 'var(--accent)' : 'var(--good)' }} />
                         )}
@@ -225,7 +225,7 @@ export default function NutritionTracker() {
                     );
                   })}
                 </div>
-                {cal.loading && <div className="text-center text-[10px] text-faint mt-2">Loading…</div>}
+                {cal.loading && <div className="text-center text-[12px] text-faint mt-2">Loading…</div>}
               </>
             )}
           </div>
@@ -236,41 +236,42 @@ export default function NutritionTracker() {
       <div className="card p-4">
         <div className="flex items-center justify-between mb-3">
           <div className="font-grotesk font-bold text-sm">{dayLabel(selected)}</div>
-          {selected === today && <span className="chip border-gold/30 text-gold !text-[9px]">Today</span>}
+          {selected === today && <span className="badge badge-accent">Today</span>}
         </div>
 
         {selectedDay.logs.length === 0 ? (
-          <Empty title="No food logged this day" hint="Nothing was recorded for this date." icon="food" />
+          <Empty title="No food logged this day" hint="Nothing was recorded for this date." art="bowl" />
         ) : (
           <>
-            <div className="grid grid-cols-4 gap-2 mb-4">
-              <Kpi label="Calories" value={Math.round(selectedDay.calories)} />
-              <Kpi label="Protein" value={Math.round(selectedDay.protein)} suffix="g" />
-              <Kpi label="Carbs" value={Math.round(selectedDay.carbs)} suffix="g" />
-              <Kpi label="Fat" value={Math.round(selectedDay.fat)} suffix="g" />
-            </div>
+            {/* A strip, not four cards: at a phone's width a card's own
+                padding left "2,420" no room and it ran off the edge. */}
+            <dl className="cl-stats mb-4">
+              {[['Calories', selectedDay.calories, ''], ['Protein', selectedDay.protein, 'g'], ['Carbs', selectedDay.carbs, 'g'], ['Fat', selectedDay.fat, 'g']].map(([label, v, unit]) => (
+                <div key={label}><dt>{label}</dt><dd>{Math.round(v).toLocaleString('en-IN')}{unit && <small>{unit}</small>}</dd></div>
+              ))}
+            </dl>
 
             {target && (
-              <div className="space-y-2.5 mb-4 p-3 rounded-xl" style={{ background: 'var(--panel2)', border: '1px solid var(--line)' }}>
+              <div className="space-y-3 mb-4 p-4 rounded-2xl" style={{ background: 'rgb(var(--tint-rgb) / .035)', border: '1px solid var(--line)' }}>
                 <div className="t-micro">Target vs actual</div>
-                <Bar label="Calories" value={selectedDay.calories} max={target.calories || 1} right={`${Math.round(selectedDay.calories)} / ${target.calories} kcal`} />
-                <Bar label="Protein" value={selectedDay.protein} max={target.protein || 1} right={`${Math.round(selectedDay.protein)} / ${target.protein} g`} height="h-1.5" />
-                <Bar label="Carbs" value={selectedDay.carbs} max={target.carbs || 1} right={`${Math.round(selectedDay.carbs)} / ${target.carbs} g`} height="h-1.5" />
-                <Bar label="Fat" value={selectedDay.fat} max={target.fat || 1} right={`${Math.round(selectedDay.fat)} / ${target.fat} g`} height="h-1.5" />
+                <Bar label="Calories" value={selectedDay.calories} max={target.calories || 1} right={`${Math.round(selectedDay.calories).toLocaleString('en-IN')} / ${Number(target.calories).toLocaleString('en-IN')} kcal`} color="var(--ink)" />
+                <Bar label="Protein" value={selectedDay.protein} max={target.protein || 1} color="var(--accent)" right={`${Math.round(selectedDay.protein)} / ${target.protein} g`} height="h-1.5" />
+                <Bar label="Carbs" value={selectedDay.carbs} max={target.carbs || 1} color="var(--warn)" right={`${Math.round(selectedDay.carbs)} / ${target.carbs} g`} height="h-1.5" />
+                <Bar label="Fat" value={selectedDay.fat} max={target.fat || 1} color="var(--good)" right={`${Math.round(selectedDay.fat)} / ${target.fat} g`} height="h-1.5" />
               </div>
             )}
 
-            <div className="space-y-2">
+            <div className="cl-list -mx-4 -mb-4">
               {selectedDay.logs.map((l) => (
-                <div key={l.id} className="rounded-xl p-3 flex items-start gap-3" style={{ background: 'var(--panel2)', border: '1px solid var(--line)', opacity: l.eaten ? 1 : 0.55 }}>
-                  <span className="shrink-0 mt-0.5" style={{ color: 'var(--accent)' }}><Icon name="food" size={16} /></span>
+                <div key={l.id} className="cl-row" style={{ opacity: l.eaten ? 1 : 0.55 }}>
+                  <span className="cl-chip" style={{ '--t': 'var(--m-nutrition)', '--tb': 'var(--m-nutrition-bg)' }}><Icon name="food" size={18} /></span>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-grotesk font-semibold text-sm" style={{ color: 'var(--ink)' }}>{l.name}</span>
-                      {l.slot && <span className="chip border-line !text-[8px] capitalize">{l.slot.replace(/_/g, ' ')}</span>}
-                      {!l.eaten && <span className="chip border-line !text-[8px]">not eaten</span>}
+                      {l.slot && <span className="badge badge-plain capitalize">{l.slot.replace(/_/g, ' ')}</span>}
+                      {!l.eaten && <span className="badge badge-plain">Not eaten</span>}
                     </div>
-                    <div className="text-[11px] text-mute mt-0.5">
+                    <div className="text-[12px] text-mute mt-0.5">
                       {Math.round(l.calories)} kcal · P {Math.round(l.protein)}g · C {Math.round(l.carbs)}g · F {Math.round(l.fat)}g
                       {l.quantity != null && l.unit ? ` · ${l.quantity} ${l.unit}` : ''}
                     </div>
@@ -300,22 +301,22 @@ export default function NutritionTracker() {
         {hist.error ? (
           <ErrorState error={hist.error} onRetry={hist.reload} />
         ) : hist.loading ? (
-          <div className="text-center py-8 text-[11px] text-faint">Loading…</div>
+          <div className="text-center py-8 text-[12px] text-faint">Loading…</div>
         ) : loggedCount === 0 ? (
-          <Empty title="No logs in this range" hint="Nothing was recorded for the selected period." icon="food" />
+          <Empty title="No logs in this range" hint="Nothing was recorded for the selected period." art="bowl" />
         ) : (
           <>
-            <div className="grid grid-cols-3 gap-2 mb-4">
-              <Kpi label="Avg calories" value={avgCal} sub={`per logged day`} />
-              <Kpi label="Days logged" value={loggedCount} sub={`of ${histDates.length}`} />
-              <Kpi label="Avg protein" value={loggedCount ? Math.round(sums.protein / loggedCount) : 0} suffix="g" />
-            </div>
+            <dl className="cl-stats mb-4">
+              <div><dt>Avg calories</dt><dd>{avgCal.toLocaleString('en-IN')}</dd></div>
+              <div><dt>Avg protein</dt><dd>{loggedCount ? Math.round(sums.protein / loggedCount) : 0}<small>g</small></dd></div>
+              <div><dt>Days logged</dt><dd>{loggedCount}<small>of {histDates.length}</small></dd></div>
+            </dl>
 
             <div className="t-micro mb-1">Daily calories</div>
             {Number(range) <= 7 && range !== 'custom' ? (
-              <WeekBars days={chartRows} valueKey="value" max={chartMax} color="var(--accent)" />
+              <WeekBars days={chartRows.map((r) => ({ ...r, value: r.value || 0 }))} valueKey="value" max={chartMax} color="var(--accent)" />
             ) : (
-              <TrendChart data={chartRows} color="var(--accent)" domain={[0, chartMax]} />
+              <TrendChart data={chartRows} color="var(--accent)" domain={[0, chartMax]} name="Daily calories" />
             )}
           </>
         )}

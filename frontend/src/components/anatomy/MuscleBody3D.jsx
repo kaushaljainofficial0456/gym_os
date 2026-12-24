@@ -88,7 +88,7 @@ export default function MuscleBody3D({ selectedGroup, onSelect, className = '', 
             {g.displayName}
           </button>
         ))}
-        {!map && <span className="text-[11px] text-faint font-grotesk">Loading muscle list…</span>}
+        {!map && <span className="text-[12px] text-faint font-grotesk">Loading muscle list…</span>}
       </div>
     </div>
   );

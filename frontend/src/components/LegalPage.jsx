@@ -36,9 +36,9 @@ export default function LegalPage({ title, date = EFFECTIVE_DATE, description, p
       <main className="flex-1 px-4 sm:px-8 pb-10">
         <div
           className="max-w-2xl mx-auto space-y-7 text-sm leading-relaxed text-[var(--mute)] font-grotesk"
-          style={{ fontFamily: 'DM Sans, system-ui, sans-serif' }}
+          style={{ fontFamily: 'var(--font-ui), system-ui, sans-serif' }}
         >
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--ink)]" style={{ fontFamily: 'Satoshi, system-ui, sans-serif' }}>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--ink)]" style={{ fontFamily: 'var(--font-ui), system-ui, sans-serif' }}>
             {title}
           </h1>
           <p className="text-xs text-[var(--faint)] italic">
@@ -57,7 +57,7 @@ export default function LegalPage({ title, date = EFFECTIVE_DATE, description, p
 export function Section({ num, title, children }) {
   return (
     <section className="space-y-2">
-      <h2 className="text-sm font-bold text-[var(--ink)] uppercase tracking-wider" style={{ fontFamily: 'Satoshi, system-ui, sans-serif' }}>
+      <h2 className="text-base font-bold text-[var(--ink)]" style={{ fontFamily: 'var(--font-ui), system-ui, sans-serif' }}>
         {num ? `${num}. ` : ''}{title}
       </h2>
       <div className="space-y-2">{children}</div>

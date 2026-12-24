@@ -49,7 +49,7 @@ function ResultCard({ result, onOpen }) {
           {result.stats.map((s) => (
             <div key={s.label} className="min-w-0">
               <div className="font-grotesk font-bold tabular-nums text-[15px] leading-tight" style={{ color: 'var(--ink)' }}>{s.value}</div>
-              <div className="text-[10px]" style={{ color: 'var(--faint)' }}>{s.label}</div>
+              <div className="text-[12px]" style={{ color: 'var(--faint)' }}>{s.label}</div>
             </div>
           ))}
         </div>
@@ -62,7 +62,7 @@ function ResultCard({ result, onOpen }) {
                 <span className="w-1.5 h-1.5 rounded-full shrink-0 mt-[7px]" style={{ background: TONE[it.tone] || 'var(--line)' }} aria-hidden="true" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] font-semibold font-grotesk truncate" style={{ color: 'var(--ink)' }}>{it.name}</span>
-                  <span className="block text-[11px] truncate" style={{ color: 'var(--mute)' }}>{it.detail}</span>
+                  <span className="block text-[12px] truncate" style={{ color: 'var(--mute)' }}>{it.detail}</span>
                 </span>
                 {it.value && <span className="text-[12px] font-grotesk font-semibold tabular-nums shrink-0" style={{ color: 'var(--ink)' }}>{it.value}</span>}
               </>
@@ -78,7 +78,7 @@ function ResultCard({ result, onOpen }) {
         </ul>
       )}
       {(!all && items.length > shown.length) && (
-        <button type="button" className="w-full text-[11px] font-grotesk font-semibold py-2 border-t" style={{ borderColor: 'var(--line)', color: 'var(--accent)' }}
+        <button type="button" className="w-full text-[12px] font-grotesk font-semibold py-2 border-t" style={{ borderColor: 'var(--line)', color: 'var(--accent)' }}
           onClick={() => setAll(true)}>
           Show all {items.length}
         </button>
@@ -86,11 +86,11 @@ function ResultCard({ result, onOpen }) {
       {/* The server caps a list at 50 rows; say so rather than imply
           the list is complete. */}
       {result.more > 0 && shown.length === items.length && (
-        <div className="text-[10px] px-3 py-2 border-t" style={{ borderColor: 'var(--line)', color: 'var(--faint)' }}>
+        <div className="text-[12px] px-3 py-2 border-t" style={{ borderColor: 'var(--line)', color: 'var(--faint)' }}>
           {result.more} more not shown — see the full list in Business.
         </div>
       )}
-      {result.note && <div className="text-[10px] px-3 pb-2" style={{ color: 'var(--faint)' }}>{result.note}</div>}
+      {result.note && <div className="text-[12px] px-3 pb-2" style={{ color: 'var(--faint)' }}>{result.note}</div>}
     </div>
   );
 }
@@ -104,13 +104,13 @@ function ProposalCard({ proposal, state, onSend, onDismiss }) {
         {proposal.preview}
       </blockquote>
       {proposal.names?.length > 0 && (
-        <div className="text-[11px] mt-2" style={{ color: 'var(--faint)' }}>
+        <div className="text-[12px] mt-2" style={{ color: 'var(--faint)' }}>
           To: {proposal.names.join(', ')}{proposal.memberIds.length > proposal.names.length ? ` and ${proposal.memberIds.length - proposal.names.length} more` : ''}
         </div>
       )}
-      <div className="text-[10px] mt-1" style={{ color: 'var(--faint)' }}>Arrives as an in-app notification and a message they can reply to. Each name is personalised.</div>
+      <div className="text-[12px] mt-1" style={{ color: 'var(--faint)' }}>Arrives as an in-app notification and a message they can reply to. Each name is personalised.</div>
       {state === 'sent' ? null : state === 'dismissed' ? (
-        <div className="text-[11px] mt-2.5" style={{ color: 'var(--faint)' }}>Not sent.</div>
+        <div className="text-[12px] mt-2.5" style={{ color: 'var(--faint)' }}>Not sent.</div>
       ) : (
         <div className="flex gap-2 mt-3">
           <Button size="sm" loading={state === 'sending'} onClick={onSend}>Send</Button>
@@ -226,7 +226,7 @@ export default function OwnerAssistant({ open, onClose }) {
             the thread (found while testing this sheet). */}
         {messages.length > 0 && (
           <div className="flex justify-end -mt-1 -mb-2">
-            <button type="button" className="btn-ghost !min-h-0 !py-1 text-[11px]" onClick={clear} disabled={busy}>New conversation</button>
+            <button type="button" className="btn-ghost !min-h-0 !py-1 text-[12px]" onClick={clear} disabled={busy}>New conversation</button>
           </div>
         )}
         {!messages.length && (

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Icon from '../../components/Icon.jsx';
+import BrandMark from '../../components/brand/BrandMark.jsx';
 
 const HELP_SECTIONS = [
   {
@@ -238,7 +239,7 @@ export default function Help() {
           />
         </label>
         {results && (
-          <div className="mt-2 text-[11px]" style={{ color: 'var(--faint)' }}>
+          <div className="mt-2 text-[12px]" style={{ color: 'var(--faint)' }}>
             {results.length
               ? `${results.length} ${results.length === 1 ? 'topic' : 'topics'} match “${query.trim()}”`
               : `Nothing here mentions “${query.trim()}”. Your coach can help with anything this guide doesn't cover.`}
@@ -248,12 +249,10 @@ export default function Help() {
 
       <div className="card p-5">
         <div className="flex items-center gap-3 mb-3">
-          <div className="w-10 h-10 rounded-xl grid place-items-center border" style={{ background: 'linear-gradient(135deg, rgb(var(--accent-deep-rgb) / .2), rgb(var(--accent-rgb) / .1))', borderColor: 'var(--line)' }}>
-
-          </div>
+          <BrandMark width={44} height={44} className="shrink-0" />
           <div className="flex-1">
-            <div className="font-grotesk font-bold text-sm" style={{ color: 'var(--ink)' }}>Welcome to Barbell</div>
-            <div className="text-[11px]" style={{ color: 'var(--mute)' }}>Tap any section below to learn more</div>
+            <div className="t-card">Welcome to Barbell</div>
+            <div className="text-[13px] mt-0.5" style={{ color: 'var(--mute)' }}>Tap any section below to learn more</div>
           </div>
         </div>
         {/* Replay of the guided first-run tour (AppTour). Dispatches an event
@@ -261,25 +260,24 @@ export default function Help() {
             automatic post-onboarding start, so behaviour stays identical. */}
         <button
           onClick={() => window.dispatchEvent(new Event('sk-os:start-tour'))}
-          className="w-full py-2.5 rounded-xl font-grotesk text-[12px] font-bold transition-all active:scale-[.97]"
-          style={{ background: 'var(--accent-soft)', color: 'var(--accent)', border: '1px solid var(--accent)' }}
+          className="btn w-full"
         >
           Replay app tour
         </button>
       </div>
 
+      <div className="card cl-list">
       {shown.map((section) => (
-        <div key={section.id} className="card overflow-hidden">
+        <div key={section.id} className="cl-fold">
           <button
+            type="button"
             onClick={() => setExpanded(expanded === section.id ? null : section.id)}
-            className="w-full flex items-center gap-3 p-4 text-left transition-colors"
-            style={{ color: 'var(--ink)' }}
+            className="cl-row"
+            aria-expanded={expanded === section.id}
           >
-            <span className="shrink-0" style={{ color: 'var(--accent)' }}><Icon name={section.icon} size={20} /></span>
-            <span className="flex-1 min-w-0">
-              <span className="font-grotesk font-bold text-sm block">{section.title}</span>
-            </span>
-            <span className="text-lg transition-transform duration-200" style={{ color: 'var(--mute)', transform: expanded === section.id ? 'rotate(45deg)' : 'none' }}>+</span>
+            <span className="cl-chip"><Icon name={section.icon} size={19} /></span>
+            <span className="cl-row-body"><b>{section.title}</b></span>
+            <svg className="cl-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
           </button>
 
           {/* The lines that actually matched, shown without opening the
@@ -289,7 +287,7 @@ export default function Help() {
             <div className="px-4 pb-3 -mt-1 space-y-1.5">
               {(matchedItems.get(section.id) || []).slice(0, 3).map((item, i) => (
                 <div key={i} className="flex items-start gap-2.5">
-                  <span className="text-[10px] mt-1 shrink-0" style={{ color: 'var(--accent)' }}>•</span>
+                  <span className="text-[12px] mt-1 shrink-0" style={{ color: 'var(--accent)' }}>•</span>
                   <span className="text-[12px] leading-relaxed" style={{ color: 'var(--mute)' }}>{item}</span>
                 </div>
               ))}
@@ -297,8 +295,8 @@ export default function Help() {
           )}
 
           {expanded === section.id && (
-            <div className="px-4 pb-4 border-t border-line/40 pt-3 anim-fadeUp">
-              <p className="text-[13px] leading-relaxed mb-3" style={{ color: 'var(--mute)' }}>{section.content}</p>
+            <div className="pl-[66px] pr-4 pb-5 anim-fadeUp">
+              <p className="text-[14px] leading-relaxed mb-3" style={{ color: 'var(--mute)' }}>{section.content}</p>
               <div className="space-y-2">
                 {section.items.map((item, i) => (
                   <div key={i} className="flex items-start gap-2.5">
@@ -311,9 +309,10 @@ export default function Help() {
           )}
         </div>
       ))}
+      </div>
 
       <div className="card p-5 text-center">
-        <div className="font-grotesk text-[10.5px] uppercase tracking-[.14em] font-medium mb-2" style={{ color: 'var(--mute)' }}>Need more help?</div>
+        <div className="font-grotesk text-[13px] font-medium mb-2" style={{ color: 'var(--mute)' }}>Need more help?</div>
         <div className="text-xs" style={{ color: 'var(--mute)' }}>
           Contact your coach through the Profile → Messages section for personalized support.
         </div>

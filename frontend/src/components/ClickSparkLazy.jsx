@@ -21,8 +21,8 @@ function useReducedMotion() {
 }
 
 function readAccentColor() {
-  if (typeof document === 'undefined') return '#B4C2CE';
-  return getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#B4C2CE';
+  if (typeof document === 'undefined') return '#C2CFDA';
+  return getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#C2CFDA';
 }
 
 export default function ClickSparkLazy({ children }) {

@@ -57,8 +57,8 @@ function AnalysisCard({ meal, plan, goal, t }) {
       <div className="grid grid-cols-4 gap-2 text-center mb-3">
         {[['Cal', animCal, 'kcal'], ['Protein', r1(meal.protein), 'g'], ['Carbs', r1(meal.carbs), 'g'], ['Fat', r1(meal.fat), 'g']].map(([label, val, unit]) => (
           <div key={label}>
-            <div className="font-grotesk text-[9px] uppercase tracking-wider" style={{ color: t.faint }}>{label}</div>
-            <div className="font-grotesk text-sm font-bold tabular-nums" style={{ color: t.ink }}>{val}<span className="text-[9px] font-normal" style={{ color: t.faint }}>{unit}</span></div>
+            <div className="font-grotesk text-[13px] font-medium" style={{ color: t.faint }}>{label}</div>
+            <div className="font-grotesk text-sm font-bold tabular-nums" style={{ color: t.ink }}>{val}<span className="text-[12px] font-normal" style={{ color: t.faint }}>{unit}</span></div>
           </div>
         ))}
       </div>
@@ -66,10 +66,10 @@ function AnalysisCard({ meal, plan, goal, t }) {
         {insights.map((ins, i) => (
           <div key={i} className="flex items-start gap-2 anim-fadeIn" style={{ animationDelay: `${i * 90}ms` }}>
             <span className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style={{ background: toneColor[ins.tone] || t.mute }} />
-            <span className="font-grotesk text-[11px] leading-relaxed" style={{ color: t.mute }}>{ins.text}</span>
+            <span className="font-grotesk text-[12px] leading-relaxed" style={{ color: t.mute }}>{ins.text}</span>
           </div>
         ))}
-        {insights.length === 0 && <div className="font-grotesk text-[11px]" style={{ color: t.faint }}>No target set — assign a nutrition plan to see goal-aware analysis.</div>}
+        {insights.length === 0 && <div className="font-grotesk text-[12px]" style={{ color: t.faint }}>No target set — assign a nutrition plan to see goal-aware analysis.</div>}
       </div>
     </div>
   );
@@ -97,7 +97,7 @@ export default function MealInfoSheet({ open, onClose, meals, plan, goal, t }) {
                       style={{ background: t.glass, border: `1px solid ${t.border}` }}>
                 <span className="min-w-0 flex-1">
                   <span className="block font-grotesk text-sm font-semibold truncate" style={{ color: t.ink }}>{m.name}</span>
-                  <span className="block font-grotesk text-[10px]" style={{ color: t.faint }}>{Math.round(m.calories)} kcal</span>
+                  <span className="block font-grotesk text-[12px]" style={{ color: t.faint }}>{Math.round(m.calories)} kcal</span>
                 </span>
                 <span className="shrink-0 text-base" style={{ color: openId === m.id ? t.accent : t.mute }}><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'inline-block', verticalAlign: '-0.125em' }}><path d="M2 12s3-8 10-8 10 8 10 8-3 8-10 8-10-8-10-8Z" /><circle cx="12" cy="12" r="3" /></svg></span>
               </button>

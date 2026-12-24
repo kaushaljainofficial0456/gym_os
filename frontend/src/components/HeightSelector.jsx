@@ -50,7 +50,7 @@ export default function HeightSelector({ value, onChange, t, unit, onUnitChange 
               style={{ background: 'transparent' }}
             />
             <div
-              className="font-grotesk text-[11px] uppercase tracking-[.14em] mt-1"
+              className="font-grotesk text-[13px] mt-1 font-medium"
               style={{ color: t.faint }}
             >
               ft
@@ -76,7 +76,7 @@ export default function HeightSelector({ value, onChange, t, unit, onUnitChange 
               style={{ background: 'transparent' }}
             />
             <div
-              className="font-grotesk text-[11px] uppercase tracking-[.14em] mt-1"
+              className="font-grotesk text-[13px] mt-1 font-medium"
               style={{ color: t.faint }}
             >
               in
@@ -95,7 +95,7 @@ export default function HeightSelector({ value, onChange, t, unit, onUnitChange 
             style={{ background: 'transparent' }}
           />
           <div
-            className="font-grotesk text-[11px] uppercase tracking-[.14em] mt-1"
+            className="font-grotesk text-[13px] mt-1 font-medium"
             style={{ color: t.faint }}
           >
             cm

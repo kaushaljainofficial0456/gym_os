@@ -138,7 +138,7 @@ function CompletionRing({ done, total }) {
              style={{ fontSize: 30, color: 'var(--ink)' }}>
           {done}<span style={{ color: 'var(--faint)', fontSize: 19 }}>/{total}</span>
         </div>
-        <div className="text-[9px] uppercase tracking-[.18em] mt-1.5" style={{ color: 'var(--faint)' }}>
+        <div className="text-[13px] mt-1.5 font-medium" style={{ color: 'var(--mute)' }}>
           Sets done
         </div>
       </div>
@@ -152,7 +152,7 @@ function StatTile({ value, label }) {
     <div className="rounded-xl px-2 py-2.5 text-center"
          style={{ background: 'rgb(var(--panel-rgb) / .72)', border: '1px solid var(--line)' }}>
       <div className="font-black text-[15px] tabular-nums leading-none" style={{ color: 'var(--ink)' }}>{value}</div>
-      <div className="text-[8px] uppercase tracking-[.14em] mt-1" style={{ color: 'var(--faint)' }}>{label}</div>
+      <div className="text-[13px] mt-1 font-medium" style={{ color: 'var(--mute)' }}>{label}</div>
     </div>
   );
 }
@@ -167,7 +167,7 @@ function Card({ children, className = '', delay = 0 }) {
 
 const SectionTitle = ({ children, info, infoTitle, infoLabel }) => (
   <div className="flex items-center gap-1 mb-2.5">
-    <div className="text-[10px] uppercase tracking-[.16em] font-grotesk" style={{ color: 'var(--faint)' }}>
+    <div className="text-[13px] font-grotesk font-medium" style={{ color: 'var(--mute)' }}>
       {children}
     </div>
     {info && <InfoDot label={infoLabel || String(children)} title={infoTitle}>{info}</InfoDot>}
@@ -301,7 +301,7 @@ export default function SessionRecap({
                   {[0, 1, 2].map((i) => <Flame key={i} on={i < t.flames} color={t.color} />)}
                 </span>
                 <span className="font-grotesk font-bold text-[13px]" style={{ color: 'var(--ink)' }}>{t.label}</span>
-                <span className="text-[9px] leading-tight text-center" style={{ color: 'var(--mute)' }}>{t.hint}</span>
+                <span className="text-[12px] leading-tight text-center" style={{ color: 'var(--mute)' }}>{t.hint}</span>
               </button>
             ))}
           </div>
@@ -309,7 +309,7 @@ export default function SessionRecap({
           <button
             type="button"
             onClick={onSkipIntensity}
-            className="w-full mt-3 text-[11px] font-grotesk rounded-lg"
+            className="w-full mt-3 text-[12px] font-grotesk rounded-lg"
             style={{ minHeight: 36, color: 'var(--faint)' }}
           >
             Skip — don&rsquo;t estimate calories
@@ -417,8 +417,8 @@ export default function SessionRecap({
             {muscleSplit.parts.map((p) => (
               <div key={p.region} className="flex items-center gap-1.5">
                 <span className="rounded-full shrink-0" style={{ width: 8, height: 8, background: p.color }} />
-                <span className="text-[11px] font-grotesk" style={{ color: 'var(--ink)' }}>{p.label}</span>
-                <span className="text-[11px] tabular-nums" style={{ color: 'var(--faint)' }}>
+                <span className="text-[12px] font-grotesk" style={{ color: 'var(--ink)' }}>{p.label}</span>
+                <span className="text-[12px] tabular-nums" style={{ color: 'var(--faint)' }}>
                   {Math.round(p.pct * 100)}%
                 </span>
               </div>
@@ -436,11 +436,11 @@ export default function SessionRecap({
                 return (
                   <div key={b.id || i}>
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-[11.5px] font-grotesk font-semibold truncate"
+                      <span className="text-[12px] font-grotesk font-semibold truncate"
                             style={{ color: 'var(--ink)' }}>
                         {exerciseLabel(b.name)}
                       </span>
-                      <span className="text-[10px] tabular-nums shrink-0" style={{ color: 'var(--faint)' }}>
+                      <span className="text-[12px] tabular-nums shrink-0" style={{ color: 'var(--faint)' }}>
                         {b.sets} sets &middot; {b.reps} reps &middot; {fmtVol(b.volume)} {u.weightUnit}
                       </span>
                     </div>
@@ -466,7 +466,7 @@ export default function SessionRecap({
           numbers within one scroll. */}
       {burnLoading && (
         <Card delay={150}>
-          <div className="text-[11px] text-center" style={{ color: 'var(--mute)' }}>Estimating calories burned…</div>
+          <div className="text-[12px] text-center" style={{ color: 'var(--mute)' }}>Estimating calories burned…</div>
         </Card>
       )}
 
@@ -505,7 +505,7 @@ export default function SessionRecap({
             </span>
             <span className="text-[12px]" style={{ color: 'var(--mute)' }}>kcal</span>
             {burn && (
-              <span className="text-[11px] tabular-nums ml-auto" style={{ color: 'var(--faint)' }}>
+              <span className="text-[12px] tabular-nums ml-auto" style={{ color: 'var(--faint)' }}>
                 range {burn.lower_kcal}–{burn.upper_kcal}
               </span>
             )}
@@ -519,11 +519,11 @@ export default function SessionRecap({
                 <div style={{ width: `${(cardioKcal / totalKcal) * 100}%`, background: 'var(--cyan)' }} />
               </div>
               <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2">
-                <span className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--mute)' }}>
+                <span className="flex items-center gap-1.5 text-[12px]" style={{ color: 'var(--mute)' }}>
                   <span className="rounded-full" style={{ width: 8, height: 8, background: 'var(--accent)' }} />
                   Strength <span className="tabular-nums font-semibold" style={{ color: 'var(--ink)' }}>{strengthKcal}</span>
                 </span>
-                <span className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--mute)' }}>
+                <span className="flex items-center gap-1.5 text-[12px]" style={{ color: 'var(--mute)' }}>
                   <span className="rounded-full" style={{ width: 8, height: 8, background: 'var(--cyan)' }} />
                   Cardio <span className="tabular-nums font-semibold" style={{ color: 'var(--ink)' }}>{cardioKcal}</span>
                 </span>
@@ -536,7 +536,7 @@ export default function SessionRecap({
           {cardioKcal > 0 && (cardioResult?.items || []).length > 0 && (
             <div className="mt-3 space-y-1">
               {cardioResult.items.map((item, i) => (
-                <div key={i} className="flex items-center justify-between gap-2 text-[11px]">
+                <div key={i} className="flex items-center justify-between gap-2 text-[12px]">
                   <span className="truncate font-grotesk" style={{ color: 'var(--ink)' }}>{cardioName(item.id)}</span>
                   <span className="tabular-nums shrink-0" style={{ color: 'var(--faint)' }}>
                     {Math.round((item.segments || []).reduce((a, s) => a + (s.durationSec || 0), 0) / 60)} min
@@ -557,7 +557,7 @@ export default function SessionRecap({
                     <span className="flex items-center gap-0.5" aria-hidden="true">
                       {[0, 1, 2].map((i) => <Flame key={i} on={i < t.flames} color={t.color} size={12} />)}
                     </span>
-                    <span className="text-[10px] uppercase tracking-[.14em]" style={{ color: 'var(--faint)' }}>
+                    <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>
                       Rated {t.label}
                     </span>
                   </>
@@ -590,10 +590,10 @@ export default function SessionRecap({
                         background: 'rgb(var(--gold-rgb) / .12)',
                         border: '1px solid rgb(var(--gold-rgb) / .35)',
                       }}>
-                  <span className="text-[11px] font-grotesk font-bold leading-tight" style={{ color: 'var(--ink)' }}>
+                  <span className="text-[12px] font-grotesk font-bold leading-tight" style={{ color: 'var(--ink)' }}>
                     {exerciseLabel(p.name)}
                   </span>
-                  <span className="text-[10px] leading-tight" style={{ color: 'var(--mute)' }}>
+                  <span className="text-[12px] leading-tight" style={{ color: 'var(--mute)' }}>
                     {r.label}{' '}
                     <span className="tabular-nums font-bold" style={{ color: 'var(--gold)' }}>{value}</span>
                     {r.previous !== null && r.previous !== undefined && (

@@ -41,8 +41,8 @@ const noop = () => {};
 const BrandCtx = createContext({ brand: null, theme: null, setGuestBrand: noop, setPreviewBrand: noop, forgetLastGym: noop });
 
 const ORIGINAL = typeof document !== 'undefined'
-  ? { title: document.title, themeColor: document.querySelector('meta[name="theme-color"]')?.getAttribute('content') || '#0A0A0A' }
-  : { title: 'Barbell', themeColor: '#0A0A0A' };
+  ? { title: document.title, themeColor: document.querySelector('meta[name="theme-color"]')?.getAttribute('content') || '#08080A' }
+  : { title: 'Barbell', themeColor: '#08080A' };
 
 function readGuest() {
   try { return JSON.parse(window.sessionStorage.getItem(GUEST_KEY) || 'null'); } catch { return null; }

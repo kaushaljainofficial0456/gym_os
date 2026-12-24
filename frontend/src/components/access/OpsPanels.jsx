@@ -80,7 +80,7 @@ export function EventsPanel() {
       </div>
       <ErrorLine>{error}</ErrorLine>
       {!events ? <Loading /> : events.length === 0 ? (
-        <Empty title="No events match" hint="Scans from connected access systems appear here." />
+        <Empty art="search" title="No events match" hint="Scans from connected access systems appear here." />
       ) : (
         <div className="card" style={{ padding: 0 }}>
           {events.map((e, i) => {
@@ -94,18 +94,18 @@ export function EventsPanel() {
                     {e.source === 'demo' && <span style={{ color: 'var(--warn)' }}> · demo</span>}
                     {e.source === 'import' && <span style={{ color: 'var(--faint)' }}> · imported</span>}
                   </div>
-                  <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--faint)' }}>
+                  <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>
                     <When at={e.occurredAt} /> at the door
                     {e.receivedAt && Math.abs(Date.parse(e.receivedAt) - Date.parse(e.occurredAt)) > 120000 && <> · received <When at={e.receivedAt} /></>}
                     {e.device ? ` · ${e.device}` : ''}{e.branch ? ` · ${e.branch}` : ''}
                     {!e.member && e.externalUserId ? <> · ID <span className="font-mono">{e.externalUserId}</span></> : null}
                   </div>
-                  {e.error && <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--bad)' }}>{e.error}</div>}
+                  {e.error && <div className="text-[12px] mt-0.5" style={{ color: 'var(--bad)' }}>{e.error}</div>}
                 </div>
                 <div className="flex flex-col items-end gap-1 shrink-0">
                   <Pill tone={s.tone}>{s.label}</Pill>
                   {e.occupancyDelta !== 0 && (
-                    <span className="text-[10px] tabular-nums" style={{ color: 'var(--mute)' }}>
+                    <span className="text-[12px] tabular-nums" style={{ color: 'var(--mute)' }}>
                       {e.occupancyDelta > 0 ? '+1 inside' : '−1 inside'}
                     </span>
                   )}
@@ -174,7 +174,7 @@ export function SyncPanel({ onToast, canManage, refreshKey }) {
   if (error) return <ErrorLine>{error}</ErrorLine>;
   if (!jobs) return <Loading />;
   if (!jobs.length) {
-    return <Empty title="Nothing has synced yet" hint="Polling, imports and CSV uploads appear here." />;
+    return <Empty art="clipboard" title="Nothing has synced yet" hint="Polling, imports and CSV uploads appear here." />;
   }
   return (
     <div className="card" style={{ padding: 0 }}>
@@ -188,7 +188,7 @@ export function SyncPanel({ onToast, canManage, refreshKey }) {
                 <div className="text-[12.5px] font-grotesk font-semibold" style={{ color: 'var(--ink)' }}>
                   {JOB_TYPE[j.type] || j.type}{j.providerName ? ` · ${j.providerName}` : ''}
                 </div>
-                <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--faint)' }}>
+                <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>
                   Started <When at={j.startedAt || j.createdAt} />
                   {j.completedAt && <> · ended <When at={j.completedAt} /></>}
                   {j.retries > 0 && ` · retried ${j.retries}×`}
@@ -203,11 +203,11 @@ export function SyncPanel({ onToast, canManage, refreshKey }) {
                 <div style={{ width: `${pct}%`, height: '100%', background: 'var(--accent)' }} />
               </div>
             )}
-            <div className="text-[11px] mt-1.5" style={{ color: 'var(--mute)' }}>
+            <div className="text-[12px] mt-1.5" style={{ color: 'var(--mute)' }}>
               {j.processed}{j.total ? ` of ${j.total}` : ''} read
               {j.result && ` · ${j.result.accepted || 0} recorded, ${j.result.duplicates || 0} already had, ${j.result.unmatched || 0} unrecognised, ${j.result.rejected || 0} unreadable`}
             </div>
-            {j.error && <div className="text-[11px] mt-1" style={{ color: 'var(--bad)' }}>{j.error}</div>}
+            {j.error && <div className="text-[12px] mt-1" style={{ color: 'var(--bad)' }}>{j.error}</div>}
             {canManage && (j.status === 'FAILED' || j.hasMore || j.status === 'PENDING') && (
               <div className="flex gap-1.5 mt-2">
                 {j.status === 'FAILED' && <button className="btn btn-sm" onClick={() => act('retry', j)} disabled={!!busy}>Retry</button>}
@@ -237,7 +237,7 @@ export function AlertList({ alerts, onAcknowledge }) {
             <div className="min-w-0">
               <div className="text-[15px] font-semibold" style={{ color: 'var(--ink)' }}>{a.title}</div>
               {a.detail && <div className="text-[14px] mt-0.5 leading-snug" style={{ color: 'var(--mute)' }}>{a.detail}</div>}
-              <div className="text-[10.5px] mt-1" style={{ color: 'var(--faint)' }}>
+              <div className="text-[12px] mt-1" style={{ color: 'var(--faint)' }}>
                 Since <When at={a.firstSeenAt} />
                 {a.status === 'ACKNOWLEDGED' && <> · seen by {a.acknowledgedBy || 'someone'}</>}
               </div>
@@ -294,7 +294,7 @@ export function HealthPanel({ onToast }) {
                 <div key={p.id} className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-[12.5px] font-grotesk font-semibold" style={{ color: 'var(--ink)' }}>{p.name}</div>
-                    <div className="text-[10.5px]" style={{ color: 'var(--faint)' }}>
+                    <div className="text-[12px]" style={{ color: 'var(--faint)' }}>
                       Last event <When at={p.lastEventAt} fallback="never" />
                       {p.reasons?.length ? ` · ${p.reasons.join(' ')}` : ''}
                     </div>
@@ -362,7 +362,7 @@ export function SettingsPanel({ onToast, canEdit }) {
       <input type="checkbox" className="mt-1" checked={!!s[k]} onChange={flag(k)} disabled={!canEdit} />
       <span>
         <span className="block text-[12.5px]" style={{ color: 'var(--ink)' }}>{label}</span>
-        {help && <span className="block text-[11px] leading-snug" style={{ color: 'var(--faint)' }}>{help}</span>}
+        {help && <span className="block text-[12px] leading-snug" style={{ color: 'var(--faint)' }}>{help}</span>}
       </span>
     </label>
   );
@@ -381,12 +381,12 @@ export function SettingsPanel({ onToast, canEdit }) {
             <Field label="Closes"><input className="input" type="time" value={s.crowd_close_time || ''} onChange={(e) => set('crowd_close_time', e.target.value)} disabled={!canEdit} /></Field>
           </div>
         </div>
-        <div className="text-[11px]" style={{ color: 'var(--faint)' }}>
+        <div className="text-[12px]" style={{ color: 'var(--faint)' }}>
           Leave hours blank for a 24-hour gym. Set both or neither; members see &ldquo;Gym closed&rdquo; outside them.
         </div>
         <div>
           <div className="flex items-center gap-1">
-            <span className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>Crowd levels (% of capacity)</span>
+            <span className="text-[13px] font-grotesk font-medium" style={{ color: 'var(--mute)' }}>Crowd levels (% of capacity)</span>
             <InfoDot label="crowd levels" title="What these mean" size={26}>
               Upper limit of each level, rising in order. Over 100% is at capacity.
             </InfoDot>
@@ -425,7 +425,7 @@ export function SettingsPanel({ onToast, canEdit }) {
       {canEdit ? (
         <button className="btn btn-primary w-full" onClick={save} disabled={busy || !dirty}>{busy ? 'Saving…' : dirty ? 'Save settings' : 'Saved'}</button>
       ) : (
-        <div className="text-[11.5px]" style={{ color: 'var(--faint)' }}>Only the gym owner can change these.</div>
+        <div className="text-[12px]" style={{ color: 'var(--faint)' }}>Only the gym owner can change these.</div>
       )}
     </div>
   );
@@ -441,7 +441,7 @@ export function AuditPanel() {
   }, []);
   if (error) return <ErrorLine>{error}</ErrorLine>;
   if (!entries) return <Loading />;
-  if (!entries.length) return <Empty title="Nothing recorded yet" hint="Connections, device changes, mappings, overrides, corrections and settings changes all appear here." />;
+  if (!entries.length) return <Empty art="clipboard" title="Nothing recorded yet" hint="Connections, device changes, mappings, overrides, corrections and settings changes all appear here." />;
   return (
     <div className="card" style={{ padding: 0 }}>
       {entries.map((a, i) => (
@@ -450,9 +450,9 @@ export function AuditPanel() {
             <span className="text-[12.5px] font-grotesk font-semibold" style={{ color: 'var(--ink)' }}>
               {a.action.replace(/^access\./, '').replace(/[._]/g, ' ')}
             </span>
-            <span className="text-[10px] tabular-nums shrink-0" style={{ color: 'var(--faint)' }}><When at={a.at} /></span>
+            <span className="text-[12px] tabular-nums shrink-0" style={{ color: 'var(--faint)' }}><When at={a.at} /></span>
           </div>
-          <div className="text-[11px] mt-0.5" style={{ color: a.result === 'FAILED' ? 'var(--bad)' : 'var(--mute)' }}>
+          <div className="text-[12px] mt-0.5" style={{ color: a.result === 'FAILED' ? 'var(--bad)' : 'var(--mute)' }}>
             {a.actor}{a.actorRole ? ` · ${a.actorRole.toLowerCase()}` : ''}{a.reason ? ` · ${a.reason}` : ''}{a.result === 'FAILED' ? ' · failed' : ''}
           </div>
         </div>

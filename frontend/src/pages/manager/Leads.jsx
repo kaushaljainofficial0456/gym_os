@@ -53,7 +53,7 @@ export default function Leads() {
         <input className="input" type="search" placeholder="Search by name, phone or email" aria-label="Search enquiries" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {error ? <ErrorState error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : !data.leads.length ? (
-        <Empty title={tab === 'DUE' ? 'Nobody to call today' : 'No enquiries here'} hint="Add walk-ins, calls and Instagram messages so nobody slips through." action={<button className="btn-primary" onClick={() => setDialog({ t: 'edit' })}>Add enquiry</button>} />
+        <Empty art="chat" title={tab === 'DUE' ? 'Nobody to call today' : 'No enquiries here'} hint="Add walk-ins, calls and Instagram messages so nobody slips through." action={<button className="btn-primary" onClick={() => setDialog({ t: 'edit' })}>Add enquiry</button>} />
       ) : (
         <div className="card px-5 py-2 mp-list">
           {data.leads.map((l) => (

@@ -86,12 +86,12 @@ function MemberCard({ member: m, onClick }) {
             {m.isYou ? 'You' : m.name}
           </span>
           {role && (
-            <span className="text-[9px] uppercase tracking-[.12em] font-bold shrink-0" style={{ color: 'var(--faint)' }}>
+            <span className="text-[13px] font-bold shrink-0" style={{ color: 'var(--mute)' }}>
               {role}
             </span>
           )}
         </span>
-        <span className="block text-[10.5px] mt-0.5 flex gap-2 flex-wrap" style={{ color: 'var(--mute)' }}>
+        <span className="block text-[12px] mt-0.5 flex gap-2 flex-wrap" style={{ color: 'var(--mute)' }}>
           {m.gym && <span>{m.gym}</span>}
           {m.stats ? (
             <>
@@ -193,7 +193,7 @@ export function FriendMemberSheet({ communityId, member, onClose, onChanged, toa
             <div className="text-[16px] font-bold truncate" style={{ color: 'var(--ink)' }}>
               {profile?.isYou ? 'You' : member.name}
             </div>
-            <div className="text-[11.5px] mt-0.5 flex gap-2" style={{ color: 'var(--mute)' }}>
+            <div className="text-[12px] mt-0.5 flex gap-2" style={{ color: 'var(--mute)' }}>
               <span>{ROLE_LABEL[profile?.role || member.role] || 'Member'}</span>
               {profile?.gym && <span>· {profile.gym}</span>}
             </div>
@@ -231,7 +231,7 @@ export function FriendMemberSheet({ communityId, member, onClose, onChanged, toa
                   {profile.milestones.map((m) => (
                     <span
                       key={m.key}
-                      className="text-[11px] rounded-full px-2.5 py-1"
+                      className="text-[12px] rounded-full px-2.5 py-1"
                       style={{
                         background: m.kind === 'prs' ? HUE.prs.bg : HUE.workouts.bg,
                         color: m.kind === 'prs' ? HUE.prs.fg : HUE.workouts.fg,
@@ -258,7 +258,7 @@ export function FriendMemberSheet({ communityId, member, onClose, onChanged, toa
                       ? `${s.payload.recordCount} personal ${s.payload.recordCount === 1 ? 'record' : 'records'}`
                       : s.payload.name || 'Workout'}
                   </span>
-                  <span className="text-[10.5px] shrink-0" style={{ color: 'var(--faint)' }}>
+                  <span className="text-[12px] shrink-0" style={{ color: 'var(--faint)' }}>
                     {new Date(s.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                   </span>
                 </div>
@@ -276,7 +276,7 @@ export function FriendMemberSheet({ communityId, member, onClose, onChanged, toa
               confirmRemove ? (
                 <div className="rounded-xl p-3" style={{ background: 'var(--panel)', border: '1px solid rgb(var(--bad-rgb) / .4)' }}>
                   <div className="text-[12.5px]" style={{ color: 'var(--ink)' }}>Remove {member.name}?</div>
-                  <p className="text-[11.5px] mt-1 leading-relaxed" style={{ color: 'var(--mute)' }}>
+                  <p className="text-[12px] mt-1 leading-relaxed" style={{ color: 'var(--mute)' }}>
                     They lose access and their posts here are removed. You can invite them back.
                   </p>
                   <div className="grid grid-cols-2 gap-2 mt-2.5">
@@ -299,11 +299,11 @@ export function FriendMemberSheet({ communityId, member, onClose, onChanged, toa
           </div>
         )}
 
-        <p className="text-[10.5px] mt-4 leading-relaxed" style={{ color: 'var(--faint)' }}>
+        <p className="text-[12px] mt-4 leading-relaxed" style={{ color: 'var(--faint)' }}>
           Profiles show training only. Health data is never shared.
         </p>
 
-        {err && <div className="text-[11.5px] mt-3" style={{ color: 'var(--bad)' }}>{err}</div>}
+        {err && <div className="text-[12px] mt-3" style={{ color: 'var(--bad)' }}>{err}</div>}
       </div>
     </div>
   ), document.body);
@@ -315,7 +315,7 @@ function Tile({ label, value, hue }) {
       <div className="font-black tabular-nums leading-none whitespace-nowrap" style={{ fontSize: 24, color: hue.fg }}>
         {value}
       </div>
-      <div className="text-[10.5px] mt-1.5" style={{ color: 'var(--mute)' }}>{label}</div>
+      <div className="text-[12px] mt-1.5" style={{ color: 'var(--mute)' }}>{label}</div>
     </div>
   );
 }

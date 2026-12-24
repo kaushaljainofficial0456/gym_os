@@ -9,6 +9,15 @@
  * script because the Content-Security-Policy allows scripts from our own
  * origin only.
  */
+/* Inter, asked for as early as a static preload would, but not on Apple
+   devices: they render the interface in SF Pro and would never use it. */
+(function () {
+  if (/Mac|iPhone|iPad|iPod/.test(navigator.platform || '')) return;
+  var l = document.createElement('link');
+  l.rel = 'preload'; l.as = 'font'; l.type = 'font/woff2'; l.crossOrigin = 'anonymous';
+  l.href = '/fonts/inter-opsz-latin.woff2';
+  document.head.appendChild(l);
+})();
 (function () {
   try {
     var raw = window.localStorage.getItem('sk-os-brand');

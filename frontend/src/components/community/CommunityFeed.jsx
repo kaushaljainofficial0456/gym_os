@@ -122,7 +122,7 @@ export default function CommunityFeed({
             role="tab"
             aria-selected={on}
             onClick={() => onScopeChange(key)}
-            className="flex-1 rounded-xl text-[11.5px] font-semibold transition-colors"
+            className="flex-1 rounded-xl text-[12px] font-semibold transition-colors"
             style={{
               minHeight: 38,
               background: on ? 'var(--accent-soft)' : 'transparent',
@@ -160,8 +160,8 @@ export default function CommunityFeed({
           <button
             type="button"
             onClick={onShare}
-            className="mt-4 rounded-xl px-4 font-semibold text-[12.5px]"
-            style={{ minHeight: 44, background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+            className="mt-4 rounded-full px-4 font-semibold text-[12.5px]"
+            style={{ minHeight: 44, background: 'var(--accent-grad)', color: 'var(--cta-ink)', boxShadow: 'var(--accent-grad-shadow)' }}
           >
             Share a workout
           </button>
@@ -184,7 +184,7 @@ export default function CommunityFeed({
                 role="tab"
                 aria-selected={on}
                 onClick={() => onFilterChange(key)}
-                className="rounded-lg px-3 text-[11.5px] font-semibold"
+                className="rounded-lg px-3 text-[12px] font-semibold"
                 style={{
                   minHeight: 34,
                   background: on ? 'var(--accent-soft)' : 'transparent',
@@ -259,13 +259,13 @@ export function FeedCard({ item, social, isYou, onReact, onOpenComments, onCopy,
             <span className="font-semibold text-[12.5px]" style={{ color: 'var(--ink)' }}>
               {isYou ? 'You' : item.name}
             </span>
-            <span className="text-[11.5px]" style={{ color: 'var(--mute)' }}>
+            <span className="text-[12px]" style={{ color: 'var(--mute)' }}>
               {verb || (isPR
                 ? (item.data.recordCount > 1 ? 'set personal records' : 'set a personal record')
                 : 'shared a workout')}
             </span>
           </div>
-          <div className="text-[10.5px] mt-0.5 flex items-center gap-1.5" style={{ color: 'var(--faint)' }}>
+          <div className="text-[12px] mt-0.5 flex items-center gap-1.5" style={{ color: 'var(--faint)' }}>
             <span>{ago(item.at)}</span>
             {gym && (
               <>
@@ -284,7 +284,7 @@ export function FeedCard({ item, social, isYou, onReact, onOpenComments, onCopy,
             telling everyone else would be announcing who is in a
             restricted group. */}
         {!isPR && isYou && item.data.visibility === 'followers' && (
-          <div className="text-[10px] mt-1.5 flex items-center gap-1" style={{ color: 'var(--faint)' }}>
+          <div className="text-[12px] mt-1.5 flex items-center gap-1" style={{ color: 'var(--faint)' }}>
             <Icon name="lock" size={11} strokeWidth={2} /> Visible to your followers
           </div>
         )}
@@ -317,7 +317,7 @@ export function FeedCard({ item, social, isYou, onReact, onOpenComments, onCopy,
             >
               <Icon name={REACTION_ICON[key]} size={13} strokeWidth={2} />
               {count > 0 && (
-                <span className="tabular-nums text-[11px] font-semibold" style={{ color: mine ? 'var(--accent)' : 'var(--mute)' }}>
+                <span className="tabular-nums text-[12px] font-semibold" style={{ color: mine ? 'var(--accent)' : 'var(--mute)' }}>
                   {count}
                 </span>
               )}
@@ -330,7 +330,7 @@ export function FeedCard({ item, social, isYou, onReact, onOpenComments, onCopy,
           aria-label={s.comments > 0
             ? `Comments (${s.comments})`
             : 'Add a comment'}
-          className="rounded-full px-2.5 flex items-center gap-1 text-[11.5px]"
+          className="rounded-full px-2.5 flex items-center gap-1 text-[12px]"
           style={{ minHeight: 32, border: '1px solid var(--line)', color: 'var(--mute)' }}
         >
           <Icon name="chat" size={13} strokeWidth={2} />
@@ -345,7 +345,7 @@ export function FeedCard({ item, social, isYou, onReact, onOpenComments, onCopy,
           <button
             type="button"
             onClick={() => onCopy(item.data)}
-            className="rounded-full px-3 text-[11.5px] font-semibold ml-auto"
+            className="rounded-full px-3 text-[12px] font-semibold ml-auto"
             style={{
               minHeight: 32,
               background: 'var(--accent-soft)',
@@ -360,7 +360,7 @@ export function FeedCard({ item, social, isYou, onReact, onOpenComments, onCopy,
           <button
             type="button"
             onClick={() => onUnshare(item)}
-            className="rounded-full px-2.5 text-[11.5px] ml-auto"
+            className="rounded-full px-2.5 text-[12px] ml-auto"
             style={{ minHeight: 32, color: 'var(--mute)' }}
           >
             Remove
@@ -405,7 +405,7 @@ function PRBody({ pr }) {
       className="rounded-xl px-3 py-2.5"
       style={{ background: HUE.prs.bg, border: `1px solid ${HUE.prs.fg}` }}
     >
-      <div className="text-[9.5px] uppercase tracking-[.14em] font-bold" style={{ color: HUE.prs.fg }}>
+      <div className="text-[13px] font-bold" style={{ color: HUE.prs.fg }}>
         {records.length === 1
           ? 'Personal record'
           : `${records.length} personal records`}
@@ -426,7 +426,7 @@ function PRBody({ pr }) {
                   {headlineFor(g.best, u)}
                 </span>
                 {beat && (
-                  <span className="block text-[10px] tabular-nums mt-0.5" style={{ color: 'var(--good)' }}>
+                  <span className="block text-[12px] tabular-nums mt-0.5" style={{ color: 'var(--good)' }}>
                     {beat}
                   </span>
                 )}
@@ -437,7 +437,7 @@ function PRBody({ pr }) {
       </div>
 
       {more > 0 && (
-        <div className="text-[10.5px] mt-1.5" style={{ color: 'var(--mute)' }}>
+        <div className="text-[12px] mt-1.5" style={{ color: 'var(--mute)' }}>
           and {more} more {more === 1 ? 'exercise' : 'exercises'}
         </div>
       )}
@@ -510,7 +510,7 @@ function ShareBody({ share }) {
       <div className="flex items-baseline justify-between gap-3">
         <span className="font-bold text-[13.5px] truncate" style={{ color: 'var(--ink)' }}>{share.workoutName}</span>
         {bits.length > 0 && (
-          <span className="text-[10.5px] shrink-0 tabular-nums" style={{ color: 'var(--mute)' }}>{bits.join(' · ')}</span>
+          <span className="text-[12px] shrink-0 tabular-nums" style={{ color: 'var(--mute)' }}>{bits.join(' · ')}</span>
         )}
       </div>
 
@@ -519,7 +519,7 @@ function ShareBody({ share }) {
           {totals.map((t) => (
             <span
               key={t}
-              className="text-[10.5px] tabular-nums rounded-full px-2 py-0.5"
+              className="text-[12px] tabular-nums rounded-full px-2 py-0.5"
               style={{ background: HUE.workouts.bg, color: HUE.workouts.fg }}
             >
               {t}
@@ -534,7 +534,7 @@ function ShareBody({ share }) {
       {shown.length > 0 && (
         <div className="mt-2 space-y-1">
           {shown.map((e, i) => (
-            <div key={`${e.name}-${i}`} className="flex items-baseline justify-between gap-3 text-[11.5px]">
+            <div key={`${e.name}-${i}`} className="flex items-baseline justify-between gap-3 text-[12px]">
               <span className="truncate" style={{ color: 'var(--ink)' }}>{exerciseLabel(e.name)}</span>
               <span className="shrink-0 tabular-nums" style={{ color: 'var(--mute)' }}>
                 {[e.sets ? `${e.sets}x${e.reps ?? ''}` : null, e.weight && e.weight !== 'BW' ? `${e.weight}` : null]
@@ -543,7 +543,7 @@ function ShareBody({ share }) {
             </div>
           ))}
           {more > 0 && (
-            <div className="text-[10.5px] pt-0.5" style={{ color: 'var(--faint)' }}>
+            <div className="text-[12px] pt-0.5" style={{ color: 'var(--faint)' }}>
               and {more} more
             </div>
           )}
@@ -659,13 +659,13 @@ export function CommentsSheet({ target, you, onClose, toast, comments: commentsA
                   <span className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>
                     {c.clientId === you ? 'You' : c.authorName}
                   </span>
-                  <span className="text-[10px]" style={{ color: 'var(--faint)' }}>{ago(c.createdAt)}</span>
+                  <span className="text-[12px]" style={{ color: 'var(--faint)' }}>{ago(c.createdAt)}</span>
                 </div>
                 <div className="text-[12.5px] mt-0.5 break-words" style={{ color: 'var(--ink)' }}>{c.body}</div>
               </div>
               {c.clientId === you && (
                 <button type="button" onClick={() => remove(c.id)} aria-label="Delete your comment"
-                        className="text-[11px] shrink-0" style={{ color: 'var(--mute)', minHeight: 32 }}>
+                        className="text-[12px] shrink-0" style={{ color: 'var(--mute)', minHeight: 32 }}>
                   Delete
                 </button>
               )}
@@ -673,7 +673,7 @@ export function CommentsSheet({ target, you, onClose, toast, comments: commentsA
           ))}
         </div>
 
-        {err && <div className="text-[11.5px] mt-2" style={{ color: 'var(--bad)' }}>{err}</div>}
+        {err && <div className="text-[12px] mt-2" style={{ color: 'var(--bad)' }}>{err}</div>}
 
         <div className="flex gap-2 mt-4 sticky bottom-0 pt-2" style={{ background: 'var(--bg)' }}>
           <input
@@ -690,11 +690,11 @@ export function CommentsSheet({ target, you, onClose, toast, comments: commentsA
             type="button"
             onClick={submit}
             disabled={busy || !draft.trim()}
-            className="rounded-xl px-4 font-semibold text-[12.5px]"
+            className="rounded-full px-4 font-semibold text-[12.5px]"
             style={{
               minHeight: 44,
-              background: draft.trim() ? 'var(--accent)' : 'var(--line)',
-              color: draft.trim() ? 'var(--accent-contrast)' : 'var(--mute)',
+              background: draft.trim() ? 'var(--accent-grad)' : 'var(--line)',
+              color: draft.trim() ? 'var(--cta-ink)' : 'var(--mute)',
             }}
           >
             Post

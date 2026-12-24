@@ -61,7 +61,7 @@ export default function Dashboard() {
   const crowdClients = useFetch(() => (isTrainerOnly ? api('/trainer/crowd/clients').catch(() => null) : Promise.resolve(null)));
   // The shortcut badge is on a trainer's Home only; an owner's unread count is in the shell.
   const unread = useFetch(() => (isTrainerOnly ? api('/messages/unread').catch(() => null) : Promise.resolve(null)));
-  const trendRows = useMemo(() => (trend.data?.trend || []).map((t) => ({ label: t.date.slice(5), value: t.avg ?? 0 })), [trend.data]);
+  const trendRows = useMemo(() => (trend.data?.trend || []).map((t) => ({ label: new Date(`${t.date}T12:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }), value: t.avg ?? 0 })), [trend.data]);
 
   const attentionClients = ov.data?.attention || [];
   const firstName = user?.name?.split(' ')[0] || 'Coach';
@@ -108,18 +108,18 @@ export default function Dashboard() {
     );
   }
 
-  /* ── TRAINER ── their own clients, and their own check-in first: it is
-     the first thing a trainer does on arriving. */
+  /* ── TRAINER ── a greeting, then their own check-in (the first thing a
+     trainer does on arriving), then their clients. */
   const needYou = k.needsAttention + k.atRisk;
   return (
     <div className="space-y-8">
-      <AttendanceCard />
       <div>
         {header}
         <p className="mt-3 text-[17px] font-bold" style={{ color: needYou ? 'var(--ink)' : 'var(--mute)' }} data-tour="trainer-dashboard-kpis">
           {needYou === 0 ? 'Every client is on track today.' : `${needYou} ${needYou === 1 ? 'client needs' : 'clients need'} you today.`}
         </p>
       </div>
+      <AttendanceCard />
       <QuickActions unread={unread.data?.total || 0} />
       <CallbackCard />
 
@@ -139,14 +139,14 @@ export default function Dashboard() {
             <Link to="/app/trainer/clients" className="ws-section-link">All clients</Link>
           </div>
           <FollowUps clients={attentionClients} />
-        </section>
-        <div className="lg:col-span-2 space-y-6">
-          <Card>
+          <Card className="mt-6">
             <div className="t-card mb-3">Adherence · 14 days</div>
             {trend.error ? <ErrorState error={trend.error} onRetry={trend.reload} /> : trendRows.some((t) => t.value > 0)
-              ? <TrendChart data={trendRows} color="var(--m-training)" />
+              ? <TrendChart data={trendRows} color="var(--m-training)" formatY={(v) => `${Math.round(v)}%`} name="Adherence" />
               : <div className="text-[14px] py-6 text-center" style={{ color: 'var(--mute)' }}>No adherence logged yet.</div>}
           </Card>
+        </section>
+        <div className="lg:col-span-2">
           <TrainerPulse k={k} />
         </div>
       </div>

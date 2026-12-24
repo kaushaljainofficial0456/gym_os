@@ -109,7 +109,7 @@ function themeFor(P, S, mode) {
     '--cta-solid': hex(fill),
     '--cta-ink': hex(fillInk),
     '--cta-edge': fillInk === WHITE ? 'rgba(255,255,255,.14)' : 'rgba(0,0,0,.16)',
-    '--accent-grad': `linear-gradient(135deg, ${hex(fillShade)}, ${hex(fill)})`,
+    '--accent-grad': `linear-gradient(180deg, ${hex(fill)}, ${hex(fillShade)})`,
     '--accent-grad-shadow': dark
       ? `0 1px 0 rgba(255,255,255,${fillLight ? 0.28 : 0.12}) inset, 0 8px 22px -12px ${rgba(fill, 0.6)}`
       : `0 4px 14px -4px ${rgba(fill, 0.34)}`,
@@ -122,9 +122,9 @@ function themeFor(P, S, mode) {
     '--secondary-soft': rgba(secondary, 0.1),
 
     '--card-shadow': dark
-      ? `0 24px 48px -24px rgba(0,0,0,.6), inset 0 1px 0 ${rgba(ink, 0.04)}`
+      ? `inset 0 1px 0 ${rgba(ink, 0.06)}, 0 1px 2px rgba(0,0,0,.4), 0 20px 40px -28px rgba(0,0,0,.9)`
       : `0 1px 2px ${rgba(shadowRgb, 0.07)}, 0 8px 24px -12px ${rgba(shadowRgb, 0.14)}`,
-    '--card-gradient': dark ? `linear-gradient(168deg, ${rgba(ink, 0.03)}, ${rgba(ink, 0.008)} 62%)` : 'none',
+    '--card-gradient': dark ? `linear-gradient(180deg, ${rgba(ink, 0.04)}, ${rgba(ink, 0.01)} 45%, ${rgba(ink, 0)})` : 'none',
   };
 
   return {

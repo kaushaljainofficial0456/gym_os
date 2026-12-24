@@ -230,7 +230,7 @@ export default function CustomizeMealSheet({ open, onClose, onLogged, t, toast }
         <div {...drag} className="shrink-0 z-10 px-4 pt-1 pb-3 touch-none" style={{ background: 'var(--panel)' }}>
           <div className="sheet-handle sm:hidden" />
           <div className="flex items-center justify-between mb-3">
-            <div className="text-[11px] uppercase tracking-[.18em]" style={{ color: 'var(--faint)' }}>Create New Meal</div>
+            <div className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Create New Meal</div>
             <button onClick={onClose} aria-label="Close"
                     className="shrink-0 -mr-2.5 w-11 h-11 rounded-full grid place-items-center text-[15px]" style={{ color: 'var(--mute)' }}><XIcon /></button>
           </div>
@@ -253,7 +253,7 @@ export default function CustomizeMealSheet({ open, onClose, onLogged, t, toast }
                     completing it. */}
                 <button onClick={() => removeRow(id)} aria-label="Cancel this food entry"
                         className="absolute -top-2.5 -right-2.5 w-8 h-8 rounded-full grid place-items-center">
-                  <span className="w-5 h-5 rounded-full grid place-items-center text-[10px] font-bold leading-none"
+                  <span className="w-5 h-5 rounded-full grid place-items-center text-[12px] font-bold leading-none"
                         style={{ background: t.surface, border: `1px solid ${t.border}`, color: t.mute }}><XIcon /></span>
                 </button>
               </div>
@@ -264,7 +264,7 @@ export default function CustomizeMealSheet({ open, onClose, onLogged, t, toast }
                 block. */}
             {rowIds.length === 0 && (
               <button onClick={addRow}
-                      className="w-full py-2 rounded-xl font-grotesk text-[11px] font-semibold"
+                      className="w-full py-2 rounded-xl font-grotesk text-[12px] font-semibold"
                       style={{ border: `1px dashed ${t.border}`, color: t.accent }}>
                 + Add another food
               </button>
@@ -291,13 +291,13 @@ export default function CustomizeMealSheet({ open, onClose, onLogged, t, toast }
                         multiplier against it.unit's own descriptive serving
                         (see database/schema.sql's column comment) -- "1 x
                         100 g" for the latter, plain grams for the former. */}
-                    {!isAI && it.unit && <span className="block text-[9px] font-normal" style={{ color: t.faint }}>× {it.unit} each</span>}
+                    {!isAI && it.unit && <span className="block text-[12px] font-normal" style={{ color: t.faint }}>× {it.unit} each</span>}
                   </span>
                   <input type="number" min="0" step={isAI ? 10 : 0.5} defaultValue={it.quantity} onBlur={(e) => updateItemQty(it, e.target.value)}
                          aria-label={`${it.name} ${isAI ? 'grams' : 'servings'}`}
-                         className="w-14 text-right text-[11px] rounded-lg px-1.5 py-1 tabular-nums" style={{ background: t.bg, border: `1px solid ${t.border}`, color: t.ink }} />
-                  {isAI && <span className="text-[9px] shrink-0" style={{ color: t.faint }}>g</span>}
-                  <span className="w-14 text-right shrink-0 font-grotesk text-[11px] font-bold tabular-nums" style={{ color: t.mute }}>{Math.round(it.calories)} kcal</span>
+                         className="w-14 text-right text-[12px] rounded-lg px-1.5 py-1 tabular-nums" style={{ background: t.bg, border: `1px solid ${t.border}`, color: t.ink }} />
+                  {isAI && <span className="text-[12px] shrink-0" style={{ color: t.faint }}>g</span>}
+                  <span className="w-14 text-right shrink-0 font-grotesk text-[12px] font-bold tabular-nums" style={{ color: t.mute }}>{Math.round(it.calories)} kcal</span>
                   <button onClick={() => removeItem(it)} aria-label={`Remove ${it.name}`} className="shrink-0 opacity-60 hover:opacity-100" style={{ color: t.danger }}><XIcon /></button>
                 </div>
                 );
@@ -307,7 +307,7 @@ export default function CustomizeMealSheet({ open, onClose, onLogged, t, toast }
 
           {items.length > 0 && (
             <div className="rounded-xl p-3.5" style={{ background: t.accentDim, border: `1px solid ${t.border}` }}>
-              <div className="grid grid-cols-2 gap-y-2 gap-x-3 text-[11px]">
+              <div className="grid grid-cols-2 gap-y-2 gap-x-3 text-[12px]">
                 <div style={{ color: t.mute }}>Ingredients</div><div className="text-right font-bold tabular-nums" style={{ color: t.ink }}>{items.length}</div>
                 <div style={{ color: t.mute }}>Calories</div><div className="text-right font-bold tabular-nums" style={{ color: t.ink }}>{Math.round(totals.calories)} kcal</div>
                 <div style={{ color: t.mute }}>Protein</div><div className="text-right font-bold tabular-nums" style={{ color: t.ink }}>{r1(totals.protein)} g</div>
@@ -315,7 +315,7 @@ export default function CustomizeMealSheet({ open, onClose, onLogged, t, toast }
                 <div style={{ color: t.mute }}>Fat</div><div className="text-right font-bold tabular-nums" style={{ color: t.ink }}>{r1(totals.fat)} g</div>
               </div>
               <div className="flex items-center justify-between mt-3 pt-3" style={{ borderTop: `1px solid ${t.border}` }}>
-                <span className="font-grotesk text-[10px] uppercase tracking-[.14em] font-semibold" style={{ color: t.mute }}>Servings</span>
+                <span className="font-grotesk text-[13px] font-semibold" style={{ color: t.mute }}>Servings</span>
                 <div className="flex items-center gap-2">
                   <button onClick={() => setServings((s) => Math.max(1, s - 1))} className="w-7 h-7 rounded-lg grid place-items-center font-bold" style={{ background: t.glass, border: `1px solid ${t.border}`, color: t.ink }}>−</button>
                   <span className="w-6 text-center font-grotesk text-sm font-bold tabular-nums" style={{ color: t.ink }}>{servings}</span>

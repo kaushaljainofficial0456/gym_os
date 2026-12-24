@@ -36,10 +36,10 @@ export function WeekSection({ week, Section, Stat }) {
     if (!week.hasPrevious || before == null || before === 0 || now == null) return null;
     const d = now - before;
     if (d === 0) {
-      return <span className="text-[10px]" style={{ color: 'var(--faint)' }}>same as last week</span>;
+      return <span className="text-[12px]" style={{ color: 'var(--faint)' }}>same as last week</span>;
     }
     return (
-      <span className="text-[10px] font-semibold tabular-nums" style={{ color: d > 0 ? 'var(--good)' : 'var(--faint)' }}>
+      <span className="text-[12px] font-semibold tabular-nums" style={{ color: d > 0 ? 'var(--good)' : 'var(--faint)' }}>
         {d > 0 ? '+' : ''}{Math.round(d)}{unit} vs last week
       </span>
     );
@@ -60,7 +60,7 @@ export function WeekSection({ week, Section, Stat }) {
         </div>
 
         {week.prs > 0 && (
-          <div className="mt-2.5 text-[11.5px]" style={{ color: 'var(--mute)' }}>
+          <div className="mt-2.5 text-[12px]" style={{ color: 'var(--mute)' }}>
             <strong style={{ color: 'var(--accent)' }}>
               {week.prs} personal record{week.prs === 1 ? '' : 's'}
             </strong>{' '}
@@ -116,7 +116,7 @@ export function MeasurementsSection({ measurements, Section, ChipRow, NeedMore, 
       <Section title="Measurements">
         <Card className="p-4">
           <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>Track your measurements</div>
-          <div className="mt-1 text-[11.5px] leading-snug" style={{ color: 'var(--faint)' }}>
+          <div className="mt-1 text-[12px] leading-snug" style={{ color: 'var(--faint)' }}>
             Waist, chest and arms show changes weight can't.
           </div>
           {clientId && (
@@ -170,16 +170,16 @@ export function MeasurementsSection({ measurements, Section, ChipRow, NeedMore, 
                   minHeight: 62,
                 }}
               >
-                <div className="text-[9.5px] font-semibold uppercase tracking-[.07em] truncate" style={{ color: 'var(--faint)' }}>
+                <div className="text-[13px] font-semibold truncate" style={{ color: 'var(--mute)' }}>
                   {t.label}
                 </div>
                 <div className="mt-1 flex items-baseline gap-1">
                   <span className="text-[17px] font-black leading-none tabular-nums" style={{ color: 'var(--ink)' }}>
                     {u.lengthNum(t.current, { decimals: 1 }) ?? '—'}
                   </span>
-                  <span className="text-[9.5px]" style={{ color: 'var(--faint)' }}>{u.lengthUnit}</span>
+                  <span className="text-[12px]" style={{ color: 'var(--faint)' }}>{u.lengthUnit}</span>
                 </div>
-                <div className="mt-0.5 text-[9.5px] tabular-nums" style={{ color: toneFor(t.change) }}>
+                <div className="mt-0.5 text-[12px] tabular-nums" style={{ color: toneFor(t.change) }}>
                   {t.change == null
                     ? 'first reading'
                     : t.change === 0
@@ -202,7 +202,7 @@ export function MeasurementsSection({ measurements, Section, ChipRow, NeedMore, 
 
         {series.length >= 2 ? (
           <div className="mt-3">
-            <div className="text-[10px] font-bold uppercase tracking-[.09em] mb-1" style={{ color: 'var(--faint)' }}>
+            <div className="text-[13px] font-bold mb-1" style={{ color: 'var(--mute)' }}>
               {MEASURE_LABEL[active] || active} over time
               {a.count > 1 && (
                 <span className="ml-1.5 font-semibold tracking-normal normal-case" style={{ color: toneFor(a.change) }}>
@@ -326,7 +326,7 @@ function MeasurementForm({ clientId, onDone, onCancel, editing, previous }) {
   return (
     <form onSubmit={submit} className="mt-3 rounded-[var(--r-sm)] p-3" style={{ border: '1px solid var(--line)' }}>
       <label className="block mb-2.5">
-        <span className="text-[9.5px] font-semibold uppercase tracking-[.06em]" style={{ color: 'var(--faint)' }}>Measured on</span>
+        <span className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>Measured on</span>
         <input
           type="date" value={takenOn} max={today} aria-label="Date measured"
           onChange={(e) => setTakenOn(e.target.value)}
@@ -349,7 +349,7 @@ function MeasurementForm({ clientId, onDone, onCancel, editing, previous }) {
             ? 'var(--faint)' : delta < 0 ? 'var(--good)' : 'var(--warn)';
           return (
             <label key={f.key} className="block">
-              <span className="text-[9.5px] font-semibold uppercase tracking-[.06em]" style={{ color: 'var(--faint)' }}>{f.label}</span>
+              <span className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>{f.label}</span>
               <input
                 type="number" inputMode="decimal" step="0.1" min="0" placeholder={u.lengthUnit}
                 aria-label={`${f.label} in ${u.isImperial ? 'inches' : 'centimetres'}`}
@@ -357,7 +357,7 @@ function MeasurementForm({ clientId, onDone, onCancel, editing, previous }) {
                 onChange={(ev) => setVals((v) => ({ ...v, [f.key]: ev.target.value }))}
                 className="input mt-0.5 w-full text-[14px] tabular-nums" style={{ minHeight: 46 }}
               />
-              <span className="block mt-0.5 text-[9.5px] tabular-nums truncate" style={{ color: tone }}>
+              <span className="block mt-0.5 text-[12px] tabular-nums truncate" style={{ color: tone }}>
                 {delta != null
                   ? (Math.abs(delta) < 0.05
                       ? 'no change'
@@ -373,19 +373,19 @@ function MeasurementForm({ clientId, onDone, onCancel, editing, previous }) {
           what stops it owning the chart forever. Phrased as a question,
           not a rejection -- the save still goes through. */}
       {odd.length > 0 && (
-        <div className="mt-2 text-[11px] leading-snug" style={{ color: 'var(--warn)' }}>
+        <div className="mt-2 text-[12px] leading-snug" style={{ color: 'var(--warn)' }}>
           {odd.map((f) => f.label).join(' and ')} {odd.length === 1 ? 'looks' : 'look'} unusual for
           {u.isImperial ? ' inches' : ' centimetres'}. Double-check before saving.
         </div>
       )}
-      {err && <div className="mt-2 text-[11px]" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
+      {err && <div className="mt-2 text-[12px]" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
       <div className="mt-3 flex gap-2">
         <button type="button" className="btn btn-sm flex-1" onClick={onCancel}>Cancel</button>
         <button type="submit" className="btn-primary btn-sm flex-1" disabled={saving}>
           {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Save'}
         </button>
       </div>
-      <div className="mt-2 text-[9.5px]" style={{ color: 'var(--faint)' }}>
+      <div className="mt-2 text-[12px]" style={{ color: 'var(--faint)' }}>
         {isEdit ? 'Clear a box to remove that reading.' : 'Fill in only what you measured.'}
       </div>
     </form>
@@ -457,16 +457,16 @@ function MeasurementHistory({ clientId, reloadKey, onChanged }) {
     <div className="mt-3">
       {confirmDialog}
       <div className="flex items-center justify-between mb-1.5">
-        <div className="text-[10px] font-bold uppercase tracking-[.09em]" style={{ color: 'var(--faint)' }}>History</div>
-        <button className="text-[10.5px] font-semibold tap-target" style={{ color: 'var(--accent)' }} onClick={() => { setOpen(false); setEditingId(null); }}>
+        <div className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>History</div>
+        <button className="text-[12px] font-semibold tap-target" style={{ color: 'var(--accent)' }} onClick={() => { setOpen(false); setEditingId(null); }}>
           Hide
         </button>
       </div>
 
-      {err && <div className="text-[11px] mb-2" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
-      {rows === null && !err && <div className="text-[11px]" style={{ color: 'var(--faint)' }}>Loading…</div>}
+      {err && <div className="text-[12px] mb-2" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
+      {rows === null && !err && <div className="text-[12px]" style={{ color: 'var(--faint)' }}>Loading…</div>}
       {rows && !ordered.length && (
-        <div className="text-[11px]" style={{ color: 'var(--faint)' }}>Nothing recorded yet.</div>
+        <div className="text-[12px]" style={{ color: 'var(--faint)' }}>Nothing recorded yet.</div>
       )}
 
       <div className="space-y-2">
@@ -475,19 +475,19 @@ function MeasurementHistory({ clientId, reloadKey, onChanged }) {
           return (
             <div key={row.id} className="rounded-[var(--r-sm)] p-2.5" style={{ border: '1px solid var(--line)' }}>
               <div className="flex items-center justify-between gap-2">
-                <div className="text-[11.5px] font-bold" style={{ color: 'var(--ink)' }}>
+                <div className="text-[12px] font-bold" style={{ color: 'var(--ink)' }}>
                   {new Date(row.taken_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
-                    className="chip !text-[10px] tap-target"
+                    className="chip !text-[12px] tap-target"
                     onClick={() => setEditingId(editingId === row.id ? null : row.id)}
                     aria-label={`Edit the measurements from ${new Date(row.taken_at).toLocaleDateString()}`}
                   >
                     {editingId === row.id ? 'Close' : 'Edit'}
                   </button>
                   <button
-                    className="chip !text-[10px] !border-bad/40 tap-target"
+                    className="chip !text-[12px] !border-bad/40 tap-target"
                     style={{ color: 'var(--bad)' }}
                     disabled={busyId === row.id}
                     onClick={() => remove(row)}
@@ -501,13 +501,13 @@ function MeasurementHistory({ clientId, reloadKey, onChanged }) {
               {present.length ? (
                 <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
                   {present.map((f) => (
-                    <span key={f.key} className="text-[11px] tabular-nums" style={{ color: 'var(--mute)' }}>
+                    <span key={f.key} className="text-[12px] tabular-nums" style={{ color: 'var(--mute)' }}>
                       {f.label} <strong style={{ color: 'var(--ink)' }}>{u.lengthNum(row[f.key], { decimals: 1 })} {u.lengthUnit}</strong>
                     </span>
                   ))}
                 </div>
               ) : (
-                <div className="mt-1 text-[10.5px]" style={{ color: 'var(--faint)' }}>No readings left in this entry.</div>
+                <div className="mt-1 text-[12px]" style={{ color: 'var(--faint)' }}>No readings left in this entry.</div>
               )}
 
               {editingId === row.id && (
@@ -607,30 +607,30 @@ function CustomMetrics() {
     <Card className="p-4">
       {confirmDialog}
       <div className="flex items-center justify-between gap-2">
-        <div className="text-[10px] font-bold uppercase tracking-[.09em]" style={{ color: 'var(--faint)' }}>
+        <div className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>
           Anything else you track
         </div>
         {!adding && (
-          <button className="text-[10.5px] font-semibold tap-target" style={{ color: 'var(--accent)' }}
+          <button className="text-[12px] font-semibold tap-target" style={{ color: 'var(--accent)' }}
                   onClick={() => { setAdding(true); setErr(''); }}>
             + Add
           </button>
         )}
       </div>
 
-      {err && <div className="mt-2 text-[11px]" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
+      {err && <div className="mt-2 text-[12px]" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
 
       {adding && (
         <form onSubmit={create} className="mt-2.5 rounded-[var(--r-sm)] p-3" style={{ border: '1px solid var(--line)' }}>
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
-              <span className="text-[9.5px] font-semibold uppercase tracking-[.06em]" style={{ color: 'var(--faint)' }}>What</span>
+              <span className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>What</span>
               <input className="input mt-0.5 w-full text-[13px]" style={{ minHeight: 40 }} autoFocus
                      placeholder="Resting heart rate" aria-label="Metric name"
                      value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
             </label>
             <label className="block">
-              <span className="text-[9.5px] font-semibold uppercase tracking-[.06em]" style={{ color: 'var(--faint)' }}>Unit</span>
+              <span className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>Unit</span>
               <input className="input mt-0.5 w-full text-[13px]" style={{ minHeight: 40 }}
                      placeholder="bpm" aria-label="Unit"
                      value={form.unit} onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))} />
@@ -638,7 +638,7 @@ function CustomMetrics() {
           </div>
           <div className="grid grid-cols-2 gap-2 mt-2">
             <label className="block">
-              <span className="text-[9.5px] font-semibold uppercase tracking-[.06em]" style={{ color: 'var(--faint)' }}>How often</span>
+              <span className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>How often</span>
               <select className="input mt-0.5 w-full text-[13px]" style={{ minHeight: 40 }} aria-label="How often"
                       value={form.frequency} onChange={(e) => setForm((f) => ({ ...f, frequency: e.target.value }))}>
                 <option value="daily">Daily</option>
@@ -647,7 +647,7 @@ function CustomMetrics() {
               </select>
             </label>
             <label className="block">
-              <span className="text-[9.5px] font-semibold uppercase tracking-[.06em]" style={{ color: 'var(--faint)' }}>Target</span>
+              <span className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>Target</span>
               <input className="input mt-0.5 w-full text-[13px] tabular-nums" style={{ minHeight: 40 }}
                      type="number" placeholder="optional" aria-label="Target"
                      value={form.target} onChange={(e) => setForm((f) => ({ ...f, target: e.target.value }))} />
@@ -659,7 +659,7 @@ function CustomMetrics() {
               {busy ? 'Adding…' : 'Add'}
             </button>
           </div>
-          <div className="mt-2 text-[9.5px]" style={{ color: 'var(--faint)' }}>
+          <div className="mt-2 text-[12px]" style={{ color: 'var(--faint)' }}>
             Units are kept as typed.
           </div>
         </form>
@@ -669,7 +669,7 @@ function CustomMetrics() {
           someone who tracks five metrics that they track none. */}
       {metrics.error && <ErrorState error={metrics.error} onRetry={metrics.reload} />}
       {!metrics.error && !rows.length && !adding && (
-        <p className="mt-2 text-[11.5px] leading-snug" style={{ color: 'var(--faint)' }}>
+        <p className="mt-2 text-[12px] leading-snug" style={{ color: 'var(--faint)' }}>
           Track anything with a number: resting heart rate, steps, a lift.
         </p>
       )}
@@ -684,9 +684,9 @@ function CustomMetrics() {
                 <div className="min-w-0">
                   <div className="text-[12.5px] font-bold truncate" style={{ color: 'var(--ink)' }}>
                     {m.name}
-                    {m.unit && <span className="ml-1 text-[10px] font-medium" style={{ color: 'var(--faint)' }}>{m.unit}</span>}
+                    {m.unit && <span className="ml-1 text-[12px] font-medium" style={{ color: 'var(--faint)' }}>{m.unit}</span>}
                   </div>
-                  <div className="text-[10.5px] mt-0.5 tabular-nums" style={{ color: 'var(--mute)' }}>
+                  <div className="text-[12px] mt-0.5 tabular-nums" style={{ color: 'var(--mute)' }}>
                     {m.latest
                       ? <>Latest <strong style={{ color: 'var(--ink)' }}>{m.latest.value}{m.unit ? ` ${m.unit}` : ''}</strong> · <span className="whitespace-nowrap">{new Date(`${String(m.latest.date).slice(0, 10)}T12:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span></>
                       : 'Nothing recorded yet'}
@@ -694,12 +694,12 @@ function CustomMetrics() {
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
-                  <button className="chip !text-[10px] tap-target"
+                  <button className="chip !text-[12px] tap-target"
                           onClick={() => { setLogFor(logFor === m.id ? null : m.id); setLogValue(''); setErr(''); }}
                           aria-label={`Log a reading for ${m.name}`}>
                     {logFor === m.id ? 'Close' : 'Log'}
                   </button>
-                  <button className="chip !text-[10px] !border-bad/40 tap-target" style={{ color: 'var(--bad)' }}
+                  <button className="chip !text-[12px] !border-bad/40 tap-target" style={{ color: 'var(--bad)' }}
                           onClick={() => remove(m)} aria-label={`Delete ${m.name}`}>
                     Delete
                   </button>
@@ -825,7 +825,7 @@ export function AchievementsSection({ intel, Section }) {
           <Icon name={a.earned ? 'check' : a.icon} size={13} />
         </span>
         {a.levels > 1 && (
-          <span className="text-[9px] font-bold tabular-nums shrink-0"
+          <span className="text-[12px] font-bold tabular-nums shrink-0"
                 style={{ color: a.earned ? `var(--m-${a.hue})` : 'var(--faint)' }}>
             {a.level}/{a.levels}
           </span>
@@ -835,7 +835,7 @@ export function AchievementsSection({ intel, Section }) {
       <div className="mt-1.5 text-[12px] font-bold leading-tight" style={{ color: 'var(--ink)' }}>
         {a.name}
       </div>
-      <div className="text-[10px] leading-snug mt-0.5" style={{ color: 'var(--faint)' }}>
+      <div className="text-[12px] leading-snug mt-0.5" style={{ color: 'var(--faint)' }}>
         {a.description}
       </div>
 
@@ -845,7 +845,7 @@ export function AchievementsSection({ intel, Section }) {
             <div className="h-full rounded-full"
                  style={{ width: `${a.progress * 100}%`, background: `var(--m-${a.hue})`, transition: 'width .6s' }} />
           </div>
-          <div className="mt-1 text-[9.5px] tabular-nums" style={{ color: 'var(--faint)' }}>
+          <div className="mt-1 text-[12px] tabular-nums" style={{ color: 'var(--faint)' }}>
             {amount(a, a.value)} of {amount(a, a.tier)}
           </div>
         </>
@@ -857,7 +857,7 @@ export function AchievementsSection({ intel, Section }) {
     <Section
       title="Milestones"
       action={
-        <span className="text-[10.5px] font-semibold tabular-nums" style={{ color: 'var(--accent)' }}>
+        <span className="text-[12px] font-semibold tabular-nums" style={{ color: 'var(--accent)' }}>
           {earned} of {total}
         </span>
       }
@@ -870,7 +870,7 @@ export function AchievementsSection({ intel, Section }) {
 
       {nearest.length > 0 && (
         <>
-          <div className="text-[10px] font-bold uppercase tracking-[.09em] mt-1" style={{ color: 'var(--faint)' }}>
+          <div className="text-[13px] font-bold mt-1" style={{ color: 'var(--mute)' }}>
             Closest to earning
           </div>
           <div className="grid grid-cols-2 gap-2.5 min-[420px]:grid-cols-3">
@@ -884,7 +884,7 @@ export function AchievementsSection({ intel, Section }) {
           <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>
             No milestones yet
           </div>
-          <div className="mt-1 text-[11.5px] leading-snug" style={{ color: 'var(--faint)' }}>
+          <div className="mt-1 text-[12px] leading-snug" style={{ color: 'var(--faint)' }}>
             Log a workout or a day of food to start. {total} to unlock.
           </div>
         </Card>
@@ -907,7 +907,7 @@ export function AchievementsSection({ intel, Section }) {
                   role="tab"
                   aria-selected={on}
                   onClick={() => setGroup(g)}
-                  className="shrink-0 rounded-full px-3 text-[11px] font-semibold whitespace-nowrap"
+                  className="shrink-0 rounded-full px-3 text-[12px] font-semibold whitespace-nowrap"
                   style={{
                     minHeight: 34,
                     background: on ? 'var(--cta-solid)' : 'transparent',
@@ -995,7 +995,7 @@ export function StrengthProgressSection({ progress, Section, onSelect }) {
           </span>
         </div>
 
-        <div className="mt-1 flex items-baseline justify-between gap-2 text-[10px] tabular-nums" style={{ color: 'var(--faint)' }}>
+        <div className="mt-1 flex items-baseline justify-between gap-2 text-[12px] tabular-nums" style={{ color: 'var(--faint)' }}>
           <span>
             {u.fmtWeight(p.from.weight)} × {p.from.reps} → <span style={{ color: 'var(--mute)' }}>{u.fmtWeight(p.to.weight)} × {p.to.reps}</span>
           </span>
@@ -1012,7 +1012,7 @@ export function StrengthProgressSection({ progress, Section, onSelect }) {
         progress.length > 4 ? (
           <button
             onClick={() => setShowAll((v) => !v)}
-            className="-my-2 px-2 py-2 text-[10.5px] font-semibold"
+            className="-my-2 px-2 py-2 text-[12px] font-semibold"
             // Padding rather than a taller box: the control has to reach
             // 44px of TAPPABLE area without pushing the section header
             // apart, so the negative margin absorbs it back out of flow.
@@ -1032,11 +1032,11 @@ export function StrengthProgressSection({ progress, Section, onSelect }) {
             than being buried at the bottom of a single ranked list. */}
         {!showAll && losing.length > 0 && (
           <div className="mt-2 border-t pt-2" style={{ borderColor: 'var(--line)' }}>
-            <div className="mb-1 text-[9.5px] font-bold uppercase tracking-[.09em]" style={{ color: 'var(--faint)' }}>
+            <div className="mb-1 text-[13px] font-bold" style={{ color: 'var(--mute)' }}>
               Going backwards
             </div>
             {losing.slice(0, 2).map((p) => <Row key={p.exerciseId} p={p} />)}
-            <div className="mt-1 px-1 text-[10px]" style={{ color: 'var(--faint)' }}>
+            <div className="mt-1 px-1 text-[12px]" style={{ color: 'var(--faint)' }}>
               Compared on estimated 1RM.
             </div>
           </div>

@@ -214,23 +214,23 @@ export default function MembersPanel({ onToast, canManage }) {
             <div key={m.id} className="p-3 flex flex-wrap items-center gap-x-3 gap-y-2" style={{ borderTop: '1px solid var(--line)' }}>
               <div className="min-w-0 flex-1 basis-[180px]">
                 <div className="text-[13px] font-grotesk font-semibold truncate" style={{ color: 'var(--ink)' }}>{m.userName || 'Unknown'}</div>
-                <div className="text-[10.5px] truncate" style={{ color: 'var(--faint)' }}>
+                <div className="text-[12px] truncate" style={{ color: 'var(--faint)' }}>
                   <span className="font-mono">{m.externalUserId}</span>{m.providerName ? ` · ${m.providerName}` : ''}
                   {m.lastSyncedAt && <> · synced <When at={m.lastSyncedAt} /></>}
                 </div>
                 {m.overrideAccess && (
-                  <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--warn)' }}>
+                  <div className="text-[12px] mt-0.5" style={{ color: 'var(--warn)' }}>
                     Override: {m.overrideAccess.toLowerCase()} — {m.overrideReason}
                   </div>
                 )}
-                {m.syncError && <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--bad)' }}>{m.syncError}</div>}
+                {m.syncError && <div className="text-[12px] mt-0.5" style={{ color: 'var(--bad)' }}>{m.syncError}</div>}
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="text-[9.5px] uppercase tracking-[.1em]" style={{ color: 'var(--faint)' }}>Should be</span>
+                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Should be</span>
                 <Pill tone={m.desiredAccess === 'DENIED' ? 'bad' : m.desiredAccess === 'ALLOWED' ? 'good' : 'mute'}>
                   {m.desiredAccess ? m.desiredAccess.toLowerCase() : 'not checked'}
                 </Pill>
-                <span className="text-[9.5px] uppercase tracking-[.1em]" style={{ color: 'var(--faint)' }}>Door</span>
+                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Door</span>
                 <Pill tone={door.tone}>{door.label}</Pill>
               </div>
               {canManage && (
@@ -248,11 +248,11 @@ export default function MembersPanel({ onToast, canManage }) {
       {data.unmapped?.length > 0 && (
         <div className="card p-3">
           <Label>Not yet mapped ({data.unmapped.length})</Label>
-          <div className="text-[11px] mb-2" style={{ color: 'var(--mute)' }}>
+          <div className="text-[12px] mb-2" style={{ color: 'var(--mute)' }}>
             Their scans are recorded but not attributed to them until they are mapped.
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {data.unmapped.slice(0, 60).map((u) => <span key={u.id} className="chip text-[11px]">{u.name}</span>)}
+            {data.unmapped.slice(0, 60).map((u) => <span key={u.id} className="chip text-[12px]">{u.name}</span>)}
           </div>
         </div>
       )}

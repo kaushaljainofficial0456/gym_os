@@ -99,11 +99,11 @@ export function CreateChallengeSheet({ communityId, today, onClose, onCreated, t
           type="button"
           onClick={create}
           disabled={busy || name.trim().length < 2 || !(Number(goal) > 0)}
-          className="w-full rounded-xl font-semibold text-[13px]"
+          className="w-full rounded-full font-semibold text-[13px]"
           style={{
             minHeight: 46,
             background: name.trim().length >= 2 ? hue.fg : 'var(--line)',
-            color: name.trim().length >= 2 ? 'var(--accent-contrast)' : 'var(--mute)',
+            color: name.trim().length >= 2 ? 'var(--cta-ink)' : 'var(--mute)',
           }}
         >
           {busy ? 'Creating…' : 'Create challenge'}
@@ -139,7 +139,7 @@ export function CreateChallengeSheet({ communityId, today, onClose, onCreated, t
               }}
             >
               <span className="block text-[12.5px] font-semibold" style={{ color: on ? mh.fg : 'var(--ink)' }}>{m.label}</span>
-              <span className="block text-[10.5px] mt-0.5" style={{ color: 'var(--mute)' }}>{m.hint}</span>
+              <span className="block text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>{m.hint}</span>
             </button>
           );
         })}
@@ -156,7 +156,7 @@ export function CreateChallengeSheet({ communityId, today, onClose, onCreated, t
               role="radio"
               aria-checked={on}
               onClick={() => setScope(key)}
-              className="flex-1 rounded-xl text-[11.5px] font-semibold px-2"
+              className="flex-1 rounded-xl text-[12px] font-semibold px-2"
               style={{
                 minHeight: 44,
                 background: on ? 'var(--accent-soft)' : 'transparent',
@@ -180,7 +180,7 @@ export function CreateChallengeSheet({ communityId, today, onClose, onCreated, t
               key={g}
               type="button"
               onClick={() => setGoal(shown)}
-              className="rounded-lg px-3 text-[11.5px] font-semibold tabular-nums"
+              className="rounded-lg px-3 text-[12px] font-semibold tabular-nums"
               style={{
                 minHeight: 38,
                 background: on ? hue.bg : 'transparent',
@@ -213,7 +213,7 @@ export function CreateChallengeSheet({ communityId, today, onClose, onCreated, t
               role="radio"
               aria-checked={on}
               onClick={() => setDays(d.days)}
-              className="flex-1 rounded-xl text-[11.5px] font-semibold"
+              className="flex-1 rounded-xl text-[12px] font-semibold"
               style={{
                 minHeight: 42,
                 background: on ? 'var(--accent-soft)' : 'transparent',
@@ -227,7 +227,7 @@ export function CreateChallengeSheet({ communityId, today, onClose, onCreated, t
         })}
       </div>
 
-      <p className="text-[11px] mt-4 leading-relaxed" style={{ color: 'var(--faint)' }}>
+      <p className="text-[12px] mt-4 leading-relaxed" style={{ color: 'var(--faint)' }}>
         Counted from logged sessions of members who share stats.
       </p>
 
@@ -282,7 +282,7 @@ export function ChallengeDetailSheet({ communityId, challengeId, canManage, onCl
               <span className="font-black tabular-nums leading-none" style={{ fontSize: 26, color: hue.fg }}>
                 {value(c.scope === 'community' ? c.value : c.yourValue)}
               </span>
-              <span className="text-[11.5px] tabular-nums" style={{ color: 'var(--mute)' }}>of {value(c.goal)}</span>
+              <span className="text-[12px] tabular-nums" style={{ color: 'var(--mute)' }}>of {value(c.goal)}</span>
             </div>
             <div className="mt-2.5 h-2 rounded-full overflow-hidden" style={{ background: 'var(--bg)' }}>
               <div
@@ -294,7 +294,7 @@ export function ChallengeDetailSheet({ communityId, challengeId, canManage, onCl
                 }}
               />
             </div>
-            <div className="flex items-center justify-between mt-2 text-[11px]" style={{ color: 'var(--mute)' }}>
+            <div className="flex items-center justify-between mt-2 text-[12px]" style={{ color: 'var(--mute)' }}>
               <span>
                 {c.status === 'ended' ? 'Finished'
                   : daysLeft === 0 ? 'Ends today'
@@ -311,7 +311,7 @@ export function ChallengeDetailSheet({ communityId, challengeId, canManage, onCl
           )}
 
           <div className="mt-4">
-            <h3 className="text-[11px] font-bold uppercase tracking-[.14em] mb-2" style={{ color: 'var(--mute)' }}>
+            <h3 className="text-[13px] font-bold mb-2" style={{ color: 'var(--mute)' }}>
               Where everyone is
             </h3>
             {data.standings.length === 0 ? (
@@ -323,7 +323,7 @@ export function ChallengeDetailSheet({ communityId, challengeId, canManage, onCl
                 {data.standings.map((s) => <Standing key={s.clientId} entry={s} hue={hue} value={value} />)}
                 {data.you && (
                   <>
-                    <li className="text-center text-[10px] py-1" style={{ color: 'var(--faint)' }}>···</li>
+                    <li className="text-center text-[12px] py-1" style={{ color: 'var(--faint)' }}>···</li>
                     <Standing entry={data.you} hue={hue} value={value} you />
                   </>
                 )}
@@ -335,7 +335,7 @@ export function ChallengeDetailSheet({ communityId, challengeId, canManage, onCl
             confirm ? (
               <div className="mt-4 rounded-xl p-3" style={{ background: 'var(--panel2)', border: '1px solid rgb(var(--bad-rgb) / .4)' }}>
                 <div className="text-[12.5px]" style={{ color: 'var(--ink)' }}>Remove this challenge?</div>
-                <p className="text-[11.5px] mt-1" style={{ color: 'var(--mute)' }}>
+                <p className="text-[12px] mt-1" style={{ color: 'var(--mute)' }}>
                   Everyone&apos;s workouts stay exactly as they are — only the challenge goes.
                 </p>
                 <div className="grid grid-cols-2 gap-2 mt-2.5">
@@ -375,13 +375,13 @@ function Standing({ entry, hue, value, you }) {
           border: `1px solid ${you ? hue.fg : 'transparent'}`,
         }}
       >
-        <span className="tabular-nums text-[11.5px] font-semibold w-6 shrink-0" style={{ color: 'var(--faint)' }}>
+        <span className="tabular-nums text-[12px] font-semibold w-6 shrink-0" style={{ color: 'var(--faint)' }}>
           {entry.rank}
         </span>
         <Avatar name={entry.name} size={28} />
         <span className="flex-1 min-w-0 truncate text-[12.5px]" style={{ color: 'var(--ink)' }}>{entry.name}</span>
         {entry.complete && (
-          <span className="text-[9px] font-bold uppercase tracking-[.12em] px-2 py-0.5 rounded-full shrink-0"
+          <span className="text-[12px] font-bold px-2 py-0.5 rounded-full shrink-0"
             style={{ background: hue.bg, color: hue.fg }}>
             Done
           </span>
@@ -394,7 +394,7 @@ function Standing({ entry, hue, value, you }) {
 
 function Label({ children }) {
   return (
-    <div className="text-[11px] font-bold uppercase tracking-[.13em] mb-1.5" style={{ color: 'var(--mute)' }}>
+    <div className="text-[13px] font-bold mb-1.5" style={{ color: 'var(--mute)' }}>
       {children}
     </div>
   );

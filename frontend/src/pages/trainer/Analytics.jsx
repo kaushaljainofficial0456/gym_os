@@ -185,7 +185,7 @@ function GroupedBars({ rows, series, format }) {
                 );
               })}
             </div>
-            <div className="text-[9.5px] truncate w-full text-center" style={{ color: 'var(--faint)' }}>
+            <div className="text-[12px] truncate w-full text-center" style={{ color: 'var(--faint)' }}>
               {monthLabel(r.month)}
             </div>
           </div>
@@ -195,7 +195,7 @@ function GroupedBars({ rows, series, format }) {
       {series.length > 1 && (
         <div className="flex gap-3 mt-2.5">
           {series.map(([key, label, hue]) => (
-            <span key={key} className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--mute)' }}>
+            <span key={key} className="flex items-center gap-1.5 text-[12px]" style={{ color: 'var(--mute)' }}>
               <span className="rounded-full" style={{ width: 8, height: 8, background: hue }} />
               {label}
             </span>

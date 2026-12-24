@@ -177,7 +177,7 @@ export default function DevicesPanel({ onToast, canManage }) {
         </div>
       )}
       {devices.length === 0 ? (
-        <Empty title="No devices yet"
+        <Empty art="lock" title="No devices yet"
                hint="Add each reader, turnstile or gate and its branch." />
       ) : (
         <div className="card" style={{ padding: 0 }}>
@@ -190,7 +190,7 @@ export default function DevicesPanel({ onToast, canManage }) {
                     ? <Pill tone="mute">Disabled</Pill>
                     : <Pill tone={d.online ? 'good' : d.lastSeenAt ? 'warn' : 'mute'}>{d.online ? 'Online' : d.lastSeenAt ? 'Quiet' : 'Never seen'}</Pill>}
                 </div>
-                <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--faint)' }}>
+                <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>
                   {TYPES.find(([v]) => v === d.type)?.[1] || d.type} · {d.direction === 'both' ? 'both ways' : `${d.direction} only`}
                   {' · '}<span className="font-mono">{d.identifier}</span>
                   {d.branch ? ` · ${d.branch}` : ''}

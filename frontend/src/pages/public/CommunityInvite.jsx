@@ -83,7 +83,7 @@ export default function CommunityInvite() {
 
         {preview && !failed && community && (
           <>
-            <div className="text-[10.5px] uppercase tracking-[.18em] mb-4" style={{ color: 'var(--faint)' }}>
+            <div className="text-[13px] mb-4 font-medium" style={{ color: 'var(--mute)' }}>
               You&apos;ve been invited
             </div>
             <div className="flex justify-center mb-4">
@@ -107,7 +107,7 @@ export default function CommunityInvite() {
                 >
                   Sign in to join
                 </button>
-                <p className="text-[11px] mt-3" style={{ color: 'var(--faint)' }}>
+                <p className="text-[12px] mt-3" style={{ color: 'var(--faint)' }}>
                   You will come straight back here after signing in.
                 </p>
               </>
@@ -131,7 +131,7 @@ export default function CommunityInvite() {
                 >
                   {busy ? 'Joining…' : 'Join community'}
                 </button>
-                <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: 'var(--faint)' }}>
+                <p className="text-[12px] mt-3 leading-relaxed" style={{ color: 'var(--faint)' }}>
                   Members see your workout stats, streak and record count. Health data is never shared.
                 </p>
               </>

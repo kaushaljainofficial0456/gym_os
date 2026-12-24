@@ -5,6 +5,7 @@
 // payment account status, quick actions, and a few computed alerts.
 // Distinct from Business.jsx (this gym billing ITS OWN clients).
 // ============================================================
+import Art from '../../components/Art.jsx';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
@@ -26,11 +27,18 @@ export default function EnterpriseDashboard() {
 
   if (d.billingStatus !== 'ACTIVE') {
     return (
-      <Card className="p-8 text-center max-w-lg mx-auto">
-        <div className="font-grotesk font-bold text-lg mb-1">
+      <div className="space-y-6">
+      <div>
+        <SettingsBack />
+        <h1 className="t-title">Plan & billing</h1>
+        <p className="t-sub mt-1.5">Your plan, capacity and receipts.</p>
+      </div>
+      <Card className="p-6 sm:p-8 ws-hold">
+        <div>
+        <h2 className="ws-section-title mb-1.5">
           {d.billingStatus === 'SETUP' ? "Let's get your gym set up" : 'Finish setting up your package'}
-        </div>
-        <p className="text-sm mb-5" style={{ color: 'var(--mute)' }}>
+        </h2>
+        <p className="t-sub mb-5">
           {d.billingStatus === 'PAYMENT_PENDING'
             ? 'Your last payment didn’t complete — resume checkout to activate your gym.'
             : 'A quick onboarding wizard and a plan, then you’re live.'}
@@ -38,7 +46,10 @@ export default function EnterpriseDashboard() {
         <button className="btn-primary" onClick={() => nav('/app/trainer/enterprise/onboarding')}>
           {d.billingStatus === 'PAYMENT_PENDING' ? 'Resume checkout' : 'Start setup'}
         </button>
+        </div>
+        <Art name="clipboard" size={148} eager />
       </Card>
+      </div>
     );
   }
 

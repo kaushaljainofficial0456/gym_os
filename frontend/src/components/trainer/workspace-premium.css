@@ -7,7 +7,9 @@
    client app never downloads it). Colours are theme tokens only, so the
    gym's own branding and both themes hold everywhere.
    ═══════════════════════════════════════════════════════════════ */
-html.ws {
+/* On :root, not html.ws: a border whose colour variable does not exist yet
+   paints as a thick outline in the text colour for a frame. */
+:root {
   /* The workspace spring (wsMotion.jsx SPRING), sampled for CSS:
      ~0.6 s, bounce 0.15 -- a quick start, a soft landing. */
   --ws-spring: linear(0, 0.0336, 0.1145, 0.2197, 0.3336, 0.4457, 0.5498, 0.6423, 0.722, 0.7888, 0.8434, 0.887, 0.9211, 0.9471, 0.9666, 0.9808, 0.9908, 0.9975, 1.0019, 1.0045, 1.0058, 1.0063, 1.0062, 1.0057, 1.0051, 1.0044, 1.0037, 1.003, 1);
@@ -16,12 +18,12 @@ html.ws {
   --ws-hair: color-mix(in srgb, var(--ink) 9%, transparent);
   --ws-raise: 0 1px 0 rgb(var(--tint-rgb) / .05) inset, 0 1px 2px rgb(0 0 0 / .18), 0 10px 30px -18px rgb(0 0 0 / .45);
 }
-html.ws.light {
+html.light {
   --ws-hair: color-mix(in srgb, var(--ink) 10%, transparent);
   --ws-raise: 0 1px 2px rgb(0 0 0 / .05), 0 10px 30px -18px rgb(0 0 0 / .16);
 }
 @supports not (transition-timing-function: linear(0, 1)) {
-  html.ws { --ws-spring: var(--ws-ease); --ws-spring-t: .45s; }
+  :root { --ws-spring: var(--ws-ease); --ws-spring-t: .45s; }
 }
 
 /* ── page arrival: rises into place on the spring ── */
@@ -417,7 +419,7 @@ html.ws svg:is(.lucide-check, .lucide-check-check, .lucide-x, .lucide-plus, .luc
   color: var(--mute); background: rgb(var(--tint-rgb) / .07); transition: background-color .2s ease, color .2s ease;
 }
 .ws-chips button:hover { color: var(--ink); }
-.ws-chips button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.ws-chips button[aria-pressed="true"] { background: var(--cta-solid); color: var(--cta-ink); }
 .ws-chips button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ws-chips b { margin-left: 6px; font-weight: 600; opacity: .7; font-variant-numeric: tabular-nums; }
 
@@ -458,3 +460,46 @@ html.ws svg:is(.lucide-check, .lucide-check-check, .lucide-x, .lucide-plus, .luc
 .ws-bubble { max-width: 78%; padding: 10px 14px; border-radius: 20px; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; color: var(--ink); background: rgb(var(--tint-rgb) / .08); }
 .ws-bubble.is-mine { color: var(--accent-contrast, var(--bg)); background: var(--accent); }
 .ws-bubble-meta { margin-top: 3px; font-size: 12px; color: var(--mute); }
+
+/* ═══ ON A COMPUTER ═══ */
+@media (min-width: 1024px) {
+  /* Three tabs do not need the width of the page: a switch is as wide as
+     its words, so the eye finds it where the title is. */
+  html.ws .ws-content .segmented { width: max-content; max-width: 100%; }
+  html.ws .ws-content .segmented-item { min-width: 104px; }
+  html.ws .ws-content [role="group"].segmented .segmented-item { min-width: 0; }
+  /* Everything: two columns, so all of it is on one screen. */
+  .ws-more { display: block; max-width: none; columns: 2; column-gap: 20px; }
+  .ws-more > :is(h1, input, p) { display: block; column-span: all; margin-bottom: 26px; }
+  .ws-more > input { max-width: 520px; }
+  .ws-more > section { break-inside: avoid; margin-bottom: 26px; }
+}
+
+/* ── a drop-down looks like the app's own, not the browser's ── */
+html.ws select.input {
+  appearance: none; -webkit-appearance: none; padding-right: 38px; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23918a88' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 13px center;
+}
+
+/* ── the coins on Home's money card, and an object beside a page's one card ── */
+.td-hero > :not(.td-hero-art) { position: relative; z-index: 1; }
+.td-hero-art { position: absolute; z-index: 0; top: 42px; right: 22px; width: 168px; height: 168px; }
+@media (max-width: 1023px) { .td-hero-art { top: 52px; right: 6px; width: 116px; height: 116px; } }
+@media (max-width: 640px) { .td-hero-art.is-long { display: none; } }
+@media (max-width: 359px) { .td-hero-art { display: none; } }
+.ws-hold { display: flex; align-items: center; gap: 28px; }
+.ws-hold > :first-child { flex: 1; min-width: 0; }
+.ws-hold > .art { flex: none; margin: -6px 10px -6px 0; }
+@media (max-width: 640px) { .ws-hold > .art { display: none; } }
+
+/* ── busy hours: bars for today, a dashed line for yesterday ── */
+.hc { position: relative; display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: clamp(2px, .5vw, 7px); align-items: end; height: 168px; border-bottom: 1px solid var(--ws-hair); }
+.hc i { height: var(--h); min-height: 3px; border-radius: 5px 5px 2px 2px; background: rgb(var(--tint-rgb) / .18); transform-origin: bottom; animation: tdGrow .6s var(--ws-spring) backwards; }
+.hc i.is-past { background: rgb(var(--accent-rgb) / .72); }
+.hc i.is-now { background: rgb(var(--accent-rgb)); box-shadow: 0 6px 18px -8px rgb(var(--accent-rgb) / .7); }
+.hc svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.hc-x { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); margin-top: 8px; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.hc-x span { white-space: nowrap; width: 0; overflow: visible; }
+.hc-x span:last-child { justify-self: end; direction: rtl; }
+@media (prefers-reduced-motion: reduce) { .hc i { animation: none; } }

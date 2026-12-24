@@ -165,7 +165,7 @@ export default function MuscleMap({ activeMuscles = [], selected = null, onSelec
           <button
             key={v}
             onClick={() => toggleView(v)}
-            className={`px-3.5 py-1 rounded-full text-[10px] font-grotesk font-semibold uppercase tracking-wider transition-all ${
+            className={`px-3.5 py-1 rounded-full text-[12px] font-grotesk font-semibold transition-all ${
               view === v ? 'bg-gradient-to-r from-ember to-gold text-bg shadow-md shadow-ember/30' : 'text-mute hover:text-ink'
             }`}
           >

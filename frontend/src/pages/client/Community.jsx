@@ -19,6 +19,7 @@
  *  - It will not expose anything a member did not opt into. Membership is
  *    enforced server-side; this file never assumes it.
  */
+import Art from '../../components/Art.jsx';
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api.js';
@@ -47,7 +48,7 @@ function BackToCommunities({ nav }) {
     <button
       type="button"
       onClick={() => nav('/app/client/community')}
-      className="flex items-center gap-1.5 text-[11.5px] mb-3 -ml-1 px-1"
+      className="flex items-center gap-1.5 text-[12px] mb-3 -ml-1 px-1"
       style={{ minHeight: 36, color: 'var(--mute)' }}
     >
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
@@ -346,8 +347,8 @@ export default function Community() {
           <button
             type="button"
             onClick={() => nav('/app/client/community')}
-            className="mt-4 w-full rounded-xl font-semibold text-[13px]"
-            style={{ minHeight: 46, background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+            className="mt-4 w-full rounded-full font-semibold text-[13px]"
+            style={{ minHeight: 46, background: 'var(--accent-grad)', color: 'var(--cta-ink)', boxShadow: 'var(--accent-grad-shadow)' }}
           >
             Your communities
           </button>
@@ -361,17 +362,17 @@ export default function Community() {
       <div className="page-vivid pb-24">
         <BackToCommunities nav={nav} />
         <h1 className="font-black text-[24px]" style={{ color: 'var(--ink)' }}>{gymName}</h1>
-        <div className="rounded-2xl p-5 mt-4" style={{ background: 'var(--panel)', border: '1px solid var(--line)' }}>
-          <div className="text-[14px] font-bold" style={{ color: 'var(--ink)' }}>Join your gym community</div>
-          <div className="text-[12.5px] mt-2 leading-relaxed" style={{ color: 'var(--mute)' }}>
+        <div className="card p-6 mt-4 text-center">
+          <Art name="people" size={148} eager className="empty-state-art mx-auto" />
+          <div className="t-card mt-1">Join your gym community</div>
+          <div className="t-sub mt-1.5 mx-auto" style={{ maxWidth: '34ch' }}>
             See the leaderboard and celebrate members' records. Your workouts stay
             private unless you share them.
           </div>
           <button
             type="button"
             onClick={() => setJoined(true)}
-            className="mt-4 w-full rounded-xl font-semibold text-[13px]"
-            style={{ minHeight: 46, background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+            className="btn-primary btn-lg w-full mt-5"
           >
             Join community
           </button>
@@ -401,7 +402,7 @@ export default function Community() {
           <button
             type="button"
             onClick={leave}
-            className="text-[11.5px] rounded-lg px-3 shrink-0"
+            className="text-[12px] rounded-lg px-3 shrink-0"
             style={{ minHeight: 36, border: '1px solid var(--line)', color: 'var(--mute)' }}
           >
             Leave
@@ -479,7 +480,7 @@ export default function Community() {
                   being published. */}
               <div className="rounded-2xl p-3.5" style={{ background: 'var(--panel)', border: '1px solid var(--line)' }}>
                 <SectionTitle>Your personal records</SectionTitle>
-                <div className="text-[11.5px] mb-2.5" style={{ color: 'var(--mute)' }}>
+                <div className="text-[12px] mb-2.5" style={{ color: 'var(--mute)' }}>
                   Who sees a record when you set one.
                 </div>
                 <div className="flex gap-1.5" role="radiogroup" aria-label="Who can see your personal records">
@@ -492,7 +493,7 @@ export default function Community() {
                         role="radio"
                         aria-checked={on}
                         onClick={() => changePrVisibility(key)}
-                        className="flex-1 rounded-xl text-[11.5px] font-semibold"
+                        className="flex-1 rounded-xl text-[12px] font-semibold"
                         style={{
                           minHeight: 40,
                           background: on ? 'var(--accent-soft)' : 'transparent',
@@ -520,7 +521,7 @@ export default function Community() {
                       role="tab"
                       aria-selected={on}
                       onClick={() => setPeriod(key)}
-                      className="flex-1 rounded-lg text-[11.5px] font-semibold"
+                      className="flex-1 rounded-lg text-[12px] font-semibold"
                       style={{
                         minHeight: 36,
                         background: on ? 'var(--accent-soft)' : 'transparent',

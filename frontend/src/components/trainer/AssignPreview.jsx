@@ -60,7 +60,7 @@ export default function AssignPreview({ clientId, exercises }) {
   if (!clientId) return null;
   if (loading) {
     return (
-      <div className="text-[11.5px] py-2" style={{ color: 'var(--mute)' }}>
+      <div className="text-[12px] py-2" style={{ color: 'var(--mute)' }}>
         Checking this client's history…
       </div>
     );
@@ -68,7 +68,7 @@ export default function AssignPreview({ clientId, exercises }) {
   if (!rows.length) {
     return (
       <div
-        className="rounded-xl px-3 py-2.5 text-[11.5px]"
+        className="rounded-xl px-3 py-2.5 text-[12px]"
         style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--mute)' }}
       >
         No logged history for these exercises yet — this will be their first time on record.
@@ -93,11 +93,11 @@ export default function AssignPreview({ clientId, exercises }) {
                 <div className="text-[12px] font-semibold truncate flex-1" style={{ color: 'var(--ink)' }}>
                   {prettyName(r.name)}
                 </div>
-                <div className="text-[11px] tabular-nums shrink-0" style={{ color: 'var(--ink)' }}>
+                <div className="text-[12px] tabular-nums shrink-0" style={{ color: 'var(--ink)' }}>
                   {cur.weight ? `${cur.weight} kg × ${cur.reps}` : `${cur.reps} reps`}
                 </div>
               </div>
-              <div className="text-[10.5px] mt-1 flex items-center gap-1.5 flex-wrap">
+              <div className="text-[12px] mt-1 flex items-center gap-1.5 flex-wrap">
                 {/* The direction is stated as a suggestion, with its
                     reason, because a bare arrow would read as an
                     instruction the app is giving the coach. */}

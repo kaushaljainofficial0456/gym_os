@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useCountUp } from '../utils.js';
 import { cls } from '../utils.js';
 import Icon from './Icon.jsx';
+import Art from './Art.jsx';
 
 /**
  * SHARED UI PRIMITIVES
@@ -31,7 +32,7 @@ export function PageHeader({ title, sub, right, className, eyebrow, onBack }) {
       <div className="min-w-0">
         {onBack && (
           <button type="button" onClick={onBack} className="ws-back">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
             Back
           </button>
         )}
@@ -530,7 +531,7 @@ export function Sheet({
                  style={{ borderBottom: '1px solid var(--line)' }}>
               <div className="min-w-0">
                 {title && <div className="font-grotesk font-bold text-[15px] truncate" style={{ color: 'var(--ink)' }}>{title}</div>}
-                {sub && <div className="text-[11px] mt-0.5" style={{ color: 'var(--mute)' }}>{sub}</div>}
+                {sub && <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>{sub}</div>}
               </div>
               {onClose && (
                 <button className="chrome-btn btn-icon justify-center shrink-0" onClick={onClose} aria-label={closeLabel}>
@@ -629,13 +630,15 @@ export function useDragToDismiss(panelRef, onClose) {
   return { onPointerDown };
 }
 
-/** Icon, title, one sentence, one action (Part 20) — never bare space. */
+/** Picture, title, one sentence, one action (Part 20) — never bare space.
+ *  `art` is one of the 3D objects (Art.jsx); `icon` is the small fallback
+ *  for an empty corner of a card, where a picture would shout. */
 /* Default glyph is an inbox. It was 'empty', which is drawn as a bin, so
    every "nothing here yet" in the app wore a delete icon. */
-export function Empty({ title = 'Nothing here yet', hint, icon = 'inbox', action }) {
+export function Empty({ title = 'Nothing here yet', hint, icon = 'inbox', art, action }) {
   return (
     <div className="empty-state">
-      <div className="empty-state-icon"><Icon name={icon} size={24} /></div>
+      {art ? <Art name={art} size={112} className="empty-state-art" /> : <div className="empty-state-icon"><Icon name={icon} size={24} /></div>}
       <div className="empty-state-title">{title}</div>
       {hint && <div className="empty-state-body">{hint}</div>}
       {action && <div className="mt-4">{action}</div>}
@@ -679,7 +682,7 @@ export function Toast({ message, tone = 'success', onDone, duration = 2600 }) {
   // One look for every toast in the app (theme.css .toast): a capsule at
   // the top, its tone a small dot.
   const cls = tone === 'error' ? 'toast-bad' : tone === 'info' ? '' : 'toast-good';
-  return <div className={`toast anim-toast ${cls}`} role="status" aria-live="polite">{message}</div>;
+  return <div className={`toast anim-toast ${cls}`} role="status" aria-live="polite">{typeof message === 'string' ? message.replace(/ ✓$/, '') : message}</div>;
 }
 
 /**
@@ -763,7 +766,7 @@ export function Button({ variant = 'primary', size, loading, disabled, children,
    is a real problem, not a stylistic quibble:
 
      · the shape comes from whatever font resolves it, so a close button
-       rendered in DM Sans, the system fallback, or an emoji font
+       rendered in the UI font, the system fallback, or an emoji font
        depending on the platform;
      · it sits on the TEXT baseline rather than the optical centre of its
        button, so every one of them was a pixel or two low;

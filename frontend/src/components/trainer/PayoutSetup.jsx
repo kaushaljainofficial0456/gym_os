@@ -44,9 +44,9 @@ const blank = () => ({
 function Field({ label, hint, children }) {
   return (
     <label className="block">
-      <span className="text-[11.5px] font-semibold" style={{ color: 'var(--mute)' }}>{label}</span>
+      <span className="text-[12px] font-semibold" style={{ color: 'var(--mute)' }}>{label}</span>
       <div className="mt-1">{children}</div>
-      {hint && <span className="block text-[10.5px] mt-1" style={{ color: 'var(--faint)' }}>{hint}</span>}
+      {hint && <span className="block text-[12px] mt-1" style={{ color: 'var(--faint)' }}>{hint}</span>}
     </label>
   );
 }

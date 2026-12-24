@@ -8,6 +8,7 @@
  * GET /api/manager/dashboard. Breakdowns by plan, method and month live in
  * Reports, not here.
  */
+import Icon from '../../components/Icon.jsx';
 import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
@@ -16,7 +17,7 @@ import { useFetch } from '../../utils.js';
 import { Card, PageSkeleton, ErrorState, Seg } from '../../components/UI.jsx';
 import { usePortal, inr, fmtDate, fmtDateTime, METHOD_LABEL, Forbidden, actionText, addDays, Stat } from './portal.jsx';
 
-// recharts stays in its own chunk: loaded only when there is a trend to draw.
+// Loaded only when there is a trend to draw.
 const TrendChart = lazy(() => import('../../components/charts.jsx').then((m) => ({ default: m.TrendChart })));
 
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -71,7 +72,7 @@ function Attention({ items }) {
         </div>
       ) : (
         <div className="mp-allclear">
-          <span aria-hidden="true">✓</span>
+          <span aria-hidden="true"><Icon name="check" size={17} strokeWidth={2.4} /></span>
           <div><b>All clear</b><div className="t-sub text-sm">No dues, no unpaid memberships, nothing ending this week.</div></div>
         </div>
       )}
@@ -83,7 +84,7 @@ function Visits({ days, today }) {
   const max = Math.max(1, ...days.map((d) => d.count));
   const total = days.reduce((a, d) => a + d.count, 0);
   return (
-    <Card className="h-full">
+    <Card className="h-full mp-visits-card">
       <div className="mp-card-head">
         <div className="mp-section-title">Visits, last 14 days</div>
         <span className="t-sub text-sm tabular-nums">{total} check-in{total === 1 ? '' : 's'}</span>
@@ -167,7 +168,7 @@ export default function ManagerDashboard() {
             {f.trend.some((x) => x.amount) ? (
               <Suspense fallback={<div style={{ height: 150 }} />}>
                 <TrendChart data={f.trend.map((x) => ({ label: `${MONTH[Number(x.key.slice(5)) - 1]} ${x.key.slice(2, 4)}`, value: x.amount }))}
-                  domain={[0, 'auto']} formatY={compactInr} />
+                  domain={[0, 'auto']} formatY={compactInr} name="Money in by month" />
               </Suspense>
             ) : <p className="t-sub text-sm">No payments in the last six months.</p>}
           </Card>
@@ -184,7 +185,7 @@ export default function ManagerDashboard() {
           </div>
           {data.upcomingExpirations.length ? (
             <div className="mp-list">
-              {data.upcomingExpirations.slice(0, 6).map((x) => (
+              {data.upcomingExpirations.slice(0, 5).map((x) => (
                 <Link key={x.id} to={`/manager/members/${x.id}`} className="mp-row">
                   <span className="mp-row-main"><span className="mp-row-title block truncate">{x.name}</span><span className="mp-row-sub block">{x.planName}</span></span>
                   <span className={`mp-days${x.daysLeft <= 3 ? ' is-soon' : ''}`}>{x.daysLeft === 0 ? 'today' : `${x.daysLeft}d`}</span>
@@ -201,7 +202,7 @@ export default function ManagerDashboard() {
             </div>
             {f.recentPayments.length ? (
               <div className="mp-list">
-                {f.recentPayments.slice(0, 6).map((x) => (
+                {f.recentPayments.slice(0, 5).map((x) => (
                   <Link key={x.id} to={`/manager/members/${x.memberId}`} className="mp-row">
                     <span className="mp-row-main"><span className="mp-row-title block truncate">{x.memberName}</span><span className="mp-row-sub block">{METHOD_LABEL[x.method] || x.method || '—'} · {fmtDate(x.paidAt)}</span></span>
                     <b className="tabular-nums">{inr(x.amount)}</b>

@@ -12,7 +12,7 @@
  *                 login screen a signed-out visitor sees
  *   initial CSS   the stylesheets index.html links
  *   route chunk   the largest lazily loaded chunk not explicitly listed below
- *   named heavy   three.js and recharts are big on purpose and must stay lazy;
+ *   named heavy   three.js is big on purpose and must stay lazy;
  *                 each has its own ceiling and must never be preloaded
  *
  * Budgets sit a little above the measured size so ordinary work passes and a
@@ -35,13 +35,15 @@ const KB = 1024;
 // 19.9 kB (coupons, receipts), leaving no room for ordinary work; the owner
 // redesign's own CSS was moved out to the lazy workspace.css chunk, and what
 // remains (20.2 kB) is Tailwind utilities, which share one global sheet.
+// Recharts (a 105 kB lazy chunk) was removed 2026-12: components/TrendArea.jsx
+// draws the two charts it was used for, so it has no budget any more.
 const BUDGET = {
   initialJs: 95 * KB,
   initialCss: 21 * KB,
   routeChunk: 50 * KB,
   // faro: Grafana monitoring, started after the app is idle (main.jsx). It
   // must never be preloaded on first paint.
-  heavy: { 'three.module': 200 * KB, charts: 115 * KB, faro: 80 * KB },
+  heavy: { 'three.module': 200 * KB, faro: 80 * KB },
 };
 
 const gz = (file) => zlib.gzipSync(fs.readFileSync(path.join(DIST, file))).length;

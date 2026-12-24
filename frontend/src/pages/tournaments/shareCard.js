@@ -35,7 +35,7 @@ function drawCard({ tournament, theme, name, headline, stat, detail, url }) {
   const hue = HUES[theme] || '#D9A441';
   floodlight(c, W, H, hue);
 
-  const font = (weight, size) => `${weight} ${size}px "DM Sans", system-ui, sans-serif`;
+  const font = (weight, size) => `${weight} ${size}px "Inter", system-ui, sans-serif`;
   c.textBaseline = 'alphabetic';
   c.fillStyle = 'rgba(255,243,241,.8)';
   c.font = font(700, 42);
@@ -84,7 +84,7 @@ export function downloadPoster({ tournament, title, sub, code, url, theme, qr })
   floodlight(c, W, 620, HUES[theme] || '#D9A441');
   c.restore();
 
-  const font = (weight, size) => `${weight} ${size}px "DM Sans", system-ui, sans-serif`;
+  const font = (weight, size) => `${weight} ${size}px "Inter", system-ui, sans-serif`;
   c.textAlign = 'center';
   c.fillStyle = INK;
   c.font = font(800, title.length > 18 ? 84 : 112);

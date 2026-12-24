@@ -105,11 +105,11 @@ export default function ShareToCommunitiesSheet({ workoutId, onClose, onShared, 
           type="button"
           onClick={share}
           disabled={busy || picked.size === 0}
-          className="w-full rounded-xl font-semibold text-[13px]"
+          className="w-full rounded-full font-semibold text-[13px]"
           style={{
             minHeight: 46,
-            background: picked.size ? 'var(--accent)' : 'var(--line)',
-            color: picked.size ? 'var(--accent-contrast)' : 'var(--mute)',
+            background: picked.size ? 'var(--accent-grad)' : 'var(--line)',
+            color: picked.size ? 'var(--cta-ink)' : 'var(--mute)',
           }}
         >
           {busy ? 'Sharing…' : picked.size ? `Share to ${picked.size} ${picked.size === 1 ? 'place' : 'places'}` : 'Pick where to share'}
@@ -161,7 +161,7 @@ export default function ShareToCommunitiesSheet({ workoutId, onClose, onShared, 
                 <IdentityMark name={d.name} theme={d.type === 'gym' ? 'gym' : d.theme} mark={d.mark} size={34} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[12.5px] font-semibold truncate" style={{ color: 'var(--ink)' }}>{d.name}</span>
-                  {d.shared && <span className="block text-[10.5px] mt-0.5" style={{ color: 'var(--faint)' }}>Already shared</span>}
+                  {d.shared && <span className="block text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>Already shared</span>}
                 </span>
                 <TypeChip type={d.type} theme={d.theme} />
               </button>
@@ -200,7 +200,7 @@ export default function ShareToCommunitiesSheet({ workoutId, onClose, onShared, 
             <span className="block text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>
               Include {targets.prCount === 1 ? 'the personal record' : `all ${targets.prCount} personal records`} from this session
             </span>
-            <span className="block text-[10.5px] mt-0.5" style={{ color: 'var(--mute)' }}>
+            <span className="block text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>
               Posted as its own card, with what each record beat.
             </span>
           </span>
@@ -210,7 +210,7 @@ export default function ShareToCommunitiesSheet({ workoutId, onClose, onShared, 
       {/* The gym's audience control, exactly as the gym community defines it. */}
       {picked.has('gym') && (
         <div className="mt-3">
-          <div className="text-[10px] uppercase tracking-[.13em] mb-1.5" style={{ color: 'var(--faint)' }}>
+          <div className="text-[13px] mb-1.5 font-medium" style={{ color: 'var(--mute)' }}>
             In {targets.gym.name}, show it to
           </div>
           <div className="flex gap-1.5" role="radiogroup" aria-label="Gym audience">
@@ -223,7 +223,7 @@ export default function ShareToCommunitiesSheet({ workoutId, onClose, onShared, 
                   role="radio"
                   aria-checked={on}
                   onClick={() => setGymAudience(key)}
-                  className="flex-1 rounded-xl text-[11.5px] font-semibold px-2"
+                  className="flex-1 rounded-xl text-[12px] font-semibold px-2"
                   style={{
                     minHeight: 42,
                     background: on ? 'var(--accent-soft)' : 'transparent',
@@ -239,7 +239,7 @@ export default function ShareToCommunitiesSheet({ workoutId, onClose, onShared, 
         </div>
       )}
 
-      <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: 'var(--faint)' }}>
+      <p className="text-[12px] mt-3 leading-relaxed" style={{ color: 'var(--faint)' }}>
         Nothing is shared anywhere until you pick it here.
       </p>
 

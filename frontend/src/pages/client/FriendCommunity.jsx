@@ -279,7 +279,7 @@ export default function FriendCommunity() {
             <p className="text-[12.5px] leading-relaxed" style={{ color: 'var(--ink)' }}>{community.description}</p>
           )}
           <div className="flex items-center justify-between gap-3 mt-2">
-            <div className="text-[11.5px] tabular-nums" style={{ color: 'var(--mute)' }}>
+            <div className="text-[12px] tabular-nums" style={{ color: 'var(--mute)' }}>
               {fmt(community.memberCount)} {community.memberCount === 1 ? 'member' : 'members'} · Private
             </div>
             <MemberStack people={overview.data?.memberPreview || []} tone={tone} size={24} />
@@ -342,7 +342,7 @@ export default function FriendCommunity() {
                       <button
                         type="button"
                         onClick={() => setSheet('challenge')}
-                        className="text-[11.5px] font-semibold"
+                        className="text-[12px] font-semibold"
                         style={{ color: tone }}
                       >
                         New
@@ -366,7 +366,7 @@ export default function FriendCommunity() {
                   )}
                   {challenges?.ended?.length > 0 && (
                     <div className="mt-2 space-y-2">
-                      <div className="text-[10px] uppercase tracking-[.13em]" style={{ color: 'var(--faint)' }}>Just finished</div>
+                      <div className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Just finished</div>
                       {challenges.ended.map((c) => (
                         <ChallengeCard key={c.id} challenge={c} onOpen={() => setOpenChallenge(c.id)} />
                       ))}
@@ -407,7 +407,7 @@ export default function FriendCommunity() {
                       role="tab"
                       aria-selected={on}
                       onClick={() => setPeriod(key)}
-                      className="flex-1 rounded-lg text-[11.5px] font-semibold"
+                      className="flex-1 rounded-lg text-[12px] font-semibold"
                       style={{
                         minHeight: 36,
                         background: on ? `color-mix(in srgb, ${tone} 14%, transparent)` : 'transparent',
@@ -454,7 +454,7 @@ export default function FriendCommunity() {
                         role="tab"
                         aria-selected={on}
                         onClick={() => setFilter(key)}
-                        className="rounded-lg px-3 text-[11.5px] font-semibold"
+                        className="rounded-lg px-3 text-[12px] font-semibold"
                         style={{
                           minHeight: 34,
                           background: on ? `color-mix(in srgb, ${tone} 14%, transparent)` : 'transparent',
@@ -644,7 +644,7 @@ function toItem(e) {
 function Pulse({ value, label, hue }) {
   return (
     <span
-      className="text-[11px] rounded-full px-2.5 py-1 tabular-nums"
+      className="text-[12px] rounded-full px-2.5 py-1 tabular-nums"
       style={{ background: hue.bg, color: hue.fg }}
     >
       <strong className="font-black">{fmt(value)}</strong> {label}
@@ -654,7 +654,7 @@ function Pulse({ value, label, hue }) {
 
 function Note({ children }) {
   return (
-    <div className="rounded-2xl p-3.5 text-[11.5px] leading-relaxed"
+    <div className="rounded-2xl p-3.5 text-[12px] leading-relaxed"
       style={{ background: 'var(--panel)', border: '1px solid var(--line)', color: 'var(--mute)' }}>
       {children}
     </div>
@@ -677,8 +677,8 @@ function ReadyState({ name, tone, canInvite, onInvite }) {
         <button
           type="button"
           onClick={onInvite}
-          className="mt-4 rounded-xl px-5 font-semibold text-[13px]"
-          style={{ minHeight: 46, background: tone, color: 'var(--accent-contrast)' }}
+          className="mt-4 rounded-full px-5 font-semibold text-[13px]"
+          style={{ minHeight: 46, background: 'var(--accent-grad)', color: 'var(--cta-ink)', boxShadow: 'var(--accent-grad-shadow)' }}
         >
           Invite friends
         </button>

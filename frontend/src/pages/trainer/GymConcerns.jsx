@@ -38,7 +38,7 @@ export default function GymConcerns() {
 
       {concerns.length === 0 ? (
         <Card>
-          <Empty icon="inbox" title="Nothing reported" hint="Equipment and hygiene issues raised at your gym will show here." />
+          <Empty art="shield" title="Nothing reported" hint="Equipment and hygiene issues raised at your gym will show here." />
         </Card>
       ) : (
         <div className="space-y-2">
@@ -47,7 +47,7 @@ export default function GymConcerns() {
               <div className="flex items-start gap-3">
                 <div className="flex-1 min-w-0">
                   <div className="font-semibold text-[14px]" style={{ color: 'var(--ink)' }}>{c.category_label}</div>
-                  <div className="text-[11px] mt-0.5" style={{ color: 'var(--faint)' }}>{c.author_label} · {concernDate(c.created_at)}</div>
+                  <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>{c.author_label} · {concernDate(c.created_at)}</div>
                 </div>
                 <ConcernStatusChip status={c.status} />
               </div>

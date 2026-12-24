@@ -4,6 +4,7 @@
  * Each row has Call and WhatsApp (a message already typed, sent by a
  * person) and opens the member. Everything comes from GET /api/manager/today.
  */
+import Icon from '../../components/Icon.jsx';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
@@ -50,6 +51,7 @@ export default function Today() {
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   // A list the server left out (null) is one this account may not see.
   const waiting = (data.renewals?.length || 0) + (data.dues?.length || 0) + (data.leads?.length || 0) + (data.birthdays?.length || 0);
+  const lists = [data.renewals, data.dues, data.leads, data.birthdays].filter((l) => l?.length).length;
   const nothingVisible = !data.renewals && !data.dues && !data.leads && !data.birthdays;
 
   return (
@@ -69,11 +71,11 @@ export default function Today() {
       {/* Only what needs somebody today. Four cards saying "nothing here"
           made an empty day look like work. */}
       {!waiting && !nothingVisible && (
-        <div className="card p-5"><div className="mp-allclear"><span aria-hidden="true">✓</span>
+        <div className="card p-5"><div className="mp-allclear"><span aria-hidden="true"><Icon name="check" size={17} strokeWidth={2.4} /></span>
           <div><b>All done for today</b><div className="t-sub">No renewals, dues or calls are waiting.</div></div></div></div>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className={`grid gap-4${lists > 1 ? ' xl:grid-cols-2' : ''}`}>
         {data.renewals?.length > 0 && (
         <Section title="Remind to renew" sub="Ending this week, or ended in the last month" count={data.renewals.length}>
           {data.renewals.map((m) => (

@@ -123,7 +123,7 @@ export default function Messages() {
           {/* Said, not swallowed: without it every row claimed "No messages yet". */}
           {threads.error && <ErrorState error={threads.error} onRetry={threads.reload} />}
           {!people.length ? (
-            <Empty title={all.length ? 'Nobody by that name' : `No ${noun}s yet`} hint={all.length ? 'Check the spelling.' : `Add a ${noun} first, then write to them here.`} />
+            <Empty art={all.length ? 'search' : 'people'} title={all.length ? 'Nobody by that name' : `No ${noun}s yet`} hint={all.length ? 'Check the spelling.' : `Add a ${noun} first, then write to them here.`} />
           ) : (
             <div className="ws-group ws-people">
               {people.map((c) => (
@@ -144,7 +144,7 @@ export default function Messages() {
         <section className="ws-chat-thread" aria-label={name ? `Conversation with ${name}` : 'Conversation'}>
           <div className="min-[860px]:hidden"><button type="button" className="ws-back" onClick={() => setParams({}, { replace: true })}><ChevronLeft size={22} strokeWidth={2.2} aria-hidden="true" />Messages</button></div>
           <Card className="p-4 sm:p-5">
-            {!clientId ? <div className="ws-chat-scroll grid place-content-center"><Empty title={`Pick a ${noun}`} hint="Their conversation opens here." /></div> : (
+            {!clientId ? <div className="ws-chat-scroll grid place-content-center"><Empty art="chat" title={`Pick a ${noun}`} hint="Their conversation opens here." /></div> : (
               <>
                 <div className="flex items-center gap-3 pb-3 mb-3" style={{ borderBottom: '1px solid var(--line)' }}>
                   <Avatar name={name} size={36} />
@@ -167,7 +167,7 @@ export default function Messages() {
                   })}
                   {/* A thread that failed to load is not an empty one. */}
                   {thread.error && <ErrorState error={thread.error} onRetry={thread.reload} />}
-                  {!thread.error && !thread.loading && !msgs.length && <Empty title="No messages yet" hint={`Say hello to ${name}.`} />}
+                  {!thread.error && !thread.loading && !msgs.length && <Empty art="chat" title="No messages yet" hint={`Say hello to ${name}.`} />}
                 </div>
                 <div className="grid gap-3 pt-3 mt-3" style={{ borderTop: '1px solid var(--line)' }}>
                   {!body && (

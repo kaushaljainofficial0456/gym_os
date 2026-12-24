@@ -184,7 +184,7 @@ export default function MetricChart({
         {point ? (
           <>
             <div>
-              <div className="text-[10px] font-semibold uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>
+              <div className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>
                 {fmtDate(point.date, 'long')}
               </div>
               <div className="text-[17px] font-bold tabular-nums leading-tight" style={{ color: 'var(--ink)' }}>
@@ -192,13 +192,13 @@ export default function MetricChart({
               </div>
             </div>
             {prev && (
-              <div className="text-[11px] font-semibold tabular-nums" style={{ color: point.value === prev.value ? 'var(--faint)' : point.value > prev.value ? 'var(--warn)' : 'var(--good)' }}>
+              <div className="text-[12px] font-semibold tabular-nums" style={{ color: point.value === prev.value ? 'var(--faint)' : point.value > prev.value ? 'var(--warn)' : 'var(--good)' }}>
                 {point.value > prev.value ? '+' : ''}{(point.value - prev.value).toFixed(decimals)}
               </div>
             )}
           </>
         ) : (
-          <div className="text-[10.5px]" style={{ color: 'var(--faint)' }}>
+          <div className="text-[12px]" style={{ color: 'var(--faint)' }}>
             {points.length > 1 ? 'Touch the chart to read any day' : 'One reading so far'}
           </div>
         )}
@@ -309,7 +309,7 @@ export default function MetricChart({
         )}
       </svg>
 
-      <div className="mt-1 flex justify-between text-[9.5px] tabular-nums" style={{ color: 'var(--faint)' }}>
+      <div className="mt-1 flex justify-between text-[12px] tabular-nums" style={{ color: 'var(--faint)' }}>
         <span>{fmtDate(points[0].date)}</span>
         <span>{fmtDate(points[points.length - 1].date)}</span>
       </div>

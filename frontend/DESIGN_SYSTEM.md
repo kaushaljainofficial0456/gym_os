@@ -9,6 +9,36 @@ had to change to land it. `components/UI.jsx`, `components/motion.jsx` and
 
 ---
 
+## 0. The current look (December 2026)
+
+Read this first; where an older section below disagrees, this one wins.
+
+- **Colour.** Dark mode is neutral graphite with blush-white text. Light mode is
+  warm paper. The one bright thing on a screen is the main button
+  (`.btn-primary`: platinum in dark, burgundy in light, the gym's own colour in
+  a branded gym). Other colour belongs to data and to the soft tint behind an
+  icon (`--m-training`, `--m-nutrition`, `--m-body`...).
+- **Filled buttons and selected chips** use `--accent-grad` or `--cta-solid`
+  with `--cta-ink` for the text. Not `--ink` on `--bg`, which ignores branding.
+- **Type.** SF Pro on Apple devices, Inter everywhere else (one file, with the
+  optical-size axis). Sentient only for greetings and sign-in titles. Nothing
+  below 12px, and no wide-tracked capitals: section labels are 13px sentence
+  case (`.t-micro`, `.section-title`, `.kicker`). Bar and phone tab labels are
+  the one exception.
+- **Icons.** `<Icon name>` is one family: a thin line over a soft fill. Use it
+  instead of typing ✓, × or an emoji into the page.
+- **3D.** `<Art name>` shows a rendered object from `public/art` (10-18 kB each).
+  Use it for empty states and one hero per page at most. Live 3D stays for the
+  body model, loads lazily and renders only when something changes.
+- **Charts.** `<TrendArea>` draws lines and areas; pass `value: null` for a day
+  with nothing logged. There is no chart library.
+- **Motion.** One spring (`--app-spring`, `--ws-spring`), `transform` and
+  `opacity` only, nothing that repeats forever, and reduced motion respected.
+- **New CSS** goes in the lazy file of the portal that uses it. `theme.css` loads
+  before the first screen and has a size limit (`npm run check:bundle`).
+
+---
+
 ## 1. What this is, in one paragraph
 
 Three layers: **tokens** (colour/motion/elevation defined once), **motion**

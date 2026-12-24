@@ -80,7 +80,7 @@ export default function Leaderboard({
     return (
       <div className="rounded-2xl p-5 text-center" style={{ background: 'var(--panel)', border: '1px solid var(--line)' }}>
         <div className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>No rankings yet</div>
-        <div className="text-[11.5px] mt-1" style={{ color: 'var(--mute)' }}>
+        <div className="text-[12px] mt-1" style={{ color: 'var(--mute)' }}>
           Rankings appear once members log workouts {period === 'day' ? 'today' : `this ${period}`}.
         </div>
       </div>
@@ -98,7 +98,7 @@ export default function Leaderboard({
     <div className="rounded-2xl p-3.5" style={{ background: 'var(--panel)', border: '1px solid var(--line)' }}>
       {/* The metric is stated, always. */}
       <div className="flex items-center justify-between gap-3 mb-3">
-        <h2 className="text-[11px] font-bold uppercase tracking-[.14em]" style={{ color: 'var(--mute)' }}>
+        <h2 className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>
           {PERIOD_LABEL[period] || 'This week'} · {METRIC_LABEL[active]}
         </h2>
       </div>
@@ -113,7 +113,7 @@ export default function Leaderboard({
                 role="tab"
                 aria-selected={on}
                 onClick={() => onMetricChange(m)}
-                className="flex-1 rounded-lg text-[11.5px] font-semibold transition-colors"
+                className="flex-1 rounded-lg text-[12px] font-semibold transition-colors"
                 style={{
                   minHeight: 34,
                   background: on ? (METRIC_HUE[m] || HUE.workouts).bg : 'transparent',
@@ -131,7 +131,7 @@ export default function Leaderboard({
       {/* What this board actually counts, in one sentence. A ranking whose
           rule the reader has to guess is an opaque score by another name. */}
       {definitions?.[active] && (
-        <p className="text-[11px] leading-relaxed mb-3 -mt-1" style={{ color: 'var(--faint)' }}>
+        <p className="text-[12px] leading-relaxed mb-3 -mt-1" style={{ color: 'var(--faint)' }}>
           {definitions[active]}
         </p>
       )}
@@ -158,15 +158,15 @@ export default function Leaderboard({
                   <Avatar name={entry.name} size={isWinner ? 46 : 38} />
                 </div>
                 <div
-                  className="text-[10px] font-black tabular-nums"
+                  className="text-[12px] font-black tabular-nums"
                   style={{ color: PODIUM_TONE[place - 1] }}
                 >
                   {place}
                 </div>
-                <div className="text-[11px] font-semibold truncate w-full text-center" style={{ color: 'var(--ink)' }}>
+                <div className="text-[12px] font-semibold truncate w-full text-center" style={{ color: 'var(--ink)' }}>
                   {isYou ? 'You' : entry.name}
                 </div>
-                <div className="text-[10px] tabular-nums font-semibold" style={{ color: hue.fg }}>
+                <div className="text-[12px] tabular-nums font-semibold" style={{ color: hue.fg }}>
                   {formatMetric(active, entry.value, u)}
                 </div>
               </button>
@@ -190,7 +190,7 @@ export default function Leaderboard({
 
       {youOutside && (
         <>
-          <div className="my-2 text-center text-[10px]" style={{ color: 'var(--faint)' }}>···</div>
+          <div className="my-2 text-center text-[12px]" style={{ color: 'var(--faint)' }}>···</div>
           <Row entry={youRow} metric={active} hue={hue} isYou onClick={() => onSelectMember?.(youRow)} />
         </>
       )}
@@ -212,7 +212,7 @@ function Row({ entry, metric, hue, isYou, onClick }) {
           border: `1px solid ${isYou ? hue.fg : 'transparent'}`,
         }}
       >
-        <span className="tabular-nums text-[11.5px] font-semibold w-6 shrink-0" style={{ color: 'var(--faint)' }}>
+        <span className="tabular-nums text-[12px] font-semibold w-6 shrink-0" style={{ color: 'var(--faint)' }}>
           {entry.rank}
         </span>
         <Avatar name={entry.name} size={28} />

@@ -111,7 +111,7 @@ export function MemberStack({ people = [], size = 26, max = 4, tone = 'var(--acc
       ))}
       {extra > 0 && (
         <span
-          className="text-[10.5px] tabular-nums"
+          className="text-[12px] tabular-nums"
           style={{ marginLeft: 6, color: 'var(--faint)' }}
         >
           +{extra}
@@ -128,7 +128,7 @@ export function TypeChip({ type, theme }) {
   const t = isGym ? GYM_THEME : themeOf(theme);
   return (
     <span
-      className="text-[9px] font-bold uppercase tracking-[.14em] px-2 py-1 rounded-full shrink-0"
+      className="text-[12px] font-bold px-2 py-1 rounded-full shrink-0"
       style={{
         background: t.bg,
         color: t.fg,

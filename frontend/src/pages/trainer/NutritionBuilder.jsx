@@ -329,7 +329,7 @@ export default function NutritionBuilder() {
               </span>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
             </button>
-          )) : <div className="px-5 pb-5"><Empty icon="plate" title="No meal plans yet" hint="Build one once, assign it to any client." /></div>}
+          )) : <div className="px-5 pb-5"><Empty art="bowl" title="No meal plans yet" hint="Build one once, assign it to any client." /></div>}
         </Card>
 
         {editing ? (
@@ -482,7 +482,7 @@ export default function NutritionBuilder() {
           </div>
         ) : (
           <Card className={selected ? '' : 'hidden lg:block'}>
-            <Empty icon="plate" title={selected ? selected.name : 'Pick a meal plan'}
+            <Empty art="bowl" title={selected ? selected.name : 'Pick a meal plan'}
               hint={selected ? `${fmtKcal(selected.calories)} kcal · ${selected.meals?.length || 0} meals` : 'Choose one from the list to edit it, or start fresh.'}
               action={selected
                 ? <div className="flex gap-2 justify-center flex-wrap"><button className="btn-primary" onClick={() => openPlan(selected)}>Edit plan</button><button className="btn" onClick={() => setAssignOpen(true)}>Assign to client</button></div>

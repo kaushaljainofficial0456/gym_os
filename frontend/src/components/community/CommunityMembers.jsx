@@ -119,7 +119,7 @@ export default function CommunityMembers({ you, onSelect, onFollowChange }) {
               role="tab"
               aria-selected={on}
               onClick={() => setFilter(key)}
-              className="rounded-lg px-3 text-[11.5px] font-semibold"
+              className="rounded-lg px-3 text-[12px] font-semibold"
               style={{
                 minHeight: 36,
                 background: on ? HUE.active.bg : 'transparent',
@@ -133,7 +133,7 @@ export default function CommunityMembers({ you, onSelect, onFollowChange }) {
         })}
       </div>
 
-      {err && <div className="text-[11.5px]" style={{ color: 'var(--bad)' }}>{err}</div>}
+      {err && <div className="text-[12px]" style={{ color: 'var(--bad)' }}>{err}</div>}
 
       {shown.length === 0 ? (
         <div className="rounded-2xl p-6 text-center" style={{ background: 'var(--panel)', border: '1px solid var(--line)' }}>
@@ -192,7 +192,7 @@ function MemberCard({ member: m, isYou, isFollowing, busy, onToggleFollow, onCli
         <div className="text-[12.5px] font-semibold truncate" style={{ color: 'var(--ink)' }}>
           {isYou ? 'You' : m.name}
         </div>
-        <div className="text-[10.5px] mt-0.5 flex gap-2 flex-wrap" style={{ color: 'var(--mute)' }}>
+        <div className="text-[12px] mt-0.5 flex gap-2 flex-wrap" style={{ color: 'var(--mute)' }}>
           {m.workoutsThisMonth > 0 && (
             <span style={{ color: HUE.workouts.fg }} className="tabular-nums">
               {m.workoutsThisMonth} this month
@@ -220,7 +220,7 @@ function MemberCard({ member: m, isYou, isFollowing, busy, onToggleFollow, onCli
           onClick={onToggleFollow}
           disabled={busy}
           aria-pressed={isFollowing}
-          className="shrink-0 rounded-xl px-3 text-[11.5px] font-semibold transition-colors"
+          className="shrink-0 rounded-xl px-3 text-[12px] font-semibold transition-colors"
           style={{
             minHeight: 36,
             background: isFollowing ? 'transparent' : 'var(--accent-soft)',
@@ -273,7 +273,7 @@ export function MemberSheet({ member, isYou, onClose }) {
               {isYou ? 'You' : member.name}
             </div>
             {last && (
-              <div className="text-[11.5px] mt-0.5" style={{ color: 'var(--mute)' }}>
+              <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>
                 Last trained {last}
               </div>
             )}
@@ -289,7 +289,7 @@ export function MemberSheet({ member, isYou, onClose }) {
           <Tile label={member.prsThisMonth === 1 ? 'PR this month' : 'PRs this month'} value={fmt(member.prsThisMonth)} hue={HUE.prs} />
         </div>
 
-        <p className="text-[10.5px] mt-4 leading-relaxed" style={{ color: 'var(--faint)' }}>
+        <p className="text-[12px] mt-4 leading-relaxed" style={{ color: 'var(--faint)' }}>
           Profiles show training only. Health data is never shared.
         </p>
       </div>
@@ -303,7 +303,7 @@ function Tile({ label, value, hue }) {
       <div className="font-black tabular-nums leading-none whitespace-nowrap" style={{ fontSize: 24, color: hue.fg }}>
         {value}
       </div>
-      <div className="text-[10.5px] mt-1.5" style={{ color: 'var(--mute)' }}>{label}</div>
+      <div className="text-[12px] mt-1.5" style={{ color: 'var(--mute)' }}>{label}</div>
     </div>
   );
 }

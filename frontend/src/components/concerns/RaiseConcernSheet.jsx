@@ -103,7 +103,7 @@ export default function RaiseConcernSheet({ onClose, onSent }) {
       ) : (
         <div className="space-y-4">
           <fieldset>
-            <legend className="text-[11px] font-bold uppercase tracking-[.14em] mb-2" style={{ color: 'var(--mute)' }}>What is it about?</legend>
+            <legend className="text-[13px] font-bold mb-2" style={{ color: 'var(--mute)' }}>What is it about?</legend>
             <div className="grid grid-cols-2 gap-2" role="radiogroup">
               {cats.map((c) => {
                 const on = c.key === category;
@@ -118,7 +118,7 @@ export default function RaiseConcernSheet({ onClose, onSent }) {
                       color: 'var(--ink)',
                     }}>
                     <div className="font-semibold text-[13px]">{c.label}</div>
-                    <div className="text-[11px] mt-0.5" style={{ color: 'var(--mute)' }}>{c.hint}</div>
+                    <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>{c.hint}</div>
                   </button>
                 );
               })}
@@ -126,14 +126,14 @@ export default function RaiseConcernSheet({ onClose, onSent }) {
           </fieldset>
 
           <div>
-            <label htmlFor="concern-message" className="text-[11px] font-bold uppercase tracking-[.14em]" style={{ color: 'var(--mute)' }}>Tell us what happened</label>
+            <label htmlFor="concern-message" className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>Tell us what happened</label>
             <textarea id="concern-message" value={message} maxLength={max}
               onChange={(e) => setMessage(e.target.value)}
               rows={5}
               placeholder="e.g. The second treadmill from the left stops after a minute."
               className="input w-full mt-2 rounded-xl p-3 text-[14px]"
               style={{ resize: 'vertical', background: 'var(--panel)', border: '1px solid var(--line)', color: 'var(--ink)' }} />
-            <div className="flex justify-between text-[11px] mt-1" style={{ color: trimmedLen > 0 && trimmedLen < min ? 'var(--warn)' : 'var(--faint)' }}>
+            <div className="flex justify-between text-[12px] mt-1" style={{ color: trimmedLen > 0 && trimmedLen < min ? 'var(--warn)' : 'var(--faint)' }}>
               <span>{trimmedLen > 0 && trimmedLen < min ? `At least ${min} characters` : ' '}</span>
               <span aria-live="polite">{trimmedLen}/{max}</span>
             </div>
@@ -163,7 +163,7 @@ export default function RaiseConcernSheet({ onClose, onSent }) {
               <input type="checkbox" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} className="mt-0.5 w-5 h-5" style={{ accentColor: 'var(--accent)' }} />
               <span>
                 <span className="block font-semibold text-[13px]" style={{ color: 'var(--ink)' }}>Send anonymously</span>
-                <span className="block text-[11.5px] mt-0.5" style={{ color: 'var(--mute)' }}>The owner won't see your name. You'll still see it in My concerns.</span>
+                <span className="block text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>The owner won't see your name. You'll still see it in My concerns.</span>
               </span>
             </label>
           )}

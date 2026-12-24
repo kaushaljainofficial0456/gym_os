@@ -43,7 +43,7 @@ function Line({ label, value, sub, t, strong, sign }) {
         <div className="text-[12px]" style={{ color: strong ? t.ink : t.mute, fontWeight: strong ? 700 : 500 }}>
           {label}
         </div>
-        {sub && <div className="text-[10px] mt-0.5 leading-snug" style={{ color: t.faint }}>{sub}</div>}
+        {sub && <div className="text-[12px] mt-0.5 leading-snug" style={{ color: t.faint }}>{sub}</div>}
       </div>
       <div className="font-grotesk text-[13px] font-bold tabular-nums shrink-0" style={{ color: strong ? t.ink : t.mute }}>
         {sign}{fmt(value)}
@@ -94,7 +94,7 @@ export default function NetEnergyCard({ t, refreshKey }) {
               <span className="font-grotesk text-[18px] font-black tabular-nums leading-none" style={{ color: tone.fg }}>
                 {net > 0 ? '+' : net < 0 ? '−' : ''}{fmt(net)}
               </span>
-              <span className="font-grotesk text-[11.5px] font-semibold" style={{ color: t.mute }}>{word}</span>
+              <span className="font-grotesk text-[12px] font-semibold" style={{ color: t.mute }}>{word}</span>
             </span>
           ) : (
             <span className="font-grotesk text-[12px] font-semibold text-right" style={{ color: t.ink }}>
@@ -112,11 +112,11 @@ export default function NetEnergyCard({ t, refreshKey }) {
 
       {open && (
         <div className="px-4 pb-4 pt-1" style={{ borderTop: `1px solid ${t.border}` }}>
-          <div className="text-[9.5px] font-semibold uppercase tracking-[.12em] mt-3 mb-0.5"
+          <div className="text-[13px] font-semibold mt-3 mb-0.5"
                style={{ color: t.faint }}>In</div>
           <Line t={t} label="Food logged" value={today.intakeKcal} strong sign="" />
 
-          <div className="text-[9.5px] font-semibold uppercase tracking-[.12em] mt-3 mb-0.5"
+          <div className="text-[13px] font-semibold mt-3 mb-0.5"
                style={{ color: t.faint }}>Out</div>
           <Line t={t} label="Resting energy"
                 sub={today.partialDay ? 'At rest, so far today' : 'At rest'}
@@ -139,7 +139,7 @@ export default function NetEnergyCard({ t, refreshKey }) {
             </span>
           </div>
 
-          <p className="text-[10px] mt-3 leading-snug" style={{ color: t.faint }}>
+          <p className="text-[12px] mt-3 leading-snug" style={{ color: t.faint }}>
             {!known ? 'Add the missing details to estimate your burn. ' : ''}
             Burn figures are estimates.
           </p>

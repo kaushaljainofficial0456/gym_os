@@ -100,12 +100,6 @@
    still widens the page for an overflowing child. */
 .client-shell { overflow-x: clip; }
 
-/* ═══ APPLE TYPE in the member app ═══════════════════════════════════
-   On iPhone, iPad and Mac the app speaks in the system's own typeface,
-   SF Pro (-apple-system: nothing to download, Text and Display optical
-   sizes picked by the system); everywhere else it stays DM Sans. */
-:root:not(.ws) { --font-ui: -apple-system, BlinkMacSystemFont, 'DM Sans'; }
-
 /* Sentence case, as Apple writes every label: tiny letter-spaced CAPITALS
    ("DONE TODAY", "EXERCISES") read as decoration and are slower to read.
    Tournaments keep their deliberate sports-poster capitals (.tr-*). */
@@ -120,13 +114,15 @@
 .client-shell .kicker::before { display: none; }
 
 /* A readable floor: Apple's smallest caption is 11 pt. */
-.client-shell :is(.text-\[8px\], .text-\[9px\], .text-\[9\.5px\]):not(:where(.tr-root *)) { font-size: 11px; }
-.client-shell :is(.text-\[10px\], .text-\[10\.5px\]):not(:where(.tr-root *)) { font-size: 11.5px; }
+.client-shell :is(.text-\[8px\], .text-\[9px\], .text-\[9\.5px\]):not(:where(.tr-root *)) { font-size: 12px; }
+.client-shell :is(.text-\[10px\], .text-\[10\.5px\]):not(:where(.tr-root *)) { font-size: 12px; }
 
-/* Large title, Apple-sized (34 pt on iPhone): the Workout page's heading
-   was a 26px label next to everything else's titles. */
-.client-shell .wk-title { font-size: clamp(28px, 8.4vw, 34px); font-weight: 750; letter-spacing: -.028em; line-height: 1.08; }
-.client-shell .wk-subtitle { margin-top: 4px; font-size: 14px; }
+/* ONE LARGE TITLE. Every page wrote its own heading -- 20, 24, 26, 34 px,
+   three weights -- so moving between tabs the title jumped about. */
+.client-shell h1:not(.home-title):not(:where(.tr-root *, .prose *)) {
+  font-size: clamp(28px, 8vw, 34px); font-weight: 750; letter-spacing: -.034em; line-height: 1.08; text-wrap: balance;
+}
+.client-shell :is(.wk-subtitle, h1 + .t-sub, h1 + p, h1 + .text-xs) { margin-top: 6px; font-size: 14.5px; }
 
 /* ═══ ICONS, ONE WEIGHT (SF Symbols' logic) ═══
    Line icons were drawn at anything from 1 to 3.5 -- a heavy icon beside a
@@ -138,3 +134,81 @@
 :where(.client-shell, .sheet-panel, html.ws) svg.lucide:not(:where(.tr-root *, .tr-sheet *)) { stroke-width: 1.8; }
 :where(.client-shell, .sheet-panel, html.ws) svg:is(.lucide-check, .lucide-check-check, .lucide-x, .lucide-plus, .lucide-minus,
   .lucide-chevron-right, .lucide-chevron-left, .lucide-chevron-down, .lucide-chevron-up, .lucide-arrow-left, .lucide-arrow-right):not(:where(.tr-root *, .tr-sheet *)) { stroke-width: 2.3; }
+
+/* ═══ GROUPED LISTS (2026-12) ═══
+   Rows of one kind share one card with hairlines between them, the way a
+   phone's own Settings does it. Profile, Help, history and payments each
+   drew a separate bordered box per row, so a page of seven links looked
+   like seven unrelated things. `.cl-chip` is the owner side's tinted round
+   icon chip (.ws-tile), so the two halves of the app share one language. */
+.cl-list { overflow: hidden; }
+.cl-list-title { margin: 0 4px 8px; font-size: 15px; font-weight: 650; letter-spacing: -.014em; color: var(--ink); }
+.cl-row {
+  position: relative; display: flex; align-items: center; gap: 14px; width: 100%;
+  min-height: 64px; padding: 11px 16px; text-align: left; color: var(--ink);
+  transition: background-color .15s ease;
+}
+.cl-row + .cl-row::before, .cl-fold + .cl-fold::before {
+  content: ''; position: absolute; top: 0; left: 66px; right: 0; height: 1px; background: var(--line);
+}
+.cl-row--flush + .cl-row--flush::before { left: 31px; }
+.cl-fold { position: relative; }
+:is(button, a).cl-row:active { background: rgb(var(--tint-rgb) / .06); }
+@media (hover: hover) { :is(button, a).cl-row:hover { background: rgb(var(--tint-rgb) / .035); } }
+.cl-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 16px; }
+.cl-row-body { flex: 1; min-width: 0; }
+.cl-row-body b { display: block; font-size: 15.5px; font-weight: 600; letter-spacing: -.014em; line-height: 1.3; }
+.cl-row-body small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.35; color: var(--mute); }
+.cl-chip {
+  --s: 38px; width: var(--s); height: var(--s); flex: none; display: grid; place-items: center; border-radius: 999px;
+  color: var(--t, var(--ink)); background: var(--tb, rgb(var(--tint-rgb) / .07)); border: 1px solid var(--line);
+}
+.cl-chev { flex: none; color: var(--faint); transition: transform .45s var(--app-spring); }
+.cl-row[aria-expanded="true"] .cl-chev { transform: rotate(90deg); }
+
+/* Three or four numbers side by side: columns with hairlines, not cards. */
+.cl-stats { display: flex; }
+.cl-stats > div { flex: 1 1 auto; min-width: 0; padding: 0 0 0 14px; border-left: 1px solid var(--line); }
+.cl-stats > div:first-child { padding-left: 0; border-left: 0; }
+.cl-stats dt { font-size: 12.5px; font-weight: 500; color: var(--mute); white-space: nowrap; }
+.cl-stats dd { margin-top: 5px; font-size: clamp(19px, 5.9vw, 24px); font-weight: 720; letter-spacing: -.035em; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cl-stats small { margin-left: 2px; font-size: 13px; font-weight: 550; letter-spacing: 0; color: var(--mute); }
+
+/* Back, as on every phone: a chevron and where it goes. */
+.ws-back {
+  display: inline-flex; align-items: center; gap: 2px; min-height: 40px; margin: 0 0 6px -7px; padding: 0 12px 0 2px;
+  border-radius: 12px; font-size: 15.5px; font-weight: 550; letter-spacing: -.01em; color: var(--accent);
+}
+.ws-back:active { background: rgb(var(--accent-rgb) / .1); }
+
+/* ═══ THE MEMBERSHIP CARD ═══
+   Graphite metal with one diagonal of light, whichever theme is on -- a
+   card in your hand does not change colour with the room. The gym's own
+   accent tints the light. */
+.mcard {
+  position: relative; isolation: isolate; overflow: hidden;
+  display: flex; flex-direction: column; justify-content: space-between; min-height: 206px;
+  padding: 22px; border-radius: 24px; color: #FFF6F4;
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgb(var(--accent-rgb) / .42), transparent 58%),
+    linear-gradient(135deg, #34353B 0%, #1B1B1F 46%, #101013 100%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 0 0 1px rgba(255,255,255,.07), 0 26px 50px -30px rgba(0,0,0,.9);
+}
+.mcard::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: repeating-linear-gradient(115deg, rgba(255,255,255,.028) 0 1px, transparent 1px 5px);
+}
+.mcard::after {
+  content: ''; position: absolute; top: -40%; bottom: -40%; left: 0; width: 38%; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.16), transparent);
+  transform: translateX(-160%) rotate(14deg); animation: mcardGlint 1.5s .35s cubic-bezier(.3,.1,.3,1) 1 both;
+}
+@keyframes mcardGlint { to { transform: translateX(420%) rotate(14deg); } }
+.mcard-gym { font-size: 14px; font-weight: 550; color: rgba(255,246,244,.72); }
+.mcard-plan { margin-top: 3px; font-size: 30px; font-weight: 740; letter-spacing: -.036em; line-height: 1.1; }
+.mcard-dates { display: flex; gap: 34px; }
+.mcard-dates dt { font-size: 12.5px; color: rgba(255,246,244,.66); }
+.mcard-dates dd { margin-top: 3px; font-size: 16px; font-weight: 620; letter-spacing: -.015em; font-variant-numeric: tabular-nums; }
+.mcard .badge { background: rgba(8,8,10,.5); }
+.mcard .badge-good { color: #8EE0A6; } .mcard .badge-warn { color: #F2C27C; } .mcard .badge-bad { color: #FFA396; }
+@media (prefers-reduced-motion: reduce) { .mcard::after { animation: none; } }

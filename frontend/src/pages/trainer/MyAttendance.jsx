@@ -53,11 +53,11 @@ function hours(mins) {
 function Stat({ label, value, sub }) {
   return (
     <div className="min-w-0">
-      <div className="text-[9.5px] font-bold uppercase tracking-[.1em]" style={{ color: 'var(--faint)' }}>{label}</div>
+      <div className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>{label}</div>
       <div className="mt-1 font-grotesk text-[20px] font-black leading-none tabular-nums" style={{ color: 'var(--ink)' }}>
         {value}
       </div>
-      {sub && <div className="text-[9.5px] mt-1" style={{ color: 'var(--faint)' }}>{sub}</div>}
+      {sub && <div className="text-[12px] mt-1" style={{ color: 'var(--faint)' }}>{sub}</div>}
     </div>
   );
 }
@@ -140,7 +140,7 @@ export default function MyAttendance() {
     <div className="space-y-5 anim-fadeUp">
       <div>
         <h1 className="t-title">My attendance</h1>
-        <p className="text-[11.5px] mt-0.5" style={{ color: 'var(--mute)' }}>
+        <p className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>
           Your own hours. Corrections go to your gym owner for approval.
         </p>
       </div>
@@ -154,7 +154,7 @@ export default function MyAttendance() {
           const on = days === r.key;
           return (
             <button key={r.key} onClick={() => setDays(r.key)} aria-pressed={on}
-              className="rounded-full px-3 text-[11.5px] font-semibold transition-colors"
+              className="rounded-full px-3 text-[12px] font-semibold transition-colors"
               style={{
                 minHeight: 36,
                 background: on ? 'var(--cta-solid)' : 'transparent',
@@ -172,8 +172,8 @@ export default function MyAttendance() {
       {!loading && err && (
         <Card className="p-5">
           <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>Couldn&apos;t load your attendance</div>
-          <div className="text-[11px] mt-1" style={{ color: 'var(--faint)' }}>{err}</div>
-          <button onClick={load} className="mt-3 rounded-full px-4 text-[11.5px] font-semibold"
+          <div className="text-[12px] mt-1" style={{ color: 'var(--faint)' }}>{err}</div>
+          <button onClick={load} className="mt-3 rounded-full px-4 text-[12px] font-semibold"
                   style={{ minHeight: 40, border: '1px solid var(--line)', color: 'var(--ink)' }}>Try again</button>
         </Card>
       )}
@@ -201,7 +201,7 @@ export default function MyAttendance() {
           {!rows.length ? (
             <div className="px-4 pb-6 pt-2 text-center">
               <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>Nothing recorded in this range</div>
-              <div className="text-[11px] mt-1" style={{ color: 'var(--faint)' }}>
+              <div className="text-[12px] mt-1" style={{ color: 'var(--faint)' }}>
                 Your days appear here once you check in.
               </div>
             </div>
@@ -217,28 +217,28 @@ export default function MyAttendance() {
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>{dayLabel(d.date)}</span>
                         {/* The status word, not just a colour. */}
-                        <span className="rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[.06em]"
+                        <span className="rounded-full px-2 py-0.5 text-[12px] font-bold"
                               style={{ background: tone.bg, color: tone.fg }}>{tone.label}</span>
                         {pending && (
-                          <span className="rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[.06em]"
+                          <span className="rounded-full px-2 py-0.5 text-[12px] font-bold"
                                 style={{ background: 'rgb(var(--warn-rgb) / .12)', color: 'var(--warn)' }}>
                             Correction pending
                           </span>
                         )}
                         {d.correctionStatus === 'REJECTED' && (
-                          <span className="rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[.06em]"
+                          <span className="rounded-full px-2 py-0.5 text-[12px] font-bold"
                                 style={{ background: 'rgb(var(--bad-rgb) / .12)', color: 'var(--bad)' }}>
                             Correction declined
                           </span>
                         )}
                       </div>
-                      <div className="text-[10.5px] mt-1 tabular-nums" style={{ color: 'var(--mute)' }}>
+                      <div className="text-[12px] mt-1 tabular-nums" style={{ color: 'var(--mute)' }}>
                         {d.checkIn ? clockTime(d.checkIn) : '—'} → {d.checkOut ? clockTime(d.checkOut) : '—'}
                         {d.workedMinutes != null && ` · ${formatDuration(d.workedMinutes)}`}
                         {d.lateMinutes > 0 && ` · ${d.lateMinutes} min late`}
                       </div>
                       {d.correctionReason && (
-                        <div className="text-[10px] mt-0.5 italic" style={{ color: 'var(--faint)' }}>
+                        <div className="text-[12px] mt-0.5 italic" style={{ color: 'var(--faint)' }}>
                           “{d.correctionReason}”
                         </div>
                       )}
@@ -249,7 +249,7 @@ export default function MyAttendance() {
                     <button
                       onClick={() => openFix(d)}
                       disabled={pending}
-                      className="rounded-full px-3 text-[11px] font-semibold shrink-0 disabled:opacity-40"
+                      className="rounded-full px-3 text-[12px] font-semibold shrink-0 disabled:opacity-40"
                       style={{ minHeight: 38, border: '1px solid var(--line)', color: 'var(--mute)' }}
                     >
                       {pending ? 'Awaiting owner' : 'Request fix'}
@@ -274,25 +274,25 @@ export default function MyAttendance() {
         )}
       >
         <div className="space-y-4">
-          <p className="text-[11.5px] leading-snug" style={{ color: 'var(--mute)' }}>
+          <p className="text-[12px] leading-snug" style={{ color: 'var(--mute)' }}>
             Your gym owner will approve or decline it.
           </p>
 
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
-              <span className="text-[9.5px] uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>Check in</span>
+              <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Check in</span>
               <input type="time" className="input mt-1 w-full" value={form.check_in} aria-label="Corrected check-in time"
                      onChange={(e) => setForm((f) => ({ ...f, check_in: e.target.value }))} style={{ minHeight: 44 }} />
             </label>
             <label className="block">
-              <span className="text-[9.5px] uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>Check out</span>
+              <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Check out</span>
               <input type="time" className="input mt-1 w-full" value={form.check_out} aria-label="Corrected check-out time"
                      onChange={(e) => setForm((f) => ({ ...f, check_out: e.target.value }))} style={{ minHeight: 44 }} />
             </label>
           </div>
 
           <label className="block">
-            <span className="text-[9.5px] uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>What happened</span>
+            <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>What happened</span>
             <textarea className="input mt-1 w-full" rows={3} value={form.reason}
                       aria-label="Reason for the correction"
                       placeholder="Phone was dead — I opened up at 6:00 as usual."
@@ -301,7 +301,7 @@ export default function MyAttendance() {
           </label>
 
           {formErr && (
-            <div role="alert" className="rounded-xl px-3 py-2 text-[11.5px]"
+            <div role="alert" className="rounded-xl px-3 py-2 text-[12px]"
                  style={{ background: 'rgb(var(--bad-rgb) / .10)', border: '1px solid rgb(var(--bad-rgb) / .35)', color: 'var(--bad)' }}>
               {formErr}
             </div>

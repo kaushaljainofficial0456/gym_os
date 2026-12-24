@@ -7,7 +7,7 @@
   text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
 }
 .cpn-toggle:disabled { opacity: .5; cursor: not-allowed; }
-.cpn-label { display: block; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); margin-bottom: 6px; }
+.cpn-label { display: block; font-size: 13px; font-weight: 600; color: var(--mute); margin-bottom: 6px; }
 .cpn-row { display: flex; gap: 8px; }
 .cpn-input { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .06em; font-family: ui-monospace, 'DM Mono', SFMono-Regular, Menlo, monospace; }
 .cpn-input[aria-invalid='true'] { border-color: rgb(var(--bad-rgb)); }
@@ -33,7 +33,7 @@
 .cpn-success { margin: 0; font-size: 13px; font-weight: 600; color: rgb(var(--good-rgb)); }
 
 .cpn-summary { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 14px 0; margin: 16px 0 12px; }
-.cpn-summary-kicker { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin-bottom: 8px; }
+.cpn-summary-kicker { font-size: 13px; font-weight: 600; color: var(--mute); margin-bottom: 8px; }
 .cpn-line { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 13.5px; color: var(--mute); }
 .cpn-line .cpn-strong { color: var(--ink); font-weight: 600; text-align: right; }
 .cpn-num { color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }

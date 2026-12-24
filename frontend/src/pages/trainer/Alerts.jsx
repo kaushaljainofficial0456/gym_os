@@ -108,7 +108,7 @@ export default function Alerts() {
       <Chips label="Show" value={view} onChange={(v) => { setView(v); setShown(PAGE); setOpenId(null); }} options={[['open', 'To do'], ['handled', 'Done']]} />
 
       {!people.length ? (
-        <Empty title={view === 'open' ? 'All clear' : 'Nothing here yet'} hint={view === 'open' ? 'Everyone is on track right now.' : 'People you mark as done move here.'} />
+        <Empty art={view === 'open' ? 'shield' : 'bell'} title={view === 'open' ? 'All clear' : 'Nothing here yet'} hint={view === 'open' ? 'Everyone is on track right now.' : 'People you mark as done move here.'} />
       ) : (
         <>
           <div className="ws-group ws-people">

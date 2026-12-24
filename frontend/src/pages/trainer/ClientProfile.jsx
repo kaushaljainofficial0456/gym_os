@@ -155,7 +155,7 @@ export default function ClientProfile() {
               <span className="meter-fill"
                 style={{ width: `${progress ?? 0}%`, background: 'var(--accent)' }} />
             </div>
-            <div className="flex justify-between mt-2 text-[10px] text-faint font-grotesk tabular-nums">
+            <div className="flex justify-between mt-2 text-[12px] text-faint font-grotesk tabular-nums">
               <span>Start {kg1(startW)} kg</span>
               <span className="font-semibold" style={{ color: progress == null ? 'var(--faint)' : 'var(--accent)' }}>
                 {progress == null ? 'no current weight logged' : `${Math.round(progress)}% of journey`}
@@ -247,8 +247,8 @@ function TrainingTab({ clientId }) {
                 const day = days.find((d) => d.day_of_week === dow);
                 return (
                   <div key={dow} className={`rounded-lg border px-1.5 py-2 text-center ${day ? 'border-gold/40 bg-gold/10' : 'border-line bg-tint/[.02]'}`}>
-                    <div className="text-[8px] font-grotesk font-bold text-mute">{['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][dow]}</div>
-                    <div className={`text-[9px] font-grotesk font-semibold mt-0.5 leading-tight ${day ? 'text-gold' : 'text-faint'}`}>{day ? day.name.split(' ')[0] : 'rest'}</div>
+                    <div className="text-[12px] font-grotesk font-bold text-mute">{['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][dow]}</div>
+                    <div className={`text-[12px] font-grotesk font-semibold mt-0.5 leading-tight ${day ? 'text-gold' : 'text-faint'}`}>{day ? day.name.split(' ')[0] : 'rest'}</div>
                   </div>
                 );
               })}
@@ -262,14 +262,14 @@ function TrainingTab({ clientId }) {
       {/* weekly muscle balance */}
       <Card>
         <Kicker>Weekly muscle balance · last {v?.days || 7} days</Kicker>
-        <p className="text-[11px] text-mute leading-relaxed mb-3">{v?.note}</p>
+        <p className="text-[12px] text-mute leading-relaxed mb-3">{v?.note}</p>
         {v?.muscles?.length ? (
           <div className="space-y-2.5">
             {v.muscles.slice(0, 12).map((m) => (
               <div key={m.id}>
                 <div className="flex items-center justify-between mb-1">
                   <span className="font-grotesk text-xs font-semibold">{m.name}</span>
-                  <span className={`text-[10px] font-grotesk ${tone(m.status)}`}>
+                  <span className={`text-[12px] font-grotesk ${tone(m.status)}`}>
                     {m.sets} sets · target {m.min}–{m.max} · {m.status.replace(/_/g, ' ')}
                   </span>
                 </div>
@@ -313,7 +313,7 @@ function TrainingTab({ clientId }) {
               })}
             </div>
             {!!equipData?.issues?.length && (
-              <div className="mt-3 rounded-xl border border-warn/30 bg-warn/5 px-3 py-2.5 text-[11px]">
+              <div className="mt-3 rounded-xl border border-warn/30 bg-warn/5 px-3 py-2.5 text-[12px]">
                 <div className="text-warn font-grotesk font-semibold mb-1 flex items-center gap-1.5"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'inline-block', verticalAlign: '-0.125em' }}><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /><path d="M12 9v4M12 17h.01" /></svg> Program needs equipment this client doesn't have</div>
                 {equipData.issues.map((i) => (
                   <div key={i.name} className="text-mute">{i.name} — needs {i.missing.join(', ')}</div>
@@ -404,14 +404,15 @@ function OverviewTab({ client, profile, adherence, rules, weights, measurements,
           {adherence.score == null ? (
             <Ring value={0} max={100} color="var(--line)" label="—" sub="no data yet" />
           ) : (
-            <Ring value={adherence.score} max={100} color="var(--m-body)"
+            <Ring value={adherence.score} max={100}
+              color={adherence.score >= 70 ? 'var(--good)' : adherence.score >= 40 ? 'var(--warn)' : 'var(--bad)'}
               label={`${Math.round(adherence.score)}%`} sub="7-day score" />
           )}
         </div>
         {Object.values(adherence.components || {}).some((v) => v != null) ? (
           <AdherenceBreakdown components={adherence.components} />
         ) : (
-          <div className="text-[11.5px] text-center py-2" style={{ color: 'var(--mute)' }}>
+          <div className="text-[12px] text-center py-2" style={{ color: 'var(--mute)' }}>
             Nothing logged in the last 7 days, so there is no breakdown to show.
           </div>
         )}
@@ -457,7 +458,7 @@ function OverviewTab({ client, profile, adherence, rules, weights, measurements,
                   <span className={cls('w-1.5 h-1.5 rounded-full', r.severity === 'high' ? 'bg-bad' : r.severity === 'medium' ? 'bg-warn' : 'bg-mute')} />
                   <span className="font-grotesk text-xs font-semibold">{r.title}</span>
                 </div>
-                <div className="text-[11px] text-mute mt-1">{r.detail}</div>
+                <div className="text-[12px] text-mute mt-1">{r.detail}</div>
               </div>
             ))}
           </div>
@@ -465,7 +466,7 @@ function OverviewTab({ client, profile, adherence, rules, weights, measurements,
      <div className="text-sm text-mute">No active concerns — this client is tracking well. </div>
         )}
         {profile?.food_exclusions && (
-          <div className="mt-3 text-[11px] text-mute">Food exclusions: <b className="text-ink">{profile.food_exclusions}</b></div>
+          <div className="mt-3 text-[12px] text-mute">Food exclusions: <b className="text-ink">{profile.food_exclusions}</b></div>
         )}
       </Card>
     </div>
@@ -599,11 +600,11 @@ function NutritionTab({ clientId, profile }) {
               <button key={m.id} onClick={() => toggle(m)}
                 className={cls('w-full flex items-center gap-3 p-3 rounded-2xl border transition-colors text-left',
                   m.eaten ? 'border-gold/30 bg-gold/5' : 'border-line bg-tint/[.02] hover:bg-tint/[.05]')}>
-                <span className={cls('w-5 h-5 rounded-full border-2 grid place-items-center text-[10px] shrink-0',
-                  m.eaten ? 'border-gold bg-gold text-bg' : 'border-tint/20')}>{m.eaten ? '✓' : ''}</span>
+                <span className={cls('w-5 h-5 rounded-full border-2 grid place-items-center text-[12px] shrink-0',
+                  m.eaten ? 'border-gold bg-gold text-bg' : 'border-tint/20')}>{m.eaten && <CheckIcon size={12} />}</span>
                 <span className="flex-1 min-w-0">
                   <span className="block font-grotesk text-sm font-semibold">{m.name}</span>
-                  <span className="block text-[11px] text-mute">{m.slot} · {m.time}</span>
+                  <span className="block text-[12px] text-mute">{m.slot} · {m.time}</span>
                 </span>
                 <span className="text-right">
                   <span className="block font-grotesk font-semibold text-gold">{m.calories} kcal</span>
@@ -613,8 +614,8 @@ function NutritionTab({ clientId, profile }) {
             ))}
             {data?.customLogs?.map((m) => (
               <div key={m.id} className="flex items-center gap-3 p-3 rounded-2xl border border-cyanx/30 bg-cyanx/5">
-                <span className="w-5 h-5 rounded-full border-2 border-cyanx grid place-items-center text-[10px] text-bg bg-cyanx"><CheckIcon /></span>
-                <span className="flex-1 font-grotesk text-sm">{m.name} <span className="text-[10px] text-mute">· AI estimate</span></span>
+                <span className="w-5 h-5 rounded-full border-2 border-cyanx grid place-items-center text-[12px] text-bg bg-cyanx"><CheckIcon /></span>
+                <span className="flex-1 font-grotesk text-sm">{m.name} <span className="text-[12px] text-mute">· AI estimate</span></span>
                 <span className="font-grotesk text-xs">{m.calories} kcal</span>
               </div>
             ))}
@@ -729,8 +730,8 @@ function BeforeAfter({ before, after }) {
         <div className="h-full w-0.5 bg-white/80" />
         <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-8 h-8 rounded-full bg-white/90 text-bg grid place-items-center text-xs font-bold" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m8 8-4 4 4 4M16 8l4 4-4 4"/></svg></div>
       </div>
-      <span className="absolute top-2 left-2 chip !text-[9px]">BEFORE</span>
-      <span className="absolute top-2 right-2 chip !text-[9px]">AFTER</span>
+      <span className="absolute top-2 left-2 chip !text-[12px]">Before</span>
+      <span className="absolute top-2 right-2 chip !text-[12px]">After</span>
     </div>
   );
 }
@@ -790,7 +791,7 @@ function AITab({ clientId }) {
               </div>
               <p className="text-sm leading-relaxed">{ins.summary}</p>
               <div className="mt-2 rounded-xl border border-gold/25 bg-gold/5 p-3 text-sm">
-                <span className="text-[10px] uppercase tracking-widest text-gold font-grotesk">Recommended action · </span>
+                <span className="text-[13px] text-gold font-grotesk font-medium">Recommended action · </span>
                 {ins.recommendation}
               </div>
               {editing === ins.id ? (
@@ -810,7 +811,7 @@ function AITab({ clientId }) {
                 </div>
               ) : (
                 <div className="flex gap-2 mt-3 flex-wrap">
-                  <button className="btn btn-sm !border-good/40" onClick={() => action(ins.id, 'accept')}>✓ Accept</button>
+                  <button className="btn btn-sm !border-good/40" onClick={() => action(ins.id, 'accept')}>Accept</button>
                   <button className="btn" onClick={() => setEditing(ins.id)}><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'inline-block', verticalAlign: '-0.125em' }}><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg> Modify</button>
                   <button className="btn btn-sm !text-mute" onClick={() => action(ins.id, 'dismiss')}>Dismiss</button>
                 </div>
@@ -849,7 +850,7 @@ function MessagesTab({ clientId }) {
         {loading ? <Spinner /> : (data?.messages || []).map((m) => (
           <div key={m.id} className={cls('max-w-[80%] rounded-2xl p-3 text-sm',
             m.from_name === 'client' ? 'bg-tint/5 border border-line' : 'bg-gradient-to-r from-ember/20 to-gold/10 border border-gold/20')}>
-            <div className="text-[10px] text-mute mb-1 font-grotesk">{m.from_name} · {m.created_at.slice(0, 16).replace('T', ' ')}</div>
+            <div className="text-[12px] text-mute mb-1 font-grotesk">{m.from_name} · {m.created_at.slice(0, 16).replace('T', ' ')}</div>
             {m.body}
           </div>
         ))}

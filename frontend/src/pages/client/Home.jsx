@@ -33,17 +33,21 @@ import { Link, useNavigate, useOutletContext } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useUnits } from '../../unitsContext.jsx';
 import { useFetch } from '../../utils.js';
-import { ErrorState, Ring, Bar } from '../../components/UI.jsx';
+import { ChevronRightIcon, ErrorState, Ring, Bar } from '../../components/UI.jsx';
 import GymCrowdDetail from '../../components/GymCrowdDetail.jsx';
 import { sumEatenTotals } from '../../nutritionCalc.js';
 import { fitRingNumber } from '../../components/nutrition/ringLabel.js';
 import { burnSourceLabel } from '../../healthProviderLabels.js';
 import { resolveDashboard, parseDashboardPrefs } from '../../dashboardCards.js';
 import ActivityRings from '../../components/ActivityRings.jsx';
+import Art from '../../components/Art.jsx';
 import {
   Reveal, Stagger, Tilt, Pressable, AnimatedNumber, motion,
 } from '../../design/index.js';
 import './Home.css';
+
+/** "UPPER CHEST" -> "Upper chest": the API sends muscle names in capitals. */
+const sentence = (s) => { const t = String(s || '').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
 
 // Loaded after the page, never with it: a corner badge must not hold up Home.
 const TournamentPulse = lazy(() => import('../../components/TournamentPulse.jsx').catch(() => ({ default: () => null })));
@@ -144,7 +148,7 @@ function CommunityCard() {
           </div>
           <div className="flex-1 min-w-0">
             <div className="font-grotesk text-[13px] font-semibold truncate" style={{ color: 'var(--ink)' }}>{title}</div>
-            <div className="text-[11px] mt-0.5" style={{ color: 'var(--faint)' }}>{sub}</div>
+            <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>{sub}</div>
           </div>
           {invites > 0 && (
             <span
@@ -283,12 +287,14 @@ export default function Home() {
     }
   }
 
+  /* The object beside the headline says what kind of day it is before a
+     word is read: iron on a training day (the kettlebell for legs and
+     core), the cup once it is done, the moon when it is a rest day. */
+  const heroArt = !today ? 'moon' : complete ? 'trophy' : /leg|lower|core|abs|glute|full/i.test(today.name) ? 'kettlebell' : 'dumbbell';
+
   const workoutBlock = today ? (
-    <Stagger step={70} className="mt-2">
-      <h1
-        className="font-black leading-[0.95] tracking-[-0.035em] text-[34px]"
-        style={{ color: 'var(--ink)', textWrap: 'balance' }}
-      >
+    <Stagger step={70} className="mt-3">
+      <h1 className="home-title">
         {today.name}
       </h1>
 
@@ -298,29 +304,19 @@ export default function Home() {
           the reader parse a sentence to find two facts. Chips for what
           you are training; one quiet line for how much of it. */}
       {!!today.focus?.length && (
-        <div className="mt-2.5 flex flex-wrap gap-1.5">
+        <div className="mt-4 flex flex-wrap gap-1.5">
           {today.focus.slice(0, 4).map((f) => (
-            <span
-              key={f.muscle}
-              className="rounded-full px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[.06em]"
-              style={{
-                background: 'rgb(var(--accent-rgb) / .10)',
-                color: 'var(--accent)',
-                border: '1px solid rgb(var(--accent-rgb) / .22)',
-              }}
-            >
-              {f.muscle}
-            </span>
+            <span key={f.muscle} className="home-muscle">{sentence(f.muscle)}</span>
           ))}
         </div>
       )}
 
-      <div className="mt-2 flex items-center gap-2 text-[12px] tabular-nums"
+      <div className="mt-3 flex items-center gap-2 text-[14px] tabular-nums"
            style={{ color: 'var(--mute)' }}>
         <span>{totalEx} {totalEx === 1 ? 'exercise' : 'exercises'}</span>
         {today.meta?.estMinutes && (
           <>
-            <span aria-hidden="true" style={{ color: 'var(--line)' }}>·</span>
+            <span aria-hidden="true" style={{ color: 'var(--faint)' }}>·</span>
             <span>about {today.meta.estMinutes} min</span>
           </>
         )}
@@ -341,7 +337,7 @@ export default function Home() {
               transition={{ duration: 0.9, ease: [0.22, 0.8, 0.3, 1] }}
             />
           </div>
-          <span className="text-[11px] tabular-nums whitespace-nowrap"
+          <span className="text-[12px] tabular-nums whitespace-nowrap"
                 style={{ color: 'var(--mute)' }}>
             {doneEx} of {totalEx}
           </span>
@@ -351,25 +347,24 @@ export default function Home() {
       <Pressable
         as={Link}
         to="/app/client/workout"
-        className="btn-primary btn-lg mt-5 btn-block text-center block text-[13px] tracking-[.02em]"
+        className="btn-primary btn-lg home-cta mt-5 btn-block"
       >
         {complete ? 'Review session' : doneEx > 0 ? 'Resume workout' : 'Start workout'}
       </Pressable>
     </Stagger>
   ) : (
-    <Stagger step={70} className="mt-2">
-      <h1 className="font-black leading-[0.95] tracking-[-0.035em] text-[34px]"
-          style={{ color: 'var(--ink)' }}>
+    <Stagger step={70} className="mt-3">
+      <h1 className="home-title">
         Rest day
       </h1>
-      <p className="mt-2.5 text-[14px] leading-[1.6] max-w-[36ch]"
+      <p className="mt-2.5 text-[14px] leading-[1.6] home-copy"
          style={{ color: 'var(--mute)' }}>
         Recovery is training. Eat to your target and sleep eight hours.
       </p>
       <Pressable
         as={Link}
         to="/app/client/workout"
-        className="btn btn-lg mt-5 btn-block text-center block text-[13px]"
+        className="btn btn-lg home-cta mt-5 btn-block"
       >
         View training week
       </Pressable>
@@ -387,17 +382,18 @@ export default function Home() {
          masks itself out on every side, so there is no seam where it stops. */
       <section data-tour="home-hero" className="relative -mx-4 -mt-2 px-4 pt-6 pb-5 overflow-hidden">
         <div className="home-aurora" aria-hidden="true" />
+        <Art key={heroArt} name={heroArt} size={176} eager className="home-art" />
         <div className="relative">
           <Reveal>
             {/* The date, because "today" is the whole premise of this
-                screen and nothing on it said which day that was. Quiet
-                and uppercase: it orients, it does not announce. */}
-            <div className="text-[10px] font-bold uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>
+                screen and nothing on it said which day that was. Quiet:
+                it orients, it does not announce. */}
+            <div className="text-[13px] font-medium" style={{ color: 'var(--faint)' }}>
               {new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
             </div>
             {/* Sentient, the one serif on the screen: this is the only
                 human sentence here, everything else is data. */}
-            <div className="font-serif text-[15px] mt-1" style={{ color: 'var(--mute)' }}>
+            <div className="font-serif text-[18px] mt-1" style={{ color: 'var(--mute)' }}>
               {greet}, {c.name.split(' ')[0]}
             </div>
           </Reveal>
@@ -413,7 +409,7 @@ export default function Home() {
           <div className="section-head !mb-0">
             <span className="t-micro">Fuel today</span>
             {plan && (
-              <span className="text-[10.5px] tabular-nums" style={{ color: 'var(--faint)' }}>
+              <span className="text-[12px] tabular-nums" style={{ color: 'var(--faint)' }}>
                 {plan.calories.toLocaleString()} kcal target
               </span>
             )}
@@ -436,7 +432,7 @@ export default function Home() {
                     <AnimatedNumber value={kcalShown} />
                   </span>
                 }
-                sub={<span className="text-[9px] tracking-[.1em] uppercase"
+                sub={<span className="text-[12px]"
                            style={{ color: 'var(--faint)' }}>{kcalOver ? 'kcal over' : 'kcal left'}</span>}
               />
               <div className="flex-1 space-y-3">
@@ -483,7 +479,7 @@ export default function Home() {
           >
             <div className="section-head !mb-0">
               <span className="t-micro">Today's burn</span>
-              <span className="text-[10.5px]" style={{ color: 'var(--faint)' }}>Breakdown ›</span>
+              <span className="inline-flex items-center gap-0.5 text-[12px]" style={{ color: 'var(--faint)' }}>Breakdown <ChevronRightIcon /></span>
             </div>
 
             <div className="mt-3 flex items-center gap-4">
@@ -510,7 +506,7 @@ export default function Home() {
                       </span>
                       <span className="text-[12px] font-medium" style={{ color: 'var(--mute)' }}>kcal total</span>
                     </div>
-                    <div className="mt-0.5 text-[11px] tabular-nums" style={{ color: 'var(--faint)' }}>
+                    <div className="mt-0.5 text-[12px] tabular-nums" style={{ color: 'var(--faint)' }}>
                       {Math.round(intel.active_energy || 0)} active ·{' '}
                       {Math.round(intel.resting_energy || 0)} resting
                     </div>
@@ -523,12 +519,12 @@ export default function Home() {
                       </span>
                       <span className="text-[12px] font-medium" style={{ color: 'var(--mute)' }}>kcal active</span>
                     </div>
-                    <div className="mt-0.5 text-[10.5px]" style={{ color: 'var(--faint)' }}>
+                    <div className="mt-0.5 text-[12px]" style={{ color: 'var(--faint)' }}>
                       Complete your profile for a full-day total
                     </div>
                   </>
                 )}
-                <div className="mt-1.5 text-[10.5px]" style={{ color: 'var(--faint)' }}>
+                <div className="mt-1.5 text-[12px]" style={{ color: 'var(--faint)' }}>
                   {burnSourceLabel(intel.source_summary)}
                 </div>
               </div>
@@ -560,7 +556,7 @@ export default function Home() {
                 transition={{ duration: 1, ease: [0.22, 0.8, 0.3, 1], delay: 0.2 }}
               />
             </div>
-            <div className="mt-2 text-[10px] tabular-nums" style={{ color: 'var(--faint)' }}>
+            <div className="mt-2 text-[12px] tabular-nums" style={{ color: 'var(--faint)' }}>
               {units.fmtWeight(c.currentWeight, { unit: false })} → {units.fmtWeight(c.targetWeight)}
             </div>
           </div>
@@ -590,7 +586,7 @@ export default function Home() {
             <div className="mt-2">
               <span className="font-black text-[22px] tracking-[-.03em]" style={{ color: 'var(--ink)' }}>Closed</span>
               {crowd.hours?.open && (
-                <div className="text-[11px] mt-0.5" style={{ color: 'var(--mute)' }}>Opens {crowd.hours.open}</div>
+                <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>Opens {crowd.hours.open}</div>
               )}
             </div>
           ) : (
@@ -624,7 +620,7 @@ export default function Home() {
             {/* The closed card already says "Closed" in large type; the
                 label would repeat the same word underneath it. */}
             {crowd.crowd?.status !== 'closed' && (
-              <div className="mt-2 text-[10px] font-medium"
+              <div className="mt-2 text-[12px] font-medium"
                    style={{ color: CROWD_TONE[crowd.crowd?.severity] || 'var(--mute)' }}>
                 {crowd.crowd?.label || '—'}
               </div>
@@ -632,7 +628,7 @@ export default function Home() {
             {/* "Live" is never the default. The server reports how old the
                 figure is and this shows the word only when it is true. */}
             {crowd.crowd?.status !== 'closed' && crowd.freshness && !crowd.freshness.isLive && (
-              <div className="mt-0.5 text-[9px]" style={{ color: 'var(--faint)' }}>
+              <div className="mt-0.5 text-[12px]" style={{ color: 'var(--faint)' }}>
                 {crowd.freshness.label}
               </div>
             )}
@@ -652,7 +648,7 @@ export default function Home() {
             </span>
             <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>{units.weightUnit}</span>
           </div>
-          <div className="mt-auto pt-3 text-[10px] tabular-nums"
+          <div className="mt-auto pt-3 text-[12px] tabular-nums"
                style={{ color: 'var(--faint)' }}>
             started at {units.fmtWeight(c.startWeight)}
           </div>

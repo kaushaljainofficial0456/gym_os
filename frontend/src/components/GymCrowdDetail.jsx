@@ -89,7 +89,7 @@ function Ring({ pct, tone, centre, sub }) {
           {centre}
         </div>
         {sub && (
-          <div className="text-[10px] uppercase tracking-[.16em] mt-2" style={{ color: 'var(--faint)' }}>{sub}</div>
+          <div className="text-[13px] mt-2 font-medium" style={{ color: 'var(--mute)' }}>{sub}</div>
         )}
       </div>
     </div>
@@ -105,7 +105,7 @@ function FreshnessPill({ freshness }) {
     <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1"
           style={{ background: 'rgb(var(--panel-rgb) / .7)', border: `1px solid ${tone}` }}>
       <span className="rounded-full shrink-0" style={{ width: 6, height: 6, background: tone }} />
-      <span className="text-[10px] font-grotesk font-semibold uppercase tracking-[.12em]" style={{ color: tone }}>
+      <span className="text-[13px] font-grotesk font-semibold" style={{ color: tone }}>
         {freshness.label}
       </span>
     </span>
@@ -134,7 +134,7 @@ function HourBars({ data, compare, max, tone }) {
               )}
             </div>
             {i % 3 === 0 && (
-              <span className="text-[7px] font-grotesk leading-none" style={{ color: 'var(--faint)' }}>
+              <span className="text-[12px] font-grotesk leading-none" style={{ color: 'var(--faint)' }}>
                 {String(d.hour).padStart(2, '0')}
               </span>
             )}
@@ -149,11 +149,11 @@ function Stat({ label, value, sub, info, wide = false }) {
   return (
     <div className={`rounded-xl p-3${wide ? ' col-span-2' : ''}`} style={{ background: 'var(--bg2)', border: '1px solid var(--line)' }}>
       <div className="flex items-center gap-1">
-        <div className="font-grotesk text-[9.5px] uppercase tracking-[.14em]" style={{ color: 'var(--faint)' }}>{label}</div>
+        <div className="font-grotesk text-[13px] font-medium" style={{ color: 'var(--mute)' }}>{label}</div>
         {info && <InfoDot label={label} size={26}>{info}</InfoDot>}
       </div>
       <div className="font-grotesk font-bold text-[15px] mt-1" style={{ color: 'var(--ink)' }}>{value}</div>
-      {sub && <div className="text-[10px] mt-0.5" style={{ color: 'var(--mute)' }}>{sub}</div>}
+      {sub && <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>{sub}</div>}
     </div>
   );
 }
@@ -185,7 +185,7 @@ function WeekBars({ days, tone }) {
                      background: v == null ? 'var(--line)' : tone,
                      opacity: dow === todayDow ? 1 : 0.55,
                    }} />
-              <span className="text-[9px] font-grotesk"
+              <span className="text-[12px] font-grotesk"
                     style={{ color: dow === todayDow ? 'var(--ink)' : 'var(--faint)', fontWeight: dow === todayDow ? 700 : 400 }}>
                 {DOW[dow]}
               </span>
@@ -193,7 +193,7 @@ function WeekBars({ days, tone }) {
           );
         })}
       </div>
-      <div className="text-[10.5px] mt-1.5 text-center" style={{ color: 'var(--mute)' }}>
+      <div className="text-[12px] mt-1.5 text-center" style={{ color: 'var(--mute)' }}>
         Busiest on {DOW_LONG[busiest.dow]}s · quietest on {DOW_LONG[quietest.dow]}s
       </div>
     </div>
@@ -359,11 +359,11 @@ export default function GymCrowdDetail({ open, onClose, crowd }) {
               </svg>
             </span>
             <div className="min-w-0 flex-1">
-              <div className="font-grotesk text-[10px] uppercase tracking-[.14em]" style={{ color: 'var(--faint)' }}>
+              <div className="font-grotesk text-[13px] font-medium" style={{ color: 'var(--mute)' }}>
                 {best.when === 'today' ? 'Best time to go today' : 'Best time tomorrow'}
               </div>
               <div className="font-grotesk font-bold text-[16px]" style={{ color: 'var(--ink)' }}>{windowLabel(best)}</div>
-              <div className="text-[11px]" style={{ color: 'var(--mute)' }}>Usually {amount(best.average)}</div>
+              <div className="text-[12px]" style={{ color: 'var(--mute)' }}>Usually {amount(best.average)}</div>
             </div>
             <InfoDot label="best time to go" title="How this is picked" size={26} align="end">
               The quietest upcoming hours, based on recent weeks.
@@ -411,10 +411,10 @@ export default function GymCrowdDetail({ open, onClose, crowd }) {
             /* History is kept for the gym as a whole, not per branch. Saying
                so beats letting a member read one branch's figure against the
                whole gym's curve and draw a conclusion from the gap. */
-            <div className="text-[10.5px] mb-2" style={{ color: 'var(--faint)' }}>Trends below are for the whole gym.</div>
+            <div className="text-[12px] mb-2" style={{ color: 'var(--faint)' }}>Trends below are for the whole gym.</div>
           )}
           <div className="flex items-center gap-1 mb-2">
-            <div className="font-grotesk text-[10px] uppercase tracking-[.14em]" style={{ color: 'var(--faint)' }}>
+            <div className="font-grotesk text-[13px] font-medium" style={{ color: 'var(--mute)' }}>
               When it&rsquo;s usually busy
             </div>
             <InfoDot label="typical busy hours" title="Where this comes from" size={28}>
@@ -448,8 +448,8 @@ export default function GymCrowdDetail({ open, onClose, crowd }) {
             <>
               <HourBars data={typical} compare={today} max={chartMax} tone={tone} />
               <div className="flex items-center justify-between mt-1.5">
-                <span className="text-[9px]" style={{ color: 'var(--faint)' }}>Hour of day</span>
-                <span className="flex items-center gap-3 text-[9px]" style={{ color: 'var(--faint)' }}>
+                <span className="text-[12px]" style={{ color: 'var(--faint)' }}>Hour of day</span>
+                <span className="flex items-center gap-3 text-[12px]" style={{ color: 'var(--faint)' }}>
                   <span className="flex items-center gap-1">
                     <span style={{ width: 8, height: 8, background: tone, borderRadius: 2 }} /> Typical
                   </span>
@@ -466,13 +466,13 @@ export default function GymCrowdDetail({ open, onClose, crowd }) {
               </div>
               {history.byWeekday && (
                 <div className="mt-4">
-                  <div className="font-grotesk text-[10px] uppercase tracking-[.14em] mb-2" style={{ color: 'var(--faint)' }}>
+                  <div className="font-grotesk text-[13px] mb-2 font-medium" style={{ color: 'var(--mute)' }}>
                     Through the week
                   </div>
                   <WeekBars days={history.byWeekday} tone={tone} />
                 </div>
               )}
-              <div className="text-[10px] mt-2 text-center" style={{ color: 'var(--faint)' }}>
+              <div className="text-[12px] mt-2 text-center" style={{ color: 'var(--faint)' }}>
                 Based on {history.daysOfHistory} days of your gym&rsquo;s attendance.
               </div>
             </>

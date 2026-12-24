@@ -65,15 +65,15 @@ export function RecoverySection({ intel, Section, Stat }) {
 
         {relationship && (
           <div className="mt-3 border-t pt-2.5" style={{ borderColor: 'var(--line)' }}>
-            <div className="text-[11.5px] leading-snug" style={{ color: 'var(--mute)' }}>{relationship}</div>
-            <div className="mt-1 text-[10px]" style={{ color: 'var(--faint)' }}>
+            <div className="text-[12px] leading-snug" style={{ color: 'var(--mute)' }}>{relationship}</div>
+            <div className="mt-1 text-[12px]" style={{ color: 'var(--faint)' }}>
               Pattern across {paired.length} days.
             </div>
           </div>
         )}
 
         {source && (
-          <div className="mt-2 text-[9.5px] uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>
+          <div className="mt-2 text-[13px] font-medium" style={{ color: 'var(--mute)' }}>
             From {source}
           </div>
         )}
@@ -120,7 +120,7 @@ export function TransformationSection({ photos, Section }) {
               <button
                 key={v}
                 onClick={() => setView(v)}
-                className="rounded-full px-3 text-[11px] font-semibold capitalize"
+                className="rounded-full px-3 text-[12px] font-semibold capitalize"
                 style={{
                   minHeight: 32,
                   background: v === activeView ? 'var(--cta-solid)' : 'transparent',
@@ -161,7 +161,7 @@ export function TransformationSection({ photos, Section }) {
               aria-label={`Reveal earlier ${activeView} photo`}
               className="mt-2 w-full" style={{ minHeight: 32 }}
             />
-            <div className="flex justify-between text-[9.5px] tabular-nums" style={{ color: 'var(--faint)' }}>
+            <div className="flex justify-between text-[12px] tabular-nums" style={{ color: 'var(--faint)' }}>
               <span>{new Date(first.taken_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
               <span>{spanDays} days apart</span>
               <span>{new Date(last.taken_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
@@ -174,7 +174,7 @@ export function TransformationSection({ photos, Section }) {
               className="w-full rounded-[var(--r-sm)] object-cover"
               style={{ aspectRatio: '3/4', background: 'var(--line)' }} loading="lazy"
             />
-            <div className="mt-2 text-[11px]" style={{ color: 'var(--faint)' }}>
+            <div className="mt-2 text-[12px]" style={{ color: 'var(--faint)' }}>
               One {activeView} photo so far. Add another to compare them.
             </div>
           </>

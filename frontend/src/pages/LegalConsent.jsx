@@ -202,7 +202,7 @@ function Section({ num, title, children }) {
   return (
     <div className="space-y-2">
       <h2
-        className="text-sm font-bold text-[var(--ink)] uppercase tracking-wider"
+        className="text-sm font-bold text-[var(--ink)]"
       >
         {num}. {title}
       </h2>

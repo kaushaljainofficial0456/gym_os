@@ -7,7 +7,8 @@ import { useState } from 'react';
 import { api, downloadFile } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { useFetch } from '../../utils.js';
-import { Card, PageHeader, Spinner, ErrorState, Modal, Toast, CheckIcon } from '../../components/UI.jsx';
+import { SettingsBack } from './SettingsGym.jsx';
+import { Card, Empty, PageHeader, Spinner, ErrorState, Modal, Toast, CheckIcon } from '../../components/UI.jsx';
 import PaymentCheckout from '../../components/PaymentCheckout.jsx';
 import PaymentResult from '../../components/PaymentResult.jsx';
 import Select from '../../components/Select.jsx';
@@ -59,7 +60,7 @@ function QuoteFlow({ open, onClose, modal, onApplied, onProceed, proceeding, onP
           <button className="btn-primary w-full mt-5" disabled={proceeding} data-loading={proceeding ? 'true' : undefined} onClick={onProceed}>
             {proceeding ? 'Preparing payment…' : `Proceed to payment · ${inr(applied?.pricing?.total ?? base.total)}`}
           </button>
-          <p className="text-[11px] mt-2 text-center" style={{ color: 'var(--faint)' }}>Price held for 10 minutes.</p>
+          <p className="text-[12px] mt-2 text-center" style={{ color: 'var(--faint)' }}>Price held for 10 minutes.</p>
         </div>
       ) : <Spinner />}
     </Modal>
@@ -281,7 +282,10 @@ export default function EnterpriseBilling() {
   return (
     <div className="space-y-6">
       <Toast message={toast} onDone={() => setToast('')} tone={toast.toLowerCase?.().includes('complete') ? 'success' : 'error'} />
-      <PageHeader title="Billing" sub="Your Barbell plan, capacity and invoices." />
+      <div>
+        <SettingsBack />
+        <PageHeader title="Billing" sub="Your Barbell plan, capacity and invoices." />
+      </div>
 
       <Card className="p-5">
         <div className="kicker">Current package</div>
@@ -326,7 +330,7 @@ export default function EnterpriseBilling() {
           </div>
           <button className="btn-primary" disabled={busy || !addonId} onClick={startAddon}>Buy</button>
         </div>
-        <div className="text-[11px]" style={{ color: 'var(--faint)' }}>Billed for the remaining period of your current package — not prorated.</div>
+        <div className="text-[12px]" style={{ color: 'var(--faint)' }}>Billed for the remaining period of your current package — not prorated.</div>
       </Card>
 
       {/* RECEIPT HISTORY (Part 27).
@@ -356,17 +360,7 @@ export default function EnterpriseBilling() {
           <Card><ErrorState error={invoices.error} onRetry={invoices.reload} /></Card>
         ) : !invoices.data?.invoices?.length ? (
           <Card>
-            <div className="empty-state">
-              <div className="empty-state-icon">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M4 3h16v18l-2.7-1.6L14.6 21 12 19.4 9.4 21l-2.7-1.6L4 21Z" /><path d="M8 8h8M8 12h8M8 16h5" />
-                </svg>
-              </div>
-              <div className="empty-state-title">No receipts yet</div>
-              <p className="empty-state-body">
-                Receipts for your Barbell plan appear here.
-              </p>
-            </div>
+            <Empty art="coins" title="No receipts yet" hint="Receipts for your Barbell plan appear here." />
           </Card>
         ) : (
           <div className="space-y-2">

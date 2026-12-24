@@ -34,8 +34,8 @@ function StatRing({ value, max, hue, big, caption, note, empty }) {
       <div className="flex flex-col items-center gap-2 min-w-0">
         <Ring value={0} max={1} size={104} stroke={9} color="var(--line)" label="—" />
         <div className="text-center min-w-0">
-          <div className="text-[11px] font-semibold" style={{ color: 'var(--ink)' }}>{caption}</div>
-          <div className="text-[10px] mt-0.5" style={{ color: 'var(--faint)' }}>{empty}</div>
+          <div className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>{caption}</div>
+          <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>{empty}</div>
         </div>
       </div>
     );
@@ -44,8 +44,8 @@ function StatRing({ value, max, hue, big, caption, note, empty }) {
     <div className="flex flex-col items-center gap-2 min-w-0">
       <Ring value={value} max={max} size={104} stroke={9} color={hue} label={big} />
       <div className="text-center min-w-0">
-        <div className="text-[11px] font-semibold" style={{ color: 'var(--ink)' }}>{caption}</div>
-        {note && <div className="text-[10px] mt-0.5" style={{ color: 'var(--faint)' }}>{note}</div>}
+        <div className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>{caption}</div>
+        {note && <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>{note}</div>}
       </div>
     </div>
   );
@@ -69,7 +69,7 @@ export function RosterBar({ onTrack = 0, needsAttention = 0, atRisk = 0, inactiv
   ];
   const total = segments.reduce((n, s) => n + (s[1] || 0), 0);
   if (!total) {
-    return <div className="text-[11.5px]" style={{ color: 'var(--mute)' }}>No clients on the roster yet.</div>;
+    return <div className="text-[12px]" style={{ color: 'var(--mute)' }}>No clients on the roster yet.</div>;
   }
 
   return (
@@ -89,7 +89,7 @@ export function RosterBar({ onTrack = 0, needsAttention = 0, atRisk = 0, inactiv
         {segments.map(([label, n, hue]) => (n > 0 ? (
           <div key={label} className="flex items-center gap-1.5">
             <span className="rounded-full shrink-0" style={{ width: 8, height: 8, background: hue }} />
-            <span className="text-[11px]" style={{ color: 'var(--mute)' }}>
+            <span className="text-[12px]" style={{ color: 'var(--mute)' }}>
               {label} <strong className="tabular-nums" style={{ color: 'var(--ink)' }}>{n}</strong>
             </span>
           </div>
@@ -144,7 +144,7 @@ export function TrainerPulse({ k }) {
       </div>
 
       {weight != null && (
-        <div className="mt-3 text-[11px]" style={{ color: 'var(--mute)' }}>
+        <div className="mt-3 text-[12px]" style={{ color: 'var(--mute)' }}>
           Average weight change this week{' '}
           <strong className="tabular-nums" style={{ color: 'var(--ink)' }}>
             {weight > 0 ? '+' : ''}{weight}%
@@ -181,7 +181,7 @@ export function OwnerPulse({ k, currency = '₹' }) {
           >
             {currency}{revenue.toLocaleString('en-IN')}
           </div>
-          <div className="text-[10px] mt-0.5" style={{ color: 'var(--faint)' }}>
+          <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>
             payments received since the 1st
           </div>
         </div>
@@ -194,7 +194,7 @@ export function OwnerPulse({ k, currency = '₹' }) {
           >
             {k.renewalsDue ?? 0}
           </div>
-          <div className="text-[10px] mt-0.5" style={{ color: 'var(--faint)' }}>
+          <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>
             within the next 30 days
           </div>
         </div>

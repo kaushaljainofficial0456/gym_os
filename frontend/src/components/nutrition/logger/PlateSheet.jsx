@@ -205,18 +205,18 @@ export default function PlateSheet({ open, onClose, initialSlot = 'snack', initi
     <div className="flex items-center gap-3">
       <div className="min-w-0 flex-1">
         <div className="font-grotesk text-[18px] font-black tabular-nums leading-none" style={{ color: 'var(--ink)' }}>
-          <AnimatedNumber value={totals.calories} /> <span className="text-[11px] font-semibold" style={{ color: 'var(--mute)' }}>kcal</span>
+          <AnimatedNumber value={totals.calories} /> <span className="text-[12px] font-semibold" style={{ color: 'var(--mute)' }}>kcal</span>
         </div>
-        <div className="font-grotesk text-[11px] mt-1 tabular-nums truncate" style={{ color: 'var(--faint)' }}>
+        <div className="font-grotesk text-[12px] mt-1 tabular-nums truncate" style={{ color: 'var(--faint)' }}>
           P {totals.protein} · C {totals.carbs} · F {totals.fat}
         </div>
       </div>
       <motion.button
         type="button" onClick={logPlate} disabled={!items.length || !!busy}
         whileTap={reduced ? undefined : { scale: 0.96 }}
-        className="shrink-0 h-12 px-6 rounded-2xl font-grotesk text-[14px] font-bold"
+        className="shrink-0 h-12 px-7 rounded-full font-grotesk text-[15px] font-semibold"
         style={items.length
-          ? { background: 'var(--accent)', color: 'var(--accent-contrast)', boxShadow: '0 8px 24px rgb(var(--accent-rgb) / .28)' }
+          ? { background: 'var(--accent-grad)', color: 'var(--cta-ink)', boxShadow: 'var(--accent-grad-shadow)' }
           : { background: 'var(--accent-soft)', color: 'var(--faint)' }}
       >
         {busy === 'log' ? 'Logging…' : 'Log'}
@@ -250,7 +250,7 @@ export default function PlateSheet({ open, onClose, initialSlot = 'snack', initi
                 {busy === 'ai' ? <Spinner /> : <Glyph d={SPARK} size={18} />}
               </button>
               <button type="submit" disabled={!!busy} aria-label={looksLikeMeal(text) ? 'Add' : 'Show all matches'}
-                      className="w-10 h-10 shrink-0 rounded-xl grid place-items-center" style={{ background: 'var(--ink)', color: 'var(--bg)' }}>
+                      className="w-10 h-10 shrink-0 rounded-xl grid place-items-center" style={{ background: 'var(--cta-solid)', color: 'var(--cta-ink)' }}>
                 {busy === 'describe' ? <Spinner /> : <Glyph d={ARROW} />}
               </button>
             </>
@@ -317,7 +317,7 @@ export default function PlateSheet({ open, onClose, initialSlot = 'snack', initi
                   <span className="block font-grotesk text-[13px] font-bold" style={{ color: 'var(--ink)' }}>
                     {dayName(m.date)}’s {slotLabel(m.slot).toLowerCase()}
                   </span>
-                  <span className="block font-grotesk text-[11.5px] truncate" style={{ color: 'var(--mute)' }}>
+                  <span className="block font-grotesk text-[12px] truncate" style={{ color: 'var(--mute)' }}>
                     {m.items.map((x) => x.name).join(' · ')}
                   </span>
                 </span>

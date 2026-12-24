@@ -234,8 +234,8 @@ export default function ExerciseAnim({ anim, className = '', label, muscle }) {
       </div>
       {(label || muscle) && (
         <div className="absolute top-2 left-2 flex gap-1.5 max-w-[85%]">
-          {muscle && <span className={`chip !text-[9px] ${t.chipBg} backdrop-blur ${t.chipBorder} ${t.chipText}`}>{muscle}</span>}
-          {label && <span className={`chip !text-[9px] ${t.chipBg} backdrop-blur`}>{label}</span>}
+          {muscle && <span className={`chip !text-[12px] ${t.chipBg} backdrop-blur ${t.chipBorder} ${t.chipText}`}>{muscle}</span>}
+          {label && <span className={`chip !text-[12px] ${t.chipBg} backdrop-blur`}>{label}</span>}
         </div>
       )}
     </div>

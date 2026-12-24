@@ -200,7 +200,7 @@ export default function DemoBanner() {
 
   return (
     <div
-      className="flex items-center gap-3 px-4 py-2 text-[11.5px] flex-wrap"
+      className="flex items-center gap-3 px-4 py-2 text-[12px] flex-wrap"
       style={{
         background: 'var(--panel)',
         borderBottom: '1px solid var(--line)',
@@ -210,7 +210,7 @@ export default function DemoBanner() {
       aria-live="off"
     >
       <span
-        className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-[.16em] text-[9.5px]"
+        className="inline-flex items-center gap-1.5 font-semibold text-[13px]"
         style={{ color: 'var(--accent)' }}
       >
         <span

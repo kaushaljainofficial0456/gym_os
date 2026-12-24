@@ -1325,7 +1325,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
                 </button>
               )}
-              <div className="text-[11px] uppercase tracking-[.18em] truncate" style={{ color: 'var(--faint)' }}>
+              <div className="text-[13px] truncate font-medium" style={{ color: 'var(--mute)' }}>
                 {dialogLabel}
               </div>
             </div>
@@ -1337,7 +1337,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
               {[['search', 'Search Food'], ['custom', 'Custom Macros']].map(([key, label]) => (
                 <button key={key} onClick={() => { setMode(key); setCustomErr(''); setShowMoreMacros(false); }}
                         aria-pressed={mode === key}
-                        className="flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition-colors"
+                        className="flex-1 py-1.5 rounded-lg text-[12px] font-semibold transition-colors"
                         style={mode === key
                           ? { background: 'var(--accent)', color: 'var(--accent-contrast)' }
                           : { color: 'var(--mute)' }}>
@@ -1363,7 +1363,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                 <Icon name="camera" size={17} />
               </Pressable>
             </div>
-            {listening && <div className="text-[10px] mt-1.5 anim-pulse-soft" style={{ color: 'var(--accent)' }}>Listening…</div>}
+            {listening && <div className="text-[12px] mt-1.5 anim-pulse-soft" style={{ color: 'var(--accent)' }}>Listening…</div>}
             </>
           )}
         </div>
@@ -1375,7 +1375,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
           {screen === 'custom' && (
             <div className="space-y-3">
               <label className="block">
-                <span className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>What would you like to call this food? *</span>
+                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>What would you like to call this food? *</span>
                 <input value={customForm.name} onChange={(e) => setCustomField('name', e.target.value)}
                        placeholder="e.g. Homemade Paneer" autoFocus
                        className="input w-full !py-2 mt-1" aria-label="Food name" />
@@ -1391,9 +1391,9 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                   same way the manual-barcode form already does -- but
                   that conversion never validates macros against this
                   quantity; it only rescales them. */}
-              <div className="text-[9px] uppercase tracking-[.16em] font-bold pt-1" style={{ color: 'var(--accent)' }}>Nutrition reference</div>
+              <div className="text-[13px] font-bold pt-1" style={{ color: 'var(--accent)' }}>Nutrition reference</div>
               <label className="block">
-                <span className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>What quantity are these nutrition details for? *</span>
+                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>What quantity are these nutrition details for? *</span>
                 <div className="flex items-center gap-2 mt-1">
                   <input type="number" min="0.01" step="any" value={customForm.servingGrams}
                          onChange={(e) => setCustomServingGrams(e.target.value)}
@@ -1425,14 +1425,14 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                   </select>
                 </div>
               </label>
-              <div className="text-[10px]" style={{ color: 'var(--mute)' }}>
+              <div className="text-[12px]" style={{ color: 'var(--mute)' }}>
                 Nutrition for {Number.isFinite(customServingG) && customServingG > 0 ? customServingG : '—'}&nbsp;{customUnit}
                 {isMeasuredUnit(customUnit) ? " — protein, carbs and fat don't need to add up to this number." : ' — describe one of these, then say how many you ate.'}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 {[['protein', 'Protein (g) *'], ['carbs', 'Carbs (g) *'], ['fat', 'Fat (g) *']].map(([key, label]) => (
                   <label key={key} className="block">
-                    <span className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>{label}</span>
+                    <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>{label}</span>
                     <input type="number" min="0" step="any" value={customForm[key]}
                            onChange={(e) => setCustomField(key, e.target.value)}
                            className="input w-full !py-2 mt-1 tabular-nums" aria-label={label} />
@@ -1443,7 +1443,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                     unless the user explicitly asks to override it (e.g. a
                     packaged product's own printed label). */}
                 <label className="block">
-                  <span className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>Calories</span>
+                  <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Calories</span>
                   {customCalorieOverride ? (
                     <input type="number" min="0" step="any" value={customForm.calories}
                            onChange={(e) => setCustomField('calories', e.target.value)}
@@ -1457,11 +1457,11 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                 </label>
               </div>
               <div className="flex items-center justify-between -mt-1">
-                <span className="text-[10px]" style={{ color: 'var(--faint)' }}>
+                <span className="text-[12px]" style={{ color: 'var(--faint)' }}>
                   {customCalorieOverride ? 'Optional calorie override — leave blank to use the calculated value.' : 'Calculated from protein/carbs/fat.'}
                 </span>
                 <button type="button" onClick={() => { setCustomCalorieOverride((v) => !v); if (customCalorieOverride) setCustomField('calories', ''); }}
-                        className="text-[10px] font-semibold underline-offset-2 hover:underline shrink-0 ml-2" style={{ color: 'var(--mute)' }}>
+                        className="text-[12px] font-semibold underline-offset-2 hover:underline shrink-0 ml-2" style={{ color: 'var(--mute)' }}>
                   {customCalorieOverride ? 'Use calculated' : 'Override'}
                 </button>
               </div>
@@ -1469,7 +1469,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                 <div className="grid grid-cols-3 gap-3">
                   {[['fiber', 'Fiber (g)'], ['sugar', 'Sugar (g)'], ['sodium', 'Sodium (mg)']].map(([key, label]) => (
                     <label key={key} className="block">
-                      <span className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>{label}</span>
+                      <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>{label}</span>
                       <input type="number" min="0" step="any" value={customForm[key]}
                              onChange={(e) => setCustomField(key, e.target.value)}
                              className="input w-full !py-2 mt-1 tabular-nums" aria-label={label} />
@@ -1478,7 +1478,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                 </div>
               ) : (
                 <button type="button" onClick={() => setShowMoreMacros(true)}
-                        className="text-[11px] font-semibold underline-offset-2 hover:underline" style={{ color: 'var(--mute)' }}>
+                        className="text-[12px] font-semibold underline-offset-2 hover:underline" style={{ color: 'var(--mute)' }}>
                   + Fiber, sugar, sodium (optional)
                 </button>
               )}
@@ -1489,14 +1489,14 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                   changed independently -- e.g. a 40g-reference chapati
                   when only half of it was eaten. */}
               <div className="h-px my-1" style={{ background: 'var(--line)' }} />
-              <div className="text-[9px] uppercase tracking-[.16em] font-bold pt-1" style={{ color: 'var(--accent)' }}>How much did you eat?</div>
+              <div className="text-[13px] font-bold pt-1" style={{ color: 'var(--accent)' }}>How much did you eat?</div>
               <label className="block">
                 <div className="flex items-center gap-2 mt-1">
                   <input type="number" min="0.01" step="any" value={customForm.eatenGrams}
                          onChange={(e) => setCustomEatenGrams(e.target.value)}
                          className="input w-full !py-2 tabular-nums"
                          aria-label={`Amount you ate, in ${customUnit}`} />
-                  <span className="text-[11px] shrink-0" style={{ color: 'var(--faint)' }}>{customUnit}</span>
+                  <span className="text-[12px] shrink-0" style={{ color: 'var(--faint)' }}>{customUnit}</span>
                 </div>
               </label>
               {/* Live preview -- the exact scaled values submitCustomFood
@@ -1505,8 +1505,8 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                   gets saved, never an approximation of it. */}
               {customPreviewValid && (
                 <div className="rounded-xl px-3 py-2.5 space-y-1.5" style={{ border: '1px solid var(--line)', background: 'var(--accent-soft)' }}>
-                  <div className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>Your logged nutrition — for {customEatenG}&nbsp;{customUnit}</div>
-                  <div className="flex items-center justify-between text-[11px] tabular-nums" style={{ color: 'var(--ink)' }}>
+                  <div className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Your logged nutrition — for {customEatenG}&nbsp;{customUnit}</div>
+                  <div className="flex items-center justify-between text-[12px] tabular-nums" style={{ color: 'var(--ink)' }}>
                     <span>Protein {r1(customPreviewLogged.protein)} g</span>
                     <span>Carbs {r1(customPreviewLogged.carbs)} g</span>
                     <span>Fat {r1(customPreviewLogged.fat)} g</span>
@@ -1515,10 +1515,10 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                 </div>
               )}
 
-              <div className="text-[10px]" style={{ color: 'var(--faint)' }}>
+              <div className="text-[12px]" style={{ color: 'var(--faint)' }}>
                 Saved privately to your foods.
               </div>
-              {customErr && <div className="text-[11px]" style={{ color: 'var(--bad)' }}>{customErr}</div>}
+              {customErr && <div className="text-[12px]" style={{ color: 'var(--bad)' }}>{customErr}</div>}
 
               {customDuplicate ? (
                 <div className="rounded-xl p-3 space-y-2.5" style={{ background: 'var(--accent-soft)', border: '1px solid var(--line)' }}>
@@ -1553,12 +1553,12 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                   search results. */}
               {q.trim().length === 0 && recentFoods.length > 0 && (
                 <div className="pb-2 space-y-1.5">
-                  <div className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>Recent</div>
+                  <div className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Recent</div>
                   {recentFoods.map((r) => (
                     <div key={r.name} className="rounded-xl px-3 py-2 flex items-center justify-between gap-2" style={{ border: '1px solid var(--line)' }}>
                       <div className="min-w-0">
                         <div className="text-[13px] font-semibold truncate" style={{ color: 'var(--ink)' }}>{r.name}</div>
-                        <div className="text-[10px]" style={{ color: 'var(--faint)' }}>
+                        <div className="text-[12px]" style={{ color: 'var(--faint)' }}>
                           {Math.round(r.calories)} kcal{r.times_logged > 1 ? ` · logged ${r.times_logged}×` : ''}
                         </div>
                       </div>
@@ -1573,19 +1573,19 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                 </div>
               )}
               {searching && !results.length && (
-                <div className="text-[11px] py-3" style={{ color: 'var(--faint)' }}>Searching…</div>
+                <div className="text-[12px] py-3" style={{ color: 'var(--faint)' }}>Searching…</div>
               )}
               {!searching && searchErr && (
                 <div className="py-3 space-y-2">
-                  <div className="text-[11px]" style={{ color: 'var(--bad)' }}>{searchErr}</div>
-                  <Pressable onClick={() => setSearchRetryNonce((n) => n + 1)} className="btn btn-sm text-[11px]">
+                  <div className="text-[12px]" style={{ color: 'var(--bad)' }}>{searchErr}</div>
+                  <Pressable onClick={() => setSearchRetryNonce((n) => n + 1)} className="btn btn-sm text-[12px]">
                     Try again
                   </Pressable>
                 </div>
               )}
               {!searching && !searchErr && q.trim().length >= 2 && !results.length && (
                 <div className="py-3 space-y-2">
-                  <div className="text-[11px]" style={{ color: 'var(--faint)' }}>
+                  <div className="text-[12px]" style={{ color: 'var(--faint)' }}>
                     No close match found in Barbell for “{q.trim()}”.
                   </div>
 
@@ -1598,11 +1598,11 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="text-[13px] font-semibold truncate" style={{ color: 'var(--ink)' }}>{knnEstimate.food_name}</div>
-                          <div className="text-[10px]" style={{ color: 'var(--faint)' }}>
+                          <div className="text-[12px]" style={{ color: 'var(--faint)' }}>
                             similar to “{knnEstimate.matched_neighbor}” · {Math.round((knnEstimate.top_similarity || 0) * 100)}% match
                           </div>
                         </div>
-                        <span className="text-[9px] uppercase tracking-[.14em] font-semibold px-2 py-1 rounded-full shrink-0"
+                        <span className="text-[12px] font-semibold px-2 py-1 rounded-full shrink-0"
                               style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
                           estimated
                         </span>
@@ -1616,20 +1616,20 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                             className="w-16 text-[12px] rounded px-1.5 py-1 tabular-nums"
                             style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
                           />
-                          <span className="text-[11px]" style={{ color: 'var(--faint)' }}>g</span>
+                          <span className="text-[12px]" style={{ color: 'var(--faint)' }}>g</span>
                         </div>
                         <div className="text-right">
                           <div className="font-bold text-[15px] tabular-nums" style={{ color: 'var(--ink)' }}>
                             ~{Math.round((knnEstimate.energy_kcal || 0) * (Number(knnGrams) || 0) / 100)} kcal
                           </div>
-                          <div className="text-[10px]" style={{ color: 'var(--mute)' }}>
+                          <div className="text-[12px]" style={{ color: 'var(--mute)' }}>
                             P {r1((knnEstimate.protein_g || 0) * (Number(knnGrams) || 0) / 100)} ·
                             C {r1((knnEstimate.carb_g || 0) * (Number(knnGrams) || 0) / 100)} ·
                             F {r1((knnEstimate.fat_g || 0) * (Number(knnGrams) || 0) / 100)}
                           </div>
                         </div>
                       </div>
-                      <div className="text-[10px] leading-relaxed" style={{ color: 'var(--faint)' }}>{knnEstimate.disclaimer}</div>
+                      <div className="text-[12px] leading-relaxed" style={{ color: 'var(--faint)' }}>{knnEstimate.disclaimer}</div>
                       <Pressable onClick={commitKnn} disabled={knnLogging || !(Number(knnGrams) > 0)}
                                  className="btn-primary btn-sm btn-block text-[12px]">
                         {knnLogging ? 'Adding…' : 'Log it'}
@@ -1642,7 +1642,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                     <Icon name="robot" size={15} />
                     {aiEstimating ? 'Estimating…' : knnEstimate ? 'Not quite right? Estimate with AI' : 'Estimate with AI'}
                   </Pressable>
-                  {aiErr && <div className="text-[11px]" style={{ color: 'var(--bad)' }}>{aiErr}</div>}
+                  {aiErr && <div className="text-[12px]" style={{ color: 'var(--bad)' }}>{aiErr}</div>}
                 </div>
               )}
               {results.map((f) => {
@@ -1669,12 +1669,12 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                               library row can also carry) so this never
                               implies a gym-shared food is "yours". */}
                           {f.client_id && (
-                            <span className="shrink-0 text-[8px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded-full" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
+                            <span className="shrink-0 text-[12px] font-semibold px-1.5 py-0.5 rounded-full" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
                               Custom food
                             </span>
                           )}
                         </span>
-                        <span className="text-[10px]" style={{ color: 'var(--mute)' }}>
+                        <span className="text-[12px]" style={{ color: 'var(--mute)' }}>
                           {disabled
                             ? (f.data_quality_flag || 'Data quality flagged')
                             : `${f.calories == null ? '—' : Math.round(f.calories)} kcal / 100 g`}
@@ -1690,7 +1690,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                         className="w-16 text-right text-[12px] rounded-lg px-1.5 py-1.5 tabular-nums shrink-0"
                         style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
                       />
-                      <span className="text-[10px] shrink-0" style={{ color: 'var(--faint)' }}>g</span>
+                      <span className="text-[12px] shrink-0" style={{ color: 'var(--faint)' }}>g</span>
                       <Pressable onClick={() => quickLogRow(f)} disabled={disabled || logging || !(Number(rowValue) > 0)}
                                  aria-label={checked ? `${f.name} logged` : `Quick log ${f.name}`}
                                  className="w-8 h-8 rounded-full grid place-items-center shrink-0 font-bold text-[16px] leading-none transition-transform active:scale-90"
@@ -1698,7 +1698,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                         {logging ? '…' : checked ? '✓' : '+'}
                       </Pressable>
                     </div>
-                    {rowErr[key] && <div className="text-[10px]" style={{ color: 'var(--bad)' }}>{rowErr[key]}</div>}
+                    {rowErr[key] && <div className="text-[12px]" style={{ color: 'var(--bad)' }}>{rowErr[key]}</div>}
                   </div>
                 );
               })}
@@ -1710,11 +1710,11 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
               {!searching && results.length > 0 && q.trim().length >= 2 && (
                 <div className="pt-1">
                   <Pressable onClick={estimateWithAI} disabled={aiEstimating}
-                             className="btn btn-sm btn-block text-[11px] flex items-center justify-center gap-2">
+                             className="btn btn-sm btn-block text-[12px] flex items-center justify-center gap-2">
                     <Icon name="robot" size={14} />
                     {aiEstimating ? 'Estimating…' : `Didn't find the exact food? Estimate "${q.trim()}" with AI`}
                   </Pressable>
-                  {aiErr && <div className="text-[11px] mt-1.5" style={{ color: 'var(--bad)' }}>{aiErr}</div>}
+                  {aiErr && <div className="text-[12px] mt-1.5" style={{ color: 'var(--bad)' }}>{aiErr}</div>}
                 </div>
               )}
             </div>
@@ -1726,9 +1726,9 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-[15px] font-bold truncate" style={{ color: 'var(--ink)' }}>{aiResult.food_name}</div>
-                  {aiResult.cuisine && <div className="text-[11px]" style={{ color: 'var(--mute)' }}>{aiResult.cuisine}</div>}
+                  {aiResult.cuisine && <div className="text-[12px]" style={{ color: 'var(--mute)' }}>{aiResult.cuisine}</div>}
                 </div>
-                <span className="text-[9px] uppercase tracking-[.14em] font-semibold px-2 py-1 rounded-full shrink-0"
+                <span className="text-[12px] font-semibold px-2 py-1 rounded-full shrink-0"
                       style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
                   {/* validation_status is about community evidence backing
                       the CACHED value -- a completely different concept
@@ -1738,7 +1738,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                 </span>
               </div>
 
-              <div className="text-[11px] leading-relaxed" style={{ color: 'var(--mute)' }}>{aiResult.disclaimer}</div>
+              <div className="text-[12px] leading-relaxed" style={{ color: 'var(--mute)' }}>{aiResult.disclaimer}</div>
 
               {/* HOW MANY did you eat (Parts 7-10). Separate from the
                   ingredient list below on purpose: this multiplies the
@@ -1754,7 +1754,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                     other way -- a wrapped two-line label squeezing the
                     field, then a clipped unit. */}
                 <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-                  <label htmlFor="ai-servings" className="text-[11px] font-semibold whitespace-nowrap" style={{ color: 'var(--ink)' }}>
+                  <label htmlFor="ai-servings" className="text-[12px] font-semibold whitespace-nowrap" style={{ color: 'var(--ink)' }}>
                     How many did you eat?
                   </label>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -1766,7 +1766,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                       className="w-16 text-right text-[13px] font-bold rounded-lg px-2 py-1.5 tabular-nums"
                       style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
                     />
-                    <span className="text-[11px]" style={{ color: 'var(--mute)' }}>
+                    <span className="text-[12px]" style={{ color: 'var(--mute)' }}>
                       {aiServingsNum === 1 ? 'serving' : 'servings'}
                     </span>
                   </div>
@@ -1778,7 +1778,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                       <button
                         key={n} type="button" onClick={() => setAiServings(String(n))}
                         aria-pressed={on}
-                        className="flex-1 py-1 rounded-lg text-[11px] font-semibold tabular-nums"
+                        className="flex-1 py-1 rounded-lg text-[12px] font-semibold tabular-nums"
                         style={{
                           background: on ? 'var(--accent-soft)' : 'transparent',
                           border: `1px solid ${on ? 'var(--accent)' : 'var(--line)'}`,
@@ -1792,7 +1792,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                     the weight the ingredient list currently adds up to.
                     "1 plate" alone never said how heavy the plate was, and
                     the weight moves as soon as an ingredient is corrected. */}
-                <div className="text-[10px] mt-2 leading-relaxed" style={{ color: 'var(--faint)' }}>
+                <div className="text-[12px] mt-2 leading-relaxed" style={{ color: 'var(--faint)' }}>
                   One serving = {aiResult.serving?.description || 'this dish'}
                   {aiTotalGrams > 0 && <span> · {Math.round(aiTotalGrams)}g</span>}
                   <br />
@@ -1809,11 +1809,11 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                   <span className="font-black text-[22px] tabular-nums" style={{ color: 'var(--ink)' }}>
                     ~{Math.round(aiPerServing.totals.calories * aiServingsNum)}
                   </span>
-                  <span className="text-[11px] tabular-nums" style={{ color: 'var(--mute)' }}>
+                  <span className="text-[12px] tabular-nums" style={{ color: 'var(--mute)' }}>
                     likely {Math.round(aiPerServing.uncertainty.calories_low * aiServingsNum)}–{Math.round(aiPerServing.uncertainty.calories_high * aiServingsNum)} kcal
                   </span>
                 </div>
-                <div className="text-[10px] mt-1" style={{ color: 'var(--mute)' }}>
+                <div className="text-[12px] mt-1" style={{ color: 'var(--mute)' }}>
                   P {r1(aiPerServing.totals.protein * aiServingsNum)} · C {r1(aiPerServing.totals.carbs * aiServingsNum)} · F {r1(aiPerServing.totals.fat * aiServingsNum)}
                   {' · '}
                   <span className="font-semibold" style={{ color: 'var(--ink)' }}>{Math.round(aiEatenGrams)}g total</span>
@@ -1823,10 +1823,10 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                 </div>
                 {aiAdjusted && (
                   <div className="flex items-center justify-between mt-1.5">
-                    <span className="text-[9px] uppercase tracking-[.12em]" style={{ color: 'var(--accent)' }}>
+                    <span className="text-[13px] font-medium" style={{ color: 'var(--accent)' }}>
                       recalculated from your edits
                     </span>
-                    <button onClick={resetAIAdjustments} className="text-[9px] underline" style={{ color: 'var(--mute)' }}>
+                    <button onClick={resetAIAdjustments} className="text-[12px] underline" style={{ color: 'var(--mute)' }}>
                       reset to AI estimate
                     </button>
                   </div>
@@ -1848,7 +1848,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                     const editedValue = aiEdits[i]?.estimated_weight_g;
                     const gramsValue = editedValue != null ? editedValue : shown.estimated_weight_g;
                     return (
-                      <div key={i} className="flex items-center gap-2 text-[11px] rounded-lg px-2.5 py-1.5" style={{ background: 'var(--glass, rgba(128,128,128,.05))' }}>
+                      <div key={i} className="flex items-center gap-2 text-[12px] rounded-lg px-2.5 py-1.5" style={{ background: 'var(--glass, rgba(128,128,128,.05))' }}>
                         <span className="min-w-0 flex-1 truncate" style={{ color: 'var(--ink)' }}>
                           {c.name}
                           {shown.db_grounded === false && (
@@ -1860,7 +1860,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                           onChange={(e) => editComponentGrams(i, e.target.value)}
                           onBlur={() => commitComponentEdit(i)}
                           aria-label={`${c.name} grams`}
-                          className="w-14 text-right text-[11px] rounded px-1 py-0.5 tabular-nums"
+                          className="w-14 text-right text-[12px] rounded px-1 py-0.5 tabular-nums"
                           style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
                         />
                         <span className="shrink-0" style={{ color: 'var(--faint)' }}>g</span>
@@ -1872,18 +1872,18 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                       </div>
                     );
                   })}
-                  {aiAdjusting && <div className="text-[10px]" style={{ color: 'var(--faint)' }}>Recalculating…</div>}
+                  {aiAdjusting && <div className="text-[12px]" style={{ color: 'var(--faint)' }}>Recalculating…</div>}
                 </div>
               )}
 
               {aiResult.assumptions?.length > 0 && (
-                <div className="text-[10px] leading-relaxed" style={{ color: 'var(--faint)' }}>
-                  <span className="uppercase tracking-[.12em]" style={{ color: 'var(--mute)' }}>Assumptions: </span>
+                <div className="text-[12px] leading-relaxed" style={{ color: 'var(--faint)' }}>
+                  <span className="font-medium" style={{ color: 'var(--mute)' }}>Assumptions: </span>
                   {aiResult.assumptions.join(' · ')}
                 </div>
               )}
 
-              {aiErr && <div className="text-[11px]" style={{ color: 'var(--bad)' }}>{aiErr}</div>}
+              {aiErr && <div className="text-[12px]" style={{ color: 'var(--bad)' }}>{aiErr}</div>}
 
               <div className="flex gap-2">
                 <button onClick={() => { setAiResult(null); setAiErr(''); setAiEdits([]); setAiAdjusted(null); setAiServings('1'); }}
@@ -1908,19 +1908,19 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                 <div className="min-w-0 flex-1">
                   <div className="text-[15px] font-bold truncate" style={{ color: 'var(--ink)' }}>{barcodeItem.food.food_name}</div>
                   {barcodeItem.food.brand && (
-                    <div className="text-[11px] truncate" style={{ color: 'var(--mute)' }}>{barcodeItem.food.brand}</div>
+                    <div className="text-[12px] truncate" style={{ color: 'var(--mute)' }}>{barcodeItem.food.brand}</div>
                   )}
-                  <div className="text-[10px] mt-1" style={{ color: 'var(--faint)' }}>
+                  <div className="text-[12px] mt-1" style={{ color: 'var(--faint)' }}>
                     Serving: {barcodeItem.food.serving_size_label || `${barcodeItem.quantity.serving_grams_each} g`}
                   </div>
-                  <button onClick={backToSearch} className="text-[10px] underline mt-1" style={{ color: 'var(--mute)' }}>
+                  <button onClick={backToSearch} className="text-[12px] underline mt-1" style={{ color: 'var(--mute)' }}>
                     change food
                   </button>
                 </div>
               </div>
 
               {barcodeItem.notes?.length > 0 && (
-                <div className="text-[10px] rounded-lg px-3 py-2" style={{ background: 'var(--warn-soft, rgba(234,179,8,.1))', color: 'var(--warn, #b45309)' }}>
+                <div className="text-[12px] rounded-lg px-3 py-2" style={{ background: 'var(--warn-soft, rgba(234,179,8,.1))', color: 'var(--warn, #b45309)' }}>
                   {barcodeItem.notes[0]}
                 </div>
               )}
@@ -1936,12 +1936,12 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                 ].map(([label, v]) => (
                   <div key={label}>
                     <div className="text-[13px] font-bold tabular-nums" style={{ color: 'var(--ink)' }}>{v == null ? '—' : r1(v)}</div>
-                    <div className="text-[8px] uppercase tracking-[.12em]" style={{ color: 'var(--faint)' }}>{label}</div>
+                    <div className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>{label}</div>
                   </div>
                 ))}
               </div>
               {(barcodeItem.food.fiber_g != null || barcodeItem.food.sugar_g != null || barcodeItem.food.sodium_mg != null) && (
-                <div className="text-[10px]" style={{ color: 'var(--mute)' }}>
+                <div className="text-[12px]" style={{ color: 'var(--mute)' }}>
                   {barcodeItem.food.fiber_g != null && <>Fiber {r1(barcodeItem.food.fiber_g)}g</>}
                   {barcodeItem.food.sugar_g != null && <>{barcodeItem.food.fiber_g != null ? ' · ' : ''}Sugar {r1(barcodeItem.food.sugar_g)}g</>}
                   {barcodeItem.food.sodium_mg != null && <>{(barcodeItem.food.fiber_g != null || barcodeItem.food.sugar_g != null) ? ' · ' : ''}Sodium {r1(barcodeItem.food.sodium_mg)}mg</>}
@@ -1949,14 +1949,14 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                 </div>
               )}
               {barcodeItem.food.ingredients_text && (
-                <div className="text-[10px] leading-relaxed" style={{ color: 'var(--faint)' }}>
-                  <span className="uppercase tracking-[.12em]" style={{ color: 'var(--mute)' }}>Ingredients: </span>
+                <div className="text-[12px] leading-relaxed" style={{ color: 'var(--faint)' }}>
+                  <span className="font-medium" style={{ color: 'var(--mute)' }}>Ingredients: </span>
                   {barcodeItem.food.ingredients_text}
                 </div>
               )}
 
               <label className="block">
-                <span className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>Quantity (g)</span>
+                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Quantity (g)</span>
                 <input type="number" min="1" step="1" value={barcodeGrams}
                        onChange={(e) => setBarcodeGrams(e.target.value)}
                        className="input w-full !py-2 mt-1 tabular-nums" aria-label="Quantity in grams" />
@@ -1970,16 +1970,16 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                       <span className="font-black text-[22px] tabular-nums" style={{ color: 'var(--ink)' }}>
                         {bc.totals.energy_kcal == null ? '—' : Math.round(bc.totals.energy_kcal)}
                       </span>
-                      <span className="text-[11px] tabular-nums" style={{ color: 'var(--mute)' }}>
+                      <span className="text-[12px] tabular-nums" style={{ color: 'var(--mute)' }}>
                         {bc.quantity.grams} g
                       </span>
                     </div>
-                    <div className="text-[10px] mt-1" style={{ color: 'var(--mute)' }}>
+                    <div className="text-[12px] mt-1" style={{ color: 'var(--mute)' }}>
                       P {r1(bc.totals.protein_g) ?? '—'} · C {r1(bc.totals.carb_g) ?? '—'} · F {r1(bc.totals.fat_g) ?? '—'}
                     </div>
                   </>
                 ) : (
-                  <div className="text-[11px]" style={{ color: 'var(--faint)' }}>{barcodeErr || 'Working it out…'}</div>
+                  <div className="text-[12px]" style={{ color: 'var(--faint)' }}>{barcodeErr || 'Working it out…'}</div>
                 )}
               </div>
 
@@ -1993,7 +1993,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
           {/* ── add product manually (barcode not found) ── */}
           {manualAdd && (
             <div className="space-y-3">
-              <div className="text-[11px]" style={{ color: 'var(--mute)' }}>
+              <div className="text-[12px]" style={{ color: 'var(--mute)' }}>
                 {manualBarcode
                   ? <>Barcode <span className="tabular-nums font-semibold" style={{ color: 'var(--ink)' }}>{manualBarcode}</span> isn’t in the database. Enter what’s on the pack and it’ll be saved for next time.</>
                   : 'Enter the details from the pack.'}
@@ -2007,39 +2007,39 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                 {labelScanning ? 'Reading label…' : 'Scan the label instead'}
               </Pressable>
               {labelNote && (
-                <div className="text-[10px]" style={{ color: 'var(--mute)' }}>{labelNote}</div>
+                <div className="text-[12px]" style={{ color: 'var(--mute)' }}>{labelNote}</div>
               )}
-              <div className="text-[9px] uppercase tracking-[.16em] text-center" style={{ color: 'var(--faint)' }}>or enter it yourself</div>
+              <div className="text-[13px] text-center font-medium" style={{ color: 'var(--mute)' }}>or enter it yourself</div>
 
               <label className="block">
-                <span className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>Barcode</span>
+                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Barcode</span>
                 <input value={manualBarcode} onChange={(e) => setManualBarcode(e.target.value.replace(/\D/g, ''))}
                        inputMode="numeric" className="input w-full !py-2 mt-1 tabular-nums" aria-label="Barcode" />
               </label>
               <label className="block">
-                <span className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>Product name *</span>
+                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Product name *</span>
                 <input value={manualForm.name} onChange={(e) => setManualField('name', e.target.value)}
                        className="input w-full !py-2 mt-1" aria-label="Product name" />
               </label>
               <label className="block">
-                <span className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>Brand</span>
+                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Brand</span>
                 <input value={manualForm.brand} onChange={(e) => setManualField('brand', e.target.value)}
                        className="input w-full !py-2 mt-1" aria-label="Brand" />
               </label>
               <div className="flex gap-3">
                 <label className="flex-1">
-                  <span className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>Serving size (g) *</span>
+                  <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Serving size (g) *</span>
                   <input type="number" min="1" step="1" value={manualForm.servingGrams}
                          onChange={(e) => setManualField('servingGrams', e.target.value)}
                          className="input w-full !py-2 mt-1 tabular-nums" aria-label="Serving size in grams" />
                 </label>
                 <label className="flex-1">
-                  <span className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>Serving label</span>
+                  <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Serving label</span>
                   <input value={manualForm.servingLabel} onChange={(e) => setManualField('servingLabel', e.target.value)}
                          placeholder="e.g. 1 bar (40g)" className="input w-full !py-2 mt-1" aria-label="Serving label" />
                 </label>
               </div>
-              <div className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>
+              <div className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>
                 Per that serving size
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -2050,7 +2050,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                   ['sodium', 'Sodium (mg)'],
                 ].map(([key, label]) => (
                   <label key={key} className="block">
-                    <span className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>{label}</span>
+                    <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>{label}</span>
                     <input type="number" min="0" step="any" value={manualForm[key]}
                            onChange={(e) => setManualField(key, e.target.value)}
                            className="input w-full !py-2 mt-1 tabular-nums" aria-label={label} />
@@ -2058,14 +2058,14 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                 ))}
               </div>
 
-              {manualErr && <div className="text-[11px]" style={{ color: 'var(--bad)' }}>{manualErr}</div>}
+              {manualErr && <div className="text-[12px]" style={{ color: 'var(--bad)' }}>{manualErr}</div>}
 
               <Pressable onClick={submitManual} disabled={manualBusy}
                          className="btn-primary btn-lg btn-block text-[13px]">
                 {manualBusy ? 'Saving…' : 'Save & continue'}
               </Pressable>
               <button onClick={() => { setManualAdd(false); setManualErr(''); }}
-                      className="w-full text-center text-[11px] underline" style={{ color: 'var(--mute)' }}>
+                      className="w-full text-center text-[12px] underline" style={{ color: 'var(--mute)' }}>
                 Cancel
               </button>
             </div>
@@ -2086,7 +2086,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                 <div className="min-w-0">
                   <div className="text-[15px] font-bold truncate" style={{ color: 'var(--ink)' }}>{food.name}</div>
                   <button onClick={backToSearch}
-                          className="text-[10px] underline mt-0.5" style={{ color: 'var(--mute)' }}>
+                          className="text-[12px] underline mt-0.5" style={{ color: 'var(--mute)' }}>
                     change food
                   </button>
                 </div>
@@ -2098,7 +2098,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                       below; every other category collapses out of view
                       entirely, rather than every non-empty group stacking
                       on screen at once. */}
-                  <div className="text-[9px] uppercase tracking-[.16em] mb-1.5" style={{ color: 'var(--faint)' }}>
+                  <div className="text-[13px] mb-1.5 font-medium" style={{ color: 'var(--mute)' }}>
                     Category
                   </div>
                   <div className="flex flex-wrap gap-1.5 mb-3" role="tablist" aria-label="Serving category">
@@ -2107,7 +2107,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                       return (
                         <button key={group} role="tab" aria-selected={isActive}
                                 onClick={() => setActiveGroup(group)}
-                                className="rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors"
+                                className="rounded-full px-3 py-1.5 text-[12px] font-bold transition-colors"
                                 style={isActive
                                   ? { background: 'var(--accent)', color: 'var(--accent-contrast)', border: '1px solid var(--accent)' }
                                   : { border: '1px solid var(--line)', color: 'var(--mute)' }}>
@@ -2129,7 +2129,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                         return (
                           <button key={p.key}
                                   onClick={() => { setWheelPortion(p); setWheelOpen(true); }}
-                                  className="rounded-full px-2.5 py-1 text-[11px] transition-colors"
+                                  className="rounded-full px-2.5 py-1 text-[12px] transition-colors"
                                   style={selected
                                     ? { background: 'var(--accent)', color: 'var(--accent-contrast)', border: '1px solid var(--accent)' }
                                     : { border: '1px solid var(--line)', color: 'var(--mute)' }}>
@@ -2151,7 +2151,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                   prices below, never a hidden guess. */}
               {selectedPortions.length > 0 && (
                 <div className="space-y-1">
-                  <div className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>Selected</div>
+                  <div className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Selected</div>
                   {selectedPortions.map((sp) => (
                     <div key={sp.key} className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5" style={{ background: 'var(--accent-soft)' }}>
                       <span className="text-[12px]" style={{ color: 'var(--ink)' }}>
@@ -2175,7 +2175,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                   selected, so the number this is about to override is
                   visible before overriding it. */}
               <label className="block">
-                <span className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>Custom weight (g)</span>
+                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Custom weight (g)</span>
                 <input type="number" min="1" step="1" value={customGrams}
                        placeholder={selectedPortions.length ? String(Math.round(selectedPortions.reduce((s, sp) => s + sp.unitGrams * sp.qty, 0))) : '—'}
                        onChange={(e) => { const v = e.target.value; setCustomGrams(v); if (v) setSelectedPortions([]); }}
@@ -2186,7 +2186,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                   apple is noise. */}
               {food.oil_applicable && (
                 <div>
-                  <div className="text-[9px] uppercase tracking-[.16em] mb-1.5" style={{ color: 'var(--faint)' }}>
+                  <div className="text-[13px] mb-1.5 font-medium" style={{ color: 'var(--mute)' }}>
                     Oil used
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -2194,7 +2194,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                       const on = oil === key;
                       return (
                         <button key={key} onClick={() => setOil(on ? null : key)}
-                                className="rounded-full px-2.5 py-1 text-[11px]"
+                                className="rounded-full px-2.5 py-1 text-[12px]"
                                 style={on
                                   ? { background: 'var(--accent)', color: 'var(--accent-contrast)', border: '1px solid var(--accent)' }
                                   : { border: '1px solid var(--line)', color: 'var(--mute)' }}>
@@ -2204,7 +2204,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                     })}
                   </div>
                   {resolved?.oil && (
-                    <div className="text-[10px] mt-1.5" style={{ color: 'var(--mute)' }}>
+                    <div className="text-[12px] mt-1.5" style={{ color: 'var(--mute)' }}>
                       {resolved.oil.delta_kcal >= 0 ? '+' : ''}{Math.round(resolved.oil.delta_kcal)} kcal vs this dish’s usual oil
                     </div>
                   )}
@@ -2220,22 +2220,22 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
                       <span className="font-black text-[22px] tabular-nums" style={{ color: 'var(--ink)' }}>
                         {resolved.totals?.energy_kcal == null ? '—' : Math.round(resolved.totals.energy_kcal)}
                       </span>
-                      <span className="text-[11px] tabular-nums" style={{ color: 'var(--mute)' }}>
+                      <span className="text-[12px] tabular-nums" style={{ color: 'var(--mute)' }}>
                         {resolved.grams} g · {resolved.quantity_label}
                       </span>
                     </div>
-                    <div className="text-[10px] mt-1" style={{ color: 'var(--mute)' }}>
+                    <div className="text-[12px] mt-1" style={{ color: 'var(--mute)' }}>
                       {/* null means NOT MEASURED, never 0. */}
                       P {resolved.totals?.protein_g ?? '—'} · C {resolved.totals?.carb_g ?? '—'} · F {resolved.totals?.fat_g ?? '—'}
                     </div>
                     {resolved.grams_basis === 'assumed_100g' && (
-                      <div className="text-[10px] mt-1" style={{ color: 'var(--warn)' }}>
+                      <div className="text-[12px] mt-1" style={{ color: 'var(--warn)' }}>
                         No serving size found. Using 100 g.
                       </div>
                     )}
                   </>
                 ) : (
-                  <div className="text-[11px]" style={{ color: 'var(--faint)' }}>{err || 'Working it out…'}</div>
+                  <div className="text-[12px]" style={{ color: 'var(--faint)' }}>{err || 'Working it out…'}</div>
                 )}
               </div>
 
@@ -2246,7 +2246,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
             </div>
           )}
 
-          {err && (screen === 'search' || screen === 'custom') && <div className="text-[11px] mt-2" style={{ color: 'var(--bad)' }}>{err}</div>}
+          {err && (screen === 'search' || screen === 'custom') && <div className="text-[12px] mt-2" style={{ color: 'var(--bad)' }}>{err}</div>}
         </div>
       </div>
 
@@ -2286,7 +2286,7 @@ export default function FoodLogSheet({ open, onClose, onAdd, autoScan = false, m
              onClick={() => setConfirmDiscardOpen(false)} role="alertdialog" aria-modal="true" aria-label="Discard changes?">
           <div ref={discardRef} className="card w-full max-w-xs rounded-2xl p-4 text-center" onClick={(e) => e.stopPropagation()}>
             <div className="text-[13px] font-bold" style={{ color: 'var(--ink)' }}>Discard changes?</div>
-            <div className="text-[11px] mt-1" style={{ color: 'var(--mute)' }}>This custom food hasn't been saved yet.</div>
+            <div className="text-[12px] mt-1" style={{ color: 'var(--mute)' }}>This custom food hasn't been saved yet.</div>
             <div className="flex gap-2 mt-3.5">
               <button onClick={() => setConfirmDiscardOpen(false)} className="flex-1 py-2.5 rounded-xl text-[12px] font-semibold" style={{ border: '1px solid var(--line)', color: 'var(--ink)' }}>
                 Continue editing

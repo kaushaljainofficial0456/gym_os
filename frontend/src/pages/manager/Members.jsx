@@ -127,7 +127,7 @@ export default function Members() {
         <>
           <Table list head={['Member', 'Plan', 'Ends', 'Status', { label: 'Balance', right: true }]}
             empty={!data.members.length && (
-              <Empty title={filtered ? 'No members match' : 'No members yet'}
+              <Empty art={filtered ? 'search' : 'people'} title={filtered ? 'No members match' : 'No members yet'}
                 hint={filtered ? 'Try a different search or clear the filters.' : 'Already have members in your gym? Bring them onto Barbell without registering each person again.'}
                 action={!filtered && (
                   <div className="flex flex-wrap gap-2 justify-center">

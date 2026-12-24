@@ -264,13 +264,13 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
             <div className="t-micro mb-2">When did you train?</div>
             <div className="grid grid-cols-2 gap-2">
               <label className="block">
-                <span className="text-[9.5px] uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>Date</span>
+                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Date</span>
                 <input type="date" value={date} max={localDateKey(new Date())}
                   onChange={(e) => setDate(e.target.value)}
                   className="input mt-1 w-full" style={{ ...field, minHeight: 44 }} />
               </label>
               <label className="block">
-                <span className="text-[9.5px] uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>Start time</span>
+                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Start time</span>
                 <input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)}
                   className="input mt-1 w-full" style={{ ...field, minHeight: 44 }} />
               </label>
@@ -279,12 +279,12 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
             {/* Either end of the session, whichever you remember. */}
             <div className="grid grid-cols-2 gap-2 mt-2">
               <label className="block">
-                <span className="text-[9.5px] uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>End time</span>
+                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>End time</span>
                 <input type="time" value={endTime} onChange={(e) => onEndTimeChange(e.target.value)}
                   aria-label="End time" className="input mt-1 w-full" style={{ ...field, minHeight: 44 }} />
               </label>
               <label className="block">
-                <span className="text-[9.5px] uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>Minutes</span>
+                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Minutes</span>
                 <input type="number" min="1" max="360" value={durationMin}
                   onChange={(e) => setDurationMin(e.target.value)} aria-label="Duration in minutes"
                   className="input mt-1 w-full text-right tabular-nums" style={{ ...field, minHeight: 44 }} />
@@ -294,7 +294,7 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
             <div className="flex gap-1.5 mt-2 flex-wrap">
               {[30, 45, 60, 75, 90].map((m) => (
                 <button key={m} onClick={() => setDurationMin(m)} type="button"
-                  className="rounded-full px-3 text-[11.5px] font-semibold"
+                  className="rounded-full px-3 text-[12px] font-semibold"
                   style={{
                     minHeight: 40,
                     background: Number(durationMin) === m ? 'var(--cta-solid)' : 'transparent',
@@ -304,13 +304,13 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
               ))}
             </div>
             {startedAtIso && !isFuture && (
-              <div className="text-[10px] mt-1.5" style={{ color: 'var(--faint)' }}>
+              <div className="text-[12px] mt-1.5" style={{ color: 'var(--faint)' }}>
                 {startTime} → {endLabel} · {durationMin} min
               </div>
             )}
 
             {isFuture && (
-              <div role="alert" className="mt-2 text-[11px]" style={{ color: 'var(--bad)' }}>
+              <div role="alert" className="mt-2 text-[12px]" style={{ color: 'var(--bad)' }}>
                 That time is in the future — pick a session you've already done.
               </div>
             )}
@@ -319,13 +319,13 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
           {/* ── possible duplicate ── */}
           {overlaps.length > 0 && !isFuture && (
             <div className="rounded-xl p-3" style={{ border: '1px solid rgb(var(--warn-rgb) / .4)', background: 'rgb(var(--warn-rgb) / .08)' }}>
-              <div className="text-[11.5px] font-semibold" style={{ color: 'var(--ink)' }}>
+              <div className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>
                 You already have a workout around this time
               </div>
-              <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--mute)' }}>
+              <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>
                 {overlaps.map((o) => o.name).join(', ')}
               </div>
-              <label className="flex items-center gap-2 mt-2 text-[11px]" style={{ color: 'var(--mute)' }}>
+              <label className="flex items-center gap-2 mt-2 text-[12px]" style={{ color: 'var(--mute)' }}>
                 <input type="checkbox" checked={confirmDupe} onChange={(e) => setConfirmDupe(e.target.checked)} />
                 Log it anyway — this was a separate session
               </label>
@@ -345,7 +345,7 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
                     className="w-full text-left rounded-lg px-3 py-2 text-[12px]"
                     style={{ ...field, minHeight: 44 }}>{e.name}</button>
                 ))}
-                {!results.length && <div className="text-[11px] py-2" style={{ color: 'var(--faint)' }}>No matches.</div>}
+                {!results.length && <div className="text-[12px] py-2" style={{ color: 'var(--faint)' }}>No matches.</div>}
               </div>
             )}
 
@@ -354,7 +354,7 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
                 <div key={r.exercise_id} className="rounded-xl p-2.5" style={{ border: '1px solid var(--line)' }}>
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <span className="font-grotesk text-[12px] font-semibold truncate">{r.name}</span>
-                    <button type="button" onClick={() => removeRow(i)} className="text-[10px] shrink-0 tap-target"
+                    <button type="button" onClick={() => removeRow(i)} className="text-[12px] shrink-0 tap-target"
                       style={{ color: 'var(--bad)', minHeight: 32 }}>Remove</button>
                   </div>
 
@@ -364,16 +364,16 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
                       as three sets at 60 — inflating volume and handing
                       the PR engine a lift that never took place. */}
                   <div className="grid grid-cols-[18px_1fr_1fr_28px] gap-1.5 items-center px-0.5 mb-1">
-                    <span className="text-[8.5px] uppercase tracking-[.06em]" style={{ color: 'var(--faint)' }}>#</span>
-                    <span className="text-[8.5px] uppercase tracking-[.06em]" style={{ color: 'var(--faint)' }}>Reps</span>
-                    <span className="text-[8.5px] uppercase tracking-[.06em]" style={{ color: 'var(--faint)' }}>{u.weightUnit}</span>
+                    <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>#</span>
+                    <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Reps</span>
+                    <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>{u.weightUnit}</span>
                     <span />
                   </div>
 
                   <div className="space-y-1.5">
                     {r.sets.map((st, si) => (
                       <div key={si} className="grid grid-cols-[18px_1fr_1fr_28px] gap-1.5 items-center">
-                        <span className="text-[11px] tabular-nums" style={{ color: 'var(--mute)' }}>{si + 1}</span>
+                        <span className="text-[12px] tabular-nums" style={{ color: 'var(--mute)' }}>{si + 1}</span>
                         <input
                           type="number" min="0" inputMode="numeric" value={st.reps}
                           aria-label={`${r.name} set ${si + 1} reps`}
@@ -407,7 +407,7 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
                   <button
                     type="button"
                     onClick={() => addSet(i)}
-                    className="mt-2 w-full rounded-lg text-[11px] font-semibold"
+                    className="mt-2 w-full rounded-lg text-[12px] font-semibold"
                     style={{ minHeight: 36, border: '1px dashed var(--line)', color: 'var(--mute)' }}
                   >
                     + Add set
@@ -415,7 +415,7 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
                 </div>
               ))}
               {!rows.length && (
-                <div className="text-[11px] py-3 text-center" style={{ color: 'var(--faint)' }}>
+                <div className="text-[12px] py-3 text-center" style={{ color: 'var(--faint)' }}>
                   Search above to add the exercises you did.
                 </div>
               )}
@@ -428,7 +428,7 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
             <div className="flex gap-1.5 flex-wrap">
               {INTENSITY.map((o) => (
                 <button key={o.key} onClick={() => setIntensity(o.key)}
-                  className="rounded-full px-3 text-[11.5px] font-semibold"
+                  className="rounded-full px-3 text-[12px] font-semibold"
                   style={{
                     minHeight: 44,
                     background: intensity === o.key ? 'var(--cta-solid)' : 'transparent',
@@ -437,13 +437,13 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
                   }}>{o.label}</button>
               ))}
             </div>
-            <div className="text-[10px] mt-1.5" style={{ color: 'var(--faint)' }}>
+            <div className="text-[12px] mt-1.5" style={{ color: 'var(--faint)' }}>
               Calories are estimated.
             </div>
           </div>
 
           {error && (
-            <div role="alert" className="rounded-xl px-3 py-2 text-[11.5px]"
+            <div role="alert" className="rounded-xl px-3 py-2 text-[12px]"
               style={{ background: 'rgb(var(--bad-rgb) / .10)', border: '1px solid rgb(var(--bad-rgb) / .35)', color: 'var(--bad)' }}>
               {error}
             </div>

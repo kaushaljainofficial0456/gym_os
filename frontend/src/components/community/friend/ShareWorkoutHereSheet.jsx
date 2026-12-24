@@ -102,7 +102,7 @@ export default function ShareWorkoutHereSheet({ communityId, communityName, onCl
                 <div className="text-[12.5px] font-semibold truncate" style={{ color: 'var(--ink)' }}>
                   {w.name || 'Workout'}
                 </div>
-                <div className="text-[10.5px] mt-0.5 tabular-nums" style={{ color: 'var(--mute)' }}>
+                <div className="text-[12px] mt-0.5 tabular-nums" style={{ color: 'var(--mute)' }}>
                   {[
                     w.date,
                     w.exerciseCount > 0 ? `${w.exerciseCount} ${w.exerciseCount === 1 ? 'exercise' : 'exercises'}` : null,
@@ -114,11 +114,11 @@ export default function ShareWorkoutHereSheet({ communityId, communityName, onCl
                 type="button"
                 disabled={shared || busy === w.id}
                 onClick={() => share(w)}
-                className="rounded-lg px-3 text-[11.5px] font-semibold shrink-0"
+                className="rounded-full px-3 text-[12px] font-semibold shrink-0"
                 style={{
                   minHeight: 36,
-                  background: shared ? 'transparent' : 'var(--accent)',
-                  color: shared ? 'var(--mute)' : 'var(--accent-contrast)',
+                  background: shared ? 'transparent' : 'var(--accent-grad)',
+                  color: shared ? 'var(--mute)' : 'var(--cta-ink)',
                   border: shared ? '1px solid var(--line)' : 'none',
                 }}
               >
@@ -129,7 +129,7 @@ export default function ShareWorkoutHereSheet({ communityId, communityName, onCl
         })}
       </div>
 
-      {err && <div className="text-[11.5px] mt-3" style={{ color: 'var(--bad)' }}>{err}</div>}
+      {err && <div className="text-[12px] mt-3" style={{ color: 'var(--bad)' }}>{err}</div>}
     </Modal>
   );
 }

@@ -125,7 +125,7 @@ export default function SharedWorkout() {
      accent is paired with the ink that belongs ON it: white text is
      unreadable on platinum, which is what a naive swap would have left
      on the primary button. */
-  const accent = dark ? '#B4C2CE' : '#8E2A3F';
+  const accent = dark ? '#C2CFDA' : '#8E2A3F';
   const onAccent = dark ? '#10151A' : '#FFFFFF';
   /* Destination chips. These were three fixed pastel washes (#FEF3C7,
      #DBEAFE, #F3E8FF) picked for a white page: on the dark theme they
@@ -214,11 +214,11 @@ export default function SharedWorkout() {
       <div className="min-h-screen px-4 py-8" style={{ background: bg }}>
         <div className="max-w-md mx-auto space-y-4">
           <div className="text-center mb-2">
-            <div className="text-[11px] uppercase tracking-[.18em] font-semibold" style={{ color: mute }}>Import Workout</div>
+            <div className="text-[13px] font-semibold" style={{ color: mute }}>Import Workout</div>
             <div className="font-black text-xl mt-1" style={{ color: ink }}>{data.workout?.name || 'Workout'}</div>
           </div>
 
-          <div className="text-[11px] font-semibold" style={{ color: mute }}>
+          <div className="text-[12px] font-semibold" style={{ color: mute }}>
             {selected.size} of {exercises.length} exercises selected
           </div>
 
@@ -247,12 +247,12 @@ export default function SharedWorkout() {
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="font-grotesk text-[13px] font-semibold truncate" style={{ color: ink }}>{exerciseLabel(ex.name)}</div>
-                    <div className="text-[11px] mt-0.5" style={{ color: mute }}>
+                    <div className="text-[12px] mt-0.5" style={{ color: mute }}>
                       {ex.sets} sets · {ex.reps} reps · {formatLoad(ex.weight) || '—'}
                       {ex.rest_sec ? ` · ${ex.rest_sec}s rest` : ''}
                     </div>
-                    {ex.tempo && <div className="text-[10px] mt-0.5" style={{ color: faint }}>Tempo: {ex.tempo}</div>}
-                    {ex.notes && <div className="text-[10px] mt-0.5" style={{ color: faint }}>Notes: {ex.notes}</div>}
+                    {ex.tempo && <div className="text-[12px] mt-0.5" style={{ color: faint }}>Tempo: {ex.tempo}</div>}
+                    {ex.notes && <div className="text-[12px] mt-0.5" style={{ color: faint }}>Notes: {ex.notes}</div>}
                   </div>
                 </div>
               </button>
@@ -291,9 +291,9 @@ export default function SharedWorkout() {
       <div className="min-h-screen px-4 py-8" style={{ background: bg }}>
         <div className="max-w-md mx-auto space-y-4">
           <div className="text-center mb-2">
-            <div className="text-[11px] uppercase tracking-[.18em] font-semibold" style={{ color: mute }}>Where do you want to add this?</div>
+            <div className="text-[13px] font-semibold" style={{ color: mute }}>Where do you want to add this?</div>
             <div className="font-black text-xl mt-1" style={{ color: ink }}>{data.workout?.name || 'Workout'}</div>
-            <div className="text-[11px] mt-0.5" style={{ color: mute }}>{selected.size} exercises</div>
+            <div className="text-[12px] mt-0.5" style={{ color: mute }}>{selected.size} exercises</div>
           </div>
 
           {/* Add for Today */}
@@ -306,7 +306,7 @@ export default function SharedWorkout() {
               </div>
               <div>
                 <div className="font-grotesk text-[14px] font-bold" style={{ color: ink }}>Add for Today</div>
-                <div className="text-[11px] mt-0.5" style={{ color: mute }}>Creates today's workout session with these exercises</div>
+                <div className="text-[12px] mt-0.5" style={{ color: mute }}>Creates today's workout session with these exercises</div>
               </div>
             </div>
           </button>
@@ -321,7 +321,7 @@ export default function SharedWorkout() {
               </div>
               <div>
                 <div className="font-grotesk text-[14px] font-bold" style={{ color: ink }}>Add to My Workouts</div>
-                <div className="text-[11px] mt-0.5" style={{ color: mute }}>Saves as a reusable workout in your personal planner</div>
+                <div className="text-[12px] mt-0.5" style={{ color: mute }}>Saves as a reusable workout in your personal planner</div>
               </div>
             </div>
           </button>
@@ -337,7 +337,7 @@ export default function SharedWorkout() {
                 </div>
                 <div>
                   <div className="font-grotesk text-[14px] font-bold" style={{ color: ink }}>Add to a Specific Day</div>
-                  <div className="text-[11px] mt-0.5" style={{ color: mute }}>Save it and assign to a day of the week</div>
+                  <div className="text-[12px] mt-0.5" style={{ color: mute }}>Save it and assign to a day of the week</div>
                 </div>
               </div>
             </button>
@@ -349,8 +349,8 @@ export default function SharedWorkout() {
                   <button key={i} onClick={() => doImport('planner_day', i)}
                     className="rounded-xl border px-1 py-2.5 text-center transition-all active:scale-95"
                     style={{ borderColor: border, background: 'transparent' }}>
-                    <div className="text-[8px] uppercase tracking-wider font-grotesk" style={{ color: mute }}>{dayLabels[i]}</div>
-                    <div className="text-[9px] font-grotesk font-semibold mt-0.5 leading-tight" style={{ color: ink }}>{day.slice(0, 3)}</div>
+                    <div className="text-[13px] font-grotesk font-medium" style={{ color: mute }}>{dayLabels[i]}</div>
+                    <div className="text-[12px] font-grotesk font-semibold mt-0.5 leading-tight" style={{ color: ink }}>{day.slice(0, 3)}</div>
                   </button>
                 ))}
               </div>
@@ -374,7 +374,7 @@ export default function SharedWorkout() {
     <div className="min-h-screen px-4 py-8" style={{ background: bg }}>
       <div className="max-w-md mx-auto space-y-4">
         <div className="text-center mb-2">
-          <div className="text-[11px] uppercase tracking-[.18em] font-semibold" style={{ color: mute }}>
+          <div className="text-[13px] font-semibold" style={{ color: mute }}>
             {data.shared_by_name ? `Shared by ${data.shared_by_name}` : 'Shared workout'}
           </div>
           <div className="font-black text-2xl mt-1" style={{ color: ink }}>Workout Preview</div>
@@ -383,8 +383,8 @@ export default function SharedWorkout() {
         {/* Workout name + exercise count */}
         <div className="rounded-2xl p-5" style={{ background: cardBg, border: `1px solid ${border}`, boxShadow: '0 2px 20px rgba(0,0,0,0.08)' }}>
           <div className="flex items-center justify-between mb-3">
-            <div className="font-bold text-lg uppercase tracking-wide" style={{ color: ink }}>{data.workout?.name || 'Workout'}</div>
-            <span className="text-[9px] uppercase tracking-wider font-semibold px-2 py-1 rounded-full" style={{ background: `${accent}18`, color: accent }}>
+            <div className="font-bold text-lg" style={{ color: ink }}>{data.workout?.name || 'Workout'}</div>
+            <span className="text-[12px] font-semibold px-2 py-1 rounded-full" style={{ background: `${accent}18`, color: accent }}>
               {exercises.length} exercises
             </span>
           </div>
@@ -401,12 +401,12 @@ export default function SharedWorkout() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="font-grotesk text-[13px] font-semibold truncate" style={{ color: ink }}>{exerciseLabel(ex.name)}</div>
                 </div>
-                <div className="text-[11px] mt-1" style={{ color: mute }}>
+                <div className="text-[12px] mt-1" style={{ color: mute }}>
                   {ex.sets} sets · {ex.reps} reps · {formatLoad(ex.weight) || '—'}
                 </div>
-                {ex.rest_sec && <div className="text-[10px] mt-0.5" style={{ color: faint }}>Rest: {ex.rest_sec}s</div>}
-                {ex.tempo && <div className="text-[10px] mt-0.5" style={{ color: faint }}>Tempo: {ex.tempo}</div>}
-                {ex.notes && <div className="text-[10px] mt-0.5" style={{ color: faint }}>Notes: {ex.notes}</div>}
+                {ex.rest_sec && <div className="text-[12px] mt-0.5" style={{ color: faint }}>Rest: {ex.rest_sec}s</div>}
+                {ex.tempo && <div className="text-[12px] mt-0.5" style={{ color: faint }}>Tempo: {ex.tempo}</div>}
+                {ex.notes && <div className="text-[12px] mt-0.5" style={{ color: faint }}>Notes: {ex.notes}</div>}
               </div>
             ))}
           </div>

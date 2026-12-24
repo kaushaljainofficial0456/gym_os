@@ -4,6 +4,7 @@
  * it used to need a "Load" press and then showed only members who already
  * had a mark, which on a new day was nobody.
  */
+import Icon from '../Icon.jsx';
 import { useMemo, useState } from 'react';
 import { api } from '../../api.js';
 import { useFetch, localDateKey } from '../../utils.js';
@@ -63,12 +64,12 @@ export default function MemberCheckins() {
                 <button type="button" className="segmented-item !px-2.5 sm:!px-3.5 !min-h-[38px]" aria-pressed={r.present === true} disabled={busy === r.client_id}
                   onClick={() => mark(r, true)}
                   style={r.present === true ? { background: 'rgb(var(--good-rgb) / .22)', color: 'var(--ink)', fontWeight: 800 } : undefined}>
-                  {r.present === true && <span className="max-[479px]:hidden">✓&nbsp;</span>}Present
+                  {r.present === true && <Icon name="check" size={14} strokeWidth={2.6} className="max-[479px]:hidden inline-block mr-1.5 -mt-0.5" />}Present
                 </button>
                 <button type="button" className="segmented-item !px-2.5 sm:!px-3.5 !min-h-[38px]" aria-pressed={r.present === false} disabled={busy === r.client_id}
                   onClick={() => mark(r, false)}
                   style={r.present === false ? { background: 'rgb(var(--bad-rgb) / .18)', color: 'var(--ink)', fontWeight: 800 } : undefined}>
-                  {r.present === false && <span className="max-[479px]:hidden">✕&nbsp;</span>}Absent
+                  {r.present === false && <Icon name="x" size={14} strokeWidth={2.6} className="max-[479px]:hidden inline-block mr-1.5 -mt-0.5" />}Absent
                 </button>
               </div>
             </div>

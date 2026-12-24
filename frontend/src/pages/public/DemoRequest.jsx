@@ -97,7 +97,7 @@ export default function DemoRequest() {
               </li>
             ))}
           </ul>
-          <p className="mt-6 text-[11.5px]" style={{ color: 'var(--faint)' }}>
+          <p className="mt-6 text-[12px]" style={{ color: 'var(--faint)' }}>
             Every demo is set up by hand by our team, so you get a link that is
             ready to walk through — not a sandbox to configure yourself.
           </p>
@@ -121,7 +121,7 @@ export default function DemoRequest() {
                 our team will review this and send your demo link to{' '}
                 <span style={{ color: 'var(--ink)' }}>{form.email}</span> shortly.
               </p>
-              <p className="mt-4 text-[11.5px]" style={{ color: 'var(--faint)' }}>
+              <p className="mt-4 text-[12px]" style={{ color: 'var(--faint)' }}>
                 The 30 minutes do not start until you open the link and press Start,
                 so there is no rush.
               </p>
@@ -177,7 +177,7 @@ export default function DemoRequest() {
 
               <Button type="submit" loading={busy} className="w-full mt-1">Request a demo</Button>
 
-              <p className="text-[11px] text-center" style={{ color: 'var(--faint)' }}>
+              <p className="text-[12px] text-center" style={{ color: 'var(--faint)' }}>
                 Reviewed by a person, usually the same day. Already have a link?{' '}
                 <Link to="/login" style={{ color: 'var(--accent)' }}>Sign in</Link>
               </p>
@@ -192,7 +192,7 @@ export default function DemoRequest() {
 function Labeled({ label, hint, required, children }) {
   return (
     <label className="block">
-      <span className="block text-[11px] mb-1.5" style={{ color: 'var(--faint)' }}>
+      <span className="block text-[12px] mb-1.5" style={{ color: 'var(--faint)' }}>
         {label}
         {required && <span style={{ color: 'var(--secondary)' }}> *</span>}
         {hint && <span style={{ color: 'var(--faint)' }}> · {hint}</span>}

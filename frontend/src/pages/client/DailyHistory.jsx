@@ -87,7 +87,7 @@ export default function DailyHistory() {
       />
 
       {empty && (
-        <Empty title="Nothing logged this day" hint="No workout or food logged." />
+        <Empty art="moon" title="Nothing logged this day" hint="No workout or food logged." />
       )}
 
       {/* ── WORKOUTS ── */}
@@ -129,7 +129,7 @@ export default function DailyHistory() {
                   <Card key={ex.id} className="!p-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-semibold truncate" style={{ color: 'var(--ink)' }}>{exerciseLabel(ex.name)}</span>
-                      <span className="text-[10px] shrink-0" style={{ color: 'var(--faint)' }}>
+                      <span className="text-[12px] shrink-0" style={{ color: 'var(--faint)' }}>
                         {ex.sets} × {ex.reps}{ex.weight && ex.weight !== 'BW' ? ` · ${ex.weight}` : ''}
                       </span>
                     </div>
@@ -138,7 +138,7 @@ export default function DailyHistory() {
                         <div className="t-micro">Logged</div>
                         <div className="flex flex-wrap gap-1.5">
                           {log.sets.map((s) => (
-                            <span key={s.id} className="text-[10px] tabular-nums px-2 py-1 rounded-lg"
+                            <span key={s.id} className="text-[12px] tabular-nums px-2 py-1 rounded-lg"
                                   style={{ background: 'var(--tint)', color: s.completed ? 'var(--ink)' : 'var(--faint)' }}>
                               Set {s.set_number}: {s.actual_reps ?? '—'} × {s.actual_weight ?? 0}
                               {!s.completed && ' (skipped)'}
@@ -148,13 +148,13 @@ export default function DailyHistory() {
                       </div>
                     )}
                     {!log?.sets?.length && exByExerciseId.get(ex.exercise_id) && w.status !== 'completed' && (
-                      <div className="text-[10px] mt-1.5" style={{ color: 'var(--faint)' }}>Not logged</div>
+                      <div className="text-[12px] mt-1.5" style={{ color: 'var(--faint)' }}>Not logged</div>
                     )}
                   </Card>
                 );
               })}
               {!(w.exercises || []).length && (
-                <div className="text-[11px] py-2" style={{ color: 'var(--faint)' }}>No exercises on this session.</div>
+                <div className="text-[12px] py-2" style={{ color: 'var(--faint)' }}>No exercises on this session.</div>
               )}
             </div>
           </div>
@@ -166,7 +166,7 @@ export default function DailyHistory() {
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="t-micro">Nutrition</div>
-            <span className="text-[11px] tabular-nums" style={{ color: 'var(--mute)' }}>
+            <span className="text-[12px] tabular-nums" style={{ color: 'var(--mute)' }}>
               {Math.round(nutrition.calories)} kcal · P {round1(nutrition.protein)}g · C {round1(nutrition.carbs)}g · F {round1(nutrition.fat)}g
             </span>
           </div>
@@ -175,7 +175,7 @@ export default function DailyHistory() {
               <Card key={l.id} className="!p-3.5 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-sm font-semibold truncate" style={{ color: 'var(--ink)' }}>{l.name}</div>
-                  <div className="text-[10px] mt-0.5" style={{ color: 'var(--faint)' }}>
+                  <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>
                     {l.slot ? `${l.slot} · ` : ''}P {round1(l.protein)}g · C {round1(l.carbs)}g · F {round1(l.fat)}g
                   </div>
                 </div>
@@ -183,7 +183,7 @@ export default function DailyHistory() {
               </Card>
             ))}
             {!eatenLogs.length && (
-              <div className="text-[11px] py-2" style={{ color: 'var(--faint)' }}>Planned, but nothing marked eaten.</div>
+              <div className="text-[12px] py-2" style={{ color: 'var(--faint)' }}>Planned, but nothing marked eaten.</div>
             )}
           </div>
         </div>

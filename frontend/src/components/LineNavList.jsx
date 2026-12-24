@@ -90,7 +90,7 @@ export default function LineNavList({ items, onNavigate }) {
       {items.map((l, i) => (l.section ? (
         <div
           key={`section-${l.section}`}
-          className="px-3 pt-4 pb-1.5 text-[10px] font-bold uppercase tracking-[.14em] select-none"
+          className="px-3 pt-4 pb-1.5 text-[13px] font-bold select-none"
           style={{ color: 'var(--faint)' }}
           aria-hidden="true"
         >
@@ -116,7 +116,7 @@ export default function LineNavList({ items, onNavigate }) {
                     beside it -- two numbers on one row is a puzzle. */}
                 {l.badge > 0 ? (
                   <span
-                    className="shrink-0 rounded-full px-1.5 text-[10px] font-bold tabular-nums"
+                    className="shrink-0 rounded-full px-1.5 text-[12px] font-bold tabular-nums"
                     style={{ minWidth: 18, lineHeight: '18px', textAlign: 'center',
                              background: 'var(--accent)', color: 'var(--accent-contrast)' }}
                   >

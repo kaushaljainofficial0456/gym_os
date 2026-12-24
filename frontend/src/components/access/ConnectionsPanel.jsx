@@ -53,7 +53,7 @@ function SecretOnce({ value, webhookUrl, onDone }) {
         {fullUrl && (
           <Field label="Webhook URL">
             <div className="flex gap-2">
-              <code className="flex-1 min-w-0 rounded-xl p-2.5 text-[11.5px] break-all"
+              <code className="flex-1 min-w-0 rounded-xl p-2.5 text-[12px] break-all"
                     style={{ background: 'var(--bg2)', border: '1px solid var(--line)', color: 'var(--ink)' }}>{fullUrl}</code>
               <button className="btn btn-sm shrink-0" onClick={() => copy(fullUrl, 'url')}>{copied === 'url' ? 'Copied' : 'Copy'}</button>
             </div>
@@ -61,12 +61,12 @@ function SecretOnce({ value, webhookUrl, onDone }) {
         )}
         <Field label="Signing secret">
           <div className="flex gap-2">
-            <code className="flex-1 min-w-0 rounded-xl p-2.5 text-[11.5px] break-all font-mono"
+            <code className="flex-1 min-w-0 rounded-xl p-2.5 text-[12px] break-all font-mono"
                   style={{ background: 'var(--bg2)', border: '1px solid var(--line)', color: 'var(--ink)' }}>{value}</code>
             <button className="btn btn-sm shrink-0" onClick={() => copy(value, 'secret')}>{copied === 'secret' ? 'Copied' : 'Copy'}</button>
           </div>
         </Field>
-        <p className="text-[11px] leading-relaxed" style={{ color: 'var(--faint)' }}>
+        <p className="text-[12px] leading-relaxed" style={{ color: 'var(--faint)' }}>
           Sign each request with HMAC-SHA256 over <code>timestamp.body</code>, and send the result in
           <code> x-skos-signature</code> with the Unix time in <code>x-skos-timestamp</code>. Requests older
           than five minutes are refused.
@@ -107,13 +107,13 @@ function TerminalSetup({ provider, fresh, onClose, onSaved }) {
 
   const Step = ({ n, children }) => (
     <li className="flex gap-2.5">
-      <span className="w-5 h-5 shrink-0 rounded-full grid place-items-center text-[10.5px] font-bold"
+      <span className="w-5 h-5 shrink-0 rounded-full grid place-items-center text-[12px] font-bold"
             style={{ background: 'var(--accent-soft)', color: 'var(--ink)' }}>{n}</span>
       <div className="text-[12.5px] leading-snug" style={{ color: 'var(--ink)' }}>{children}</div>
     </li>
   );
   const Val = ({ children }) => (
-    <code className="rounded-md px-1.5 py-0.5 text-[11.5px] font-mono"
+    <code className="rounded-md px-1.5 py-0.5 text-[12px] font-mono"
           style={{ background: 'var(--bg2)', border: '1px solid var(--line)', color: 'var(--ink)' }}>{children}</code>
   );
 
@@ -137,7 +137,7 @@ function TerminalSetup({ provider, fresh, onClose, onSaved }) {
           <Step n={4}>Press <b>Test connection</b>. It turns green once the terminal has called in.</Step>
         </ol>
         {https && (
-          <p className="text-[11px] leading-relaxed" style={{ color: 'var(--faint)' }}>
+          <p className="text-[12px] leading-relaxed" style={{ color: 'var(--faint)' }}>
             Older terminals can only use plain HTTP. If yours has no HTTPS option it cannot reach this server
             directly — ask your eSSL dealer for a firmware update.
           </p>
@@ -158,7 +158,7 @@ function TerminalSetup({ provider, fresh, onClose, onSaved }) {
             <button className="btn btn-primary flex-1" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
           </div>
         </div>
-        <p className="text-[11px] leading-relaxed" style={{ color: 'var(--faint)' }}>
+        <p className="text-[12px] leading-relaxed" style={{ color: 'var(--faint)' }}>
           ADMS has no signature, so every punch is recorded as unverified. Pinning your IP is the strongest check
           available. Fingerprints and faces never leave the terminal.
         </p>
@@ -219,14 +219,14 @@ function ConnectSheet({ catalogue, branches, onClose, onConnected }) {
                       className="w-full text-left rounded-xl p-3"
                       style={{ border: '1px solid var(--line)', background: 'var(--bg2)', minHeight: 44 }}>
                 <div className="font-grotesk font-bold text-[13px]" style={{ color: 'var(--ink)' }}>{p.name}</div>
-                <div className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--mute)' }}>{p.description}</div>
+                <div className="text-[12px] mt-0.5 leading-snug" style={{ color: 'var(--mute)' }}>{p.description}</div>
               </button>
             ))}
           </div>
           {unbuilt.length > 0 && (
             <div>
               <div className="flex items-center gap-1 mb-2">
-                <div className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>
+                <div className="text-[13px] font-grotesk font-medium" style={{ color: 'var(--mute)' }}>
                   Coming soon
                 </div>
                 <InfoDot label="upcoming providers" title="Connect one of these today" size={26}>
@@ -238,7 +238,7 @@ function ConnectSheet({ catalogue, branches, onClose, onConnected }) {
               </div>
             </div>
           )}
-          <p className="text-[11px] leading-relaxed" style={{ color: 'var(--faint)' }}>
+          <p className="text-[12px] leading-relaxed" style={{ color: 'var(--faint)' }}>
             Barbell never stores fingerprints, face scans or any biometric template. Matching stays inside your
             access hardware; Barbell receives only a member reference, a direction and a time. Take legal advice
             before enabling biometric access in production.
@@ -271,7 +271,7 @@ function ConnectSheet({ catalogue, branches, onClose, onConnected }) {
             </Field>
           ))}
           {picked.capabilities?.supportsWebhooks && (
-            <div className="rounded-xl p-3 text-[11px] leading-snug"
+            <div className="rounded-xl p-3 text-[12px] leading-snug"
                  style={{ background: 'var(--bg2)', border: '1px solid var(--line)', color: 'var(--mute)' }}>
               A signing secret is generated for you and shown once. Barbell rejects anything unsigned, wrongly
               signed, or older than five minutes.
@@ -386,7 +386,7 @@ function ConfigureSheet({ provider, onClose, onSaved }) {
 
         <div>
           <Label>Sample from your system</Label>
-          <textarea className="input font-mono text-[11.5px]" rows={7} value={sample}
+          <textarea className="input font-mono text-[12px]" rows={7} value={sample}
                     onChange={(e) => setSample(e.target.value)} spellCheck={false} aria-label="Sample JSON" />
           <button className="btn btn-sm mt-2" onClick={runPreview} disabled={!!busy}>
             {busy === 'preview' ? 'Checking…' : 'Preview what Barbell reads'}
@@ -394,7 +394,7 @@ function ConfigureSheet({ provider, onClose, onSaved }) {
           {preview && (
             <div className="mt-2 space-y-1.5" aria-live="polite">
               {preview.map((r) => (
-                <div key={r.index} className="rounded-xl p-2.5 text-[11.5px]"
+                <div key={r.index} className="rounded-xl p-2.5 text-[12px]"
                      style={{ border: `1px solid ${r.ok ? 'var(--good)' : 'var(--warn)'}`, background: 'var(--bg2)' }}>
                   {r.normalized ? (
                     <div className="grid grid-cols-[110px_1fr] gap-x-2 gap-y-0.5" style={{ color: 'var(--ink)' }}>
@@ -408,7 +408,7 @@ function ConfigureSheet({ provider, onClose, onSaved }) {
                   {r.problems?.map((p) => <div key={p} className="mt-1" style={{ color: 'var(--warn)' }}>{p}</div>)}
                 </div>
               ))}
-              <div className="text-[10.5px]" style={{ color: 'var(--faint)' }}>Preview only — nothing was recorded.</div>
+              <div className="text-[12px]" style={{ color: 'var(--faint)' }}>Preview only — nothing was recorded.</div>
             </div>
           )}
         </div>
@@ -434,11 +434,11 @@ function StagesSheet({ title, result, onClose }) {
             <Pill tone={s.ok ? 'good' : 'bad'}>{s.ok ? 'Pass' : 'Fail'}</Pill>
             <div className="min-w-0">
               <div className="text-[12px] font-grotesk font-semibold capitalize" style={{ color: 'var(--ink)' }}>{s.stage}</div>
-              <div className="text-[11.5px]" style={{ color: 'var(--mute)' }}>{s.detail}</div>
+              <div className="text-[12px]" style={{ color: 'var(--mute)' }}>{s.detail}</div>
             </div>
           </div>
         ))}
-        <p className="text-[11px]" style={{ color: 'var(--faint)' }}>
+        <p className="text-[12px]" style={{ color: 'var(--faint)' }}>
           Test events run the real checks and are then discarded.
         </p>
         <button className="btn w-full" onClick={onClose}>Close</button>
@@ -471,7 +471,7 @@ function ImportSheet({ provider, onClose, onStarted }) {
           <Field label="From"><input className="input" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></Field>
           <Field label="To"><input className="input" type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></Field>
         </div>
-        <p className="text-[11px]" style={{ color: 'var(--faint)' }}>
+        <p className="text-[12px]" style={{ color: 'var(--faint)' }}>
           Runs in the background in small pieces; follow it in Settings, Updates. Events already imported are recognised and skipped.
         </p>
         <ErrorLine>{error}</ErrorLine>
@@ -509,7 +509,7 @@ function CsvSheet({ provider, onClose, onStarted }) {
           <code> employee_code</code> → member access ID, <code>punch_time</code> → event time.
         </p>
         <input type="file" accept=".csv,text/csv" onChange={(e) => onFile(e.target.files?.[0])} aria-label="CSV file" />
-        {fileName && <div className="text-[11px]" style={{ color: 'var(--faint)' }}>{fileName} · {text.split(/\r?\n/).filter(Boolean).length - 1} data rows</div>}
+        {fileName && <div className="text-[12px]" style={{ color: 'var(--faint)' }}>{fileName} · {text.split(/\r?\n/).filter(Boolean).length - 1} data rows</div>}
         <ErrorLine>{error}</ErrorLine>
         <button className="btn btn-primary w-full" onClick={start} disabled={busy || !text}>{busy ? 'Importing…' : 'Import'}</button>
       </div>
@@ -528,7 +528,7 @@ function WebhookSheet({ provider, onClose }) {
       {error ? <ErrorLine>{error}</ErrorLine> : !data ? <Loading /> : (
         <div className="space-y-3 text-[12px]">
           <Field label="Endpoint">
-            <code className="block rounded-xl p-2.5 break-all text-[11.5px]" style={{ background: 'var(--bg2)', border: '1px solid var(--line)' }}>
+            <code className="block rounded-xl p-2.5 break-all text-[12px]" style={{ background: 'var(--bg2)', border: '1px solid var(--line)' }}>
               {window.location.origin}{data.url}
             </code>
           </Field>
@@ -585,7 +585,7 @@ function DemoSimulator({ provider, onEvent }) {
   };
   return (
     <div className="mt-3 rounded-xl p-3" style={{ border: '1px dashed var(--warn)', background: 'var(--bg2)' }}>
-      <div className="text-[10px] uppercase tracking-[.14em] font-grotesk mb-2" style={{ color: 'var(--warn)' }}>
+      <div className="text-[13px] font-grotesk mb-2 font-medium" style={{ color: 'var(--warn)' }}>
         Demo data — not connected to a real device
       </div>
       <div className="flex flex-wrap gap-2">
@@ -594,7 +594,7 @@ function DemoSimulator({ provider, onEvent }) {
         <button className="btn btn-sm" onClick={() => send('EXIT')} disabled={!!busy}>Exit</button>
         <button className="btn btn-sm" onClick={() => send('DENIED')} disabled={!!busy}>Denied</button>
       </div>
-      {last && <div className="text-[11px] mt-2" style={{ color: 'var(--mute)' }} aria-live="polite">{last}</div>}
+      {last && <div className="text-[12px] mt-2" style={{ color: 'var(--mute)' }} aria-live="polite">{last}</div>}
     </div>
   );
 }
@@ -746,6 +746,7 @@ export default function ConnectionsPanel({ onToast, onJob }) {
       )}
       {providers.length === 0 ? (
         <Empty
+          art="lock"
           title="No door connected yet"
           hint="Connect your fingerprint, card or face machine. Pick Demo to try it out first."
           action={<button className="btn btn-primary" onClick={() => setSheet({ kind: 'connect' })}>Connect a door</button>}

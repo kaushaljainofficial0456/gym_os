@@ -69,7 +69,7 @@ export default function MembersTable({ members = [], onPick, filter, onFilter })
       || String(a.name || '').localeCompare(String(b.name || '')));
   }, [members, query, filter]);
 
-  if (!members.length) return <Empty title="No members yet" hint="Members appear here once they are added to the gym." />;
+  if (!members.length) return <Empty art="people" title="No members yet" hint="Members appear here once they are added to the gym." />;
 
   return (
     <div className="grid gap-3">
@@ -94,7 +94,7 @@ export default function MembersTable({ members = [], onPick, filter, onFilter })
           })}
         </div>
       ) : (
-        <Empty title={filter === 'owes' && !query ? 'Everyone has paid' : filter === 'ending' && !query ? 'No plans end soon' : 'Nobody matches'} hint={query ? 'Check the spelling, or pick All.' : 'Nothing to do here.'} />
+        <Empty art={query ? 'search' : filter === 'owes' ? 'coins' : filter === 'ending' ? 'calendar' : 'search'} title={filter === 'owes' && !query ? 'Everyone has paid' : filter === 'ending' && !query ? 'No plans end soon' : 'Nobody matches'} hint={query ? 'Check the spelling, or pick All.' : 'Nothing to do here.'} />
       )}
       {shown.length > limit && <button type="button" className="btn-secondary w-full sm:w-auto" onClick={() => setLimit((n) => n + PAGE)}>Show more</button>}
     </div>

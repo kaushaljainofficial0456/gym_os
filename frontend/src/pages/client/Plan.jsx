@@ -152,11 +152,11 @@ export default function Plan({ locked = false }) {
                 <div className="min-w-0">
                   <div className="text-[13px] font-bold tabular-nums" style={{ color: 'var(--ink)' }}>{money(r.amount)} · {r.plan === 'yearly' ? 'Yearly' : 'Monthly'}</div>
                   {r.coupons?.length > 0 && (
-                    <div className="text-[11px] tabular-nums" style={{ color: 'var(--mute)' }}>
+                    <div className="text-[12px] tabular-nums" style={{ color: 'var(--mute)' }}>
                       {money(r.originalAmount)}{r.coupons.map((c) => ` − ${c.code} ${money(c.discountAmount)}`).join('')}
                     </div>
                   )}
-                  <div className="text-[10.5px]" style={{ color: 'var(--faint)' }}>{day(r.periodStart)} to {day(r.periodEnd)} · {r.number}</div>
+                  <div className="text-[12px]" style={{ color: 'var(--faint)' }}>{day(r.periodStart)} to {day(r.periodEnd)} · {r.number}</div>
                 </div>
                 <button type="button" className="btn btn-sm shrink-0" onClick={() => download(r)}>Receipt</button>
               </div>
