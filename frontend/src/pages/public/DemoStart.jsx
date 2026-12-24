@@ -106,7 +106,7 @@ export default function DemoStart() {
 
         {info && !dead && (
           <>
-            <div className="text-[10.5px] uppercase tracking-[.18em] mb-3" style={{ color: 'var(--faint)' }}>
+            <div className="text-[13px] mb-3 font-medium" style={{ color: 'var(--mute)' }}>
               Welcome to Barbell
             </div>
             <h1 className="text-[22px] font-semibold leading-tight" style={{ color: 'var(--ink)' }}>
@@ -119,7 +119,7 @@ export default function DemoStart() {
             </p>
 
             <div className="mt-5 rounded-2xl p-4" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
-              <div className="text-[10.5px] uppercase tracking-[.16em] mb-2.5" style={{ color: 'var(--faint)' }}>
+              <div className="text-[13px] mb-2.5 font-medium" style={{ color: 'var(--mute)' }}>
                 Explore
               </div>
               <ul className="grid grid-cols-2 gap-x-3 gap-y-1.5">
@@ -135,7 +135,7 @@ export default function DemoStart() {
               </ul>
             </div>
 
-            <p className="mt-4 text-[11.5px] leading-relaxed" style={{ color: 'var(--faint)' }}>
+            <p className="mt-4 text-[12px] leading-relaxed" style={{ color: 'var(--faint)' }}>
               Your demo gym, <strong style={{ color: 'var(--mute)' }}>{info.demoGymName || 'BeFitter'}</strong>, is
               already running with a full roster, months of attendance, real programmes and an active community —
               so you can use it the way you would use your own.
@@ -151,7 +151,7 @@ export default function DemoStart() {
             <Button onClick={start} loading={busy} size="lg" className="w-full mt-5">
               {info.state === 'active' ? 'Continue your demo' : 'Start 30-minute demo'}
             </Button>
-            <p className="mt-3 text-[11px] text-center" style={{ color: 'var(--faint)' }}>
+            <p className="mt-3 text-[12px] text-center" style={{ color: 'var(--faint)' }}>
               {info.state === 'active'
                 ? 'Your demo is already running — this picks up where you left off.'
                 : 'The clock starts when you press this, not before.'}

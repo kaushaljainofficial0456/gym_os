@@ -137,13 +137,13 @@ export default function InvitePanel({ communityId, communityName, onToast, onCha
       {/* ── code ── */}
       <section>
         <SectionTitle>Invite with a code</SectionTitle>
-        <p className="text-[11.5px] leading-relaxed mb-3" style={{ color: 'var(--mute)' }}>
+        <p className="text-[12px] leading-relaxed mb-3" style={{ color: 'var(--mute)' }}>
           Works for anyone on Barbell, including friends at other gyms. Share the code, the link or the QR.
         </p>
 
         {fresh ? (
           <div className="rounded-2xl p-4" style={{ background: 'var(--panel2)', border: '1px solid var(--accent)' }}>
-            <div className="text-[10px] uppercase tracking-[.14em] font-semibold" style={{ color: 'var(--mute)' }}>
+            <div className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>
               Invite code
             </div>
             <div
@@ -152,7 +152,7 @@ export default function InvitePanel({ communityId, communityName, onToast, onCha
             >
               {fresh.code}
             </div>
-            <div className="text-[11px] mt-1" style={{ color: 'var(--faint)' }}>
+            <div className="text-[12px] mt-1" style={{ color: 'var(--faint)' }}>
               Up to {fresh.maxUses} {fresh.maxUses === 1 ? 'use' : 'uses'} · expires{' '}
               {new Date(fresh.expiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
             </div>
@@ -168,7 +168,7 @@ export default function InvitePanel({ communityId, communityName, onToast, onCha
               <SmallButton onClick={() => copy('link', link)}>{copied === 'link' ? 'Copied' : 'Copy link'}</SmallButton>
               <SmallButton onClick={shareInvite} primary>Share</SmallButton>
             </div>
-            <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: 'var(--faint)' }}>
+            <p className="text-[12px] mt-3 leading-relaxed" style={{ color: 'var(--faint)' }}>
               Save it now. This code is shown only once.
             </p>
           </div>
@@ -193,8 +193,8 @@ export default function InvitePanel({ communityId, communityName, onToast, onCha
               type="button"
               onClick={makeCode}
               disabled={busy}
-              className="w-full mt-3.5 rounded-xl font-semibold text-[12.5px]"
-              style={{ minHeight: 46, background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+              className="w-full mt-3.5 rounded-full font-semibold text-[12.5px]"
+              style={{ minHeight: 46, background: 'var(--accent-grad)', color: 'var(--cta-ink)', boxShadow: 'var(--accent-grad-shadow)' }}
             >
               {busy ? 'Creating…' : 'Create invite code'}
             </button>
@@ -203,7 +203,7 @@ export default function InvitePanel({ communityId, communityName, onToast, onCha
 
         {invites?.codes?.length > 0 && (
           <div className="mt-3 space-y-1.5">
-            <div className="text-[10px] uppercase tracking-[.13em]" style={{ color: 'var(--faint)' }}>
+            <div className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>
               Live codes
             </div>
             {invites.codes.map((c) => (
@@ -212,7 +212,7 @@ export default function InvitePanel({ communityId, communityName, onToast, onCha
                   <span className="block text-[12px]" style={{ color: 'var(--ink)' }}>
                     {c.useCount} of {c.maxUses} used
                   </span>
-                  <span className="block text-[10.5px] mt-0.5" style={{ color: 'var(--faint)' }}>
+                  <span className="block text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>
                     {c.yours ? 'Created by you' : `Created by ${c.createdBy || 'an admin'}`} · expires{' '}
                     {new Date(c.expiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
                   </span>
@@ -227,7 +227,7 @@ export default function InvitePanel({ communityId, communityName, onToast, onCha
       {/* ── people ── */}
       <section>
         <SectionTitle>Invite people you train with</SectionTitle>
-        <p className="text-[11.5px] leading-relaxed mb-2.5" style={{ color: 'var(--mute)' }}>
+        <p className="text-[12px] leading-relaxed mb-2.5" style={{ color: 'var(--mute)' }}>
           Members of your gym community and people from your other communities. Everyone else joins with a code.
         </p>
         <input
@@ -239,9 +239,9 @@ export default function InvitePanel({ communityId, communityName, onToast, onCha
           style={{ minHeight: 44, background: 'var(--panel2)', border: '1px solid var(--line)', color: 'var(--ink)' }}
         />
         <div className="mt-2 space-y-1.5">
-          {searching && <div className="text-[11.5px] px-1" style={{ color: 'var(--faint)' }}>Searching…</div>}
+          {searching && <div className="text-[12px] px-1" style={{ color: 'var(--faint)' }}>Searching…</div>}
           {!searching && query.trim().length >= 2 && people.length === 0 && (
-            <div className="text-[11.5px] px-1 leading-relaxed" style={{ color: 'var(--mute)' }}>
+            <div className="text-[12px] px-1 leading-relaxed" style={{ color: 'var(--mute)' }}>
               Nobody you train with matches “{query.trim()}”. Share an invite code instead.
             </div>
           )}
@@ -249,10 +249,10 @@ export default function InvitePanel({ communityId, communityName, onToast, onCha
             <Row key={p.clientId}>
               <span className="min-w-0 flex-1">
                 <span className="block text-[12.5px] font-semibold truncate" style={{ color: 'var(--ink)' }}>{p.name}</span>
-                <span className="block text-[10.5px] mt-0.5" style={{ color: 'var(--faint)' }}>{p.via}</span>
+                <span className="block text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>{p.via}</span>
               </span>
               {p.invited ? (
-                <span className="text-[11.5px] shrink-0" style={{ color: 'var(--mute)' }}>Invited</span>
+                <span className="text-[12px] shrink-0" style={{ color: 'var(--mute)' }}>Invited</span>
               ) : (
                 <RowAction onClick={() => invitePerson(p)} primary disabled={busy}>Invite</RowAction>
               )}
@@ -262,7 +262,7 @@ export default function InvitePanel({ communityId, communityName, onToast, onCha
 
         {invites?.direct?.length > 0 && (
           <div className="mt-3 space-y-1.5">
-            <div className="text-[10px] uppercase tracking-[.13em]" style={{ color: 'var(--faint)' }}>
+            <div className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>
               Waiting to reply
             </div>
             {invites.direct.map((d) => (
@@ -275,14 +275,14 @@ export default function InvitePanel({ communityId, communityName, onToast, onCha
         )}
       </section>
 
-      {err && <div className="text-[11.5px]" style={{ color: 'var(--bad)' }}>{err}</div>}
+      {err && <div className="text-[12px]" style={{ color: 'var(--bad)' }}>{err}</div>}
     </div>
   );
 }
 
 function SectionTitle({ children }) {
   return (
-    <h3 className="text-[11px] font-bold uppercase tracking-[.14em] mb-1.5" style={{ color: 'var(--mute)' }}>
+    <h3 className="text-[13px] font-bold mb-1.5" style={{ color: 'var(--mute)' }}>
       {children}
     </h3>
   );
@@ -291,7 +291,7 @@ function SectionTitle({ children }) {
 function Choice({ label, options, value, onChange, render }) {
   return (
     <div>
-      <div className="text-[10.5px] mb-1.5" style={{ color: 'var(--faint)' }}>{label}</div>
+      <div className="text-[12px] mb-1.5" style={{ color: 'var(--faint)' }}>{label}</div>
       <div className="flex gap-1.5 flex-wrap" role="radiogroup" aria-label={label}>
         {options.map((option) => {
           const on = option === value;
@@ -302,7 +302,7 @@ function Choice({ label, options, value, onChange, render }) {
               role="radio"
               aria-checked={on}
               onClick={() => onChange(option)}
-              className="rounded-lg px-3 text-[11.5px] font-semibold"
+              className="rounded-lg px-3 text-[12px] font-semibold"
               style={{
                 minHeight: 36,
                 background: on ? 'var(--accent-soft)' : 'transparent',
@@ -336,7 +336,7 @@ function RowAction({ children, onClick, primary, disabled }) {
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="shrink-0 rounded-lg px-3 text-[11.5px] font-semibold"
+      className="shrink-0 rounded-lg px-3 text-[12px] font-semibold"
       style={{
         minHeight: 36,
         background: primary ? 'var(--accent-soft)' : 'transparent',
@@ -354,12 +354,12 @@ function SmallButton({ children, onClick, primary }) {
     <button
       type="button"
       onClick={onClick}
-      className="rounded-xl text-[11.5px] font-semibold"
+      className="rounded-full text-[12px] font-semibold"
       style={{
         minHeight: 42,
-        background: primary ? 'var(--accent)' : 'transparent',
+        background: primary ? 'var(--accent-grad)' : 'transparent',
         border: `1px solid ${primary ? 'var(--accent)' : 'var(--line)'}`,
-        color: primary ? 'var(--accent-contrast)' : 'var(--ink)',
+        color: primary ? 'var(--cta-ink)' : 'var(--ink)',
       }}
     >
       {children}

@@ -1,5 +1,5 @@
 import { warmTabs } from '../../warmTabs.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useInsertionEffect, useState } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth.jsx';
@@ -96,8 +96,10 @@ export default function TrainerLayout() {
   const loc = useLocation();
 
   // The workspace face and type scale (theme.css, html.ws). On <html> so
-  // dialogs and sheets that portal to <body> pick it up too.
-  useEffect(() => {
+  // dialogs and sheets that portal to <body> pick it up too. An insertion
+  // effect runs before any child measures itself, so the page is laid out
+  // once, with the right sizes, and never flashes without them.
+  useInsertionEffect(() => {
     document.documentElement.classList.add('ws');
     return () => document.documentElement.classList.remove('ws');
   }, []);

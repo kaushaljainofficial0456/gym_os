@@ -102,7 +102,7 @@ function Section({ title, action, children, id }) {
   return (
     <section id={id} className="space-y-2.5">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-[11px] font-bold uppercase tracking-[.1em]" style={{ color: 'var(--faint)' }}>{title}</h2>
+        <h2 className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>{title}</h2>
         {action}
       </div>
       {children}
@@ -117,14 +117,14 @@ function Stat({ label, value, unit, tone, sub }) {
       {/* Wraps rather than truncates: at 360px a four-across row clipped
           real labels to "SESSIO..." / "ADHER...". Two short lines read;
           a severed word does not. */}
-      <div className="text-[9.5px] font-semibold uppercase leading-tight tracking-[.06em]" style={{ color: 'var(--faint)' }}>{label}</div>
+      <div className="text-[13px] font-semibold leading-tight" style={{ color: 'var(--mute)' }}>{label}</div>
       <div className="mt-0.5 flex items-baseline gap-1">
-        <span className="text-[19px] font-black leading-none tabular-nums tracking-[-.02em]" style={{ color: tone || 'var(--ink)' }}>
+        <span className="text-[20px] font-bold leading-none tabular-nums tracking-[-.03em]" style={{ color: tone || 'var(--ink)' }}>
           {value ?? '—'}
         </span>
-        {unit && value != null && <span className="text-[10px] font-medium" style={{ color: 'var(--faint)' }}>{unit}</span>}
+        {unit && value != null && <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>{unit}</span>}
       </div>
-      {sub && <div className="mt-0.5 text-[9.5px] truncate" style={{ color: 'var(--faint)' }}>{sub}</div>}
+      {sub && <div className="mt-1 text-[12px] truncate" style={{ color: 'var(--faint)' }}>{sub}</div>}
     </div>
   );
 }
@@ -143,7 +143,7 @@ function ChipRow({ options, value, onChange, ariaLabel }) {
             role="tab"
             aria-selected={on}
             onClick={() => onChange(o.key)}
-            className="shrink-0 rounded-full px-3 text-[11.5px] font-semibold transition-colors"
+            className="shrink-0 rounded-full px-3 text-[12px] font-semibold transition-colors"
             style={{
               minHeight: 34,
               background: on ? 'var(--cta-solid)' : 'transparent',
@@ -164,7 +164,7 @@ function NeedMore({ need, what }) {
   return (
     <div className="rounded-[var(--r-lg)] px-4 py-6 text-center" style={{ border: '1px dashed var(--line)' }}>
       <div className="text-[12px] font-semibold" style={{ color: 'var(--mute)' }}>Not enough data yet</div>
-      <div className="mt-1 text-[11px]" style={{ color: 'var(--faint)' }}>
+      <div className="mt-1 text-[12px]" style={{ color: 'var(--faint)' }}>
         {need > 0 ? `${need} more ${need === 1 ? 'entry' : 'entries'} and ` : ''}your {what} trend appears here.
       </div>
     </div>
@@ -191,7 +191,7 @@ function Hero({ intel, period }) {
           static "Progress" title. If there is no insight yet, the page
           says so plainly rather than inventing enthusiasm. */}
       <div>
-        <div className="text-[10.5px] font-bold uppercase tracking-[.12em]" style={{ color: 'var(--accent)' }}>
+        <div className="text-[13px] font-bold" style={{ color: 'var(--accent)' }}>
           Your progress
         </div>
         <h1 className="mt-1 text-[26px] font-black leading-[1.12] tracking-[-.03em]" style={{ color: 'var(--ink)' }}>
@@ -211,7 +211,7 @@ function Hero({ intel, period }) {
           Two-up below 360px, four-up above: "ADHERENCE" is a single
           unbreakable word that overran its column in a four-across row on
           a narrow phone. */}
-      <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2">
         <MetricTile
           label="Weight" hue="body" icon="trending"
           value={w && !w.insufficient && w.change != null
@@ -238,25 +238,25 @@ function Hero({ intel, period }) {
 function MetricTile({ label, value, unit, sub, hue = 'energy', icon, ring = null }) {
   const color = `var(--m-${hue})`;
   return (
-    <div className="rounded-[var(--r-lg)] p-2.5" style={{ background: `var(--m-${hue}-bg)`, border: '1px solid var(--line)' }}>
+    <div className="p-3.5" style={{ borderRadius: 20, background: `linear-gradient(160deg, var(--m-${hue}-bg), transparent 130%), var(--panel)`, border: '1px solid var(--line)', boxShadow: 'var(--card-shadow)' }}>
       <div className="flex items-start justify-between gap-1">
-        <span className="inline-flex items-center justify-center rounded-full" style={{ width: 22, height: 22, background: `var(--m-${hue}-bg)`, color }}>
-          <Icon name={icon} size={13} />
+        <span className="inline-flex items-center justify-center rounded-full" style={{ width: 32, height: 32, background: `var(--m-${hue}-bg)`, color }}>
+          <Icon name={icon} size={17} />
         </span>
         {ring != null && (
-          <Ring value={ring} size={26} stroke={3} color={color} label={`${label} ${Math.round(ring * 100)} percent`} />
+          <Ring value={ring} size={32} stroke={3.5} color={color} label={`${label} ${Math.round(ring * 100)} percent`} />
         )}
       </div>
-      <div className="mt-1.5 text-[9.5px] font-semibold uppercase leading-tight tracking-[.06em]" style={{ color: 'var(--faint)' }}>
+      <div className="mt-3 text-[13px] font-medium leading-tight" style={{ color: 'var(--mute)' }}>
         {label}
       </div>
       <div className="mt-0.5 flex items-baseline gap-1">
-        <span className="text-[19px] font-black leading-none tabular-nums tracking-[-.02em]" style={{ color: 'var(--ink)' }}>
+        <span className="text-[26px] font-bold leading-none tabular-nums tracking-[-.035em]" style={{ color: 'var(--ink)' }}>
           {value ?? '—'}
         </span>
-        {unit && value != null && <span className="text-[10px] font-medium" style={{ color: 'var(--faint)' }}>{unit}</span>}
+        {unit && value != null && <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>{unit}</span>}
       </div>
-      {sub && <div className="mt-0.5 text-[9.5px] truncate" style={{ color: 'var(--faint)' }}>{sub}</div>}
+      {sub && <div className="mt-1.5 text-[12.5px] truncate" style={{ color: 'var(--faint)' }}>{sub}</div>}
     </div>
   );
 }
@@ -538,7 +538,7 @@ function MetricExplorer({ intel, period }) {
               <button
                 onClick={() => setComparing((v) => !v)}
                 aria-pressed={comparing}
-                className="rounded-full px-3 text-[10.5px] font-semibold transition-colors"
+                className="rounded-full px-3 text-[12px] font-semibold transition-colors"
                 style={{
                   // 44px: the brief's touch-target floor. This was 30px,
                   // which is comfortable with a mouse and fiddly with a
@@ -554,12 +554,12 @@ function MetricExplorer({ intel, period }) {
             </div>
             <div className="mt-3 flex items-end justify-between gap-3">
               <div>
-                <div className="text-[10px] font-semibold uppercase tracking-[.09em]" style={{ color: 'var(--faint)' }}>{active.label}</div>
+                <div className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>{active.label}</div>
                 <div className="mt-0.5 flex items-baseline gap-1.5">
                   <span className="text-[28px] font-black leading-none tabular-nums tracking-[-.03em]" style={{ color: 'var(--ink)' }}>
                     {active.decimals ? n1(a.current) : fmtNum(n0(a.current))}
                   </span>
-                  <span className="text-[11px] font-medium" style={{ color: 'var(--faint)' }}>{active.unit}</span>
+                  <span className="text-[12px] font-medium" style={{ color: 'var(--faint)' }}>{active.unit}</span>
                 </div>
               </div>
               {a.count > 1 && (
@@ -567,7 +567,7 @@ function MetricExplorer({ intel, period }) {
                   <div className="text-[13px] font-bold tabular-nums" style={{ color: a.change === 0 ? 'var(--faint)' : (active.key === 'weight' ? (a.change < 0 ? 'var(--good)' : 'var(--warn)') : (a.change > 0 ? 'var(--good)' : 'var(--warn)')) }}>
                     {a.change > 0 ? '+' : ''}{active.decimals ? n1(a.change) : fmtNum(n0(a.change))}
                   </div>
-                  <div className="text-[9.5px]" style={{ color: 'var(--faint)' }}>over {period}d</div>
+                  <div className="text-[12px]" style={{ color: 'var(--faint)' }}>over {period}d</div>
                 </div>
               )}
             </div>
@@ -611,7 +611,7 @@ function MetricExplorer({ intel, period }) {
               <div className="mt-2 rounded-[var(--r-sm)] px-3 py-2" style={{ background: 'var(--bg2)' }}>
                 {prevA ? (
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-[10.5px]" style={{ color: 'var(--faint)' }}>
+                    <span className="text-[12px]" style={{ color: 'var(--faint)' }}>
                       Previous {period}d averaged{' '}
                       <strong style={{ color: 'var(--mute)' }}>
                         {active.decimals ? n1(prevA.average) : fmtNum(n0(prevA.average))} {active.unit}
@@ -622,7 +622,7 @@ function MetricExplorer({ intel, period }) {
                       const pct = prevA.average !== 0 ? (d / Math.abs(prevA.average)) * 100 : null;
                       const better = active.key === 'weight' ? d < 0 : d > 0;
                       return (
-                        <span className="shrink-0 text-[11.5px] font-bold tabular-nums"
+                        <span className="shrink-0 text-[12px] font-bold tabular-nums"
                           style={{ color: d === 0 ? 'var(--faint)' : better ? 'var(--good)' : 'var(--warn)' }}>
                           {d > 0 ? '+' : ''}{active.decimals ? n1(d) : fmtNum(n0(d))}
                           {pct != null && ` (${d > 0 ? '+' : ''}${n1(pct)}%)`}
@@ -631,7 +631,7 @@ function MetricExplorer({ intel, period }) {
                     })()}
                   </div>
                 ) : (
-                  <span className="text-[10.5px]" style={{ color: 'var(--faint)' }}>
+                  <span className="text-[12px]" style={{ color: 'var(--faint)' }}>
                     No earlier data to compare.
                   </span>
                 )}
@@ -641,7 +641,7 @@ function MetricExplorer({ intel, period }) {
             {(() => {
               const story = describeMetric(active, a, windowed, period);
               return story ? (
-                <div className="mt-2.5 text-[11.5px] leading-snug" style={{ color: 'var(--mute)' }}>
+                <div className="mt-2.5 text-[12px] leading-snug" style={{ color: 'var(--mute)' }}>
                   {story}
                 </div>
               ) : null;
@@ -659,7 +659,7 @@ function MetricExplorer({ intel, period }) {
             </div>
 
             {active.goal != null && (
-              <div className="mt-2 text-[10.5px]" style={{ color: 'var(--faint)' }}>
+              <div className="mt-2 text-[12px]" style={{ color: 'var(--faint)' }}>
                 Dashed line: target ({active.decimals ? n1(active.goal) : fmtNum(active.goal)} {active.unit}).
               </div>
             )}
@@ -698,35 +698,35 @@ function PrDetail({ open, onClose, exercise }) {
           <div className="grid grid-cols-2 gap-2.5">
             {Object.entries(best).map(([type, r]) => (
               <div key={type} className="rounded-[var(--r-sm)] p-2.5" style={{ border: '1px solid var(--line)' }}>
-                <div className="text-[9.5px] font-semibold uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>
+                <div className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>
                   {PR_TYPE_LABEL[type] || type}
                 </div>
                 <div className="mt-0.5 text-[17px] font-black tabular-nums" style={{ color: 'var(--ink)' }}>
                   {PR_WEIGHT_TYPES.has(type) ? u.weightNum(r.value, { decimals: 1 }) : n1(r.value)}
-                  {PR_WEIGHT_TYPES.has(type) ? <span className="ml-1 text-[10px] font-medium" style={{ color: 'var(--faint)' }}>{u.weightUnit}</span> : null}
+                  {PR_WEIGHT_TYPES.has(type) ? <span className="ml-1 text-[12px] font-medium" style={{ color: 'var(--faint)' }}>{u.weightUnit}</span> : null}
                 </div>
-                <div className="mt-0.5 text-[9.5px]" style={{ color: 'var(--faint)' }}>
+                <div className="mt-0.5 text-[12px]" style={{ color: 'var(--faint)' }}>
                   {r.weight != null && r.reps != null ? `${u.fmtWeight(r.weight)} × ${n0(r.reps)} · ` : ''}{relDay(r.date)}
                 </div>
               </div>
             ))}
           </div>
 
-          {hist.loading && <div className="text-[11px]" style={{ color: 'var(--faint)' }}>Loading history…</div>}
+          {hist.loading && <div className="text-[12px]" style={{ color: 'var(--faint)' }}>Loading history…</div>}
           {/* Without this a failed load drew nothing at all -- no chart, no
               sessions, and no hint that anything had gone wrong. */}
           {hist.error && <ErrorState error={hist.error} onRetry={hist.reload} />}
 
           {series.length >= 2 ? (
             <div>
-              <div className="text-[10px] font-bold uppercase tracking-[.09em] mb-1" style={{ color: 'var(--faint)' }}>
+              <div className="text-[13px] font-bold mb-1" style={{ color: 'var(--mute)' }}>
                 Estimated 1RM progression
               </div>
               <MetricChart
                 points={series} markers={prMarkers} color="var(--m-pr)" unit={u.weightUnit} decimals={1} height={170}
                 ariaLabel={`Estimated one rep max progression for ${exercise.exercise}`}
               />
-              <div className="mt-1 text-[10px]" style={{ color: 'var(--faint)' }}>
+              <div className="mt-1 text-[12px]" style={{ color: 'var(--faint)' }}>
                 Rings mark records. Estimated 1RM.
               </div>
             </div>
@@ -736,16 +736,16 @@ function PrDetail({ open, onClose, exercise }) {
 
           {history.length > 0 && (
             <div>
-              <div className="text-[10px] font-bold uppercase tracking-[.09em] mb-1.5" style={{ color: 'var(--faint)' }}>
+              <div className="text-[13px] font-bold mb-1.5" style={{ color: 'var(--mute)' }}>
                 Recent sessions
               </div>
               <div className="space-y-1.5">
                 {history.slice(-6).reverse().map((h, i) => (
-                  <div key={i} className="flex items-center justify-between text-[11.5px]" style={{ color: 'var(--mute)' }}>
+                  <div key={i} className="flex items-center justify-between text-[12px]" style={{ color: 'var(--mute)' }}>
                     <span>{relDay(h.date)}</span>
                     <span className="tabular-nums" style={{ color: 'var(--ink)' }}>
                       {u.fmtWeight(h.weight)} × {n0(h.reps)}{h.sets ? ` × ${h.sets}` : ''}
-                      {h.isPr && <span className="ml-1.5 text-[9.5px] font-bold" style={{ color: 'var(--m-pr)' }}>PR</span>}
+                      {h.isPr && <span className="ml-1.5 text-[12px] font-bold" style={{ color: 'var(--m-pr)' }}>PR</span>}
                     </span>
                   </div>
                 ))}
@@ -772,7 +772,7 @@ function PersonalRecords({ intel, sectionRef }) {
         <div ref={sectionRef} />
         <Card className="p-5 text-center">
           <div className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>No records yet</div>
-          <div className="mt-1 text-[11.5px]" style={{ color: 'var(--faint)' }}>
+          <div className="mt-1 text-[12px]" style={{ color: 'var(--faint)' }}>
             Log weight and reps to track your bests.
           </div>
         </Card>
@@ -795,7 +795,7 @@ function PersonalRecords({ intel, sectionRef }) {
       id="prs"
       action={
         prs.recentCount > 0 ? (
-          <span className="text-[10.5px] font-semibold" style={{ color: 'var(--accent)' }}>
+          <span className="text-[12px] font-semibold" style={{ color: 'var(--accent)' }}>
             {prs.recentCount} new in 30d
           </span>
         ) : null
@@ -807,7 +807,7 @@ function PersonalRecords({ intel, sectionRef }) {
           worth coming back for. Typography, not a trophy graphic. */}
       {timeline[0] && (
         <Card className="p-4">
-          <div className="text-[9.5px] font-bold uppercase tracking-[.1em]" style={{ color: 'var(--accent)' }}>
+          <div className="text-[13px] font-bold" style={{ color: 'var(--accent)' }}>
             Latest record · {relDay(timeline[0].date)}
           </div>
           <div className="mt-1 text-[20px] font-black leading-tight tracking-[-.02em]" style={{ color: 'var(--ink)' }}>
@@ -839,9 +839,9 @@ function PersonalRecords({ intel, sectionRef }) {
                 <span className="text-[18px] font-black tabular-nums leading-none" style={{ color: 'var(--ink)' }}>
                   {u.weightNum(heaviest?.value ?? orm?.value, { decimals: 1 })}
                 </span>
-                <span className="text-[9.5px]" style={{ color: 'var(--faint)' }}>{u.weightUnit}</span>
+                <span className="text-[12px]" style={{ color: 'var(--faint)' }}>{u.weightUnit}</span>
               </div>
-              <div className="mt-0.5 text-[9.5px]" style={{ color: 'var(--faint)' }}>
+              <div className="mt-0.5 text-[12px]" style={{ color: 'var(--faint)' }}>
                 {heaviest?.reps ? `× ${n0(heaviest.reps)} · ` : ''}{relDay(latest.date)}
               </div>
             </button>
@@ -885,7 +885,7 @@ function TrainingSection({ intel, period }) {
         {muscles.length > 0 && (
           <div className="mt-4 border-t pt-3" style={{ borderColor: 'var(--line)' }}>
             <div className="flex items-center gap-1 mb-2">
-              <div className="text-[10px] font-bold uppercase tracking-[.09em]" style={{ color: 'var(--faint)' }}>
+              <div className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>
                 Where the work went
               </div>
               <InfoDot label="where the work went" title="Where the work went">
@@ -895,11 +895,11 @@ function TrainingSection({ intel, period }) {
             <div className="space-y-1.5">
               {muscles.slice(0, 7).map((m) => (
                 <div key={m.muscle} className="flex items-center gap-2.5">
-                  <span className="w-16 shrink-0 truncate text-[10.5px] capitalize" style={{ color: 'var(--mute)' }}>{m.muscle}</span>
+                  <span className="w-24 shrink-0 truncate text-[13px] capitalize" style={{ color: 'var(--mute)' }}>{String(m.muscle).toLowerCase()}</span>
                   <span className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ background: 'var(--line)' }}>
                     <span className="block h-full rounded-full" style={{ width: `${(m.sets / maxSets) * 100}%`, background: 'var(--m-training)' }} />
                   </span>
-                  <span className="w-8 shrink-0 text-right text-[10.5px] font-semibold tabular-nums" style={{ color: 'var(--ink)' }}>{m.sets}</span>
+                  <span className="w-8 shrink-0 text-right text-[12px] font-semibold tabular-nums" style={{ color: 'var(--ink)' }}>{m.sets}</span>
                 </div>
               ))}
             </div>
@@ -1004,7 +1004,7 @@ function ConsistencySection({ intel }) {
         <div className="flex gap-1.5">
           <div className="flex shrink-0 flex-col gap-[3px] pt-[13px]">
             {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
-              <span key={i} className="flex items-center text-[8px] leading-none" style={{ height: 11, color: 'var(--faint)' }}>
+              <span key={i} className="flex items-center text-[12px] leading-none" style={{ height: 11, color: 'var(--faint)' }}>
                 {i % 2 === 0 ? d : ''}
               </span>
             ))}
@@ -1018,7 +1018,7 @@ function ConsistencySection({ intel }) {
                 const firstOfMonth = weekCells.find((c) => c.key.endsWith('-01'));
                 return (
                   <div key={w} className="flex shrink-0 flex-col gap-[3px]">
-                    <span className="h-[10px] text-[8px] leading-none" style={{ color: 'var(--faint)' }}>
+                    <span className="h-[12px] text-[12px] leading-none" style={{ color: 'var(--faint)' }}>
                       {firstOfMonth
                         ? new Date(`${firstOfMonth.key}T00:00:00`).toLocaleDateString(undefined, { month: 'short' })
                         : ''}
@@ -1040,7 +1040,7 @@ function ConsistencySection({ intel }) {
           </div>
         </div>
 
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[9.5px]" style={{ color: 'var(--faint)' }}>
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]" style={{ color: 'var(--faint)' }}>
           {['both', 'trained', 'logged'].map((k) => (
             <span key={k} className="flex items-center gap-1">
               <span className="inline-block rounded-[2px]" style={{ width: 8, height: 8, background: STATE[k].bg }} />
@@ -1053,7 +1053,7 @@ function ConsistencySection({ intel }) {
             times they opened a workout -- a streak you can pad is a streak
             worth nothing. */}
         {c.skippedShortSessions > 0 && (
-          <div className="mt-2.5 text-[10.5px]" style={{ color: 'var(--faint)' }}>
+          <div className="mt-2.5 text-[12px]" style={{ color: 'var(--faint)' }}>
             {c.skippedShortSessions} very short session{c.skippedShortSessions === 1 ? '' : 's'} didn't count
             {' '}(under 3 sets or 8 minutes).
           </div>
@@ -1125,7 +1125,7 @@ function GoalSection({ intel }) {
       <Section title="Goals">
         <Card className="p-5">
           <div className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>No goal set</div>
-          <p className="mt-1 text-[11.5px] leading-snug" style={{ color: 'var(--faint)' }}>
+          <p className="mt-1 text-[12px] leading-snug" style={{ color: 'var(--faint)' }}>
             Add a target weight and date to track your pace.
           </p>
           <Link to="/app/client/profile" className="btn-primary btn-sm mt-3 inline-flex">Set a goal</Link>
@@ -1232,21 +1232,21 @@ function GoalSection({ intel }) {
               label={pct != null ? `${Math.round(pct)} percent of the way to your target weight` : 'Target weight'}
             />
             <div className="min-w-0 flex-1">
-              <div className="text-[10px] font-semibold uppercase tracking-[.09em]" style={{ color: 'var(--faint)' }}>
+              <div className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>
                 {GOAL_LABEL[g.kind] || 'Target weight'}
               </div>
               <div className="mt-0.5 flex items-baseline gap-1.5">
                 <span className="text-[26px] font-black leading-none tabular-nums tracking-[-.03em]" style={{ color: 'var(--ink)' }}>
                   {u.weightNum(g.target, { decimals: 1 })}
                 </span>
-                <span className="text-[11px]" style={{ color: 'var(--faint)' }}>{u.weightUnit}</span>
+                <span className="text-[12px]" style={{ color: 'var(--faint)' }}>{u.weightUnit}</span>
                 {pct != null && (
-                  <span className="ml-1 text-[11px] font-bold tabular-nums" style={{ color: 'var(--m-body)' }}>
+                  <span className="ml-1 text-[12px] font-bold tabular-nums" style={{ color: 'var(--m-body)' }}>
                     {Math.round(pct)}%
                   </span>
                 )}
               </div>
-              <div className="mt-1 text-[11px] tabular-nums" style={{ color: 'var(--mute)' }}>
+              <div className="mt-1 text-[12px] tabular-nums" style={{ color: 'var(--mute)' }}>
                 {reached
                   ? (pastBy > 0.25 ? `${u.fmtWeight(pastBy)} past target` : 'Target reached')
                   : `${u.fmtWeight(Math.abs(g.remaining))} to go`}
@@ -1257,7 +1257,7 @@ function GoalSection({ intel }) {
 
           {/* START → NOW → TARGET, the shape of the journey in one line. */}
           {g.start != null && (
-            <div className="mt-3 flex items-center justify-between gap-2 text-[10px] tabular-nums" style={{ color: 'var(--faint)' }}>
+            <div className="mt-3 flex items-center justify-between gap-2 text-[12px] tabular-nums" style={{ color: 'var(--faint)' }}>
               <span>Start {u.fmtWeight(g.start)}</span>
               <span style={{ color: 'var(--ink)' }}>Now {u.fmtWeight(g.current)}</span>
               <span>Target {u.fmtWeight(g.target)}</span>
@@ -1274,7 +1274,7 @@ function GoalSection({ intel }) {
                     role="img"
                     aria-label={`${ms.m} percent milestone (${u.fmtWeight(ms.at)}) ${ms.hit ? 'reached' : 'not yet reached'}`}
                   />
-                  <div className="mt-1 text-[8.5px] tabular-nums" style={{ color: ms.hit ? 'var(--m-body)' : 'var(--faint)' }}>
+                  <div className="mt-1 text-[12px] tabular-nums" style={{ color: ms.hit ? 'var(--m-body)' : 'var(--faint)' }}>
                     {ms.m}%
                   </div>
                 </div>
@@ -1284,7 +1284,7 @@ function GoalSection({ intel }) {
 
           {pace && (
             <div
-              className="mt-2.5 text-[11px] leading-snug"
+              className="mt-2.5 text-[12px] leading-snug"
               style={{ color: pace.tone === 'good' ? 'var(--good)' : pace.tone === 'warn' ? 'var(--warn)' : 'var(--mute)' }}
             >
               {pace.text}
@@ -1292,21 +1292,21 @@ function GoalSection({ intel }) {
           )}
 
           {!g.date && (
-            <div className="mt-2.5 text-[11px] leading-snug" style={{ color: 'var(--mute)' }}>
+            <div className="mt-2.5 text-[12px] leading-snug" style={{ color: 'var(--mute)' }}>
               Add a target date to track your pace.{' '}
               <Link to="/app/client/profile" style={{ color: 'var(--accent)' }}>Set one</Link>
             </div>
           )}
 
           {g.weeksToTarget != null && !g.date && (
-            <div className="mt-1 text-[11px]" style={{ color: 'var(--mute)' }}>
+            <div className="mt-1 text-[12px]" style={{ color: 'var(--mute)' }}>
               About <strong style={{ color: 'var(--ink)' }}>{Math.round(g.weeksToTarget)} weeks</strong> away at this pace.
             </div>
           )}
 
           {chartPoints.length >= 2 && (
             <div className="mt-3">
-              <div className="text-[10px] font-bold uppercase tracking-[.09em] mb-1" style={{ color: 'var(--faint)' }}>
+              <div className="text-[13px] font-bold mb-1" style={{ color: 'var(--mute)' }}>
                 Weight vs target
                 {trajectory.length > 0 && (
                   <span className="ml-1.5 font-semibold tracking-normal normal-case" style={{ color: 'var(--faint)' }}>
@@ -1341,7 +1341,7 @@ function GoalSection({ intel }) {
         <Card className="p-3.5 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>No weight goal set</div>
-            <div className="text-[10.5px] leading-snug mt-0.5" style={{ color: 'var(--faint)' }}>
+            <div className="text-[12px] leading-snug mt-0.5" style={{ color: 'var(--faint)' }}>
               Add a target and date to track your pace.
             </div>
           </div>
@@ -1355,14 +1355,14 @@ function GoalSection({ intel }) {
             <Card key={ng.key} className="p-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-[9.5px] font-semibold uppercase leading-tight tracking-[.06em]" style={{ color: 'var(--faint)' }}>
+                  <div className="text-[13px] font-semibold leading-tight" style={{ color: 'var(--mute)' }}>
                     {ng.label}
                   </div>
                   <div className="mt-1 flex items-baseline gap-1">
                     <span className="text-[19px] font-black leading-none tabular-nums" style={{ color: 'var(--ink)' }}>{ng.hit}</span>
-                    <span className="text-[10px]" style={{ color: 'var(--faint)' }}>/ {ng.of} days</span>
+                    <span className="text-[12px]" style={{ color: 'var(--faint)' }}>/ {ng.of} days</span>
                   </div>
-                  <div className="mt-0.5 text-[9.5px] truncate" style={{ color: 'var(--faint)' }}>{ng.detail}</div>
+                  <div className="mt-0.5 text-[12px] truncate" style={{ color: 'var(--faint)' }}>{ng.detail}</div>
                 </div>
                 <Ring
                   value={ng.of ? ng.hit / ng.of : 0} size={38} stroke={4}
@@ -1394,7 +1394,7 @@ function InsightsSection({ insights }) {
               <span className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: INSIGHT_TONE[i.type] || 'var(--faint)' }} />
               <div className="min-w-0">
                 <div className="text-[12.5px] font-bold leading-snug" style={{ color: 'var(--ink)' }}>{i.title}</div>
-                <div className="mt-0.5 text-[11.5px] leading-snug" style={{ color: 'var(--mute)' }}>{i.description}</div>
+                <div className="mt-0.5 text-[12px] leading-snug" style={{ color: 'var(--mute)' }}>{i.description}</div>
               </div>
             </div>
           </Card>
@@ -1420,7 +1420,7 @@ function UnlockHealthData({ capabilities, onConnect }) {
 
   return (
     <Card className="p-4">
-      <div className="text-[11px] font-bold uppercase tracking-[.09em]" style={{ color: 'var(--faint)' }}>More from your body</div>
+      <div className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>More from your body</div>
       <div className="mt-1.5 text-[12.5px] leading-snug" style={{ color: 'var(--mute)' }}>
         Connect a health source to add {missing.join(', ').replace(/, ([^,]*)$/, ' and $1').toLowerCase()} to your progress.
       </div>
@@ -1448,18 +1448,18 @@ function PhotosSection({ photos }) {
                 <figure key={p.id} className="space-y-1">
                   <img src={p.imageUrl} alt={i === 0 ? 'Earliest progress photo' : 'Most recent progress photo'}
                     className="w-full rounded-[var(--r-sm)] object-cover" style={{ aspectRatio: '3/4', background: 'var(--line)' }} loading="lazy" />
-                  <figcaption className="text-[9.5px]" style={{ color: 'var(--faint)' }}>
+                  <figcaption className="text-[12px]" style={{ color: 'var(--faint)' }}>
                     {i === 0 ? 'Start' : 'Latest'} · {new Date(p.taken_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                   </figcaption>
                 </figure>
               ))}
             </div>
             {spanDays > 0 && (
-              <div className="mt-2 text-[10.5px]" style={{ color: 'var(--faint)' }}>{spanDays} days apart · {sorted.length} photos</div>
+              <div className="mt-2 text-[12px]" style={{ color: 'var(--faint)' }}>{spanDays} days apart · {sorted.length} photos</div>
             )}
           </>
         ) : (
-          <div className="text-[11.5px]" style={{ color: 'var(--faint)' }}>
+          <div className="text-[12px]" style={{ color: 'var(--faint)' }}>
             Add another photo to compare.
           </div>
         )}
@@ -1534,9 +1534,9 @@ function LogWeight({ clientId, current, onLogged }) {
       <form onSubmit={submit}>
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-[10px] font-semibold uppercase tracking-[.09em]" style={{ color: 'var(--faint)' }}>Log today's weight</div>
+            <div className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>Log today's weight</div>
             {current != null && (
-              <div className="mt-0.5 text-[11px]" style={{ color: 'var(--faint)' }}>Last: {u.fmtWeight(current)}</div>
+              <div className="mt-0.5 text-[12px]" style={{ color: 'var(--faint)' }}>Last: {u.fmtWeight(current)}</div>
             )}
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -1552,7 +1552,7 @@ function LogWeight({ clientId, current, onLogged }) {
           </div>
         </div>
         {msg && (
-          <div className="mt-2 text-[11px]" style={{ color: msg.tone === 'bad' ? 'var(--bad)' : 'var(--good)' }} role="status">{msg.text}</div>
+          <div className="mt-2 text-[12px]" style={{ color: msg.tone === 'bad' ? 'var(--bad)' : 'var(--good)' }} role="status">{msg.text}</div>
         )}
       </form>
     </Card>
@@ -1623,6 +1623,7 @@ export default function Progress() {
       <div className="page-vivid space-y-4">
         <h1 className="text-[26px] font-black tracking-[-.03em]" style={{ color: 'var(--ink)' }}>Progress</h1>
         <Empty
+          art="trophy"
           title="Nothing to show yet"
           hint="Log a workout, a meal or your weight to get started."
         />
@@ -1660,7 +1661,7 @@ export default function Progress() {
                 role="tab"
                 aria-selected={on}
                 onClick={() => setPeriod(p.key)}
-                className="flex-1 rounded-[var(--r-sm)] text-[11px] font-bold transition-colors"
+                className="flex-1 rounded-[var(--r-sm)] text-[12px] font-bold transition-colors"
                 style={{
                   minHeight: 34,
                   background: on ? 'var(--cta-solid)' : 'transparent',

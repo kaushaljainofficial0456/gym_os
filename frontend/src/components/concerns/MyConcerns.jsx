@@ -46,7 +46,7 @@ export default function MyConcerns({ canRaise = true }) {
   return (
     <section id="my-concerns" className="space-y-2 anim-fadeUp" aria-labelledby="my-concerns-title">
       <div className="flex items-center justify-between px-1 pt-2">
-        <h2 id="my-concerns-title" className="text-[11px] font-bold uppercase tracking-[.14em]" style={{ color: 'var(--mute)' }}>My concerns</h2>
+        <h2 id="my-concerns-title" className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>My concerns</h2>
         {canRaise && concerns.length > 0 && (
           <button type="button" className="btn-ghost btn-sm" onClick={() => setRaising(true)}>Raise a concern</button>
         )}
@@ -56,7 +56,7 @@ export default function MyConcerns({ canRaise = true }) {
         <div className="card p-4"><Skeleton lines={2} /></div>
       ) : concerns.length === 0 ? (
         <div className="card">
-          <Empty icon="lock" title="No concerns raised"
+          <Empty art="shield" title="No concerns raised"
             hint="If something at the gym isn't right, tell the owner privately. Only the people it's meant for can see it."
             action={canRaise ? <button type="button" className="btn-primary" onClick={() => setRaising(true)}>Raise a concern</button> : null} />
         </div>
@@ -72,7 +72,7 @@ export default function MyConcerns({ canRaise = true }) {
                   <span className="font-grotesk font-bold text-sm" style={{ color: 'var(--ink)' }}>{c.category_label}</span>
                   {updated && <span className="badge badge-good">Updated</span>}
                 </div>
-                <div className="text-[11px] mt-0.5" style={{ color: 'var(--mute)' }}>
+                <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>
                   {concernDate(c.created_at)}{c.is_anonymous ? ' · Sent anonymously' : ''}
                 </div>
               </div>
@@ -83,7 +83,7 @@ export default function MyConcerns({ canRaise = true }) {
                 <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words" style={{ color: 'var(--ink)' }}>{c.message}</p>
                 <ConcernPhoto src={c.photo_url} />
                 {c.status_updated_at && c.status_updated_at !== c.created_at && (
-                  <p className="text-[11px] mt-3" style={{ color: 'var(--faint)' }}>Status changed {concernDate(c.status_updated_at)}</p>
+                  <p className="text-[12px] mt-3" style={{ color: 'var(--faint)' }}>Status changed {concernDate(c.status_updated_at)}</p>
                 )}
               </div>
             )}

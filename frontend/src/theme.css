@@ -5,89 +5,49 @@
 /* ═══════════════════════════════════════════════
    TYPEFACES — self-hosted, see index.html for why
 
-   TWO faces, each with one job, because a premium UI reads as premium
-   through restraint rather than variety:
+   ONE sans for the whole product: SF Pro where the device has it (every
+   iPhone, iPad and Mac -- nothing to download), INTER everywhere else. The
+   member app used DM Sans and the owner workspace used Inter, so a gym's
+   owner and its members saw two different products, and an owner downloaded
+   both files (111 kB) to read one screen.
 
-   DM SANS (variable, 400–1000) carries everything functional — UI,
-   labels, and above all NUMBERS. It has true tabular figures, which is
-   what stops a counting animation from making the whole row jitter as
-   digit widths change. One family across a full weight range does the
-   work that a second sans would otherwise be brought in to do. See the
-   block below for why the variable file specifically matters.
+   The Inter file carries the OPTICAL SIZE axis (opsz 14-32). Browsers set
+   it from the font size by themselves, so a 40px figure is drawn with
+   Inter Display's tighter, finer shapes and a 13px label with the sturdier
+   text cut -- the same thing SF Pro does between Text and Display. That is
+   what makes large numbers look drawn rather than enlarged.
 
-   SENTIENT is a serif, used for exactly one thing: the greeting line at
-   the top of a screen. It is the human sentence on an otherwise numeric
-   page. It is deliberately NOT used for data, headings, or buttons — a
-   serif on a metric reads as decorative, and decoration on a number is
-   what makes an interface look designed-at rather than designed.
+   THE RUPEE SIGN IS ITS OWN FILE (1.6 kB). It lives in Inter's latin-ext
+   subset, so every price in the app used to pull that whole 85 kB file for
+   one glyph. latin-ext itself is still here for names that need it.
 
-   `font-display: block` on Sentient: it appears once, large, and a
-   visible swap from a fallback serif to Sentient at 40px is more
-   distracting than a ~100 ms wait on a preloaded, self-hosted file.
-
-   SATOSHI'S @font-face BLOCK IS DELIBERATELY GONE. Tailwind's `font-brand`
-   / `font-display` aliases now resolve to DM Sans, but a dozen components
-   had `style={{ fontFamily: 'Satoshi, system-ui, sans-serif' }}` written
-   inline — an inline style outranks every class, so those headings kept
-   loading and rendering Satoshi while the page around them switched. Two
-   typefaces on one screen, one of them un-preloaded. Removing the face
-   declaration means such a leftover can only ever fall through to the same
-   system stack, never to a second real typeface; the inline styles
-   themselves were removed at the same time.
+   SENTIENT is a serif with exactly one job: the human sentence -- a
+   greeting, a sign-in headline. Never data, never buttons.
+   `font-display: block` on it: it appears once, large, and a visible swap
+   from a fallback serif is more distracting than a ~100 ms wait.
    ═══════════════════════════════════════════════ */
 @font-face { font-family: 'Sentient'; src: url('/fonts/sentient-400.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: block; }
 @font-face { font-family: 'Sentient'; src: url('/fonts/sentient-500.woff2') format('woff2'); font-weight: 500; font-style: normal; font-display: block; }
-/* ─────────────────────────────────────────────────────────────
-   DM SANS — the primary application typeface (variable, 400–1000)
-
-   ONE face now carries the whole product: headings, numbers, body,
-   buttons, forms, navigation, dashboards and the admin console. The
-   previous two-face split (Satoshi for headlines/numbers, DM Sans for
-   supporting text) is gone — a single well-cut family used across a
-   full weight range reads more considered than two families competing,
-   and it removes an entire class of "which face is this?" inconsistency.
-
-   WHY THE VARIABLE FILE MATTERS HERE: the three static `dmsans-400/500/
-   700.woff2` files this replaces were BYTE-IDENTICAL (same md5) — one
-   single weight served under three names. Every `font-bold` DM Sans
-   label in the app was therefore browser-SYNTHESISED faux-bold, which
-   is exactly the smeared, slightly-too-wide look that reads as
-   unfinished at small sizes. This is one real file spanning 400–1000,
-   so 500/600/700/800/900 are now genuine cuts.
-
-   Two subsets, both required: `latin` covers the UI, `latin-ext` carries
-   U+20B9 ₹ — the rupee sign is used throughout payments, billing and the
-   owner dashboard, and without this subset every price would silently
-   fall back to a system face mid-sentence.
-
-   94 kB for the full weight range, replacing 110 kB of duplicates. */
 @font-face {
-  font-family: 'DM Sans';
-  src: url('/fonts/dmsans-var-latin.woff2') format('woff2');
-  font-weight: 400 1000; font-style: normal; font-display: swap;
+  font-family: 'Inter';
+  src: url('/fonts/inter-opsz-latin.woff2') format('woff2');
+  font-weight: 100 900; font-style: normal; font-display: swap;
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-  font-family: 'DM Sans';
-  src: url('/fonts/dmsans-var-latin-ext.woff2') format('woff2');
-  font-weight: 400 1000; font-style: normal; font-display: swap;
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  font-family: 'Inter';
+  src: url('/fonts/inter-opsz-rupee.woff2') format('woff2');
+  font-weight: 100 900; font-style: normal; font-display: swap;
+  unicode-range: U+20B9;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/inter-var-latin-ext.woff2') format('woff2');
+  font-weight: 100 900; font-style: normal; font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20B8, U+20BA-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 /* The one switch every font utility reads (tailwind.config.js). */
-:root { --font-ui: 'DM Sans'; }
-
-/* Bricolage Grotesque's three @font-face declarations were removed with
-   the same reasoning as Satoshi's above. It existed for exactly one
-   element — the trainer Dashboard's 50px headline — and that element's
-   inline `fontFamily` override named the face while the app never actually
-   loaded it, so the headline rendered in the browser's default sans the
-   whole time. With the override gone the declarations were dead, and a
-   dead face declaration is an invitation to reintroduce a third typeface
-   by accident. The eleven now-unreferenced font files were deleted with it:
-   `bricolage-400|500|700|800`, `satoshi-400|500|700|900` and the superseded
-   `dmsans-400|500|700` — 367 kB of woff2 that shipped in the repo and could
-   never be requested. (The four Bricolage files were byte-identical to each
-   other, the same one-weight-under-four-names duplication as DM Sans.) */
+:root { --font-ui: -apple-system, BlinkMacSystemFont, 'Inter'; }
 
 /* ═══════════════════════════════════════════════
    DARK MODE (default — premium SK OS signature)
@@ -109,36 +69,21 @@
    ═══════════════════════════════════════════════ */
 :root {
   color-scheme: dark;
-  /* True black canvas, blush highlights. Was a warm near-black
-     (#1C1210) with off-white (#F7ECE7) text/highlights -- both replaced
-     on request: the canvas drops its brown cast entirely (neutral,
-     R=G=B, no hue) and everything that used to read as "white" in dark
-     mode (ink, hairlines, hover/active washes, card sheen, scrollbar)
-     now reads as blush (#FFDFDD) -- the exact colour that IS light
-     mode's own canvas below, reused here as dark mode's highlight so
-     the two themes share one deliberate hue instead of one being warm
-     and the other neutral. Contrast only improved by this swap: blush
-     ink on the new black scale is 12.6:1+ (was ~11:1 on the old warm
-     scale); --mute/--faint keep the alpha values already tuned for AA
-     in the last contrast pass, just recoloured from ink's old RGB to
-     blush's. accent/accent-contrast are untouched -- terracotta stays
-     the brand accent, this only changes canvas + highlight. */
-  /* DARK CANVAS (Progress 2.0 pass): was pure #000 with near-neutral greys.
-     Pure black is a default, not a choice -- it crushes the surface
-     hierarchy (every elevation has to fight an absolute floor) and reads
-     as an OLED test card rather than as a designed ground. These are
-     near-blacks carrying a faint warm bias toward the blush ink and
-     terracotta accent, so the neutrals look chosen rather than inherited,
-     and each step up is a legible surface level:
-       --bg      page ground
-       --bg2     recessed / inset areas
-       --panel   card surface
-       --panel2  elevated surface (sheets, popovers) */
-  --bg: #0A0909;
-  --bg2: #121011;
-  --panel: #1A1717;
-  --panel2: #241F20;
-  --line: rgba(255,223,221,.08);
+  /* OBSIDIAN (2026-12 premium pass). Three hues used to compete on every
+     dark screen: brown-tinted cards, pink text and slate-blue buttons. The
+     result was muddy -- nothing was neutral, so nothing looked chosen.
+     Now the GROUND is neutral graphite with a breath of cool in it, and the
+     warmth lives only in the ink: a blush-white (#FFDFDD, the brand's own
+     blush, lifted until it reads as white with a warm cast rather than as
+     pink text). Colour is left for data.
+     Depth is LIGHT, not shadow: on a near-black ground a shadow has nothing
+     to darken, so each level up is a step lighter with a hairline of light
+     along its top edge (--card-shadow's inset). */
+  --bg: #08080A;
+  --bg2: #101013;
+  --panel: #161619;
+  --panel2: #1F1F23;
+  --line: rgba(255,236,233,.085);
   /* THE EDGE OF A FORM CONTROL, which is not the same thing as a divider.
      `--line` is a decorative separator and is deliberately faint -- but
      .input borrowed it, so a field sitting directly on the page (the
@@ -148,9 +93,9 @@
      to clear it against the field fill, a card and the page alike.
      Scoped to controls on purpose -- pushing every border this dark would
      make the whole product heavy to look at. */
-  --field-edge: rgba(255,223,221,.40);
-  --ink: #FFDFDD;                      /* blush -- was warm off-white */
-  --mute: rgba(255,223,221,.68);
+  --field-edge: rgba(255,236,233,.40);
+  --ink: #FFF1EF;
+  --mute: rgba(255,236,233,.66);
   /* CONTRAST PASS (Part 33). --faint was .44, which composites to 3.61:1
      on the black canvas and 2.80:1 on light mode's off-white — a WCAG AA
      failure for normal-size text in BOTH themes. It is not decorative:
@@ -158,7 +103,7 @@
      every tertiary line in the product. .60 is the lowest value that
      clears 4.5:1 on the worst surface of either theme (light 4.51,
      dark 5.90) while staying visibly quieter than --mute. */
-  --faint: rgba(255,223,221,.60);
+  --faint: rgba(255,236,233,.56);
   /* Primary accent: PLATINUM.
      Terracotta (#E07A63) was a hot, high-chroma orange: on a near-black
      ground every active state, border, ring and filled button lit at once
@@ -174,9 +119,9 @@
      out on warm paper, where a deep olive keeps the warmth the light
      palette is built on and still carries white text. Same restraint,
      different hue, because the backgrounds ask for different things. */
-  --accent: #B4C2CE;
-  --accent-deep: #8FA1B2;
-  --accent-soft: rgba(180,194,206,.12);
+  --accent: #C2CFDA;
+  --accent-deep: #94A6B7;
+  --accent-soft: rgba(194,207,218,.12);
   /* Secondary colors */
   --secondary: #FB7185;               /* pink/red */
   --secondary-deep: #F43F5E;
@@ -201,29 +146,22 @@
      something (a personal record), it now reads as a medal beside
      terracotta rather than as a warning label. */
   --gold: #D9A441;
-  --card-shadow: 0 24px 48px -24px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,223,221,.04);
-  --card-gradient: linear-gradient(168deg, rgba(255,223,221,.03), rgba(255,223,221,.008) 62%);
+  --card-shadow: inset 0 1px 0 rgba(255,244,242,.06), 0 1px 2px rgba(0,0,0,.4), 0 20px 40px -28px rgba(0,0,0,.9);
+  --card-gradient: linear-gradient(180deg, rgba(255,244,242,.04), rgba(255,244,242,.01) 45%, rgba(255,244,242,0));
 
   /* Channel tokens */
-  /* Softened from 224 122 99. The old value was a hot, fully-saturated
-     coral: on a near-black ground it read as a warning colour, and with
-     the accent used for every active state at once the interface looked
-     lit up rather than composed. This is the same hue with the saturation
-     pulled back, so it still reads as the brand and still clears contrast
-     for text (~6.9:1 on --bg), without shouting. Filled surfaces do not
-     use it at all any more -- see --cta-solid. */
-  --accent-rgb: 180 194 206;
-  --accent-deep-rgb: 143 161 178;
+  --accent-rgb: 194 207 218;
+  --accent-deep-rgb: 148 166 183;
   /* Ink ON the light accent. The accent is now a LIGHT colour, so
      anything filled with it needs dark text -- the previous value was a
      near-black brown chosen to sit on terracotta and would read as a
      smudge on this. */
   --accent-contrast: #10151A;
-  --bg-rgb: 10 9 9;
-  --bg2-rgb: 18 16 17;
-  --panel-rgb: 22 22 22;
-  --panel2-rgb: 32 32 32;
-  --ink-rgb: 255 223 221;
+  --bg-rgb: 8 8 10;
+  --bg2-rgb: 16 16 19;
+  --panel-rgb: 22 22 25;
+  --panel2-rgb: 31 31 35;
+  --ink-rgb: 255 241 239;
   --secondary-rgb: 251 113 133;
   --secondary-deep-rgb: 244 63 94;
   --cyan-rgb: 34 211 238;
@@ -235,13 +173,13 @@
      palette. Good and warn now carry quiet, warm-leaning tones and "bad"
      reuses accent-deep rather than inventing a second red — the MEANING is
      preserved (good reads positive, bad reads alarm), not the literal hex. */
-  --good-rgb: 122 168 128;
-  --warn-rgb: 199 149 92;
+  --good-rgb: 124 196 142;
+  --warn-rgb: 224 172 104;
   /* Lightened from 193 92 76. As a TEXT colour on its own 14% tint over
      the dark surface it measured 3.59:1 -- the "Expired" membership chip
      is 11px, so the large-text allowance does not apply and that was a
      genuine dark-mode AA failure. Same hue, raised to 4.61:1. */
-  --bad-rgb: 226 108 89;
+  --bad-rgb: 240 118 104;
   /* Bare aliases: several components read `var(--good)` etc. directly in
      inline styles (not through a Tailwind rgb(var(..)/<alpha>) utility,
      which is why only the -rgb form existed before) -- FoodLogSheet,
@@ -270,37 +208,28 @@
   --cyan: rgb(var(--cyan-rgb));
   --violet: rgb(var(--violet-rgb));
 
-  --tint-rgb: 255 223 221;             /* blush -- was white; drives .btn/.chip/.navlink hover washes */
+  --tint-rgb: 255 236 233;             /* the ink's warmth; drives every hover wash */
 
-  /* PRIMARY CTA — a tinted ELEVATED SURFACE, not a coloured slab.
+  /* PRIMARY CTA — BRUSHED PLATINUM, the brightest thing on the screen.
 
-     Two rejected attempts got us here. Saturated terracotta was the
-     loudest object on a near-black screen and out-shouted the content it
-     was meant to serve. A near-white cream fill fixed the shouting but
-     read as a bright cut-out pasted ON the interface rather than part of
-     it -- on a #0A0909 ground a #FBF2ED pill is a ~19:1 luminance jump,
-     which is a spotlight, not a button.
+     It was a dark slate fill a few steps above its card: quiet, and so
+     quiet that the one button a page exists for ("Start workout") was the
+     DIMMEST object on it. Pages had worked around that one by one, which is
+     how the app ended up with slate, platinum, teal, blush and white
+     buttons that all meant "the main action".
 
-     What actually belongs in a dark UI is a surface a few steps above the
-     card it sits on, carrying the theme's own warm bias, with CREAM TEXT
-     doing the legibility work. The button then reads as the same material
-     as everything around it -- lit, not painted. This is the pattern
-     Apple's dark mode uses for prominent actions, and it keeps terracotta
-     free to mean something (chart lines, active states, PR highlights)
-     instead of being a paint bucket. */
-  --accent-grad: linear-gradient(135deg, #1F2429, #272E34);
-  --accent-grad-shadow: 0 1px 0 rgba(255,223,221,.06) inset, 0 6px 18px -10px rgba(0,0,0,.85);
-  --accent-grad-shadow-hover: 0 1px 0 rgba(255,223,221,.10) inset, 0 8px 22px -10px rgba(0,0,0,.9);
-  /* Cream INK, not a cream fill -- this is the half of the earlier idea
-     that was right. ~12:1 on the fill above. */
-  --cta-ink: #E8EEF3;
-  /* Flat fill for small filled controls (segmented controls, chips). A
-     gradient on a 34px chip is noise; the CTA gradient is reserved for
-     full-width buttons where it reads as depth rather than banding. */
-  --cta-solid: #262D33;
-  /* Hairline that separates the CTA from the card beneath it -- with a
-     low-contrast fill, the edge is what makes it read as pressable. */
-  --cta-edge: rgba(226,238,247,.15);
+     One definition now, and it is the accent itself: a light, cool metal
+     with a soft vertical fall-off and near-black ink (17:1). It is not the
+     flat cream slab rejected earlier -- that was a warm paper cut-out on a
+     warm ground; this is the same platinum as every ring and active mark,
+     only filled. One per screen is the rule that keeps it calm. */
+  --accent-grad: linear-gradient(180deg, #F8FAFC, #CBD6E0);
+  --accent-grad-shadow: 0 1px 0 rgba(255,255,255,.7) inset, 0 12px 28px -14px rgba(194,207,218,.42);
+  --accent-grad-shadow-hover: 0 1px 0 rgba(255,255,255,.8) inset, 0 16px 34px -14px rgba(194,207,218,.55);
+  --cta-ink: #0C1014;
+  /* Flat fill for small filled controls (segmented controls, chips). */
+  --cta-solid: #E4EAF0;
+  --cta-edge: rgba(255,255,255,.4);
 
   /* ─────────────────────────────────────────────
      METRIC HUES — a calm multi-hue system.
@@ -323,10 +252,10 @@
      LIGHTER, slightly desaturated hues for the marks and a very low-alpha
      wash of the same hue for the surface.
      ───────────────────────────────────────────── */
-  --m-body: #7FB894;          /* sage — body, weight */
-  --m-body-bg: rgba(127,184,148,.10);
-  --m-training: #9B93E0;      /* periwinkle — volume, sets */
-  --m-training-bg: rgba(155,147,224,.10);
+  --m-body: #84C79C;          /* sage — body, weight */
+  --m-body-bg: rgba(132,199,156,.11);
+  --m-training: #A59DF0;      /* periwinkle — volume, sets */
+  --m-training-bg: rgba(165,157,240,.12);
   /* These three were honey, coral and bronze -- the warm end of the
      palette, inherited from when the brand hue was terracotta. With the
      dark accent moved to platinum they were the last orange left on the
@@ -336,14 +265,14 @@
      metric's meaning: rose for food, a warm red for effort, and a low
      chroma champagne for records -- a medal tone that is metallic rather
      than orange. Green / violet / cyan below are untouched. */
-  --m-nutrition: #DE9AAE;     /* rose — food */
-  --m-nutrition-bg: rgba(222,154,174,.10);
-  --m-energy: #D97B84;        /* warm red — burn, effort */
-  --m-energy-bg: rgba(217,123,132,.10);
-  --m-recovery: #6FB2C9;      /* slate blue — sleep, recovery */
-  --m-recovery-bg: rgba(111,178,201,.10);
-  --m-strength: #CFC5B4;      /* champagne — records */
-  --m-strength-bg: rgba(207,197,180,.10);
+  --m-nutrition: #EE9FB6;     /* rose — food */
+  --m-nutrition-bg: rgba(238,159,182,.11);
+  --m-energy: #F08088;        /* warm red — burn, effort */
+  --m-energy-bg: rgba(240,128,136,.11);
+  --m-recovery: #74BEDA;      /* slate blue — sleep, recovery */
+  --m-recovery-bg: rgba(116,190,218,.11);
+  --m-strength: #DCCBA8;      /* champagne — records */
+  --m-strength-bg: rgba(220,203,168,.11);
 
   /* ─────────────────────────────────────────────
      SHAPE, SPACE, ELEVATION, MOTION
@@ -401,11 +330,11 @@
      above it finally read as elevated. bg2 goes slightly deeper than the
      canvas so recessed surfaces — inputs, wells, table stripes — read as
      pressed into the page instead of floating above it. */
-  --bg: #FAF5F3;
-  --bg2: #F2EAE7;
+  --bg: #F7F4F2;
+  --bg2: #EFEAE7;
   --panel: #FFFFFF;
-  --panel2: #FBF6F4;
-  --line: #EBDFDA;
+  --panel2: #FBF9F7;
+  --line: #E8E0DC;
   /* Light was FAINTER than dark here (1.1:1 both ways), not better. */
   --field-edge: #9E8176;
   --ink: #1E1714;                      /* deeper: "strong black text" */
@@ -451,16 +380,16 @@
      against the near-white ground, a wide soft one gives it lift. Warm-
      tinted rather than neutral grey, so elevation doesn't grey out the
      palette. */
-  --card-shadow: 0 1px 2px rgba(90,50,42,.06), 0 8px 24px -12px rgba(90,50,42,.12);
+  --card-shadow: 0 1px 2px rgba(70,44,36,.05), 0 12px 32px -18px rgba(70,44,36,.16);
   --card-gradient: none;
 
   --accent-rgb: 142 42 63;
   --accent-deep-rgb: 110 31 48;
   --accent-contrast: #FFFFFF;
-  --bg-rgb: 250 245 243;
-  --bg2-rgb: 242 234 231;
+  --bg-rgb: 247 244 242;
+  --bg2-rgb: 239 234 231;
   --panel-rgb: 255 255 255;
-  --panel2-rgb: 251 246 244;
+  --panel2-rgb: 251 249 247;
   --ink-rgb: 30 23 20;
   --secondary-rgb: 212 106 138;
   --secondary-deep-rgb: 194 90 122;
@@ -483,9 +412,9 @@
   /* The CTA follows the accent. A filled button still needs to be the
      darkest, most definite thing on a pale page -- that part was right --
      it just should not be orange to achieve it. */
-  --accent-grad: linear-gradient(135deg, #6E1F30, #8E2A3F);
-  --accent-grad-shadow: 0 4px 14px -4px rgba(142,42,63,.26);
-  --accent-grad-shadow-hover: 0 6px 20px -4px rgba(142,42,63,.34);
+  --accent-grad: linear-gradient(180deg, #9A3147, #7C2336);
+  --accent-grad-shadow: 0 1px 0 rgba(255,255,255,.18) inset, 0 10px 24px -12px rgba(142,42,63,.5);
+  --accent-grad-shadow-hover: 0 1px 0 rgba(255,255,255,.22) inset, 0 14px 30px -12px rgba(142,42,63,.58);
   /* Very slightly warm white rather than pure #FFF: on a burgundy fill a
      pure-white label edge looks to vibrate, and a hair of the accent's
      own warmth in the ink settles it. */
@@ -582,7 +511,7 @@ body {
    What is left is only what a token CANNOT reach:
      1. `line` / `mute` — the documented alpha-baked exception
         (see src/design/tokens.js).
-     2. Recharts internals, which render their own SVG.
+     2. Charts, which render their own SVG.
      3. The two literal whites the photo-compare slider needs to stay
         white, because it is drawn over a PHOTOGRAPH rather than over a
         UI surface.
@@ -611,11 +540,11 @@ body {
    Warm values, matching --line/--mute/--faint in the .light block above.
    Restated here because Tailwind's utility classes read this !important
    rule directly rather than the variable, for this one alpha-baked trio. */
-.light .border-line { border-color: #EBDFDA !important; }
-.light .border-line\/40 { border-color: rgba(235,223,218,.55) !important; }
-.light .border-line\/50 { border-color: rgba(235,223,218,.65) !important; }
-.light .border-line\/60 { border-color: rgba(235,223,218,.75) !important; }
-.light .\!border-line { border-color: #EBDFDA !important; }
+.light .border-line { border-color: #E8E0DC !important; }
+.light .border-line\/40 { border-color: rgba(232,224,220,.55) !important; }
+.light .border-line\/50 { border-color: rgba(232,224,220,.65) !important; }
+.light .border-line\/60 { border-color: rgba(232,224,220,.75) !important; }
+.light .\!border-line { border-color: #E8E0DC !important; }
 /* These read the tokens rather than repeating their values. They used to
    repeat them, and drifted: --faint moved to .60 in one contrast pass while
    this rule stayed at .44, silently keeping every `text-faint` element in
@@ -626,12 +555,6 @@ body {
 .light .text-faint { color: var(--faint) !important; }
 .light .bg-mute { background-color: rgba(30,23,20,.4) !important; }
 .light .hover\:border-white\/15:hover { border-color: rgba(176,80,63,.28) !important; }
-
-/* ── 3. Recharts draws its own SVG and cannot see Tailwind ── */
-.light .recharts-cartesian-grid-horizontal line,
-.light .recharts-cartesian-grid-vertical line {
-  stroke: #EBDFDA !important;
-}
 
 /* ═══════════════════════════════════════════════
    AMBIENT ENVIRONMENT (dark only)
@@ -646,10 +569,8 @@ body {
   z-index: -2;
   pointer-events: none;
   background:
-    radial-gradient(48rem 34rem at 12% -10%, rgb(var(--accent-deep-rgb) / .08), transparent 60%),
-    radial-gradient(40rem 30rem at 94% 2%, rgb(var(--secondary-rgb) / .05), transparent 58%),
-    radial-gradient(50rem 36rem at 38% 122%, rgb(var(--accent-rgb) / .04), transparent 60%),
-    radial-gradient(28rem 20rem at 78% 62%, rgb(var(--secondary-rgb) / .03), transparent 62%);
+    radial-gradient(52rem 26rem at 50% -13rem, rgb(var(--accent-rgb) / .13), transparent 70%),
+    radial-gradient(34rem 26rem at 104% 4%, rgb(var(--secondary-rgb) / .045), transparent 62%);
   /* STILL, on purpose. This used to drift (ambientDrift: 2% over 52s, never
      ending). Nobody could see it move, but it changed what sits behind the
      header's and the tab bar's backdrop blur, so the phone recomputed both
@@ -869,8 +790,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .t-body { @apply font-grotesk leading-relaxed; font-size: .875rem; font-weight: 400; color: var(--ink); }
   .t-sub  { @apply font-grotesk leading-normal;  font-size: .8125rem; font-weight: 400; color: var(--mute); }
   .t-micro {
-    @apply font-grotesk uppercase leading-none;
-    font-size: .6875rem; font-weight: 600; letter-spacing: .1em; color: var(--faint);
+    @apply font-grotesk leading-tight;
+    font-size: .8125rem; font-weight: 600; color: var(--mute);
   }
   /* Numbers carry more weight than their labels, always (Part 2). */
   .t-metric {
@@ -884,19 +805,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .page-title { @apply t-title; }
   .stat-value { @apply t-metric; }
   .section-title {
-    @apply font-grotesk uppercase leading-none;
-    font-size: .6875rem; font-weight: 700; letter-spacing: .12em; color: var(--mute);
+    @apply font-grotesk leading-tight;
+    font-size: .8125rem; font-weight: 650; color: var(--mute);
   }
   .stat-label {
-    @apply font-grotesk uppercase;
-    font-size: .6875rem; font-weight: 500; letter-spacing: .1em; color: var(--mute);
+    @apply font-grotesk;
+    font-size: .8125rem; font-weight: 500; color: var(--mute);
   }
 
   /* ── Cards ── */
   .card {
     background-color: var(--panel);
     border: 1px solid var(--line);
-    border-radius: var(--r-lg);
+    border-radius: var(--r-xl);
     box-shadow: var(--card-shadow);
     transition: transform var(--dur-base) var(--ease-out), border-color var(--dur-base) ease, box-shadow var(--dur-base) ease, background-color .35s ease;
   }
@@ -923,7 +844,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
   /* ── Kicker (section label) ── */
   .kicker {
-    @apply font-grotesk text-[11px] font-semibold uppercase tracking-[.16em] flex items-center gap-2 mb-3;
+    @apply font-grotesk text-[13px] font-semibold flex items-center gap-2 mb-3;
     color: var(--mute);
   }
   .kicker::before { content: ''; @apply w-1 h-1 rounded-full; background: var(--accent); }
@@ -1012,7 +933,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     content: '';
     position: absolute;
     top: 0; bottom: 0; width: 34%;
-    background: linear-gradient(90deg, transparent, rgba(255,255,255,.18), transparent);
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.5), transparent);
     /* -260%, not -120%: the strip is 34% of the button, so -120% of its own
        width only parks it at roughly -41% of the button — and skewX then
        pushes its bottom-left corner back across x=0, leaving a permanent
@@ -1296,6 +1217,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     background: rgb(var(--accent-rgb) / .10);
     color: var(--accent);
   }
+  /* 3D objects (components/Art.jsx). A soft pool of the accent's light
+     under the object seats it on the page; it arrives once, on the spring. */
+  .art { user-select: none; object-fit: contain; }
+  .empty-state-art {
+    margin-bottom: 10px;
+    background: radial-gradient(closest-side, rgb(var(--accent-rgb) / .16), transparent);
+    animation: artIn .55s var(--app-spring, cubic-bezier(.2,.9,.25,1)) backwards;
+  }
+  @keyframes artIn { from { opacity: 0; transform: translateY(10px) scale(.86); } }
   .empty-state-title { @apply font-grotesk; font-size: .9375rem; font-weight: 700; color: var(--ink); }
   .empty-state-body {
     @apply font-grotesk mt-1;
@@ -1501,8 +1431,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
    permanent translucent bar down the right edge of every page. */
 @media (hover: hover) and (pointer: fine) {
   ::-webkit-scrollbar { width: 6px; height: 6px; }
-  .dark ::-webkit-scrollbar-thumb { background: rgba(255,223,221,.12); border-radius: 6px; border: 2px solid transparent; background-clip: content-box; }
-  .dark ::-webkit-scrollbar-thumb:hover { background: rgba(255,223,221,.20); border: 2px solid transparent; background-clip: content-box; }
+  .dark ::-webkit-scrollbar-thumb { background: rgb(var(--tint-rgb) / .14); border-radius: 6px; border: 2px solid transparent; background-clip: content-box; }
+  .dark ::-webkit-scrollbar-thumb:hover { background: rgb(var(--tint-rgb) / .22); border: 2px solid transparent; background-clip: content-box; }
   .light ::-webkit-scrollbar-thumb { background: rgba(140,106,77,.15); border-radius: 6px; border: 2px solid transparent; background-clip: content-box; }
   .light ::-webkit-scrollbar-thumb:hover { background: rgba(140,106,77,.25); border: 2px solid transparent; background-clip: content-box; }
   ::-webkit-scrollbar-track { background: transparent; }
@@ -1569,80 +1499,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
    compact type and padding, a hand-sized hit area. */
 .btn-touch { min-height: 44px !important; }
 
-/* ─────────────────────────────────────────────
-   VIVID PAGES — Community and Progress
-
-   These two screens are the ones people look at for pleasure rather
-   than to complete a task: a social feed and a record of progress.
-   Everywhere else, one restrained accent (platinum in dark, olive in
-   light) is the right call -- it stays out of the way of the data.
-   On these two it was the opposite problem: with every chip, button,
-   ring and chart line resolving to the same olive, the whole page read
-   as one flat wash of the theme colour.
-
-   So they get their own accent, and it is deliberately the SAME family
-   in both themes rather than a light and a dark variant of the app
-   accent -- a teal that is simply lightened for the near-black ground
-   and deepened for the off-white one. The pages therefore look like
-   themselves regardless of theme, which is the point.
-
-   This overrides tokens only; no component needs to know. Every
-   existing var(--accent) inside these pages becomes vivid on its own,
-   and the metric hues (sage / periwinkle / rose / red / slate / teal)
-   continue to carry the charts, so the page reads as many colours
-   rather than one.
-   ───────────────────────────────────────────── */
-.page-vivid {
-  --accent: #45C7BE;
-  --accent-deep: #2FA79F;
-  --accent-soft: rgba(69,199,190,.14);
-  --accent-rgb: 69 199 190;
-  --accent-deep-rgb: 47 167 159;
-  --accent-contrast: #08211F;
-  /* AND THE BUTTON INK WITH IT. .btn-primary paints --accent-grad but
-     takes its text from --cta-ink, which this scope did not override --
-     so the vivid teal gradient kept the dark theme's near-white ink and
-     the primary button on Progress rendered #E8EEF3 on #45C7BE, about
-     1.9:1. Overriding the gradient without the ink that sits on it is
-     the whole bug; they have to move together. */
-  --cta-ink: #08211F;
-  --cta-solid: #2FA79F;
-  --accent-grad: linear-gradient(135deg, #2FA79F, #45C7BE);
-  --accent-grad-shadow: 0 4px 14px -4px rgba(47,167,159,.30);
-  --accent-grad-shadow-hover: 0 6px 20px -4px rgba(47,167,159,.40);
-  /* A vivid hue for personal records and milestones. --m-strength is
-     deliberately a metallic champagne and reads as drab next to the
-     rest of this palette, so achievements get their own colour here. */
-  --m-pr: #C98BFF;
-  --m-pr-bg: rgba(201,139,255,.12);
-}
-
-/* Light mode: same teal, deepened so it holds its own on an off-white
-   ground (the light-mode metric hues are darkened for the same reason).
-   Contrast is what changes between themes here, never the hue. */
-.light .page-vivid {
-  /* Measured, not eyeballed. A brighter teal (#0E8C84) looked right but
-     came in at 3.81:1 on the light ground -- an AA failure for the 11px
-     chip labels this colour is used as. The olive it replaces measured
-     5.79:1, so the vivid accent has to hold roughly that: this one is
-     5.56:1 on --bg and 6.02:1 on a white panel. Same hue, enough depth
-     to be read. */
-  --accent: #0A6F69;
-  --accent-deep: #075049;
-  --accent-soft: rgba(10,111,105,.10);
-  --accent-rgb: 10 111 105;
-  --accent-deep-rgb: 7 80 73;
-  --accent-contrast: #FFFFFF;
-  /* Light mode's vivid teal is deep, so white ink is the readable one --
-     the same pairing rule as above, resolved the other way. */
-  --cta-ink: #FFFFFF;
-  --cta-solid: #0A6F69;
-  --accent-grad: linear-gradient(135deg, #075049, #0A6F69);
-  --accent-grad-shadow: 0 4px 14px -4px rgba(10,111,105,.26);
-  --accent-grad-shadow-hover: 0 6px 20px -4px rgba(10,111,105,.34);
-  --m-pr: #7B3FB8;
-  --m-pr-bg: rgba(123,63,184,.10);
-}
+/* PERSONAL RECORDS AND MILESTONES get a hue of their own on Progress and
+   Community. These two pages used to swap the whole accent for a teal,
+   which put a second "main action" colour in the app: a filled button was
+   teal here and something else one tab away. The metric hues already give
+   these pages their colour; the accent is the product's. */
+.page-vivid { --m-pr: #C6A0FF; --m-pr-bg: rgba(198,160,255,.12); }
+.light .page-vivid { --m-pr: #7B3FB8; --m-pr-bg: rgba(123,63,184,.10); }
 
 /* ─────────────────────────────────────────────
    TAP TARGET — a hit area bigger than the glyph.

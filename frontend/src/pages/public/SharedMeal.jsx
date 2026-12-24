@@ -58,7 +58,7 @@ export default function SharedMeal() {
      accent is paired with the ink that belongs ON it: white text is
      unreadable on platinum, which is what a naive swap would have left
      on the primary button. */
-  const accent = dark ? '#B4C2CE' : '#8E2A3F';
+  const accent = dark ? '#C2CFDA' : '#8E2A3F';
   const onAccent = dark ? '#10151A' : '#FFFFFF';
 
   if (error) {
@@ -85,7 +85,7 @@ export default function SharedMeal() {
     <div className="min-h-screen px-4 py-8" style={{ background: bg }}>
       <div className="max-w-md mx-auto space-y-4">
         <div className="text-center mb-2">
-          <div className="text-[11px] uppercase tracking-[.18em] font-semibold" style={{ color: mute }}>
+          <div className="text-[13px] font-semibold" style={{ color: mute }}>
             {data.shared_by_name ? `Shared by ${data.shared_by_name}` : 'Shared meal'}
           </div>
           <div className="font-black text-2xl mt-1" style={{ color: ink }}>Meal Preview</div>
@@ -96,8 +96,8 @@ export default function SharedMeal() {
           return (
             <div key={i} className="rounded-3xl p-5 anim-fadeUp" style={{ background: cardBg, border: `1px solid ${border}`, boxShadow: '0 2px 20px rgba(0,0,0,0.08)', animationDelay: `${i * 80}ms` }}>
               <div className="flex items-center justify-between mb-3">
-                <div className="font-bold text-base uppercase tracking-wide" style={{ color: ink }}>{item.name}</div>
-                <span className="text-[9px] uppercase tracking-wider font-semibold px-2 py-1 rounded-full" style={{ background: `${accent}18`, color: accent }}>{item.type}</span>
+                <div className="font-bold text-base" style={{ color: ink }}>{item.name}</div>
+                <span className="text-[12px] font-semibold px-2 py-1 rounded-full" style={{ background: `${accent}18`, color: accent }}>{item.type}</span>
               </div>
 
               {item.components?.length > 0 && (
@@ -119,8 +119,8 @@ export default function SharedMeal() {
               <div className="grid grid-cols-4 gap-2 text-center">
                 {[['Calories', Math.round(item.calories), 'kcal'], ['Protein', r1(item.protein), 'g'], ['Carbs', r1(item.carbs), 'g'], ['Fat', r1(item.fat), 'g']].map(([label, val, unit]) => (
                   <div key={label}>
-                    <div className="text-[9px] uppercase tracking-wider" style={{ color: mute }}>{label}</div>
-                    <div className="font-bold text-sm tabular-nums" style={{ color: ink }}>{val}<span className="text-[9px] font-normal" style={{ color: mute }}>{unit}</span></div>
+                    <div className="text-[13px] font-medium" style={{ color: mute }}>{label}</div>
+                    <div className="font-bold text-sm tabular-nums" style={{ color: ink }}>{val}<span className="text-[12px] font-normal" style={{ color: mute }}>{unit}</span></div>
                   </div>
                 ))}
               </div>
@@ -139,7 +139,7 @@ export default function SharedMeal() {
                     {state === 'saving' ? 'Saving…' : 'Save to My Diet'}
                   </button>
                 )}
-                {state === 'error' && <div className="text-center text-[11px] mt-1.5" style={{ color: '#F87171' }}>Could not save — try again</div>}
+                {state === 'error' && <div className="text-center text-[12px] mt-1.5" style={{ color: '#F87171' }}>Could not save — try again</div>}
               </div>
             </div>
           );

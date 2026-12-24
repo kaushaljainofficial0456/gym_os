@@ -115,8 +115,8 @@ export default function CommunitySettingsSheet({ community, members = [], onClos
           type="button"
           onClick={save}
           disabled={saving || name.trim().length < 2}
-          className="w-full rounded-xl font-semibold text-[13px]"
-          style={{ minHeight: 46, background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+          className="w-full rounded-full font-semibold text-[13px]"
+          style={{ minHeight: 46, background: 'var(--accent-grad)', color: 'var(--cta-ink)', boxShadow: 'var(--accent-grad-shadow)' }}
         >
           {saving ? 'Saving…' : 'Save changes'}
         </button>
@@ -142,7 +142,7 @@ export default function CommunitySettingsSheet({ community, members = [], onClos
           hint="Stops reactions, comments and new challenges from this community reaching your notifications."
           onChange={(next) => setMine({ muted: next }, next ? 'Muted' : 'Unmuted')}
         />
-        <p className="text-[10.5px] leading-relaxed mt-2" style={{ color: 'var(--faint)' }}>
+        <p className="text-[12px] leading-relaxed mt-2" style={{ color: 'var(--faint)' }}>
           Workouts are shared only when you choose. Health data is never shared.
         </p>
       </Section>
@@ -196,7 +196,7 @@ export default function CommunitySettingsSheet({ community, members = [], onClos
             })}
           </div>
           <div className="flex gap-1.5 flex-wrap" role="radiogroup" aria-label="Community mark">
-            <MarkButton on={!mark} onClick={() => setMark(null)}><span className="text-[11px] font-bold" style={{ color: 'var(--mute)' }}>Aa</span></MarkButton>
+            <MarkButton on={!mark} onClick={() => setMark(null)}><span className="text-[12px] font-bold" style={{ color: 'var(--mute)' }}>Aa</span></MarkButton>
             {MARKS.map((m) => (
               <MarkButton key={m} on={mark === m} onClick={() => setMark(m)}><span className="text-[16px]">{m}</span></MarkButton>
             ))}
@@ -246,7 +246,7 @@ export default function CommunitySettingsSheet({ community, members = [], onClos
           confirm === 'delete' ? (
             <div className="rounded-xl p-3 mt-2" style={{ background: 'rgb(var(--bad-rgb) / .08)', border: '1px solid rgb(var(--bad-rgb) / .4)' }}>
               <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>Delete {community.name}?</div>
-              <p className="text-[11.5px] mt-1.5 leading-relaxed" style={{ color: 'var(--mute)' }}>
+              <p className="text-[12px] mt-1.5 leading-relaxed" style={{ color: 'var(--mute)' }}>
                 Removes it for everyone. Members&apos; own workouts are kept. This can&apos;t be undone.
               </p>
               <input
@@ -281,7 +281,7 @@ export default function CommunitySettingsSheet({ community, members = [], onClos
 function Section({ title, children }) {
   return (
     <section className="mb-5">
-      <h3 className="text-[11px] font-bold uppercase tracking-[.14em] mb-2" style={{ color: 'var(--mute)' }}>{title}</h3>
+      <h3 className="text-[13px] font-bold mb-2" style={{ color: 'var(--mute)' }}>{title}</h3>
       {children}
     </section>
   );
@@ -299,7 +299,7 @@ function Switch({ on, label, hint, onChange }) {
     >
       <span className="min-w-0 flex-1">
         <span className="block text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>{label}</span>
-        <span className="block text-[10.5px] mt-0.5 leading-relaxed" style={{ color: 'var(--mute)' }}>{hint}</span>
+        <span className="block text-[12px] mt-0.5 leading-relaxed" style={{ color: 'var(--mute)' }}>{hint}</span>
       </span>
       <span
         aria-hidden="true"
@@ -344,7 +344,7 @@ function Confirm({ title, body, cancel, confirm, confirmLabel }) {
   return (
     <div className="rounded-xl p-3 mt-1.5" style={{ background: 'var(--panel2)', border: '1px solid var(--line)' }}>
       <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>{title}</div>
-      <p className="text-[11.5px] mt-1.5 leading-relaxed" style={{ color: 'var(--mute)' }}>{body}</p>
+      <p className="text-[12px] mt-1.5 leading-relaxed" style={{ color: 'var(--mute)' }}>{body}</p>
       <div className="grid grid-cols-2 gap-2 mt-2.5">
         <GhostButton onClick={cancel}>Cancel</GhostButton>
         <DangerButton onClick={confirm}>{confirmLabel}</DangerButton>

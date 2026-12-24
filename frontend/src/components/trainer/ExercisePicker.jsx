@@ -25,7 +25,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../api.js';
-import { useDialog } from '../UI.jsx';
+import { useDialog, CheckIcon } from '../UI.jsx';
+import Icon from '../Icon.jsx';
 
 /** Turn a raw identifier into words, for the rare row whose name is a
  *  slug. Never used to REPLACE a real name -- only as a last resort. */
@@ -163,7 +164,7 @@ export default function ExercisePicker({ open, onClose, onAdd, onOpenMuscleMap, 
             <button
               type="button"
               onClick={onOpenMuscleMap}
-              className="mt-2 text-[11.5px] font-semibold"
+              className="mt-2 text-[12px] font-semibold"
               style={{ color: 'var(--accent)' }}
             >
               Browse the muscle map instead
@@ -177,7 +178,7 @@ export default function ExercisePicker({ open, onClose, onAdd, onOpenMuscleMap, 
                 <button
                   key={label} role="tab" aria-selected={on}
                   onClick={() => setMuscle(value)}
-                  className="rounded-lg px-3 text-[11.5px] font-semibold shrink-0"
+                  className="rounded-lg px-3 text-[12px] font-semibold shrink-0"
                   style={{
                     minHeight: 34,
                     background: on ? 'var(--accent-soft)' : 'transparent',
@@ -218,7 +219,7 @@ export default function ExercisePicker({ open, onClose, onAdd, onOpenMuscleMap, 
               <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>
                 No exercises match “{query.trim()}”
               </div>
-              <div className="text-[11.5px] mt-1" style={{ color: 'var(--mute)' }}>
+              <div className="text-[12px] mt-1" style={{ color: 'var(--mute)' }}>
                 Try a shorter word, or clear the muscle filter.
               </div>
             </div>
@@ -249,7 +250,7 @@ function Row({ title, sub, added, onAdd }) {
     >
       <div className="min-w-0 flex-1">
         <div className="text-[12.5px] font-semibold truncate" style={{ color: 'var(--ink)' }}>{title}</div>
-        {sub && <div className="text-[10.5px] mt-0.5 truncate" style={{ color: 'var(--mute)' }}>{sub}</div>}
+        {sub && <div className="text-[12px] mt-0.5 truncate" style={{ color: 'var(--mute)' }}>{sub}</div>}
       </div>
       <button
         type="button"
@@ -263,7 +264,7 @@ function Row({ title, sub, added, onAdd }) {
           color: added ? 'var(--accent-contrast)' : 'var(--accent)',
         }}
       >
-        {added ? '✓' : '+'}
+        {added ? <CheckIcon size={18} className="mx-auto" /> : <Icon name="plus" size={18} className="mx-auto" />}
       </button>
     </div>
   );

@@ -63,7 +63,7 @@ export default function GymBranding() {
             {brand && (
               <div className="hidden sm:flex flex-col items-center gap-2 px-5 py-4 rounded-2xl" style={{ background: 'var(--bg2)', border: '1px solid var(--line)' }}>
                 <GymLockup brand={brand} variant="stack" markSize={40} />
-                <span className="text-[11.5px]" style={{ color: 'var(--faint)' }}>Gym code · {code}</span>
+                <span className="text-[12px]" style={{ color: 'var(--faint)' }}>Gym code · {code}</span>
               </div>
             )}
           </div>

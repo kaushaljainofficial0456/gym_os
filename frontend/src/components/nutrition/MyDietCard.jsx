@@ -276,14 +276,14 @@ export default function MyDietCard({ clientId, onLogged, t, toast }) {
             <span className="font-grotesk text-sm font-semibold truncate" style={{ color: t.ink }}>{label}</span>
             {/* Compact kind badge -- the ONLY thing distinguishing a food
                 row from a meal row now that they share one list. */}
-            <span className="font-grotesk text-[8px] font-bold uppercase tracking-[.08em] px-1.5 py-0.5 rounded-full shrink-0" style={{ background: t.accentDim, color: t.accent }}>
+            <span className="font-grotesk text-[12px] font-bold px-1.5 py-0.5 rounded-full shrink-0" style={{ background: t.accentDim, color: t.accent }}>
               {kind === 'food' ? 'Food' : 'Meal'}
             </span>
           </div>
           {editing && kind === 'food' ? (
-            <div className="font-grotesk text-[10px] mt-0.5" style={{ color: t.faint }}>Default quantity</div>
+            <div className="font-grotesk text-[12px] mt-0.5" style={{ color: t.faint }}>Default quantity</div>
           ) : (
-            <div className="font-grotesk text-[10px]" style={{ color: t.faint }}>{sub}</div>
+            <div className="font-grotesk text-[12px]" style={{ color: t.faint }}>{sub}</div>
           )}
         </div>
         {!editing && (() => {
@@ -299,10 +299,10 @@ export default function MyDietCard({ clientId, onLogged, t, toast }) {
                 value={qtyFor(kind, item)}
                 onChange={(e) => setQtyFor(kind, item, e.target.value)}
                 aria-label={`${item.name} quantity`}
-                className="w-14 text-right text-[11px] rounded-lg px-1.5 py-1 tabular-nums shrink-0"
+                className="w-14 text-right text-[12px] rounded-lg px-1.5 py-1 tabular-nums shrink-0"
                 style={{ background: t.bg, border: `1px solid ${t.border}`, color: t.ink }}
               />
-              <span className="text-[9px] shrink-0 w-8" style={{ color: t.faint }}>
+              <span className="text-[12px] shrink-0 w-8" style={{ color: t.faint }}>
                 {kind === 'food' ? unit : 'serv'}
               </span>
             </>
@@ -316,12 +316,12 @@ export default function MyDietCard({ clientId, onLogged, t, toast }) {
             value={qtyDraft[item.id] ?? String(parseServing(item.serving).amount)}
             onChange={(e) => setQtyDraft((d) => ({ ...d, [item.id]: e.target.value }))}
             aria-label={`${item.name} default quantity`}
-            className="w-16 text-right text-[11px] rounded-lg px-1.5 py-1 tabular-nums shrink-0"
+            className="w-16 text-right text-[12px] rounded-lg px-1.5 py-1 tabular-nums shrink-0"
             style={{ background: t.bg, border: `1px solid ${t.border}`, color: t.ink }}
           />
         )}
         {editing && kind === 'food' && (
-          <span className="text-[9px] shrink-0 w-8" style={{ color: t.faint }}>{parseServing(item.serving).suffix}</span>
+          <span className="text-[12px] shrink-0 w-8" style={{ color: t.faint }}>{parseServing(item.serving).suffix}</span>
         )}
         {editing && kind === 'meal' && (
           <>
@@ -333,10 +333,10 @@ export default function MyDietCard({ clientId, onLogged, t, toast }) {
               onChange={(e) => setQtyDraft((d) => ({ ...d, [item.id]: e.target.value }))}
               aria-label={`Scale ${item.name}`}
               title="Resize this saved meal — 2 makes it twice the food"
-              className="w-16 text-right text-[11px] rounded-lg px-1.5 py-1 tabular-nums shrink-0"
+              className="w-16 text-right text-[12px] rounded-lg px-1.5 py-1 tabular-nums shrink-0"
               style={{ background: t.bg, border: `1px solid ${t.border}`, color: t.ink }}
             />
-            <span className="text-[9px] shrink-0 w-8" style={{ color: t.faint }}>x size</span>
+            <span className="text-[12px] shrink-0 w-8" style={{ color: t.faint }}>x size</span>
           </>
         )}
       </div>
@@ -367,7 +367,7 @@ export default function MyDietCard({ clientId, onLogged, t, toast }) {
       {saveError && (
         <div
           role="alert"
-          className="mb-3 rounded-xl px-3 py-2 text-[11px]"
+          className="mb-3 rounded-xl px-3 py-2 text-[12px]"
           style={{ background: 'rgb(var(--bad-rgb) / .10)', border: '1px solid rgb(var(--bad-rgb) / .35)', color: 'var(--bad)' }}
         >
           {saveError}
@@ -376,12 +376,12 @@ export default function MyDietCard({ clientId, onLogged, t, toast }) {
       <div className="flex items-end justify-between mb-4">
         <div>
           <div className="font-grotesk text-base font-bold" style={{ color: t.ink }}>Saved Foods & Meals</div>
-          <div className="font-grotesk text-[10px] mt-0.5" style={{ color: t.faint }}>{foods.length} foods · {meals.length} meals</div>
+          <div className="font-grotesk text-[12px] mt-0.5" style={{ color: t.faint }}>{foods.length} foods · {meals.length} meals</div>
         </div>
         <button
           onClick={() => (editing ? finishEditing() : setEditing(true))}
           disabled={savingEdit}
-          className="px-3 py-1.5 rounded-xl font-grotesk text-[10px] font-bold transition-all active:scale-95"
+          className="px-3 py-1.5 rounded-xl font-grotesk text-[12px] font-bold transition-all active:scale-95"
           style={{ background: editing ? t.accent : t.glass, color: editing ? 'var(--accent-contrast)' : t.mute, border: `1px solid ${editing ? t.accent : t.border}` }}
         >
           {editing ? (savingEdit ? 'Saving…' : 'Save Changes') : 'Edit'}
@@ -391,7 +391,7 @@ export default function MyDietCard({ clientId, onLogged, t, toast }) {
       {combined.length === 0 ? (
         <div className="text-center py-6">
           <div className="font-grotesk text-[12px]" style={{ color: t.mute }}>Nothing saved yet</div>
-          <div className="font-grotesk text-[10px] mt-1" style={{ color: t.faint }}>Log a food or build a meal to see it here</div>
+          <div className="font-grotesk text-[12px] mt-1" style={{ color: t.faint }}>Log a food or build a meal to see it here</div>
         </div>
       ) : (
         <>
@@ -403,7 +403,7 @@ export default function MyDietCard({ clientId, onLogged, t, toast }) {
             ))}
           </div>
           {combined.length > 1 && (
-            <button onClick={() => setExpanded(!expanded)} className="w-full mt-2 py-1.5 text-center font-grotesk text-[11px] font-semibold rounded-xl transition-colors" style={{ color: t.accent, background: t.accentDim }}>
+            <button onClick={() => setExpanded(!expanded)} className="w-full mt-2 py-1.5 text-center font-grotesk text-[12px] font-semibold rounded-xl transition-colors" style={{ color: t.accent, background: t.accentDim }}>
               {expanded ? 'Show less' : `See more (${combined.length - 1})`}
             </button>
           )}

@@ -43,7 +43,7 @@ function ModalShell({ onClose, kicker, title, t, children, wide }) {
       <div ref={panelRef} className={`w-full ${wide ? 'max-w-md' : 'max-w-sm'} rounded-3xl overflow-hidden anim-scaleIn max-h-[85vh] flex flex-col`} style={{ background: t.bg, border: `1px solid ${t.border}`, boxShadow: '0 25px 60px rgba(0,0,0,0.5)' }}>
         <div className="px-5 pt-5 pb-3 flex items-start justify-between shrink-0">
           <div>
-            <div className="font-grotesk text-[10px] uppercase tracking-[.14em] font-semibold" style={{ color: t.accent }}>{kicker}</div>
+            <div className="font-grotesk text-[13px] font-semibold" style={{ color: t.accent }}>{kicker}</div>
             <div className="font-grotesk text-base font-bold mt-1" style={{ color: t.ink }}>{title}</div>
           </div>
           <button className="w-8 h-8 rounded-full grid place-items-center text-sm transition-colors shrink-0" onClick={onClose} aria-label="Close" style={{ background: t.glass, color: t.mute, border: `1px solid ${t.border}` }}><XIcon /></button>
@@ -217,7 +217,7 @@ export default function CalorieBalance({ balance, t, onToast, baseTarget }) {
       {/* ══ TARGET-CHANGED WHILE A PLAN IS ACTIVE ══ */}
       {active?.targetChanged && (
         <div className="rounded-2xl p-4" style={{ ...card, borderColor: t.gold }}>
-          <div className="font-grotesk text-[10px] uppercase tracking-[.14em] font-semibold mb-1" style={{ color: t.gold }}>Calorie Balance</div>
+          <div className="font-grotesk text-[13px] font-semibold mb-1" style={{ color: t.gold }}>Calorie Balance</div>
           <div className="text-sm font-medium mb-3" style={{ color: t.ink }}>Your daily target changed. Recalculate this plan?</div>
           <div className="flex gap-2">
             <button disabled={busy} onClick={recalculate} className="flex-1 py-2.5 rounded-xl font-grotesk text-xs font-bold transition-all active:scale-[.97]" style={btnPrimary}>Recalculate</button>
@@ -245,7 +245,7 @@ export default function CalorieBalance({ balance, t, onToast, baseTarget }) {
         <div className="rounded-2xl p-4" style={card}>
           <div className="flex items-start justify-between gap-3 mb-3">
             <div>
-              <div className="font-grotesk text-[10px] uppercase tracking-[.14em] font-semibold" style={{ color: t.accent }}>Flexible Calorie Balance</div>
+              <div className="font-grotesk text-[13px] font-semibold" style={{ color: t.accent }}>Flexible Calorie Balance</div>
               <div className="text-sm font-semibold mt-1" style={{ color: t.ink }}>{prompt.surplusCalories} kcal above target on {fmtDate(prompt.sourceDate)}</div>
               <div className="text-xs mt-0.5" style={{ color: t.mute }}>
                 {data.baseTargetTooLow
@@ -253,7 +253,7 @@ export default function CalorieBalance({ balance, t, onToast, baseTarget }) {
                   : 'Optional. Spread it over the next few days, or leave it.'}
               </div>
             </div>
-            <button onClick={() => { setDismissed(true); setReconsidering(false); }} aria-label="Dismiss" className="w-6 h-6 rounded-md grid place-items-center text-[10px] shrink-0" style={{ color: t.mute, background: t.glass }}><XIcon /></button>
+            <button onClick={() => { setDismissed(true); setReconsidering(false); }} aria-label="Dismiss" className="w-6 h-6 rounded-md grid place-items-center text-[12px] shrink-0" style={{ color: t.mute, background: t.glass }}><XIcon /></button>
           </div>
           <div className="flex gap-2 flex-wrap">
             {/* Every strategy would report infeasible for the same reason
@@ -279,7 +279,7 @@ export default function CalorieBalance({ balance, t, onToast, baseTarget }) {
       {active && !active.targetChanged && (
         <div className="rounded-2xl p-4 flex items-center justify-between gap-3" style={card}>
           <div className="min-w-0">
-            <div className="font-grotesk text-[10px] uppercase tracking-[.14em] font-semibold" style={{ color: t.accent }}>Calorie Balance Active</div>
+            <div className="font-grotesk text-[13px] font-semibold" style={{ color: t.accent }}>Calorie Balance Active</div>
             <div className="text-sm font-semibold mt-1" style={{ color: t.ink }}>
               {active.remainingSurplusCalories} kcal remaining · today −{active.dailyAdjustmentCalories} kcal
             </div>
@@ -299,7 +299,7 @@ export default function CalorieBalance({ balance, t, onToast, baseTarget }) {
           </div>
           <div className="space-y-3 mb-4">
             <div>
-              <label className="font-grotesk text-[10px] uppercase tracking-[.14em] font-semibold mb-1.5 block" style={{ color: t.mute }}>
+              <label className="font-grotesk text-[13px] font-semibold mb-1.5 block" style={{ color: t.mute }}>
                 Number of days ({customBounds.minDays}–{customBounds.maxDays})
               </label>
               <input type="number" min={customBounds.minDays} max={customBounds.maxDays} className="w-full px-4 py-3 rounded-xl font-grotesk text-sm font-bold outline-none"
@@ -308,7 +308,7 @@ export default function CalorieBalance({ balance, t, onToast, baseTarget }) {
             </div>
             <div>
               <div className="flex items-center gap-1 mb-1.5">
-                <label className="font-grotesk text-[10px] uppercase tracking-[.14em] font-semibold" style={{ color: t.mute }}>
+                <label className="font-grotesk text-[13px] font-semibold" style={{ color: t.mute }}>
                   Protein target, g ({customBounds.minProtein}–{customBounds.maxProtein})
                 </label>
                 <InfoDot label="the protein target" title="This is a floor" size={30}>
@@ -349,7 +349,7 @@ export default function CalorieBalance({ balance, t, onToast, baseTarget }) {
                   <Row t={t} label="Protein minimum" value={`${preview.preview.macros.protein}g (protected)`} />
                   <Row t={t} label="Back to normal" value={fmtDate(addDaysKey(new Date().toLocaleDateString('en-CA'), preview.preview.plannedDays))} />
                   {preview.preview.extended && (
-                    <div className="text-[11px] mt-2 pt-2" style={{ color: t.gold, borderTop: `1px solid ${t.border}` }}>
+                    <div className="text-[12px] mt-2 pt-2" style={{ color: t.gold, borderTop: `1px solid ${t.border}` }}>
                       Extended to {preview.preview.plannedDays} days to stay in a safe range.
                     </div>
                   )}
@@ -402,9 +402,9 @@ export default function CalorieBalance({ balance, t, onToast, baseTarget }) {
                       {h.strategy === 'CUSTOM' ? `Custom (${h.customDays}d, ${h.customProteinTarget}g)`
                         : h.strategy ? h.strategy.charAt(0) + h.strategy.slice(1).toLowerCase() : 'Not adjusted'}
                     </span>
-                    <span className="font-grotesk text-[10px] font-semibold px-2 py-0.5 rounded-full" style={{ background: t.accentDim, color: t.accent }}>{h.status}</span>
+                    <span className="font-grotesk text-[12px] font-semibold px-2 py-0.5 rounded-full" style={{ background: t.accentDim, color: t.accent }}>{h.status}</span>
                   </div>
-                  <div className="text-[11px] mt-1" style={{ color: t.mute }}>
+                  <div className="text-[12px] mt-1" style={{ color: t.mute }}>
                     {fmtDate(h.sourceDate)}{h.originalSurplusCalories != null ? ` · ${h.originalSurplusCalories} kcal original balance` : ''}
                   </div>
                 </div>

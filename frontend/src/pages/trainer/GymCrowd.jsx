@@ -124,27 +124,24 @@ const Line = ({ label, sub, value, tone, children }) => (
  */
 function HourlyChart({ today, yesterday, nowHour }) {
   const max = Math.max(1, ...today.map((h) => h.entries), ...yesterday.map((h) => h.entries));
-  const W = 24 * 14;
-  const H = 110;
-  const y = (v) => H - (v / max) * (H - 8);
-  const line = yesterday.map((h, i) => `${i === 0 ? 'M' : 'L'}${i * 14 + 7},${y(h.entries)}`).join(' ');
   const peak = today.reduce((b, h) => (h.entries > (b?.entries ?? -1) ? h : b), null);
+  // Yesterday's line runs through the middle of each hour's bar, in a
+  // stretched 0-100 box whose stroke keeps its width at any size.
+  const line = yesterday.map((h, i) => `${i ? 'L' : 'M'}${((i + 0.5) / 24) * 100},${100 - (h.entries / max) * 94}`).join('');
   return (
     <div>
-      <div className="overflow-x-auto">
-        <svg viewBox={`0 0 ${W} ${H + 16}`} width="100%" style={{ minWidth: 320, maxHeight: 180 }} role="img"
-             aria-label={`Entries by hour today${peak?.entries ? `, busiest around ${hourLabel(peak.hour)} with ${peak.entries}` : ''}. Yesterday shown as a line.`}>
-          {today.map((h, i) => (
-            <rect key={i} x={i * 14 + 2} width={10} y={y(h.entries)} height={H - y(h.entries)} rx={2}
-                  fill={i > nowHour ? 'var(--line)' : 'var(--accent)'} opacity={i === nowHour ? 1 : 0.8}>
-              <title>{`${hourLabel(h.hour)}: ${h.entries} in, ${h.exits} out today; yesterday ${yesterday[i].entries} in`}</title>
-            </rect>
-          ))}
-          <path d={line} fill="none" stroke="var(--ink)" strokeWidth="1.5" strokeOpacity="0.55" strokeDasharray="3 3" />
-          {[0, 6, 12, 18, 23].map((h) => (
-            <text key={h} x={h * 14 + 7} y={H + 12} fontSize="9.5" textAnchor="middle" fill="var(--mute)">{hourLabel(h)}</text>
-          ))}
+      <div className="hc" role="img"
+        aria-label={`Entries by hour today${peak?.entries ? `, busiest around ${hourLabel(peak.hour)} with ${peak.entries}` : ''}. Yesterday shown as a line.`}>
+        {today.map((h, i) => (
+          <i key={h.hour} className={i === nowHour ? 'is-now' : i < nowHour ? 'is-past' : undefined} style={{ '--h': `${(h.entries / max) * 94}%`, animationDelay: `${i * 12}ms` }}
+            title={`${hourLabel(h.hour)}: ${h.entries} in, ${h.exits} out today; yesterday ${yesterday[i].entries} in`} />
+        ))}
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <path d={line} fill="none" stroke="var(--ink)" strokeWidth="1.5" strokeOpacity=".5" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
         </svg>
+      </div>
+      <div className="hc-x" aria-hidden="true">
+        {today.map((h, i) => <span key={h.hour}>{i % 6 === 0 || i === 23 ? hourLabel(i) : ''}</span>)}
       </div>
       <div className="flex gap-4 mt-2 text-[13px]" style={{ color: 'var(--mute)' }}>
         <span className="flex items-center gap-1"><span style={{ width: 8, height: 8, background: 'var(--accent)', borderRadius: 2 }} /> Today</span>
@@ -160,7 +157,7 @@ function WeeklyHeat({ weekly }) {
   const max = Math.max(1, ...weekly.grid.flatMap((d) => d.hours.map((v) => v || 0)));
   return (
     <div className="overflow-x-auto">
-      <table className="text-[11px]" style={{ borderCollapse: 'separate', borderSpacing: 2, minWidth: 520 }}>
+      <table className="text-[12px]" style={{ borderCollapse: 'separate', borderSpacing: 2, minWidth: 520 }}>
         <thead>
           <tr>
             <th />
@@ -286,7 +283,7 @@ export default function GymCrowd() {
       <div className="space-y-5">
         <PageHeader title="Live crowd" sub="Who is in the gym right now." />
         <div className="card p-6">
-          <Empty title="Connect your door first" hint="When members scan in, you see how full the gym is, and so do they."
+          <Empty art="people" title="Connect your door first" hint="When members scan in, you see how full the gym is, and so do they."
             action={<Link className="btn-primary" to="/app/trainer/access">Connect a door</Link>} />
         </div>
         {toast}

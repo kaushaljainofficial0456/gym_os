@@ -69,7 +69,7 @@ export const challengeUnit = (metric) => (
 export function SectionTitle({ children, action }) {
   return (
     <div className="flex items-end justify-between gap-3 mb-2.5">
-      <h2 className="text-[11px] font-bold uppercase tracking-[.14em]" style={{ color: 'var(--mute)' }}>
+      <h2 className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>
         {children}
       </h2>
       {action}
@@ -124,7 +124,7 @@ export function CommunityPulse({ pulse, onOpenPRs, onOpenMembers }) {
             <div className="font-black tabular-nums leading-none whitespace-nowrap" style={{ fontSize: 26, color: it.hue.fg }}>
               {it.value}
             </div>
-            <div className="text-[10.5px] mt-1.5 leading-snug" style={{ color: 'var(--mute)' }}>
+            <div className="text-[12px] mt-1.5 leading-snug" style={{ color: 'var(--mute)' }}>
               {it.label}
             </div>
           </Tag>
@@ -181,7 +181,7 @@ export function YourPosition({ position, streak }) {
               </div>
               {rankDelta != null && rankDelta !== 0 && (
                 <div
-                  className="text-[11px] mt-1.5 font-semibold"
+                  className="text-[12px] mt-1.5 font-semibold"
                   style={{ color: rankDelta > 0 ? 'var(--good)' : 'var(--mute)' }}
                 >
                   {rankDelta > 0
@@ -199,7 +199,7 @@ export function YourPosition({ position, streak }) {
             <div className="font-black tabular-nums leading-none" style={{ fontSize: 22, color: HUE.streak.fg }}>
               {streak}
             </div>
-            <div className="text-[10px] uppercase tracking-[.12em] mt-1 whitespace-nowrap" style={{ color: 'var(--mute)' }}>
+            <div className="text-[13px] mt-1 whitespace-nowrap font-medium" style={{ color: 'var(--mute)' }}>
               day streak
             </div>
           </div>
@@ -213,7 +213,7 @@ export function YourPosition({ position, streak }) {
       </div>
 
       {previousWorkouts != null && workouts < previousWorkouts && (
-        <div className="text-[11px] mt-3" style={{ color: 'var(--mute)' }}>
+        <div className="text-[12px] mt-3" style={{ color: 'var(--mute)' }}>
           {previousWorkouts - workouts === 1
             ? 'One more workout matches last week.'
             : `${previousWorkouts - workouts} more workouts matches last week.`}
@@ -236,7 +236,7 @@ function Stat({ label, value }) {
       >
         {value}
       </div>
-      <div className="text-[10px] mt-0.5 truncate" style={{ color: 'var(--mute)' }}>{label}</div>
+      <div className="text-[12px] mt-0.5 truncate" style={{ color: 'var(--mute)' }}>{label}</div>
     </div>
   );
 }
@@ -261,13 +261,13 @@ export function ConsistencyRing({ workouts, target }) {
         </span>
       </Ring>
       <div className="min-w-0">
-        <div className="text-[11px] font-bold uppercase tracking-[.13em]" style={{ color: 'var(--mute)' }}>
+        <div className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>
           Weekly consistency
         </div>
         <div className="font-black mt-1 tabular-nums" style={{ fontSize: 20, color: 'var(--ink)' }}>
           {workouts} / {goal}
         </div>
-        <div className="text-[11px] mt-0.5" style={{ color: 'var(--mute)' }}>
+        <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>
           {workouts >= goal
             ? 'Target met this week.'
             : `${goal - workouts} to go this week.`}
@@ -313,15 +313,15 @@ export function ActivityChart({ series, todayKey }) {
           bar's own height. */}
       {day ? (
         <div className="mt-3 pt-3 flex items-center justify-between gap-3" style={{ borderTop: '1px solid var(--line)' }}>
-          <span className="text-[11.5px] font-semibold" style={{ color: 'var(--ink)' }}>{dayLabel}</span>
-          <span className="text-[11.5px] tabular-nums flex gap-2.5">
+          <span className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>{dayLabel}</span>
+          <span className="text-[12px] tabular-nums flex gap-2.5">
             <span style={{ color: HUE.workouts.fg }}>{day.workouts} workouts</span>
             <span style={{ color: HUE.active.fg }}>{day.members} active</span>
             {day.prs > 0 && <span style={{ color: HUE.prs.fg }}>{day.prs} PRs</span>}
           </span>
         </div>
       ) : (
-        <div className="mt-2 text-[10.5px]" style={{ color: 'var(--faint)' }}>
+        <div className="mt-2 text-[12px]" style={{ color: 'var(--faint)' }}>
           Tap a day for its detail.
         </div>
       )}
@@ -354,12 +354,12 @@ export function ChallengeCard({ challenge, onOpen }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="font-bold text-[13.5px] truncate" style={{ color: 'var(--ink)' }}>{c.name}</div>
-          <div className="text-[11px] mt-0.5" style={{ color: 'var(--mute)' }}>
+          <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>
             {isCommunity ? 'Everyone together' : 'Your goal'} · {amount(c.goal)} {unit}
           </div>
         </div>
         {c.complete && (
-          <span className="text-[9px] font-bold uppercase tracking-[.12em] px-2 py-1 rounded-full shrink-0"
+          <span className="text-[12px] font-bold px-2 py-1 rounded-full shrink-0"
                 style={{ background: hue.bg, color: hue.fg }}>
             Done
           </span>
@@ -377,7 +377,7 @@ export function ChallengeCard({ challenge, onOpen }) {
         />
       </div>
 
-      <div className="flex items-center justify-between mt-2 text-[11px]" style={{ color: 'var(--mute)' }}>
+      <div className="flex items-center justify-between mt-2 text-[12px]" style={{ color: 'var(--mute)' }}>
         <span className="tabular-nums">
           {amount(shownValue)} / {amount(c.goal)}
         </span>
@@ -414,7 +414,7 @@ export function StreakBoard({ streaks, you, yourStreak }) {
                   border: `1px solid ${isYou ? HUE.streak.fg : 'transparent'}`,
                 }}
               >
-                <span className="tabular-nums text-[11px] w-5" style={{ color: 'var(--faint)' }}>{s.rank}</span>
+                <span className="tabular-nums text-[12px] w-5" style={{ color: 'var(--faint)' }}>{s.rank}</span>
                 <span className="flex-1 min-w-0 truncate text-[12.5px]" style={{ color: 'var(--ink)' }}>
                   {isYou ? 'You' : s.name}
                 </span>
@@ -453,7 +453,7 @@ export function WeeklyRecap({ recap, you }) {
           improvement happened. */}
       {recap.mostImproved.length > 0 && (
         <div className="mt-3.5 pt-3.5" style={{ borderTop: '1px solid var(--line)' }}>
-          <div className="text-[10px] uppercase tracking-[.13em] mb-2" style={{ color: 'var(--mute)' }}>
+          <div className="text-[13px] mb-2 font-medium" style={{ color: 'var(--mute)' }}>
             Most improved
           </div>
           <div className="space-y-1.5">
@@ -465,7 +465,7 @@ export function WeeklyRecap({ recap, you }) {
                 <span className="text-[12.5px] truncate" style={{ color: 'var(--ink)' }}>
                   {m.clientId === you ? 'You' : m.name}
                 </span>
-                <span className="text-[11.5px] tabular-nums font-semibold shrink-0" style={{ color: 'var(--good)' }}>
+                <span className="text-[12px] tabular-nums font-semibold shrink-0" style={{ color: 'var(--good)' }}>
                   +{m.delta} vs last week
                 </span>
               </div>
@@ -513,7 +513,7 @@ export function YouVsYou({ trend }) {
               aria-label={`Week of ${w.start}: ${w.workouts} workouts, ${w.prs} PRs`}
               className="flex-1 flex flex-col items-center justify-end gap-1.5 rounded-md"
             >
-              <span className="text-[10px] tabular-nums font-semibold" style={{ color: isNow || on ? 'var(--ink)' : 'var(--mute)' }}>
+              <span className="text-[12px] tabular-nums font-semibold" style={{ color: isNow || on ? 'var(--ink)' : 'var(--mute)' }}>
                 {w.workouts}
               </span>
               <div
@@ -529,7 +529,7 @@ export function YouVsYou({ trend }) {
                   transition: 'height .5s cubic-bezier(.22,.8,.3,1), background .2s',
                 }}
               />
-              <span className="text-[9px]" style={{ color: 'var(--faint)' }}>
+              <span className="text-[12px]" style={{ color: 'var(--faint)' }}>
                 {isNow ? 'now' : `-${rows.length - 1 - i}w`}
               </span>
             </button>
@@ -537,7 +537,7 @@ export function YouVsYou({ trend }) {
         })}
       </div>
       {chosen && (
-        <div className="mt-2.5 pt-2.5 text-[11.5px] flex items-center justify-between" style={{ borderTop: '1px solid var(--line)', color: 'var(--mute)' }}>
+        <div className="mt-2.5 pt-2.5 text-[12px] flex items-center justify-between" style={{ borderTop: '1px solid var(--line)', color: 'var(--mute)' }}>
           <span>Week of {chosen.start}</span>
           <span className="tabular-nums">
             <span style={{ color: HUE.workouts.fg }}>{chosen.workouts} workouts</span>
@@ -611,10 +611,10 @@ export function RingRow({ rings = [] }) {
               {Math.round(Math.min(1, r.value) * 100)}%
             </span>
           </Ring>
-          <div className="text-[9.5px] uppercase tracking-[.12em] leading-tight" style={{ color: 'var(--mute)' }}>
+          <div className="text-[13px] leading-tight font-medium" style={{ color: 'var(--mute)' }}>
             {r.label}
           </div>
-          <div className="text-[11px] tabular-nums leading-tight truncate w-full" style={{ color: 'var(--ink)' }}>
+          <div className="text-[12px] tabular-nums leading-tight truncate w-full" style={{ color: 'var(--ink)' }}>
             {r.detail}
           </div>
         </div>
@@ -657,7 +657,7 @@ export function ActivityHeatmap({ series }) {
       <SectionTitle>When this community trains</SectionTitle>
       <div className="grid gap-1" style={{ gridTemplateColumns: 'repeat(7, minmax(0, 1fr))' }}>
         {WEEKDAY_INITIALS.map((d, i) => (
-          <div key={`${d}${i}`} className="text-[9px] text-center" style={{ color: 'var(--faint)' }} aria-hidden="true">
+          <div key={`${d}${i}`} className="text-[12px] text-center" style={{ color: 'var(--faint)' }} aria-hidden="true">
             {d}
           </div>
         ))}
@@ -690,17 +690,17 @@ export function ActivityHeatmap({ series }) {
 
       {chosen ? (
         <div className="mt-3 pt-3 flex items-center justify-between gap-3" style={{ borderTop: '1px solid var(--line)' }}>
-          <span className="text-[11.5px] font-semibold" style={{ color: 'var(--ink)' }}>
+          <span className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>
             {new Date(`${chosen.date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
           </span>
-          <span className="text-[11.5px] tabular-nums flex gap-2.5">
+          <span className="text-[12px] tabular-nums flex gap-2.5">
             <span style={{ color: HUE.workouts.fg }}>{chosen.workouts} {chosen.workouts === 1 ? 'workout' : 'workouts'}</span>
             <span style={{ color: HUE.active.fg }}>{chosen.members} active</span>
             {chosen.prs > 0 && <span style={{ color: HUE.prs.fg }}>{chosen.prs} PRs</span>}
           </span>
         </div>
       ) : (
-        <div className="mt-2 text-[10.5px]" style={{ color: 'var(--faint)' }}>Tap a day for its detail.</div>
+        <div className="mt-2 text-[12px]" style={{ color: 'var(--faint)' }}>Tap a day for its detail.</div>
       )}
     </div>
   );
@@ -738,7 +738,7 @@ export function MilestoneStrip({ milestones }) {
       </div>
 
       {workouts.reached && (
-        <div className="text-[11.5px] mt-1.5 font-semibold" style={{ color: HUE.prs.fg }}>
+        <div className="text-[12px] mt-1.5 font-semibold" style={{ color: HUE.prs.fg }}>
           {fmt(workouts.reached)} workouts together — milestone reached
         </div>
       )}
@@ -751,14 +751,14 @@ export function MilestoneStrip({ milestones }) {
               style={{ width: `${pct}%`, background: HUE.workouts.fg, transition: 'width .6s cubic-bezier(.22,.8,.3,1)' }}
             />
           </div>
-          <div className="text-[11px] mt-1.5 tabular-nums" style={{ color: 'var(--mute)' }}>
+          <div className="text-[12px] mt-1.5 tabular-nums" style={{ color: 'var(--mute)' }}>
             {fmt(workouts.toNext)} to go until {fmt(workouts.next)}
           </div>
         </>
       )}
 
       {prs?.value > 0 && (
-        <div className="text-[11.5px] mt-2.5 tabular-nums" style={{ color: 'var(--mute)' }}>
+        <div className="text-[12px] mt-2.5 tabular-nums" style={{ color: 'var(--mute)' }}>
           <span style={{ color: HUE.prs.fg }}>{fmt(prs.value)}</span> personal {prs.value === 1 ? 'record' : 'records'} set together
         </div>
       )}

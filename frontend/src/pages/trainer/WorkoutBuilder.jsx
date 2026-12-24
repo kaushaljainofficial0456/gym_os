@@ -61,19 +61,19 @@ function LibraryCombobox({ value, name, onSelect }) {
         </span>
       )}
       {value && !open && (
-        <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-mute hover:text-bad"
+        <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 text-[12px] text-mute hover:text-bad"
           onMouseDown={(e) => { e.preventDefault(); onSelect(null); }}>clear</button>
       )}
       {open && (q.trim() || loading) && (
         <div className="absolute z-20 mt-1 w-full max-h-52 overflow-y-auto rounded-lg border border-line bg-bg shadow-lg">
-          {loading && <div className="px-3 py-2 text-[10px] text-mute">Searching…</div>}
-          {!loading && !rows.length && <div className="px-3 py-2 text-[10px] text-mute">No matches</div>}
+          {loading && <div className="px-3 py-2 text-[12px] text-mute">Searching…</div>}
+          {!loading && !rows.length && <div className="px-3 py-2 text-[12px] text-mute">No matches</div>}
           {rows.map((x) => (
             <button key={x.id} type="button"
               className="w-full text-left px-3 py-2 hover:bg-tint/[.08] border-b border-line/40 last:border-0"
               onMouseDown={(e) => { e.preventDefault(); onSelect(x); setOpen(false); setQ(''); }}>
               <span className="block text-[12px] font-grotesk font-semibold truncate">{x.name}</span>
-              <span className="text-[9px] text-mute">{x.primary_muscle}{x.equipment ? ` · ${x.equipment}` : ''}</span>
+              <span className="text-[12px] text-mute">{x.primary_muscle}{x.equipment ? ` · ${x.equipment}` : ''}</span>
             </button>
           ))}
         </div>
@@ -626,7 +626,7 @@ export default function WorkoutBuilder() {
               </div>
             </div>
           ) : (
-            <Empty icon="strength" title="Pick a template" hint="Choose one from the list to edit it, or start fresh."
+            <Empty art="dumbbell" title="Pick a template" hint="Choose one from the list to edit it, or start fresh."
               action={<button className="btn-primary" onClick={startNew}>+ New template</button>} />
           )}
         </Card>
@@ -667,8 +667,8 @@ export default function WorkoutBuilder() {
                   {DOW_ORDER.map((dow) => {
                     const day = currentProg.days.find((d) => d.day_of_week === dow);
                     return (
-                      <div key={dow} className={`rounded-lg px-2 py-1.5 text-[10px] font-grotesk font-semibold border ${day ? 'border-gold/40 bg-gold/10 text-gold' : 'border-line text-faint'}`}>
-                        {DOW_LABEL[dow]}<span className="block font-normal text-[9px] text-mute">{day ? day.name.split(' ')[0] : 'rest'}</span>
+                      <div key={dow} className={`rounded-lg px-2 py-1.5 text-[12px] font-grotesk font-semibold border ${day ? 'border-gold/40 bg-gold/10 text-gold' : 'border-line text-faint'}`}>
+                        {DOW_LABEL[dow]}<span className="block font-normal text-[12px] text-mute">{day ? day.name.split(' ')[0] : 'rest'}</span>
                       </div>
                     );
                   })}
@@ -714,13 +714,13 @@ export default function WorkoutBuilder() {
                 <div key={d.dow} className={`rounded-xl border p-2.5 transition-colors ${d.enabled ? 'border-gold/30 bg-gold/[.04]' : 'border-line bg-tint/[.01] opacity-70'}`}>
                   <div className="flex items-center gap-2">
                     <input type="checkbox" checked={d.enabled} onChange={(e) => setProgForm((f) => ({ ...f, days: f.days.map((x, j) => j === i ? { ...x, enabled: e.target.checked } : x) }))} className="accent-ember" aria-label={`${DOW_LABEL[d.dow]} enabled`} />
-                    <span className="w-9 text-[9px] font-grotesk font-bold text-mute">{DOW_LABEL[d.dow]}</span>
+                    <span className="w-9 text-[12px] font-grotesk font-bold text-mute">{DOW_LABEL[d.dow]}</span>
                     <input className="input !py-1.5 !px-2 text-xs flex-1" value={d.name} disabled={!d.enabled}
                       onChange={(e) => setProgForm((f) => ({ ...f, days: f.days.map((x, j) => j === i ? { ...x, name: e.target.value } : x) }))} placeholder="Rest" />
                   </div>
                   {d.enabled && (
                     <div className="flex gap-2 mt-2">
-                      <input className="input !py-1.5 !px-2 text-[10px] flex-1" value={d.focus} placeholder="Muscles: CHEST, SHOULDERS"
+                      <input className="input !py-1.5 !px-2 text-[12px] flex-1" value={d.focus} placeholder="Muscles: CHEST, SHOULDERS"
                         onChange={(e) => setProgForm((f) => ({ ...f, days: f.days.map((x, j) => j === i ? { ...x, focus: e.target.value } : x) }))} />
                       <div className="w-44 shrink-0">
                         <Select aria-label={`Template for ${d.name || 'this day'}`} value={d.template_id}
@@ -767,7 +767,7 @@ export default function WorkoutBuilder() {
               style={{ background: 'var(--panel)', border: '1px solid var(--line)' }}
             >
               <span
-                className="shrink-0 tabular-nums text-[11px] font-bold rounded-lg grid place-items-center"
+                className="shrink-0 tabular-nums text-[12px] font-bold rounded-lg grid place-items-center"
                 style={{ width: 26, height: 26, background: 'var(--bg)', color: 'var(--mute)' }}
               >
                 {String(i + 1).padStart(2, '0')}
@@ -776,11 +776,11 @@ export default function WorkoutBuilder() {
                 <div className="text-[13px] font-bold" style={{ color: 'var(--ink)' }}>
                   {prettyName(ex.name) || 'Unnamed exercise'}
                 </div>
-                <div className="text-[11.5px] mt-0.5 tabular-nums" style={{ color: 'var(--mute)' }}>
+                <div className="text-[12px] mt-0.5 tabular-nums" style={{ color: 'var(--mute)' }}>
                   {prescriptionLine(ex) || 'No prescription set'}
                 </div>
                 {ex.notes?.trim() && (
-                  <div className="text-[11px] mt-1" style={{ color: 'var(--mute)' }}>“{ex.notes}”</div>
+                  <div className="text-[12px] mt-1" style={{ color: 'var(--mute)' }}>“{ex.notes}”</div>
                 )}
               </div>
             </div>
@@ -822,7 +822,7 @@ export default function WorkoutBuilder() {
                   className="w-full text-left px-3 py-2.5 rounded-xl border border-line bg-tint/[.02] hover:bg-tint/[.05] hover:border-gold/40 transition-colors flex items-center justify-between gap-2">
                   <span className="min-w-0">
                     <span className="block font-grotesk text-sm font-semibold truncate">{ex.name}</span>
-                    <span className="block text-[10px] text-mute">{ex.primary_muscle} · {ex.equipment}</span>
+                    <span className="block text-[12px] text-mute">{ex.primary_muscle} · {ex.equipment}</span>
                   </span>
                   <span className="text-mute shrink-0">+</span>
                 </button>

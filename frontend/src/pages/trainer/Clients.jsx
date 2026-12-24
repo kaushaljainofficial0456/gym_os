@@ -207,7 +207,7 @@ export default function Clients() {
       </div>
 
       {!filtered.length && (
-        <Empty title={data.clients.length ? 'Nobody matches' : `No ${noun}s yet`}
+        <Empty art={data.clients.length ? 'search' : 'people'} title={data.clients.length ? 'Nobody matches' : `No ${noun}s yet`}
           hint={data.clients.length ? 'Pick All, or clear the filter.' : `Add your first ${noun} to get started.`}
           action={!data.clients.length && <button className="btn-primary" onClick={() => setCreateOpen(true)}>New {noun}</button>} />
       )}

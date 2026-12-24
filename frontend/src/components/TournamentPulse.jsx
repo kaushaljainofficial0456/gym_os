@@ -41,7 +41,7 @@ export default function TournamentPulse({ badge = false, className = '' }) {
     if (!live && !upcoming && !invites) return null;
     const word = invites ? 'Co-host?' : live ? `${live} live` : `${upcoming} coming up`;
     return (
-      <Link to={link} className={`absolute right-0 top-0 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${className}`}
+      <Link to={link} className={`absolute right-0 top-0 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-bold ${className}`}
         style={{ background: 'var(--panel)', border: '1px solid var(--line)', color: 'var(--ink)' }}>
         <span style={{ color: HUE[next?.theme] || 'var(--gold)' }}><Icon name="trophy" size={13} /></span>{word}
       </Link>
@@ -59,7 +59,7 @@ export default function TournamentPulse({ badge = false, className = '' }) {
       <span className="shrink-0 grid place-items-center rounded-xl" style={{ width: 38, height: 38, color: '#fff', background: `linear-gradient(145deg, ${HUE[next?.theme] || '#FFB800'}, #FF541E)` }}><Icon name="trophy" size={19} /></span>
       <span className="flex-1 min-w-0">
         <span className="block text-[13.5px] font-bold truncate" style={{ color: 'var(--ink)' }}>{title}</span>
-        <span className="block text-[11.5px]" style={{ color: 'var(--mute)' }}>{sub}</span>
+        <span className="block text-[12px]" style={{ color: 'var(--mute)' }}>{sub}</span>
       </span>
       <span className="shrink-0" style={{ color: 'var(--faint)' }}>›</span>
     </Link>

@@ -24,7 +24,7 @@ export function Pill({ tone = 'mute', children, title }) {
           className="inline-flex items-center gap-1.5 rounded-full px-2.5 shrink-0"
           style={{ minHeight: 26, border: `1px solid ${c}` }}>
       <span className="rounded-full" style={{ width: 6, height: 6, background: c }} aria-hidden="true" />
-      <span className="text-[10px] font-grotesk font-bold uppercase tracking-[.1em]" style={{ color: c }}>
+      <span className="text-[13px] font-grotesk font-bold" style={{ color: c }}>
         {children}
       </span>
     </span>
@@ -34,7 +34,7 @@ export function Pill({ tone = 'mute', children, title }) {
 export function Label({ children, right }) {
   return (
     <div className="flex items-center justify-between gap-2 mb-2">
-      <div className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>{children}</div>
+      <div className="text-[13px] font-grotesk font-medium" style={{ color: 'var(--mute)' }}>{children}</div>
       {right}
     </div>
   );
@@ -43,9 +43,9 @@ export function Label({ children, right }) {
 export function Field({ label, help, children }) {
   return (
     <label className="block">
-      <span className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>{label}</span>
+      <span className="text-[13px] font-grotesk font-medium" style={{ color: 'var(--mute)' }}>{label}</span>
       <div className="mt-1">{children}</div>
-      {help && <span className="block text-[10.5px] mt-1 leading-snug" style={{ color: 'var(--faint)' }}>{help}</span>}
+      {help && <span className="block text-[12px] mt-1 leading-snug" style={{ color: 'var(--faint)' }}>{help}</span>}
     </label>
   );
 }

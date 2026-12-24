@@ -2,11 +2,10 @@
  * ACTIVITY RINGS — three concentric progress arcs, at-a-glance.
  *
  * The Apple Health ring CONCEPT (nested arcs, one per goal, readable in
- * a glance without a single number being read) rendered in SK OS's own
- * palette. Deliberately NOT Apple's red/green/blue: this app is a warm
- * terracotta-on-near-black theme, and those neons read as a foreign
- * widget pasted onto it. Terracotta (the app's accent) carries the
- * headline Move ring, with sage and gold behind it.
+ * a glance without a single number being read) rendered in the app's
+ * own palette. Deliberately NOT Apple's red/green/blue: those neons read as
+ * a foreign widget here. The accent carries the headline Move ring, with
+ * sage and gold behind it.
  *
  * Honesty rules that shape the visuals:
  *  - a ring whose value is UNKNOWN (null) renders as a track only, never
@@ -28,10 +27,11 @@ function Arc({ radius, stroke, pct, color, dim }) {
   const dash = circumference * Math.min(1, Math.max(0, pct ?? 0));
   return (
     <>
-      {/* track */}
+      {/* Track. With no data it is a neutral groove: a faint tint of the
+          ring's own colour looked like a ring that had failed to draw. */}
       <circle
-        cx="0" cy="0" r={radius} fill="none" stroke={color} strokeWidth={stroke}
-        opacity={dim ? 0.1 : 0.16} strokeLinecap="round"
+        cx="0" cy="0" r={radius} fill="none" strokeWidth={stroke}
+        stroke={dim ? 'rgb(var(--tint-rgb))' : color} opacity={dim ? 0.07 : 0.18}
       />
       {pct != null && dash > 0 && (
         <circle
@@ -95,7 +95,7 @@ export default function ActivityRings({ values, size = 200, showLegend = true, c
               <div key={ring.key} className="text-center">
                 <div className="flex items-center justify-center gap-1.5">
                   <span className="inline-block rounded-full" style={{ width: 7, height: 7, background: ring.color }} />
-                  <span className="text-[10px] font-semibold uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>
+                  <span className="text-[12px] font-semibold" style={{ color: 'var(--faint)' }}>
                     {ring.label}
                   </span>
                 </div>
@@ -104,7 +104,7 @@ export default function ActivityRings({ values, size = 200, showLegend = true, c
                     ? (ring.key === 'steps' ? Math.round(v.value).toLocaleString() : Math.round(v.value))
                     : '—'}
                 </div>
-                <div className="text-[9.5px] tabular-nums" style={{ color: 'var(--faint)' }}>
+                <div className="text-[12px] tabular-nums" style={{ color: 'var(--faint)' }}>
                   {known && v.goal ? `of ${ring.key === 'steps' ? Math.round(v.goal).toLocaleString() : Math.round(v.goal)}` : 'no data'}
                 </div>
               </div>

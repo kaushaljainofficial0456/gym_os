@@ -100,7 +100,7 @@ export default function PeriodChart({
       {stacked && (
         <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
           {series.map((s) => (
-            <span key={s.key} className="flex items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-[.07em]"
+            <span key={s.key} className="flex items-center gap-1.5 text-[13px] font-semibold"
               style={{ color: 'var(--faint)' }}>
               <span className="inline-block rounded-[2px]" style={{ width: 9, height: 9, background: s.color }} />
               {s.label}
@@ -148,7 +148,7 @@ export default function PeriodChart({
                   chart shape is that nothing has to be tapped to be read. */}
               {showValues && (
                 <span
-                  className="absolute text-[10.5px] font-bold tabular-nums"
+                  className="absolute text-[12px] font-bold tabular-nums"
                   style={{ top: Math.max(2, barTop - 17), color: total > 0 ? color : 'var(--faint)' }}
                 >
                   {total > 0 ? fmt(total) : '0'}
@@ -201,10 +201,10 @@ export default function PeriodChart({
                   worse than a sparser one you can. */}
               <span className="absolute bottom-1.5 flex flex-col items-center leading-none">
                 {showValues && (
-                  <span className="text-[9.5px]" style={{ color: isToday ? 'var(--ink)' : 'var(--faint)' }}>{weekday}</span>
+                  <span className="text-[12px]" style={{ color: isToday ? 'var(--ink)' : 'var(--faint)' }}>{weekday}</span>
                 )}
                 {(showEveryDayLabel || i % 2 === 0 || isToday) && (
-                  <span className="mt-0.5 text-[10px] font-semibold tabular-nums" style={{ color: isToday ? 'var(--ink)' : 'var(--faint)' }}>{day}</span>
+                  <span className="mt-0.5 text-[12px] font-semibold tabular-nums" style={{ color: isToday ? 'var(--ink)' : 'var(--faint)' }}>{day}</span>
                 )}
               </span>
             </button>
@@ -216,14 +216,14 @@ export default function PeriodChart({
           decompose is decoration. */}
       {stacked && active != null && (
         <div className="mt-2 rounded-[var(--r-sm)] px-3 py-2" style={{ background: 'var(--bg2)' }}>
-          <div className="text-[10px] font-semibold uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>
+          <div className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>
             {new Date(`${points[active].date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
           </div>
           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
             {(points[active].parts || []).map((part) => {
               const meta = series.find((sr) => sr.key === part.key);
               return (
-                <span key={part.key} className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--mute)' }}>
+                <span key={part.key} className="flex items-center gap-1.5 text-[12px]" style={{ color: 'var(--mute)' }}>
                   <span className="inline-block rounded-[2px]" style={{ width: 8, height: 8, background: meta?.color }} />
                   {meta?.label}
                   <strong className="tabular-nums" style={{ color: 'var(--ink)' }}>{fmt(part.value)}</strong>

@@ -11,7 +11,7 @@ export default function RefundPolicy() {
       {/* The single most important rule, stated first and visually loud so no
           customer can miss it — this is the whole point of the page. */}
       <div className="rounded-xl border border-[var(--accent)] px-4 py-4" style={{ background: 'var(--accent-soft)' }}>
-        <p className="font-bold text-[var(--ink)] text-base" style={{ fontFamily: 'Satoshi, system-ui, sans-serif' }}>
+        <p className="font-bold text-[var(--ink)] text-base" style={{ fontFamily: 'var(--font-ui), system-ui, sans-serif' }}>
           Payments made for {BRAND} subscriptions or services are NON-REFUNDABLE after successful payment.
         </p>
       </div>

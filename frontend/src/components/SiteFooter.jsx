@@ -18,23 +18,19 @@ export default function SiteFooter({ className = '' }) {
         {/* Brand + tagline */}
         <div>
           <div className="font-brand font-bold text-sm" style={{ color: 'var(--ink)' }}>{BRAND}</div>
-          <div className="text-[10px] uppercase tracking-[.2em] font-grotesk mt-0.5" style={{ color: 'var(--faint)' }}>
+          <div className="text-[13px] font-grotesk mt-0.5 font-medium" style={{ color: 'var(--mute)' }}>
             {TAGLINE}
           </div>
         </div>
 
         {/* Policy links — inline-wrapped so they flow naturally on mobile */}
-        <nav aria-label="Legal and company" className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-xs font-grotesk">
-          {FOOTER_LINKS.map((link, i) => (
+        <nav aria-label="Legal and company" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2.5 text-[13px] font-grotesk">
+          {FOOTER_LINKS.map((link) => (
             <span key={link.to} className="inline-flex items-center gap-x-2">
-              {i > 0 && <span aria-hidden="true" style={{ color: 'var(--faint)' }}>·</span>}
               <Link
                 to={link.to}
-                /* 16px links in the footer of the FIRST page anyone sees.
-                   tap-target grows the reachable box without changing the
-                   inline layout -- these sit in a wrapped row separated by
-                   interpuncts, so making them 36px tall would break the
-                   line into a list. */
+                /* tap-target grows the reachable box without changing the
+                   layout: these sit in a wrapped row, not a list. */
                 className="hover:underline underline-offset-2 transition-colors tap-target"
                 style={{ color: 'var(--mute)' }}
               >
@@ -45,7 +41,7 @@ export default function SiteFooter({ className = '' }) {
         </nav>
 
         {/* Contact + copyright */}
-        <div className="text-[11px] font-grotesk space-y-1">
+        <div className="text-[12px] font-grotesk space-y-1">
           <p>
             Support:{' '}
             <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: 'var(--accent)' }}>

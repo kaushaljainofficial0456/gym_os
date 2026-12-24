@@ -118,17 +118,17 @@ export default function ShiftEditor({ trainerId, trainerName, onClose, onChanged
             <h2 className="font-grotesk font-bold text-[14px]" style={{ color: 'var(--ink)' }}>
               Weekly shifts
             </h2>
-            <div className="text-[11.5px]" style={{ color: 'var(--mute)' }}>{trainerName}</div>
+            <div className="text-[12px]" style={{ color: 'var(--mute)' }}>{trainerName}</div>
           </div>
           <button type="button" onClick={onClose} aria-label="Close"
             className="rounded-lg px-2 shrink-0" style={{ minHeight: 36, color: 'var(--mute)' }}>Close</button>
         </div>
 
-        <p className="text-[11.5px] leading-relaxed mb-3" style={{ color: 'var(--mute)' }}>
+        <p className="text-[12px] leading-relaxed mb-3" style={{ color: 'var(--mute)' }}>
           Only shift days count toward late or absent.
         </p>
 
-        {err && <div className="text-[11.5px] mb-2.5" role="alert" style={{ color: 'var(--bad)' }}>{err}</div>}
+        {err && <div className="text-[12px] mb-2.5" role="alert" style={{ color: 'var(--bad)' }}>{err}</div>}
 
         {shifts === null ? (
           <div className="text-[12px] py-6 text-center" style={{ color: 'var(--mute)' }}>Loading shifts…</div>
@@ -186,13 +186,13 @@ function DayRow({ label, shift, busy, onSave, onRemove }) {
             <input type="time" value={start} onChange={(e) => setStart(e.target.value)}
               aria-label={`${label} start time`}
               className="input text-[12px] tabular-nums" style={{ minHeight: 34, maxWidth: 104 }} />
-            <span className="text-[11px]" style={{ color: 'var(--faint)' }}>to</span>
+            <span className="text-[12px]" style={{ color: 'var(--faint)' }}>to</span>
             <input type="time" value={end} onChange={(e) => setEnd(e.target.value)}
               aria-label={`${label} end time`}
               className="input text-[12px] tabular-nums" style={{ minHeight: 34, maxWidth: 104 }} />
           </div>
         ) : (
-          <span className="text-[11.5px] flex-1" style={{ color: 'var(--faint)' }}>Not expected in</span>
+          <span className="text-[12px] flex-1" style={{ color: 'var(--faint)' }}>Not expected in</span>
         )}
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -220,7 +220,7 @@ function Btn({ children, onClick, disabled, danger, primary }) {
   return (
     <button
       type="button" onClick={onClick} disabled={disabled}
-      className="rounded-lg px-2.5 text-[11px] font-semibold"
+      className="rounded-lg px-2.5 text-[12px] font-semibold"
       style={{
         minHeight: 36,
         border: `1px solid ${primary ? 'var(--accent)' : 'var(--line)'}`,

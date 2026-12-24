@@ -53,7 +53,7 @@
  *
  * `brand` is not just documentation for the /design page — exerciseSVG.jsx
  * draws its figures from it and charts.jsx colours the adherence breakdown
- * from it, because SVG and Recharts internals cannot read CSS variables.
+ * from it, because SVG attributes and canvas cannot always read CSS variables.
  * So when these literals drift from theme.css, real pixels are wrong.
  *
  * They had drifted on almost every value: `dark.bg` still said the warm
@@ -73,14 +73,14 @@ export const brand = {
     // adherence bars -- therefore kept painting the old orange brand on
     // top of a page painted in the new one. That was the orange still
     // showing up in dark mode after the CSS repaint.
-    accent: '#B4C2CE',        // platinum
+    accent: '#C2CFDA',        // platinum
     accentDeep: '#8FA1B2',    // gradient partner, deeper end
     accentContrast: '#10151A',// dark ink ON the accent
     cyan: '#22D3EE',
     violet: '#7C3AED',
-    bg: '#0A0909',            // near-black canvas
+    bg: '#08080A',            // near-black canvas
     panel: '#1A1717',
-    ink: '#FFDFDD',           // blush
+    ink: '#FFF1EF',           // blush-white
   },
   light: {
     accent: '#8E2A3F',        // wine burgundy

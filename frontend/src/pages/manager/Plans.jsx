@@ -44,7 +44,7 @@ export default function Plans() {
         )} />
       {problem && <Notice tone="bad" onClose={() => setProblem('')}>{problem}</Notice>}
       {error ? <ErrorState error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : (
-        !data.plans.length ? <Empty title="No plans yet" hint="Create the memberships your gym sells." action={canEdit && <button className="btn-primary" onClick={() => setEditing({})}>New plan</button>} /> : (
+        !data.plans.length ? <Empty art="clipboard" title="No plans yet" hint="Create the memberships your gym sells." action={canEdit && <button className="btn-primary" onClick={() => setEditing({})}>New plan</button>} /> : (
           <div className="ws-group">
             {data.plans.map((p) => (
               <PlanRow key={p.id} plan={p} onEdit={canEdit ? () => setEditing(p) : null} />

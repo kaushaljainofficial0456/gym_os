@@ -131,7 +131,7 @@ export default function AttendanceCard({ onChanged }) {
             </span>
             {a && (
               <span
-                className="text-[9.5px] uppercase tracking-[.12em] font-bold px-2 py-0.5 rounded-full"
+                className="text-[12.5px] font-semibold px-2.5 py-0.5 rounded-full"
                 style={{ background: tone.bg, color: tone.fg }}
               >
                 {tone.label}
@@ -139,7 +139,7 @@ export default function AttendanceCard({ onChanged }) {
             )}
           </div>
 
-          <div className="text-[11.5px] mt-1.5 leading-relaxed" style={{ color: 'var(--mute)' }}>
+          <div className="text-[12px] mt-1.5 leading-relaxed" style={{ color: 'var(--mute)' }}>
             {/* Only claims a schedule when one exists. A gym running no
                 shifts should not be told it has one. */}
             {sched
@@ -161,12 +161,12 @@ export default function AttendanceCard({ onChanged }) {
           )}
 
           {a?.status === 'LATE' && a.lateMinutes > 0 && (
-            <div className="text-[11px] mt-1" style={{ color: 'var(--warn)' }}>
+            <div className="text-[12px] mt-1" style={{ color: 'var(--warn)' }}>
               {a.lateMinutes} min after your scheduled start
             </div>
           )}
           {a?.correctionStatus === 'PENDING' && (
-            <div className="text-[11px] mt-1" style={{ color: 'var(--mute)' }}>
+            <div className="text-[12px] mt-1" style={{ color: 'var(--mute)' }}>
               Correction requested — waiting for your gym to review it.
             </div>
           )}
@@ -174,7 +174,7 @@ export default function AttendanceCard({ onChanged }) {
       </div>
 
       {err && (
-        <div className="text-[11.5px] mt-2.5" role="alert" style={{ color: 'var(--bad)' }}>{err}</div>
+        <div className="text-[12px] mt-2.5" role="alert" style={{ color: 'var(--bad)' }}>{err}</div>
       )}
 
       {/* One action, never two. `disabled` during the request is what
@@ -192,14 +192,7 @@ export default function AttendanceCard({ onChanged }) {
             if (requireQr) setScanFor(path); else act(path);
           }}
           disabled={busy}
-          className="w-full mt-3.5 rounded-xl font-grotesk font-bold text-[13px] transition-all active:scale-[.98]"
-          style={{
-            minHeight: 48,
-            background: checkedIn ? 'transparent' : 'var(--cta-solid)',
-            border: `1px solid ${checkedIn ? 'var(--line)' : 'var(--cta-edge)'}`,
-            color: checkedIn ? 'var(--ink)' : 'var(--cta-ink)',
-            opacity: busy ? 0.6 : 1,
-          }}
+          className={`${checkedIn ? 'btn' : 'btn-primary'} btn-lg w-full sm:w-auto mt-4`}
         >
           {busy ? 'Saving…' : requireQr
             ? (checkedIn ? 'Scan to check out' : 'Scan to check in')
@@ -208,7 +201,7 @@ export default function AttendanceCard({ onChanged }) {
       )}
 
       {!done && !canRecord && (
-        <div className="mt-3 pt-3 text-[11.5px]" style={{ borderTop: '1px solid var(--line)', color: 'var(--mute)' }}>
+        <div className="mt-3 pt-3 text-[12px]" style={{ borderTop: '1px solid var(--line)', color: 'var(--mute)' }}>
           Attendance is recorded by trainers. You are seeing this gym's own view.
         </div>
       )}
@@ -226,7 +219,7 @@ export default function AttendanceCard({ onChanged }) {
       />
 
       {done && (
-        <div className="mt-3 pt-3 text-[11.5px]" style={{ borderTop: '1px solid var(--line)', color: 'var(--mute)' }}>
+        <div className="mt-3 pt-3 text-[12px]" style={{ borderTop: '1px solid var(--line)', color: 'var(--mute)' }}>
           Your day is recorded. {formatDuration(a.workedMinutes) || ''}
         </div>
       )}

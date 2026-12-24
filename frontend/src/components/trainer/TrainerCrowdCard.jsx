@@ -41,7 +41,7 @@ export default function TrainerCrowdCard({ crowd, clients }) {
     <div className="card p-4">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1">
-          <div className="text-[10px] uppercase tracking-[.14em] font-grotesk" style={{ color: 'var(--faint)' }}>The gym now</div>
+          <div className="text-[13px] font-grotesk font-medium" style={{ color: 'var(--mute)' }}>The gym now</div>
           <InfoDot label="the gym now" title="Where this comes from" size={26}>
             {crowd?.source === 'access_control'
               ? 'From the door scanners.'
@@ -49,7 +49,7 @@ export default function TrainerCrowdCard({ crowd, clients }) {
           </InfoDot>
         </div>
         {fresh && !fresh.isLive && showCrowd && (
-          <span className="text-[10px]" style={{ color: 'var(--warn)' }}>{fresh.label}</span>
+          <span className="text-[12px]" style={{ color: 'var(--warn)' }}>{fresh.label}</span>
         )}
       </div>
 
@@ -58,7 +58,7 @@ export default function TrainerCrowdCard({ crowd, clients }) {
           <span className="rounded-full shrink-0" style={{ width: 10, height: 10, background: tone }} aria-hidden="true" />
           <div className="min-w-0">
             <div className="font-grotesk font-bold text-[17px]" style={{ color: tone }}>{c.label}</div>
-            <div className="text-[11.5px]" style={{ color: 'var(--mute)' }}>
+            <div className="text-[12px]" style={{ color: 'var(--mute)' }}>
               {c.status === 'closed' && crowd.hours?.open ? `Opens at ${crowd.hours.open}` : c.description}
             </div>
           </div>
@@ -74,19 +74,19 @@ export default function TrainerCrowdCard({ crowd, clients }) {
             <div className="text-[12px] font-grotesk font-semibold" style={{ color: 'var(--ink)' }}>
               {inside.length === 0 ? 'None of your clients are in' : `${inside.length} of your clients ${inside.length === 1 ? 'is' : 'are'} in`}
             </div>
-            <div className="text-[10.5px] tabular-nums shrink-0" style={{ color: 'var(--faint)' }}>{cameToday} came in today</div>
+            <div className="text-[12px] tabular-nums shrink-0" style={{ color: 'var(--faint)' }}>{cameToday} came in today</div>
           </div>
           {inside.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mt-2">
               {inside.slice(0, 12).map((x) => (
-                <Link key={x.id} to={`/app/trainer/clients/${x.id}`} className="inline-flex items-center gap-1.5 rounded-full px-2.5 text-[11.5px]"
+                <Link key={x.id} to={`/app/trainer/clients/${x.id}`} className="inline-flex items-center gap-1.5 rounded-full px-2.5 text-[12px]"
                       style={{ minHeight: 30, border: '1px solid var(--line)', color: 'var(--ink)' }}>
                   <span className="rounded-full" style={{ width: 6, height: 6, background: 'var(--good)' }} aria-hidden="true" />
                   {x.name}
                   {x.insideSince && <span style={{ color: 'var(--faint)' }}>since {since(x.insideSince)}</span>}
                 </Link>
               ))}
-              {inside.length > 12 && <span className="text-[11px] self-center" style={{ color: 'var(--faint)' }}>+{inside.length - 12} more</span>}
+              {inside.length > 12 && <span className="text-[12px] self-center" style={{ color: 'var(--faint)' }}>+{inside.length - 12} more</span>}
             </div>
           )}
         </div>

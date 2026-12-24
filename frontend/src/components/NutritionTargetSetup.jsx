@@ -227,13 +227,13 @@ export default function NutritionTargetSetup({ open, onComplete, onClose, curren
           {loading && (
             <div className="text-center py-10">
               <div className="w-8 h-8 mx-auto rounded-full border-2 animate-spin mb-3" style={{ borderColor: t.border, borderTopColor: t.accent }} />
-              <div className="text-[11px]" style={{ color: t.mute }}>Loading targets…</div>
+              <div className="text-[12px]" style={{ color: t.mute }}>Loading targets…</div>
             </div>
           )}
 
           {error && !targets && (
             <div className="text-center py-8">
-              <div className="text-[11px] font-grotesk px-3 py-2 rounded-xl" style={{ background: `${t.danger}10`, border: `1px solid ${t.danger}25`, color: t.danger }}>{error}</div>
+              <div className="text-[12px] font-grotesk px-3 py-2 rounded-xl" style={{ background: `${t.danger}10`, border: `1px solid ${t.danger}25`, color: t.danger }}>{error}</div>
             </div>
           )}
 
@@ -241,7 +241,7 @@ export default function NutritionTargetSetup({ open, onComplete, onClose, curren
             <div className="space-y-4">
               {/* Manual / Recommended badge */}
               <div className="flex justify-center">
-                <span className="font-grotesk text-[9px] uppercase tracking-[.12em] px-2 py-0.5 rounded-full"
+                <span className="font-grotesk text-[12px] px-2 py-0.5 rounded-full font-medium"
                   style={isManual
                     ? { background: `${t.gold}15`, color: t.gold, border: `1px solid ${t.gold}30` }
                     : { background: `${t.accent}10`, color: t.accent, border: `1px solid ${t.accent}20` }}>
@@ -260,7 +260,7 @@ export default function NutritionTargetSetup({ open, onComplete, onClose, curren
                   <div key={m.label} className="flex items-center gap-3">
                     <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: m.color }} />
                     <div className="flex-1">
-                      <div className="font-grotesk text-[11px] font-semibold" style={{ color: t.mute }}>{m.label}</div>
+                      <div className="font-grotesk text-[12px] font-semibold" style={{ color: t.mute }}>{m.label}</div>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <input
@@ -270,14 +270,14 @@ export default function NutritionTargetSetup({ open, onComplete, onClose, curren
                         value={m.value}
                         onChange={(e) => m.set(Math.max(m.min || 15, Number(e.target.value) || 0))}
                       />
-                      <span className="font-grotesk text-[10px]" style={{ color: t.mute }}>{m.unit}</span>
+                      <span className="font-grotesk text-[12px]" style={{ color: t.mute }}>{m.unit}</span>
                     </div>
                   </div>
                 ))}
               </div>
 
               {saveError && (
-                <div className="text-[11px] font-grotesk px-3 py-2 rounded-xl anim-fadeIn" style={{ background: `${t.danger}10`, border: `1px solid ${t.danger}25`, color: t.danger }}>
+                <div className="text-[12px] font-grotesk px-3 py-2 rounded-xl anim-fadeIn" style={{ background: `${t.danger}10`, border: `1px solid ${t.danger}25`, color: t.danger }}>
                   {saveError}
                 </div>
               )}

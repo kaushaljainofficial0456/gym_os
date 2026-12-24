@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { useFetch, fmt1 } from '../../utils.js';
-import { Card, Kicker, Spinner, ErrorState, ArrowRightIcon, PageSkeleton } from '../../components/UI.jsx';
+import { Card, Empty, Kicker, Spinner, ErrorState, ArrowRightIcon, PageSkeleton } from '../../components/UI.jsx';
 import { AdherenceBreakdown, TrendChart } from '../../components/charts.jsx';
 import Icon from '../../components/Icon.jsx';
 import Select from '../../components/Select.jsx';
@@ -70,8 +70,8 @@ export default function Reports() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <Card className="lg:col-span-2">
             <div className="flex items-center justify-between flex-wrap gap-2 mb-1">
-              <h2 className="font-grotesk font-bold text-xl uppercase tracking-wide">{report.clientName}</h2>
-              <span className="text-[11px] text-mute font-grotesk">{report.period.start} → {report.period.end}</span>
+              <h2 className="font-bold text-xl">{report.clientName}</h2>
+              <span className="text-[12px] text-mute font-grotesk">{report.period.start} → {report.period.end}</span>
             </div>
             <div className="text-xs text-mute mb-4">Weekly progress · generated {new Date(report.generatedAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>
 
@@ -90,7 +90,7 @@ export default function Reports() {
                 <div key={l} className="rounded-xl p-3" style={{ border: '1px solid var(--line)', background: 'var(--bg)' }}>
                   <div className="t-micro mb-1">{l}</div>
                   <div className="font-grotesk font-bold text-lg tabular-nums" style={{ color: hue }}>{v}</div>
-                  <div className="text-[10px]" style={{ color: 'var(--faint)' }}>{sub}</div>
+                  <div className="text-[12px]" style={{ color: 'var(--faint)' }}>{sub}</div>
                 </div>
               ))}
             </div>
@@ -105,7 +105,7 @@ export default function Reports() {
             {weightSeries.length >= 2 && (
               <div className="mb-5">
                 <Kicker>Weight · this week</Kicker>
-                <TrendChart data={weightSeries} color="var(--m-body)" domain={['auto', 'auto']} formatY={(v) => `${+Number(v).toFixed(1)} kg`} />
+                <TrendChart data={weightSeries} color="var(--m-body)" domain={['auto', 'auto']} name="Weight" formatY={(v) => `${+Number(v).toFixed(1)} kg`} />
               </div>
             )}
 
@@ -134,21 +134,21 @@ export default function Reports() {
               <div className="space-y-1">
                 {report.daily.map((d) => (
                   <div key={d.date} className="flex items-center gap-3 py-1.5 border-b border-line/50 last:border-0">
-                    <span className="w-10 font-grotesk text-[11px] font-semibold">{d.dow}</span>
-                    <span className="text-[10px] text-faint w-20">{d.date.slice(5)}</span>
+                    <span className="w-10 font-grotesk text-[12px] font-semibold">{d.dow}</span>
+                    <span className="text-[12px] text-faint w-20">{d.date.slice(5)}</span>
                     {/* Same hues as the tiles above, so a column reads as
                         the same metric down the whole report. A dash is
                         rendered in the muted ink, not the metric colour --
                         colouring an absent value implies there is one. */}
-                    <span className="flex-1 text-[11px] tabular-nums"
+                    <span className="flex-1 text-[12px] tabular-nums"
                       style={{ color: d.weight ? 'var(--m-body)' : 'var(--faint)' }}>
                       {d.weight ? `${d.weight} kg` : '—'}
                     </span>
-                    <span className="text-[11px] tabular-nums"
+                    <span className="text-[12px] tabular-nums"
                       style={{ color: d.water ? 'var(--m-recovery)' : 'var(--faint)' }}>
                       {d.water ? `${d.water}L` : '—'}
                     </span>
-                    <span className="text-[11px] tabular-nums"
+                    <span className="text-[12px] tabular-nums"
                       style={{ color: d.sleep != null ? 'var(--m-strength)' : 'var(--faint)' }}>
                       {d.sleep != null ? `${d.sleep}h` : '—'}
                     </span>
@@ -166,12 +166,7 @@ export default function Reports() {
       )}
 
       {!report && !loading && (
-        <Card>
-          <div className="text-center py-14">
-            <div className="mb-3 grid place-items-center" style={{ color: 'var(--faint)' }}><Icon name="doc" size={34} /></div>
-            <div className="font-grotesk font-semibold">Pick a client to generate their weekly report</div>
-          </div>
-        </Card>
+        <Card><Empty art="clipboard" title="Pick a client" hint="Their week in review appears here, ready to send." /></Card>
       )}
 
       {toast && <div className="toast anim-toast">{toast}</div>}

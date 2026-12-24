@@ -251,8 +251,8 @@ export default function ClientLayout() {
             >
               <Avatar name={user?.name} src={user?.avatar} size={30} />
               <div className="hidden sm:flex flex-col items-start">
-                <span className="font-grotesk text-[11px] font-semibold leading-none" style={{ color: 'var(--ink)' }}>{user?.name?.split(' ')[0]}</span>
-                <span className="text-[9px] mt-0.5" style={{ color: 'var(--faint)' }}>Profile</span>
+                <span className="font-grotesk text-[12px] font-semibold leading-none" style={{ color: 'var(--ink)' }}>{user?.name?.split(' ')[0]}</span>
+                <span className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>Profile</span>
               </div>
               <svg className={`w-3 h-3 shrink-0 transition-transform duration-200 ${dropdownOpen ? 'rotate-180' : ''}`} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M3 4.5L6 7.5L9 4.5" />
@@ -268,7 +268,7 @@ export default function ClientLayout() {
                   <Avatar name={user?.name} src={user?.avatar} size={38} />
                   <div className="flex-1 min-w-0">
                     <div className="font-grotesk text-[13px] font-bold truncate" style={{ color: 'var(--ink)' }}>{user?.name || 'User'}</div>
-                    <div className="text-[10.5px] truncate mt-0.5" style={{ color: 'var(--faint)' }}>{user?.email || ''}</div>
+                    <div className="text-[12px] truncate mt-0.5" style={{ color: 'var(--faint)' }}>{user?.email || ''}</div>
                   </div>
                 </div>
 

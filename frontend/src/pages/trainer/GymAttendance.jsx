@@ -192,7 +192,7 @@ export default function GymAttendance({ embedded = false } = {}) {
           {/* Whether attendance here is evidence or self-report is the
               single most important thing about this screen's numbers, so
               it is stated next to them rather than buried in settings. */}
-          <div className="text-[11px] mt-1" style={{ color: data.policy?.requireQr === false ? 'var(--warn)' : 'var(--mute)' }}>
+          <div className="text-[12px] mt-1" style={{ color: data.policy?.requireQr === false ? 'var(--warn)' : 'var(--mute)' }}>
             {data.policy?.requireQr === false
               ? 'Self check-in allowed — trainers can record hours without scanning'
               : 'Scan required — hours come from the gym codes'}
@@ -273,7 +273,7 @@ export default function GymAttendance({ embedded = false } = {}) {
                     <div className="font-semibold text-[13px]" style={{ color: 'var(--ink)' }}>
                       {c.trainerName} · {c.date}
                     </div>
-                    <div className="text-[11.5px] mt-1" style={{ color: 'var(--mute)' }}>
+                    <div className="text-[12px] mt-1" style={{ color: 'var(--mute)' }}>
                       {/* clockTime returns null for anything unparseable, and
                           a null inside a template literal becomes the TEXT
                           "null" -- which is what an owner was shown when a
@@ -286,20 +286,20 @@ export default function GymAttendance({ embedded = false } = {}) {
                         : ' · nothing currently recorded'}
                     </div>
                     {c.reason && (
-                      <div className="text-[11.5px] mt-1 italic" style={{ color: 'var(--mute)' }}>“{c.reason}”</div>
+                      <div className="text-[12px] mt-1 italic" style={{ color: 'var(--mute)' }}>“{c.reason}”</div>
                     )}
                   </div>
                   <div className="flex gap-1.5 shrink-0">
                     <button
                       type="button" disabled={busy === c.id}
                       onClick={() => decide(c.id, 'reject')}
-                      className="rounded-lg px-3 text-[11.5px] font-semibold"
+                      className="rounded-lg px-3 text-[12px] font-semibold"
                       style={{ minHeight: 38, border: '1px solid var(--line)', color: 'var(--mute)' }}
                     >Reject</button>
                     <button
                       type="button" disabled={busy === c.id}
                       onClick={() => decide(c.id, 'approve')}
-                      className="rounded-lg px-3 text-[11.5px] font-semibold"
+                      className="rounded-lg px-3 text-[12px] font-semibold"
                       style={{ minHeight: 38, background: 'var(--accent-soft)', border: '1px solid var(--accent)', color: 'var(--accent)' }}
                     >Approve</button>
                   </div>
@@ -327,7 +327,7 @@ export default function GymAttendance({ embedded = false } = {}) {
             <button
               key={key} role="tab" aria-selected={on}
               onClick={() => setFilter(key)}
-              className="rounded-lg px-3 text-[11.5px] font-semibold"
+              className="rounded-lg px-3 text-[12px] font-semibold"
               style={{
                 minHeight: 36,
                 background: on ? 'var(--accent-soft)' : 'transparent',
@@ -345,7 +345,7 @@ export default function GymAttendance({ embedded = false } = {}) {
             {data.roster.length === 0 ? 'No trainers at this gym yet' : 'Nothing matches that filter'}
           </div>
           {data.roster.length === 0 && (
-            <div className="text-[11.5px] mt-1.5" style={{ color: 'var(--mute)' }}>
+            <div className="text-[12px] mt-1.5" style={{ color: 'var(--mute)' }}>
               Add a trainer and their attendance will appear here.
             </div>
           )}
@@ -367,17 +367,17 @@ export default function GymAttendance({ embedded = false } = {}) {
                       {r.name}
                     </span>
                     <span
-                      className="text-[9px] uppercase tracking-[.12em] font-bold px-1.5 py-0.5 rounded-full shrink-0"
+                      className="text-[12px] font-bold px-1.5 py-0.5 rounded-full shrink-0"
                       style={{ background: tone.bg, color: tone.fg }}
                     >{tone.label}</span>
                     {r.correctionStatus === 'PENDING' && (
-                      <span className="text-[9px] uppercase tracking-[.12em] font-bold px-1.5 py-0.5 rounded-full shrink-0"
+                      <span className="text-[12px] font-bold px-1.5 py-0.5 rounded-full shrink-0"
                             style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
                         Correction
                       </span>
                     )}
                   </div>
-                  <div className="text-[11px] mt-0.5 tabular-nums" style={{ color: 'var(--mute)' }}>
+                  <div className="text-[12px] mt-0.5 tabular-nums" style={{ color: 'var(--mute)' }}>
                     {r.checkIn ? clockTime(r.checkIn) : '—'}
                     {r.checkOut ? ` – ${clockTime(r.checkOut)}` : r.checkIn ? ' – still in' : ''}
                     {r.scheduled && (
@@ -390,7 +390,7 @@ export default function GymAttendance({ embedded = false } = {}) {
                     {formatDuration(r.workedMinutes) || '—'}
                   </div>
                   {r.lateMinutes > 0 && (
-                    <div className="text-[10px]" style={{ color: 'var(--warn)' }}>+{r.lateMinutes}m late</div>
+                    <div className="text-[12px]" style={{ color: 'var(--warn)' }}>+{r.lateMinutes}m late</div>
                   )}
                   {/* Shifts are edited from the row the person is on,
                       rather than from a separate settings screen: "Priya
@@ -400,7 +400,7 @@ export default function GymAttendance({ embedded = false } = {}) {
                   <button
                     type="button"
                     onClick={() => setShiftFor({ id: r.trainerId, name: r.name })}
-                    className="text-[11px] font-semibold min-h-[32px] px-2 -mr-2 rounded-lg"
+                    className="text-[12px] font-semibold min-h-[32px] px-2 -mr-2 rounded-lg"
                     style={{ color: 'var(--accent)' }}
                   >
                     {r.scheduled ? 'Edit shifts' : 'Set shifts'}
@@ -413,7 +413,7 @@ export default function GymAttendance({ embedded = false } = {}) {
       )}
 
       {!isToday && (
-        <div className="text-[11px] mt-3 text-center" style={{ color: 'var(--faint)' }}>
+        <div className="text-[12px] mt-3 text-center" style={{ color: 'var(--faint)' }}>
           Showing {date}. Switch back to today for live check-ins.
         </div>
       )}
@@ -440,7 +440,7 @@ function Stat({ label, value, tone }) {
       <div className="font-black tabular-nums leading-none" style={{ fontSize: 22, color: tone || 'var(--ink)' }}>
         {value}
       </div>
-      <div className="text-[10.5px] mt-1.5" style={{ color: 'var(--mute)' }}>{label}</div>
+      <div className="text-[12px] mt-1.5" style={{ color: 'var(--mute)' }}>{label}</div>
     </div>
   );
 }
@@ -501,7 +501,7 @@ function QrDialog({ qr, onClose, onRefresh }) {
             events. One code for both would let a single scan stand in for
             either, which is how a duration ends up resting on one
             observation and one assumption. */}
-        <p className="text-[11.5px] leading-relaxed mb-3" style={{ color: 'var(--mute)' }}>
+        <p className="text-[12px] leading-relaxed mb-3" style={{ color: 'var(--mute)' }}>
           Show these on the gym display. Trainers scan <strong style={{ color: 'var(--ink)' }}>Arriving</strong> and
           <strong style={{ color: 'var(--ink)' }}> Leaving</strong>. Codes refresh in{' '}
           <strong className="tabular-nums" style={{ color: left <= 15 ? 'var(--bad)' : 'var(--ink)' }}>{left}s</strong>.
@@ -512,7 +512,7 @@ function QrDialog({ qr, onClose, onRefresh }) {
           {outToken
             ? <CodePanel label="Leaving" sub="Scan to check out" token={outToken} tone="var(--m-energy)" expired={expired} />
             : (
-              <div className="rounded-xl grid place-items-center p-4 text-[11.5px] text-center"
+              <div className="rounded-xl grid place-items-center p-4 text-[12px] text-center"
                    style={{ border: '1px dashed var(--line)', color: 'var(--mute)' }}>
                 The check-out code needs the updated server. Refresh this page after deploying.
               </div>
@@ -520,7 +520,7 @@ function QrDialog({ qr, onClose, onRefresh }) {
         </div>
 
         {expired && (
-          <div className="text-[11px] mt-2.5 text-center font-semibold" style={{ color: 'var(--warn)' }}>
+          <div className="text-[12px] mt-2.5 text-center font-semibold" style={{ color: 'var(--warn)' }}>
             Renewing…
           </div>
         )}
@@ -547,7 +547,7 @@ function CodePanel({ label, sub, token, tone, expired }) {
     <div className="rounded-xl p-3" style={{ border: `1px solid ${tone}`, background: 'var(--bg)' }}>
       <div className="flex items-baseline justify-between mb-2">
         <span className="font-grotesk text-[12.5px] font-bold" style={{ color: tone }}>{label}</span>
-        <span className="text-[10px]" style={{ color: 'var(--mute)' }}>{sub}</span>
+        <span className="text-[12px]" style={{ color: 'var(--mute)' }}>{sub}</span>
       </div>
       <div className="rounded-lg grid place-items-center p-3"
            style={{ background: '#FFFFFF', opacity: expired ? 0.3 : 1 }}>
@@ -557,11 +557,11 @@ function CodePanel({ label, sub, token, tone, expired }) {
           no longer the primary thing on screen -- it used to be the ONLY
           thing, which is why nobody scanned anything. */}
       <button type="button" onClick={() => setShowText((v) => !v)}
-              className="text-[10.5px] mt-2 w-full text-left" style={{ color: 'var(--mute)' }}>
+              className="text-[12px] mt-2 w-full text-left" style={{ color: 'var(--mute)' }}>
         {showText ? 'Hide text code' : "Can't scan? Show text code"}
       </button>
       {showText && (
-        <div className="rounded-lg px-2 py-1.5 break-all text-[9px] font-mono mt-1.5"
+        <div className="rounded-lg px-2 py-1.5 break-all text-[12px] font-mono mt-1.5"
              style={{ background: 'var(--panel)', border: '1px solid var(--line)', color: 'var(--ink)' }}>
           {token}
         </div>

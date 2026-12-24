@@ -51,7 +51,7 @@ export default function CommunitySwitcher({ current, onNavigate }) {
           <span className="block font-black text-[16px] truncate leading-tight" style={{ color: 'var(--ink)' }}>
             {current.name}
           </span>
-          <span className="block text-[10px] uppercase tracking-[.14em]" style={{ color: 'var(--faint)' }}>
+          <span className="block text-[13px] font-medium" style={{ color: 'var(--mute)' }}>
             {current.type === 'gym' ? 'Gym community' : 'Friend community'}
           </span>
         </span>
@@ -68,7 +68,7 @@ export default function CommunitySwitcher({ current, onNavigate }) {
           className="absolute left-0 top-full mt-1.5 w-[17rem] max-w-[86vw] rounded-2xl overflow-hidden z-50 anim-scaleIn"
           style={{ background: 'var(--panel)', border: '1px solid var(--line)', boxShadow: 'var(--e-3)' }}
         >
-          <div className="px-3.5 pt-3 pb-1.5 text-[10px] uppercase tracking-[.14em]" style={{ color: 'var(--faint)' }}>
+          <div className="px-3.5 pt-3 pb-1.5 text-[13px] font-medium" style={{ color: 'var(--mute)' }}>
             Your communities
           </div>
 
@@ -129,7 +129,7 @@ function MenuRow({ onClick, name, theme, mark, type, meta }) {
       <IdentityMark name={name} theme={theme} mark={mark} size={30} />
       <span className="min-w-0 flex-1">
         <span className="block text-[12.5px] font-semibold truncate" style={{ color: 'var(--ink)' }}>{name}</span>
-        {meta && <span className="block text-[10.5px] mt-0.5 tabular-nums" style={{ color: 'var(--faint)' }}>{meta}</span>}
+        {meta && <span className="block text-[12px] mt-0.5 tabular-nums" style={{ color: 'var(--faint)' }}>{meta}</span>}
       </span>
       <TypeChip type={type} theme={theme} />
     </button>

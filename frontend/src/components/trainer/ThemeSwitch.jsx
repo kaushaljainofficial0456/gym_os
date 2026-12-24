@@ -79,7 +79,7 @@ export default function ThemeSwitch({ compact = false }) {
               {o.path}
             </svg>
             {!compact && (
-              <span className="font-grotesk text-[11px] font-semibold">{o.label}</span>
+              <span className="font-grotesk text-[12px] font-semibold">{o.label}</span>
             )}
           </button>
         );

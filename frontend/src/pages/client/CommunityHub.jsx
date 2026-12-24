@@ -15,6 +15,7 @@
  *  - It will not bury the way in. Create and Join sit on the first screen,
  *    because a private community is useless until the friends are in it.
  */
+import Art from '../../components/Art.jsx';
 import { lazy, Suspense, useState, useCallback, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../../api.js';
@@ -87,7 +88,7 @@ export default function CommunityHub() {
   return (
     <div className="pb-24">
       <header className="mb-4">
-        <h1 className="font-black leading-tight" style={{ fontSize: 26, color: 'var(--ink)' }}>Community</h1>
+        <h1 className="t-title">Community</h1>
         <p className="text-[12.5px] mt-1" style={{ color: 'var(--mute)' }}>
           Your gym, and the people you train with wherever they train.
         </p>
@@ -131,8 +132,8 @@ export default function CommunityHub() {
         <button
           type="button"
           onClick={() => setCreating(true)}
-          className="rounded-2xl font-semibold text-[12.5px] transition-transform active:scale-[.98]"
-          style={{ minHeight: 48, background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+          className="rounded-full font-semibold text-[12.5px] transition-transform active:scale-[.98]"
+          style={{ minHeight: 48, background: 'var(--accent-grad)', color: 'var(--cta-ink)', boxShadow: 'var(--accent-grad-shadow)' }}
         >
           Create community
         </button>
@@ -158,13 +159,13 @@ export default function CommunityHub() {
           </span>
           <span className="flex-1 min-w-0">
             <span className="block font-semibold text-[13px]" style={{ color: 'var(--ink)' }}>Raise a concern</span>
-            <span className="block text-[11.5px] mt-0.5" style={{ color: 'var(--mute)' }}>Something wrong at the gym? Tell the owner privately. Never posted here.</span>
+            <span className="block text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>Something wrong at the gym? Tell the owner privately. Never posted here.</span>
           </span>
         </button>
       )}
 
       {nothingYet && (gym.available || invites.length > 0) && (
-        <p className="text-[11.5px] mt-3 leading-relaxed px-1" style={{ color: 'var(--faint)' }}>
+        <p className="text-[12px] mt-3 leading-relaxed px-1" style={{ color: 'var(--faint)' }}>
           Train with friends from any gym. Invite only.
         </p>
       )}
@@ -191,7 +192,7 @@ export default function CommunityHub() {
 
 function SectionLabel({ children }) {
   return (
-    <h2 className="text-[11px] font-bold uppercase tracking-[.14em] mb-2" style={{ color: 'var(--mute)' }}>
+    <h2 className="text-[13px] font-bold mb-2" style={{ color: 'var(--mute)' }}>
       {children}
     </h2>
   );
@@ -231,7 +232,7 @@ function GymCard({ gym, onOpen }) {
           <span className="font-bold text-[14px] truncate" style={{ color: 'var(--ink)' }}>{gym.name}</span>
           <TypeChip type="gym" />
         </span>
-        <span className="block text-[11.5px] mt-1 tabular-nums" style={{ color: 'var(--mute)' }}>{joinedLine}</span>
+        <span className="block text-[12px] mt-1 tabular-nums" style={{ color: 'var(--mute)' }}>{joinedLine}</span>
       </span>
       <Chevron />
     </CardShell>
@@ -255,10 +256,10 @@ function CommunityCard({ community, onOpen }) {
           <span className="font-bold text-[14px] truncate" style={{ color: 'var(--ink)' }}>{community.name}</span>
           <TypeChip type="friend" theme={community.theme} />
           {community.you?.role === 'owner' && (
-            <span className="text-[9px] uppercase tracking-[.12em] font-bold" style={{ color: 'var(--faint)' }}>Owner</span>
+            <span className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>Owner</span>
           )}
         </span>
-        <span className="block text-[11.5px] mt-1 tabular-nums" style={{ color: 'var(--mute)' }}>{meta}</span>
+        <span className="block text-[12px] mt-1 tabular-nums" style={{ color: 'var(--mute)' }}>{meta}</span>
         {community.memberPreview?.length > 1 && (
           <span className="block mt-1.5">
             <MemberStack people={community.memberPreview} tone={tone} size={22} />
@@ -285,7 +286,7 @@ function InviteCard({ invite, highlighted, busy, onAccept, onDecline }) {
         <IdentityMark name={invite.community.name} theme={invite.community.theme} mark={invite.community.mark} size={44} />
         <div className="min-w-0 flex-1">
           <div className="font-bold text-[14px] truncate" style={{ color: 'var(--ink)' }}>{invite.community.name}</div>
-          <div className="text-[11.5px] mt-0.5" style={{ color: 'var(--mute)' }}>
+          <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>
             {invite.inviterName} invited you · {fmt(invite.community.memberCount)}{' '}
             {invite.community.memberCount === 1 ? 'member' : 'members'}
           </div>
@@ -297,7 +298,7 @@ function InviteCard({ invite, highlighted, busy, onAccept, onDecline }) {
         </p>
       )}
       {/* What accepting actually shares, said before it is accepted. */}
-      <p className="text-[10.5px] mt-2.5 leading-relaxed" style={{ color: 'var(--faint)' }}>
+      <p className="text-[12px] mt-2.5 leading-relaxed" style={{ color: 'var(--faint)' }}>
         Members see your workout stats, streak and record count. Health data is never shared.
       </p>
       <div className="grid grid-cols-2 gap-2 mt-3">
@@ -305,8 +306,8 @@ function InviteCard({ invite, highlighted, busy, onAccept, onDecline }) {
           type="button"
           onClick={onAccept}
           disabled={busy}
-          className="rounded-xl font-semibold text-[12.5px]"
-          style={{ minHeight: 44, background: tone, color: 'var(--accent-contrast)' }}
+          className="rounded-full font-semibold text-[12.5px]"
+          style={{ minHeight: 44, background: 'var(--accent-grad)', color: 'var(--cta-ink)', boxShadow: 'var(--accent-grad-shadow)' }}
         >
           {busy ? 'Joining…' : 'Accept'}
         </button>
@@ -332,9 +333,7 @@ function FirstCommunityHero({ onCreate }) {
       className="rounded-2xl p-5 text-center"
       style={{ background: 'var(--panel)', border: '1px solid var(--line)' }}
     >
-      <div className="mx-auto mb-3" style={{ width: 64, height: 64 }}>
-        <RingsGlyph />
-      </div>
+      <Art name="people" size={148} eager className="empty-state-art mx-auto" />
       <div className="font-black text-[17px]" style={{ color: 'var(--ink)' }}>Create your first community</div>
       <p className="text-[12.5px] mt-1.5 leading-relaxed" style={{ color: 'var(--mute)' }}>
         Train with friends, keep score and set challenges.
@@ -342,24 +341,12 @@ function FirstCommunityHero({ onCreate }) {
       <button
         type="button"
         onClick={onCreate}
-        className="mt-4 rounded-xl px-5 font-semibold text-[13px]"
-        style={{ minHeight: 46, background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+        className="mt-4 rounded-full px-5 font-semibold text-[13px]"
+        style={{ minHeight: 46, background: 'var(--accent-grad)', color: 'var(--cta-ink)', boxShadow: 'var(--accent-grad-shadow)' }}
       >
         Create community
       </button>
     </div>
-  );
-}
-
-/** Three interlocking rings — the product's own visual language for
- *  "progress", used here as an illustration rather than as data. */
-function RingsGlyph() {
-  return (
-    <svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" fill="none">
-      <circle cx="24" cy="26" r="15" stroke="var(--m-energy)" strokeWidth="3" opacity=".85" />
-      <circle cx="40" cy="26" r="15" stroke="var(--m-training)" strokeWidth="3" opacity=".85" />
-      <circle cx="32" cy="40" r="15" stroke="var(--m-strength)" strokeWidth="3" opacity=".85" />
-    </svg>
   );
 }
 

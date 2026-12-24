@@ -92,7 +92,7 @@ export default function TemplateList({
   const filtering = Boolean(query.trim() || type);
 
   if (!templates.length) {
-    return <Empty icon="strength" title="No templates yet" hint="Build one once, assign it to any client." />;
+    return <Empty art="dumbbell" title="No templates yet" hint="Build one once, assign it to any client." />;
   }
 
   return (
@@ -210,8 +210,8 @@ function Chip({ children, on, onClick }) {
       className="rounded-full font-semibold shrink-0 px-3.5 text-[13px] whitespace-nowrap"
       style={{
         minHeight: 36,
-        background: on ? 'var(--ink)' : 'rgb(var(--tint-rgb) / .07)',
-        color: on ? 'var(--bg)' : 'var(--mute)',
+        background: on ? 'var(--cta-solid)' : 'rgb(var(--tint-rgb) / .07)',
+        color: on ? 'var(--cta-ink)' : 'var(--mute)',
       }}
     >{children}</button>
   );

@@ -130,21 +130,21 @@ export default function SessionHistory() {
         <button
           type="button"
           onClick={() => nav('/app/client/workout')}
-          className="text-[11.5px] mb-2 rounded-lg"
-          style={{ minHeight: 32, color: 'var(--mute)' }}
+          className="ws-back"
         >
-          ← Workout
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+          Workout
         </button>
-        <h1 className="font-black leading-tight" style={{ fontSize: 24, color: 'var(--ink)' }}>
+        <h1 className="t-title">
           Training history
         </h1>
-        <div className="text-[12px] mt-1" style={{ color: 'var(--mute)' }}>
+        <div className="t-sub mt-1">
           {completedCount} completed{hasMore ? ' so far' : ''}
           {rows.length !== completedCount && ` · ${rows.length - completedCount} not done`}
         </div>
       </header>
 
-      <div className="flex gap-1.5 mb-4" role="tablist" aria-label="Filter sessions">
+      <div className="segmented mb-5" role="tablist" aria-label="Filter sessions">
         {FILTERS.map(([key, label]) => {
           const on = filter === key;
           return (
@@ -153,13 +153,7 @@ export default function SessionHistory() {
               role="tab"
               aria-selected={on}
               onClick={() => setFilter(key)}
-              className="flex-1 rounded-xl text-[11.5px] font-semibold"
-              style={{
-                minHeight: 38,
-                background: on ? 'var(--accent-soft)' : 'transparent',
-                border: `1px solid ${on ? 'var(--accent)' : 'var(--line)'}`,
-                color: on ? 'var(--accent)' : 'var(--mute)',
-              }}
+              className="segmented-item flex-1"
             >
               {label}
             </button>
@@ -174,16 +168,16 @@ export default function SessionHistory() {
           </div>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-6">
           {grouped.map((g) => (
             <section key={g.month}>
-              <h2 className="text-[10.5px] uppercase tracking-[.14em] font-bold mb-2 px-0.5" style={{ color: 'var(--mute)' }}>
+              <h2 className="cl-list-title">
                 {g.month}
               </h2>
-              <div className="space-y-1.5">
+              <div className="card cl-list">
                 {g.items.map((w) => (
                   <SessionRow
-                    key={w.id} w={w}
+                    key={w.id} w={w} grouped
                     onOpen={() => nav(`/app/client/day/${w.scheduled_date}`)}
                     onDeleted={(id) => setRows((rs) => (rs || []).filter((x) => x.id !== id))}
                   />
@@ -206,7 +200,7 @@ export default function SessionHistory() {
         </button>
       )}
       {err && rows.length > 0 && (
-        <div className="text-[11.5px] mt-3 text-center" style={{ color: 'var(--bad)' }}>{err}</div>
+        <div className="text-[12px] mt-3 text-center" style={{ color: 'var(--bad)' }}>{err}</div>
       )}
     </div>
   );
@@ -216,7 +210,7 @@ export default function SessionHistory() {
  *  identically-named sessions apart. Only figures the session actually
  *  has are rendered -- a "0 kg" on a bodyweight day would be a false
  *  statement about the session rather than a missing value. */
-export function SessionRow({ w, onOpen, compact = false, onDeleted }) {
+export function SessionRow({ w, onOpen, compact = false, grouped = false, onDeleted }) {
   const u = useUnits();
   const [busy, setBusy] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
@@ -259,12 +253,11 @@ export function SessionRow({ w, onOpen, compact = false, onDeleted }) {
     <button
       type="button"
       onClick={onOpen}
-      className="w-full flex items-center gap-3 rounded-xl px-3 text-left transition-transform active:scale-[.99]"
-      style={{
-        minHeight: compact ? 52 : 58,
-        background: 'var(--panel)',
-        border: '1px solid var(--line)',
-      }}
+      /* `grouped` rows share one card with hairlines between them; a box
+         around every session made a month of training read as twenty
+         separate things. */
+      className={grouped ? 'cl-row cl-row--flush' : 'w-full flex items-center gap-3 rounded-xl px-3 text-left transition-transform active:scale-[.99]'}
+      style={grouped ? { minHeight: compact ? 54 : 62 } : { minHeight: compact ? 52 : 58, background: 'var(--panel)', border: '1px solid var(--line)' }}
     >
       {/* A status rail rather than a chip in the flow: it colours the row
           without competing with the name for horizontal space, which is
@@ -276,18 +269,18 @@ export function SessionRow({ w, onOpen, compact = false, onDeleted }) {
         style={{ width: 3, height: compact ? 26 : 30, background: done ? 'var(--good)' : 'var(--line)' }}
       />
       <span className="min-w-0 flex-1">
-        <span className="block text-[12.5px] font-semibold truncate" style={{ color: 'var(--ink)' }}>
+        <span className="block text-[14.5px] font-semibold truncate" style={{ color: 'var(--ink)' }}>
           {w.name}
         </span>
-        <span className="block text-[10.5px] mt-0.5 truncate" style={{ color: 'var(--mute)' }}>
+        <span className="block text-[12.5px] mt-0.5 truncate" style={{ color: 'var(--mute)' }}>
           {metrics.length ? metrics.join(' · ') : (done ? 'Completed' : 'Not completed')}
         </span>
       </span>
       {/* Fixed-width, right-aligned, tabular: the dates line up as a
           column instead of floating wherever the name ended. */}
       <span
-        className="shrink-0 text-[11px] tabular-nums text-right"
-        style={{ color: done ? 'var(--mute)' : 'var(--faint)', width: 76 }}
+        className="shrink-0 text-[12.5px] tabular-nums text-right"
+        style={{ color: done ? 'var(--mute)' : 'var(--faint)', width: 82 }}
       >
         {dayLabel(w.scheduled_date)}
       </span>
@@ -307,7 +300,7 @@ export function SessionRow({ w, onOpen, compact = false, onDeleted }) {
           style={{ width: 30, height: 30, color: busy ? 'var(--faint)' : 'var(--mute)', cursor: 'pointer' }}
         >
           {busy ? (
-            <span className="text-[10px]">…</span>
+            <span className="text-[12px]">…</span>
           ) : (
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

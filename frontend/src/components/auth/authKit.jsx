@@ -5,7 +5,8 @@
  * progress and the Google button.
  */
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, CircleAlert } from 'lucide-react';
+import Icon from '../Icon.jsx';
+import { ArrowRightIcon } from '../UI.jsx';
 import { useTheme } from '../../themeContext.jsx';
 import { loadGoogleIdentity } from '../../googleIdentity.js';
 
@@ -14,7 +15,7 @@ export function AuthTitle({ title, sub, eyebrow, onBack, backLabel = 'Back' }) {
     <header className="auth-head">
       {onBack && (
         <button type="button" className="auth-back" onClick={onBack}>
-          <ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" />
+          <ArrowRightIcon className="auth-back__arrow" strokeWidth={1.9} />
           {backLabel}
         </button>
       )}
@@ -27,15 +28,15 @@ export function AuthTitle({ title, sub, eyebrow, onBack, backLabel = 'Back' }) {
 
 /** A path into the app: a ruled row with a name and one short line. The
  *  rule beneath fills in under the pointer. Rows go inside `.auth-rows`. */
-export function ChoiceRow({ icon: IconCmp, title, sub, onClick }) {
+export function ChoiceRow({ icon, title, sub, onClick }) {
   return (
     <button type="button" className="auth-row" onClick={onClick}>
-      {IconCmp && <span className="auth-row__icon"><IconCmp size={20} strokeWidth={1.6} aria-hidden="true" /></span>}
+      {icon && <span className="auth-row__icon"><Icon name={icon} size={20} strokeWidth={1.6} /></span>}
       <span className="auth-row__body">
         <span className="auth-row__title">{title}</span>
         {sub && <span className="auth-row__sub">{sub}</span>}
       </span>
-      <ArrowRight className="auth-row__go" size={18} strokeWidth={1.5} aria-hidden="true" />
+      <ArrowRightIcon className="auth-row__go" strokeWidth={1.6} />
     </button>
   );
 }
@@ -100,7 +101,7 @@ export function ErrorNote({ children }) {
   if (!children) return null;
   return (
     <div className="auth-error" role="alert">
-      <CircleAlert size={17} strokeWidth={2} aria-hidden="true" style={{ color: 'rgb(var(--bad-rgb))', flex: 'none', marginTop: 1 }} />
+      <Icon name="alert" size={17} strokeWidth={2} style={{ color: 'rgb(var(--bad-rgb))', flex: 'none', marginTop: 1 }} />
       <span>{children}</span>
     </div>
   );

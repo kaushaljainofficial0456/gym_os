@@ -34,7 +34,7 @@ export default function TournamentIdentity({ onSaved }) {
   return (
     <div className="space-y-3">
       <label className="block">
-        <span className="text-[11px] font-bold" style={{ color: 'var(--mute)' }}>Username</span>
+        <span className="text-[12px] font-bold" style={{ color: 'var(--mute)' }}>Username</span>
         <div className="flex gap-2 mt-1">
           <input className="input flex-1 min-w-0" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} autoCapitalize="none" autoComplete="off" spellCheck={false} />
           <button type="button" className="btn" disabled={busy || !clean || clean === me.username} onClick={() => save({ username: clean })}>Save</button>

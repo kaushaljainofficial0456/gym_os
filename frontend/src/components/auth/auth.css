@@ -125,12 +125,11 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 4px 16px;
-  padding: 12px 24px calc(18px + env(safe-area-inset-bottom, 0px));
-  font-size: 11px;
-  letter-spacing: .04em;
+  gap: 2px 12px;
+  padding: 12px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  font-size: 12px;
 }
-.auth-legal a { color: var(--faint); transition: color .2s ease; }
+.auth-legal a { display: inline-flex; align-items: center; min-width: 24px; min-height: 28px; color: var(--mute); transition: color .2s ease; }
 .auth-legal a:hover { color: var(--ink); }
 
 @media (min-width: 1024px) {
@@ -205,22 +204,20 @@
   gap: 8px;
   margin: 0 0 22px -2px;
   padding: 6px 2px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: .14em;
-  text-transform: uppercase;
+  font-size: 15px;
+  font-weight: 550;
+  letter-spacing: -.01em;
   color: var(--mute);
   transition: color .2s ease;
 }
-.auth-back svg { transition: transform .3s var(--auth-ease); }
+.auth-back svg { width: 16px; height: 16px; transform: scaleX(-1); transition: transform .3s var(--auth-ease); }
 .auth-back:hover { color: var(--ink); }
-.auth-back:hover svg { transform: translateX(-3px); }
+.auth-back:hover svg { transform: translateX(-3px) scaleX(-1); }
 .auth-eyebrow {
   margin-bottom: 12px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: .22em;
-  text-transform: uppercase;
+  letter-spacing: -.005em;
   color: var(--mute);
 }
 .auth-title {
@@ -270,7 +267,7 @@
 .auth-row:hover .auth-row__body { transform: translateX(6px); }
 .auth-row__title { display: block; font-size: 17.5px; font-weight: 600; letter-spacing: -.015em; color: var(--ink); }
 .auth-row__sub { display: block; margin-top: 3px; font-size: 13.5px; color: var(--mute); }
-.auth-row__go { flex: none; color: var(--faint); transition: transform .45s var(--auth-ease), color .25s ease; }
+.auth-row__go { flex: none; width: 18px; height: 18px; color: var(--faint); transition: transform .45s var(--auth-ease), color .25s ease; }
 .auth-row:hover .auth-row__go { transform: translateX(4px); color: var(--ink); }
 
 /* role: underline tabs */
@@ -305,7 +302,7 @@
 /* fields */
 .auth-form { display: grid; gap: 18px; }
 .auth-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
-.auth-label { font-size: 11px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--mute); }
+.auth-label { font-size: 14px; font-weight: 600; letter-spacing: -.008em; color: var(--mute); }
 .auth-aside { font-size: 12.5px; font-weight: 500; color: var(--mute); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line); transition: color .2s ease; }
 .auth-aside:hover { color: var(--ink); }
 .input.auth-input {
@@ -333,13 +330,14 @@
   width: 100%;
   min-height: 56px;
   margin-top: 8px;
-  border-radius: 12px;
-  background: var(--ink);
-  color: var(--bg);
+  border-radius: 999px;
+  background: var(--accent-grad);
+  color: var(--cta-ink);
   font-size: 15px;
   font-weight: 600;
   letter-spacing: .01em;
   transition: transform .3s var(--auth-ease), opacity .2s ease, box-shadow .3s ease;
+  box-shadow: var(--accent-grad-shadow);
 }
 .auth-cta:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 14px 30px -18px rgba(0, 0, 0, .55); }
 .auth-cta:active:not(:disabled) { transform: scale(.99); }
@@ -351,7 +349,7 @@
   position: absolute;
   width: 18px; height: 18px;
   border-radius: 50%;
-  border: 2px solid var(--bg);
+  border: 2px solid var(--cta-ink);
   border-right-color: transparent;
   animation: authSpin .7s linear infinite;
 }
@@ -362,9 +360,7 @@
   align-items: center;
   gap: 14px;
   margin: 26px 0 18px;
-  font-size: 10.5px;
-  letter-spacing: .22em;
-  text-transform: uppercase;
+  font-size: 13px;
   color: var(--faint);
 }
 .auth-divider::before, .auth-divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
@@ -441,10 +437,9 @@
   flex-wrap: wrap;
   gap: 6px 18px;
   margin: -12px 0 30px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: .2em;
-  text-transform: uppercase;
+  font-size: 14px;
+  font-weight: 550;
+  letter-spacing: -.005em;
   color: var(--mute);
 }
 .auth-perks span { display: inline-flex; align-items: center; gap: 18px; }
@@ -471,7 +466,7 @@
   display: inline-flex; align-items: center; justify-content: center; gap: 10px;
   width: 100%; max-width: 400px; height: 44px; padding: 0 16px;
   border-radius: 999px; cursor: pointer;
-  font: 500 14px/1 Roboto, 'DM Sans', system-ui, sans-serif; letter-spacing: .25px;
+  font: 500 14px/1 Roboto, var(--font-ui), system-ui, sans-serif; letter-spacing: .25px;
   transition: opacity .2s ease, background-color .2s ease;
 }
 .auth-google-native[data-theme='light'] { background: #fff; color: #1f1f1f; border: 1px solid #747775; }
@@ -511,7 +506,7 @@
   transform-box: view-box;
   transform-origin: 50% 50%;
   filter: drop-shadow(0 0 3px rgba(255, 240, 230, .9));
-  animation: bmGlint 7s cubic-bezier(.45, 0, .25, 1) 2.2s infinite;
+  animation: bmGlint 7s cubic-bezier(.45, 0, .25, 1) 2.2s 3;
 }
 @keyframes bmGlint {
   0% { opacity: 0; transform: rotate(-90deg); }
@@ -560,12 +555,14 @@
 .auth-aurora::before {
   left: 0; top: 6%;
   background: radial-gradient(closest-side, rgba(150, 40, 64, .28), rgba(150, 40, 64, .08) 55%, transparent 75%);
-  animation: aurA 24s ease-in-out infinite alternate;
+  /* Out and back once, then still: a sign-in page left open should not keep
+     a phone's graphics chip busy. Two turns, so it ends where it began. */
+  animation: aurA 14s ease-in-out 2 alternate;
 }
 .auth-aurora::after {
   right: -4%; bottom: 0;
   background: radial-gradient(closest-side, rgba(222, 186, 140, .17), rgba(222, 186, 140, .05) 55%, transparent 75%);
-  animation: aurB 29s ease-in-out infinite alternate;
+  animation: aurB 16s ease-in-out 2 alternate;
 }
 @keyframes aurA { to { transform: translate(22%, 14%) scale(1.18); } }
 @keyframes aurB { to { transform: translate(-18%, -12%) scale(.88); } }

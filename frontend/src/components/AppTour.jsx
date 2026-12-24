@@ -498,7 +498,7 @@ export default function AppTour({ active, userId, onDone, isClient = false, isIn
         {/* Header: progress kicker + ✕ (✕ = continue, per spec) */}
         <div className="flex items-center justify-between gap-3 mb-1.5">
           <span
-            className="font-grotesk text-[9.5px] uppercase tracking-[.18em] font-semibold"
+            className="font-grotesk text-[13px] font-semibold"
             style={{ color: 'var(--faint)' }}
           >
             Barbell Tour · {idx + 1} / {steps.length}
@@ -543,7 +543,7 @@ export default function AppTour({ active, userId, onDone, isClient = false, isIn
           {idx > 0 && (
             <button
               onClick={back}
-              className="font-grotesk text-[11.5px] font-semibold px-3 rounded-xl transition-all active:scale-95"
+              className="font-grotesk text-[12px] font-semibold px-3 rounded-xl transition-all active:scale-95"
               style={{ minHeight: 38, border: '1px solid var(--line)', color: 'var(--mute)' }}
             >
               Back
@@ -551,7 +551,7 @@ export default function AppTour({ active, userId, onDone, isClient = false, isIn
           )}
           <button
             onClick={next}
-            className="font-grotesk text-[11.5px] font-bold px-4 rounded-xl transition-all active:scale-95"
+            className="font-grotesk text-[12px] font-bold px-4 rounded-xl transition-all active:scale-95"
             style={{
               minHeight: 38,
               background: 'var(--cta-solid)',

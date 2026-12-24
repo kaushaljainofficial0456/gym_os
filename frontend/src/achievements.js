@@ -263,7 +263,9 @@ export function buildAchievements(intel, formatWeight) {
      sitting under a chart that says lb -- the one inconsistency that makes
      the whole unit preference look broken. Falls back to kilograms so the
      catalogue is still usable without a formatter. */
-  const w = typeof formatWeight === 'function' ? formatWeight : (v) => `${v} kg`;
+  const plain = typeof formatWeight === 'function' ? formatWeight : (v) => `${v} kg`;
+  // "100000 kg" is hard to read at a glance; "100,000 kg" is not.
+  const w = (v) => String(plain(v)).replace(/^\d{4,}/, (d) => Number(d).toLocaleString());
   const out = [];
   for (const fam of ACHIEVEMENT_FAMILIES) {
     let value = 0;

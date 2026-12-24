@@ -1582,9 +1582,9 @@ export default function Workout() {
               <span className="wk-h">Recent sessions</span>
               <SectionLink label="History" onClick={() => nav('/app/client/history')} />
             </div>
-            <div className="wk-card p-2 space-y-1">
+            <div className="wk-card cl-list">
               {hist.data.workouts.filter((w) => w.id !== workout?.id).slice(0, 5).map((w) => (
-                <SessionRow key={w.id} w={w} compact onOpen={() => nav(`/app/client/day/${w.scheduled_date}`)} />
+                <SessionRow key={w.id} w={w} compact grouped onOpen={() => nav(`/app/client/day/${w.scheduled_date}`)} />
               ))}
             </div>
           </section>

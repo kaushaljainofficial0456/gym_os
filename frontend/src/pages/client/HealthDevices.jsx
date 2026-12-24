@@ -98,30 +98,30 @@ export default function HealthDevices() {
           <div className="min-w-0">
             <div className="font-grotesk font-bold text-sm truncate" style={{ color: 'var(--ink)' }}>{label}</div>
             {d.status === 'connected' && (
-              <div className="text-[10px] mt-0.5" style={{ color: 'var(--good)' }}>
-                ✓ Connected{d.lastSyncedAt ? ` · Synced ${timeAgo(d.lastSyncedAt)}` : ' · Not yet synced'}
+              <div className="text-[12px] mt-0.5" style={{ color: 'var(--good)' }}>
+                Connected{d.lastSyncedAt ? ` · Synced ${timeAgo(d.lastSyncedAt)}` : ' · Not yet synced'}
               </div>
             )}
             {d.status !== 'connected' && d.availability === 'requires_native_app' && (
-              <div className="text-[10px] mt-0.5" style={{ color: 'var(--faint)' }}>Requires the Barbell {d.platform} app</div>
+              <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>Requires the Barbell {d.platform} app</div>
             )}
             {d.status !== 'connected' && d.availability === 'architected_only' && (
-              <div className="text-[10px] mt-0.5" style={{ color: 'var(--faint)' }}>Not yet available</div>
+              <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>Not yet available</div>
             )}
             {d.status !== 'connected' && d.status !== 'revoked' && d.availability === 'available' && (
-              <div className="text-[10px] mt-0.5" style={{ color: 'var(--faint)' }}>Not connected</div>
+              <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>Not connected</div>
             )}
             {/* 'revoked' means the provider grant itself died (an expired or
                 rotated-away refresh token). It is not a transient sync error
                 and retrying achieves nothing -- the one useful action is
                 reconnecting, so say exactly that. */}
             {d.status === 'revoked' && (
-              <div className="text-[10px] mt-0.5" style={{ color: 'var(--warn)' }}>
+              <div className="text-[12px] mt-0.5" style={{ color: 'var(--warn)' }}>
                 Connection expired — reconnect to resume syncing
               </div>
             )}
             {d.status === 'error' && d.syncError && (
-              <div className="text-[10px] mt-0.5" style={{ color: 'var(--bad)' }}>{d.syncError}</div>
+              <div className="text-[12px] mt-0.5" style={{ color: 'var(--bad)' }}>{d.syncError}</div>
             )}
           </div>
           {d.status === 'connected' ? (
@@ -137,12 +137,10 @@ export default function HealthDevices() {
           )}
         </div>
         {caps.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            {caps.slice(0, 6).map((c) => (
-              <span key={c} className="chip !px-1.5 !py-0 text-[9px]" style={{ borderColor: 'var(--line)', color: 'var(--mute)' }}>{c}</span>
-            ))}
-            {caps.length > 6 && <span className="text-[9px]" style={{ color: 'var(--faint)' }}>+{caps.length - 6} more</span>}
-          </div>
+          /* A sentence, not buttons: these looked tappable and did nothing. */
+          <p className="text-[13px] leading-relaxed" style={{ color: 'var(--mute)' }}>
+            {caps.slice(0, 6).join(', ')}{caps.length > 6 ? ` and ${caps.length - 6} more` : ''}
+          </p>
         )}
       </Card>
     );
@@ -163,7 +161,7 @@ export default function HealthDevices() {
       />
 
       {notice && (
-        <div className="text-[11px] px-3 py-2 rounded-xl" style={{ background: 'var(--tint)', color: 'var(--mute)' }}>{notice}</div>
+        <div className="text-[12px] px-3 py-2 rounded-xl" style={{ background: 'var(--tint)', color: 'var(--mute)' }}>{notice}</div>
       )}
 
       {connected.length > 0 && (

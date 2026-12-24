@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
-import { ArrowRight, Building2, Dumbbell, UserRound } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
 import { readLastGym, useBrand } from '../brand/BrandProvider.jsx';
 import { consumeReturnTo } from '../api.js';
 import { ROLE_KEY, opensManagerPortal } from '../loginDestination.js';
 import { announceArrival } from '../components/ArrivalHost.jsx';
-import { PasswordInput } from '../components/UI.jsx';
+import { ArrowRightIcon, PasswordInput } from '../components/UI.jsx';
 import { useAuthStage } from '../components/auth/AuthLayout.jsx';
 import { AuthTitle, ChoiceRow, Cta, Divider, ErrorNote, Field, GoogleButton, RoleSwitch, googleAvailable, googleBlockedHere } from '../components/auth/authKit.jsx';
 
@@ -19,9 +18,9 @@ import { AuthTitle, ChoiceRow, Cta, Divider, ErrorNote, Field, GoogleButton, Rol
 //   - Independent client: no gym at all -> /independent (Google sign-in,
 //     POST /auth/google).
 const PATHS = [
-  { id: 'enterprise', icon: Building2, title: 'Enterprise', sub: 'Set up a new gym' },
-  { id: 'ecosystem', icon: Dumbbell, title: 'Gym ecosystem', sub: 'Clients, trainers, managers and owners' },
-  { id: 'independent', icon: UserRound, title: 'Independent client', sub: 'Train solo, no gym needed' },
+  { id: 'enterprise', icon: 'building', title: 'Enterprise', sub: 'Set up a new gym' },
+  { id: 'ecosystem', icon: 'strength', title: 'Gym ecosystem', sub: 'Clients, trainers, managers and owners' },
+  { id: 'independent', icon: 'user', title: 'Independent client', sub: 'Train solo, no gym needed' },
 ];
 
 /* Sign-in itself does not depend on the role -- the account knows what it
@@ -207,7 +206,7 @@ export default function Login() {
           <Divider />
           <button type="button" className="auth-ghost" onClick={demo} disabled={busy}>
             Explore the demo
-            <ArrowRight size={16} strokeWidth={1.6} aria-hidden="true" />
+            <ArrowRightIcon strokeWidth={1.7} />
           </button>
         </div>
       )}

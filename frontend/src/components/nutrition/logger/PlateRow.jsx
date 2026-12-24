@@ -49,12 +49,12 @@ export default function PlateRow({ item, onChange: change, onRemove, onSwap, onA
           <span className="flex items-center gap-1.5 min-w-0">
             <span className="font-grotesk text-[14px] font-semibold truncate" style={{ color: 'var(--ink)' }}>{item.name}</span>
             {item.origin === 'ai' && (
-              <span className="shrink-0 font-grotesk text-[9px] font-bold tracking-[.08em] px-1.5 py-0.5 rounded-md"
+              <span className="shrink-0 font-grotesk text-[12px] font-bold tracking-[.08em] px-1.5 py-0.5 rounded-md"
                     style={{ background: 'var(--accent-soft)', color: 'var(--mute)' }}>AI</span>
             )}
             {flag && <span className="shrink-0 w-1.5 h-1.5 rounded-full" style={{ background: 'var(--warn)' }} aria-label="Worth a check" />}
           </span>
-          <span className="block font-grotesk text-[11.5px] truncate tabular-nums" style={{ color: 'var(--mute)' }}>{amount}</span>
+          <span className="block font-grotesk text-[12px] truncate tabular-nums" style={{ color: 'var(--mute)' }}>{amount}</span>
         </button>
 
         <div className="flex items-center shrink-0 rounded-xl" style={{ background: 'var(--accent-soft)' }}>
@@ -87,7 +87,7 @@ export default function PlateRow({ item, onChange: change, onRemove, onSwap, onA
           >
             <div className="pb-3 space-y-2.5">
               {flag && (
-                <p className="font-grotesk text-[11.5px]" style={{ color: 'var(--warn)' }}>
+                <p className="font-grotesk text-[12px]" style={{ color: 'var(--warn)' }}>
                   {item.assumed ? 'Amount guessed — set how much you had.' : item.origin === 'ai' ? 'Rough AI estimate — check the amount and calories.' : 'Closest match — check it is what you ate.'}
                 </p>
               )}
@@ -102,7 +102,7 @@ export default function PlateRow({ item, onChange: change, onRemove, onSwap, onA
                               onClick={() => !on && onChange(switchUnit(item, u.key))}
                               className="shrink-0 px-2.5 h-8 rounded-lg font-grotesk text-[12px] font-semibold whitespace-nowrap"
                               style={on
-                                ? { background: 'var(--ink)', color: 'var(--bg)' }
+                                ? { background: 'var(--cta-solid)', color: 'var(--cta-ink)' }
                                 : { color: 'var(--mute)', border: '1px solid var(--line)' }}>
                         {u.label}{hint && <span className="font-normal" style={{ opacity: 0.65 }}> · {hint}</span>}
                       </button>
@@ -118,7 +118,7 @@ export default function PlateRow({ item, onChange: change, onRemove, onSwap, onA
                     return (
                       <button key={label} type="button" role="radio" aria-checked={on}
                               onClick={() => !on && change(setOil(item, key))}
-                              className="px-2.5 h-7 rounded-lg font-grotesk text-[11.5px] font-semibold"
+                              className="px-2.5 h-7 rounded-lg font-grotesk text-[12px] font-semibold"
                               style={on
                                 ? { background: 'var(--accent-soft)', color: 'var(--ink)', border: '1px solid var(--ink)' }
                                 : { color: 'var(--mute)', border: '1px solid var(--line)' }}>
@@ -133,14 +133,14 @@ export default function PlateRow({ item, onChange: change, onRemove, onSwap, onA
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {item.alternatives?.map((a) => (
                     <button key={a.source_id} type="button" disabled={swapping} onClick={() => onSwap?.(a)}
-                            className="px-2.5 h-7 rounded-lg font-grotesk text-[11.5px] font-semibold"
+                            className="px-2.5 h-7 rounded-lg font-grotesk text-[12px] font-semibold"
                             style={{ border: '1px dashed var(--line)', color: 'var(--ink)', opacity: swapping ? 0.5 : 1 }}>
                       {a.name}
                     </button>
                   ))}
                   {weak && onAskAI && (
                     <button type="button" disabled={aiBusy} onClick={onAskAI}
-                            className="px-2.5 h-7 rounded-lg font-grotesk text-[11.5px] font-semibold flex items-center gap-1"
+                            className="px-2.5 h-7 rounded-lg font-grotesk text-[12px] font-semibold flex items-center gap-1"
                             style={{ background: 'var(--accent-soft)', color: 'var(--ink)', opacity: aiBusy ? 0.6 : 1 }}>
                       <Glyph d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8Z" size={12} />
                       {aiBusy ? 'Estimating…' : 'Estimate with AI'}
@@ -150,10 +150,10 @@ export default function PlateRow({ item, onChange: change, onRemove, onSwap, onA
               )}
 
               <div className="flex items-center justify-between">
-                <span className="font-grotesk text-[11.5px] tabular-nums" style={{ color: 'var(--faint)' }}>
+                <span className="font-grotesk text-[12px] tabular-nums" style={{ color: 'var(--faint)' }}>
                   P {p.protein} · C {p.carbs} · F {p.fat}
                 </span>
-                <button type="button" onClick={onRemove} className="h-7 px-2 rounded-lg font-grotesk text-[11.5px] font-semibold" style={{ color: 'var(--bad)' }}>
+                <button type="button" onClick={onRemove} className="h-7 px-2 rounded-lg font-grotesk text-[12px] font-semibold" style={{ color: 'var(--bad)' }}>
                   Remove
                 </button>
               </div>

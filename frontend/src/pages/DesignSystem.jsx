@@ -209,7 +209,7 @@ export default function DesignSystem() {
             shows it rather than asserting otherwise. */}
         <Section
           title="Typography"
-          note="One typeface: DM Sans, variable 400–1000, carrying display, UI, numbers and body. Sentient (serif) appears in exactly one place — the greeting line at the top of a screen — and never on data. The rows below are the live type-scale classes from theme.css."
+          note="One typeface: SF Pro on Apple devices and Inter elsewhere, carrying display, UI, numbers and body. Sentient (serif) appears in exactly one place — the greeting line at the top of a screen — and never on data. The rows below are the live type-scale classes from theme.css."
         >
           <div className="space-y-3">
             <div className="t-display">Display / .t-display</div>
@@ -218,16 +218,16 @@ export default function DesignSystem() {
             <div className="t-card">Card / .t-card</div>
             <div className="t-body">Body / .t-body — descriptions and secondary copy.</div>
             <div className="t-sub">Sub / .t-sub — the quieter supporting line.</div>
-            <div className="t-micro">Micro / .t-micro — the one uppercase label</div>
+            <div className="t-micro">Micro / .t-micro — a section label</div>
             <div className="t-metric">1,248</div>
             <div className="font-serif text-[15px]" style={{ color: 'var(--mute)' }}>
               Serif / Sentient — “Good morning, Rahul”
             </div>
-            <div className="kicker">Kicker / uppercase tracked label</div>
+            <div className="kicker">Kicker / section label with a dot</div>
           </div>
           <p className="t-sub mt-4" style={{ fontSize: '.6875rem' }}>
-            The weights above are real cuts. The three static DM Sans files this replaced were
-            byte-identical, so every “bold” label in the product was browser-synthesised faux bold.
+            The weights above are real cuts of one variable font, and its shapes adjust to the size
+            they are set at.
           </p>
         </Section>
 
@@ -344,7 +344,7 @@ export default function DesignSystem() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
-            <Card><Empty title="No meals logged" hint="Scan a barcode or search to add one." /></Card>
+            <Card><Empty art="bowl" title="No meals logged" hint="Scan a barcode or search to add one." /></Card>
             <Card className="grid place-items-center"><Spinner /></Card>
           </div>
         </Section>

@@ -126,11 +126,11 @@ export default function FuelRings({ eaten, target, size = 220 }) {
           <div className="font-grotesk font-black tabular-nums leading-none" style={{ fontSize: numberPx, color: over ? 'var(--bad)' : 'var(--ink)', letterSpacing: '-0.03em' }}>
             <AnimatedNumber value={headline} />
           </div>
-          <div className="font-grotesk text-[9.5px] uppercase tracking-[.14em] font-bold mt-1" style={{ color: 'var(--mute)' }}>
+          <div className="font-grotesk text-[13px] font-bold mt-1" style={{ color: 'var(--mute)' }}>
             {!hasTarget ? 'kcal eaten' : over ? 'kcal over' : 'kcal left'}
           </div>
           {hasTarget && (
-            <div className="font-grotesk text-[10px] mt-0.5 tabular-nums" style={{ color: 'var(--faint)' }}>
+            <div className="font-grotesk text-[12px] mt-0.5 tabular-nums" style={{ color: 'var(--faint)' }}>
               {Math.round(eaten.calories).toLocaleString()} / {Math.round(target.calories).toLocaleString()}
             </div>
           )}

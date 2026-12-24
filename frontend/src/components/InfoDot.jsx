@@ -171,7 +171,7 @@ export default function InfoDot({
           }}
         >
           {title && (
-            <div className="font-grotesk font-bold text-[11px] uppercase tracking-[.14em] mb-1.5"
+            <div className="font-grotesk font-bold text-[13px] mb-1.5"
                  style={{ color: 'var(--ink)' }}>
               {title}
             </div>

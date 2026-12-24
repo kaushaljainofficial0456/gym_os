@@ -6,7 +6,7 @@ import react from '@vitejs/plugin-react';
 // below for why) is a genuine local rehearsal of exactly what production
 // sends. Verified live against this: login/signup, the client dashboard,
 // an active workout session (set/rep input forms), the Progress tab's
-// recharts SVG, and the 3D anatomy view's WebGL canvas -- zero CSP
+// charts, and the 3D anatomy view's WebGL canvas -- zero CSP
 // violations. Keep this string in sync with vercel.json's copy by hand;
 // there is no single source both configs can import from (one is JSON
 // consumed by Vercel's edge, the other is this JS config file).
@@ -48,9 +48,9 @@ export default defineConfig({
         // separate from the app's own code (which changes on every
         // deploy). Rollup's default chunking already isolates the
         // genuinely large, already-lazy-loaded dependencies correctly
-        // (three.js/@react-three/* -> three.module, ~734 kB; recharts ->
-        // charts, ~387 kB -- neither loads until a page that actually
-        // needs 3D visuals or a chart is visited, confirmed by reading
+        // (three.js/@react-three/* -> three.module, ~734 kB -- it does
+        // not load until a page that actually needs 3D visuals is
+        // visited, confirmed by reading
         // this app's own lazy-route setup in App.jsx, not assumed). The
         // one chunk that DOES load on every single page view is the
         // main `index` bundle (~394 kB / ~125 kB gzip), and it's

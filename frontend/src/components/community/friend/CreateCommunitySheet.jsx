@@ -62,8 +62,8 @@ export default function CreateCommunitySheet({ onClose, onCreated, toast }) {
           <button
             type="button"
             onClick={() => onCreated(created.id)}
-            className="w-full rounded-xl font-semibold text-[13px]"
-            style={{ minHeight: 46, background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+            className="w-full rounded-full font-semibold text-[13px]"
+            style={{ minHeight: 46, background: 'var(--accent-grad)', color: 'var(--cta-ink)', boxShadow: 'var(--accent-grad-shadow)' }}
           >
             Open {created.name}
           </button>
@@ -85,11 +85,11 @@ export default function CreateCommunitySheet({ onClose, onCreated, toast }) {
           type="button"
           onClick={create}
           disabled={busy || trimmed.length < 2}
-          className="w-full rounded-xl font-semibold text-[13px]"
+          className="w-full rounded-full font-semibold text-[13px]"
           style={{
             minHeight: 46,
-            background: trimmed.length < 2 ? 'var(--line)' : 'var(--accent)',
-            color: trimmed.length < 2 ? 'var(--mute)' : 'var(--accent-contrast)',
+            background: trimmed.length < 2 ? 'var(--line)' : 'var(--accent-grad)',
+            color: trimmed.length < 2 ? 'var(--mute)' : 'var(--cta-ink)',
           }}
         >
           {busy ? 'Creating…' : 'Create community'}
@@ -106,7 +106,7 @@ export default function CreateCommunitySheet({ onClose, onCreated, toast }) {
           <div className="font-bold text-[14px] truncate" style={{ color: 'var(--ink)' }}>
             {trimmed || 'Your community'}
           </div>
-          <div className="text-[11.5px] mt-0.5" style={{ color: 'var(--mute)' }}>Private · 1 member</div>
+          <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>Private · 1 member</div>
         </div>
       </div>
 
@@ -163,7 +163,7 @@ export default function CreateCommunitySheet({ onClose, onCreated, toast }) {
       <Field label="Mark" hint="Optional — initials are used otherwise">
         <div className="flex gap-1.5 flex-wrap" role="radiogroup" aria-label="Community mark">
           <MarkButton on={mark === null} onClick={() => setMark(null)}>
-            <span className="text-[11px] font-bold" style={{ color: 'var(--mute)' }}>Aa</span>
+            <span className="text-[12px] font-bold" style={{ color: 'var(--mute)' }}>Aa</span>
           </MarkButton>
           {MARKS.map((m) => (
             <MarkButton key={m} on={mark === m} onClick={() => setMark(m)}>
@@ -173,7 +173,7 @@ export default function CreateCommunitySheet({ onClose, onCreated, toast }) {
         </div>
       </Field>
 
-      <p className="text-[11px] leading-relaxed mt-1" style={{ color: 'var(--faint)' }}>
+      <p className="text-[12px] leading-relaxed mt-1" style={{ color: 'var(--faint)' }}>
         Invite only. You choose what to share; health data is never shared.
       </p>
 
@@ -186,8 +186,8 @@ function Field({ label, hint, children }) {
   return (
     <div className="mb-4">
       <div className="flex items-baseline justify-between mb-1.5">
-        <span className="text-[11px] font-bold uppercase tracking-[.13em]" style={{ color: 'var(--mute)' }}>{label}</span>
-        {hint && <span className="text-[10.5px] tabular-nums" style={{ color: 'var(--faint)' }}>{hint}</span>}
+        <span className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>{label}</span>
+        {hint && <span className="text-[12px] tabular-nums" style={{ color: 'var(--faint)' }}>{hint}</span>}
       </div>
       {children}
     </div>

@@ -113,7 +113,7 @@ export default function DemoExpired() {
         </p>
 
         <div className="mt-6 rounded-2xl p-4 text-left" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
-          <div className="text-[10.5px] uppercase tracking-[.16em] mb-2.5" style={{ color: 'var(--faint)' }}>
+          <div className="text-[13px] mb-2.5 font-medium" style={{ color: 'var(--mute)' }}>
             What you explored
           </div>
           <ul className="grid grid-cols-2 gap-x-3 gap-y-1.5">
@@ -147,7 +147,7 @@ export default function DemoExpired() {
           </Link>
         </div>
 
-        <p className="mt-5 text-[11px]" style={{ color: 'var(--faint)' }}>
+        <p className="mt-5 text-[12px]" style={{ color: 'var(--faint)' }}>
           A second demo needs to be set up by our team, same as the first —
           that way it is ready to walk through rather than empty.
         </p>

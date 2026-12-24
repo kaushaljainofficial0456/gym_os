@@ -8,6 +8,7 @@
  */
 import { ChevronRight, Info, Link2, Moon, Play, Share2, TrendingUp, TriangleAlert } from 'lucide-react';
 import { exerciseLabel } from '../../utils.js';
+import { CheckIcon } from '../UI.jsx';
 import BodyFocus3D from './BodyFocus3D.jsx';
 import { groupPosition } from './supersets.js';
 
@@ -161,7 +162,7 @@ export function WeekStrip({ rows = [], todayDow, doneDows = new Set(), programNa
               aria-label={`${d.label}: ${rest ? 'rest day' : d.name}${done ? ', done' : ''}`}>
               <span className="wk-day__l">{d.label.slice(0, 1)}</span>
               <span className="wk-day__mark" aria-hidden="true">
-                {done ? '✓' : rest ? '' : <i />}
+                {done ? <CheckIcon size={13} /> : rest ? '' : <i />}
               </span>
             </button>
           );

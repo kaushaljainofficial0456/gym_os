@@ -252,7 +252,7 @@ export default function AskSK({ onLogged }) {
         <span className="w-9 h-9 rounded-xl grid place-items-center text-base border transition-shadow group-hover:shadow-glow" style={{ background: 'rgb(var(--accent-rgb) / .16)', borderColor: 'rgb(var(--accent-rgb) / .3)', color: 'var(--accent)' }}><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'inline-block', verticalAlign: '-0.125em' }}><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z" /></svg></span>
         <span className="flex-1 min-w-0">
           <span className="block font-grotesk text-sm font-semibold">Ask Barbell</span>
-          <span className="text-[11px] text-mute truncate">Log food or sets, or ask for a plan</span>
+          <span className="text-[12px] text-mute truncate">Log food or sets, or ask for a plan</span>
         </span>
         <span className="chip border-gold/40 text-gold shrink-0">Try it</span>
       </button>
@@ -301,14 +301,14 @@ export default function AskSK({ onLogged }) {
                     </button>
                   </div>
                   {listening && (
-                    <div className="flex items-center gap-2 text-[10px] text-gold anim-fadeUp">
+                    <div className="flex items-center gap-2 text-[12px] text-gold anim-fadeUp">
                       <span className="w-1.5 h-1.5 rounded-full bg-gold anim-pulse-soft" />
                       Listening… tap ◉ when done.
                     </div>
                   )}
                   <div className="flex flex-wrap gap-1.5">
                     {HINTS.slice(0, 6).map((h) => (
-                      <button key={h} className="chip border-line text-[10px] text-mute hover:text-gold hover:border-gold/40" onClick={() => { setText(h); }}>{h}</button>
+                      <button key={h} className="chip border-line text-[12px] text-mute hover:text-gold hover:border-gold/40" onClick={() => { setText(h); }}>{h}</button>
                     ))}
                   </div>
                   <button className="btn-primary w-full" onClick={understand} disabled={busy || !text.trim()}>
@@ -318,31 +318,31 @@ export default function AskSK({ onLogged }) {
                   {/* food review */}
                   {view?.kind === 'food' && (
                     <div className="space-y-2.5 rounded-2xl border border-gold/30 bg-gold/5 p-3.5 anim-fadeUp">
-                      <div className="text-[10px] text-gold font-grotesk uppercase tracking-wider">Review your entry</div>
+                      <div className="text-[13px] text-gold font-grotesk font-medium">Review your entry</div>
                       {view.data.items.map((i, idx) => (
                         <div key={idx} className="rounded-xl border border-line bg-bg/60 px-3 py-2.5">
                           <div className="flex items-center justify-between gap-2">
                             <div>
                               <div className="font-grotesk text-[13px] font-semibold">{i.name}</div>
-                              <div className="text-[10px] text-mute">{i.quantity} {i.unit} · {i.macros.calories} kcal · P{i.macros.protein} C{i.macros.carbs} F{i.macros.fat}</div>
+                              <div className="text-[12px] text-mute">{i.quantity} {i.unit} · {i.macros.calories} kcal · P{i.macros.protein} C{i.macros.carbs} F{i.macros.fat}</div>
                             </div>
                             <div className="text-right shrink-0">
-                              <span className={`chip !px-1.5 !py-0 text-[8px] ${i.provenance === 'ESTIMATED' ? 'text-warn border-warn/40' : 'text-good border-good/40'}`}>{i.provenance}</span>
-                              <div className="text-[8px] text-faint mt-0.5">{i.confidence} · {i.sourceScope}</div>
+                              <span className={`chip !px-1.5 !py-0 text-[12px] ${i.provenance === 'ESTIMATED' ? 'text-warn border-warn/40' : 'text-good border-good/40'}`}>{i.provenance}</span>
+                              <div className="text-[12px] text-faint mt-0.5">{i.confidence} · {i.sourceScope}</div>
                             </div>
                           </div>
                         </div>
                       ))}
                       <div className="flex items-center justify-between rounded-xl bg-bg/60 border border-line px-3 py-2">
-                        <span className="text-[11px] text-mute font-grotesk">TOTAL</span>
+                        <span className="text-[12px] text-mute font-grotesk">Total</span>
                         <span className="font-grotesk font-bold text-sm">{view.data.totals.calories} kcal · P{view.data.totals.protein} C{view.data.totals.carbs} F{view.data.totals.fat}</span>
                       </div>
                       {!!view.data.unresolved?.length && (
-                        <div className="rounded-xl border border-warn/30 bg-warn/5 px-3 py-2 text-[11px] text-warn">
+                        <div className="rounded-xl border border-warn/30 bg-warn/5 px-3 py-2 text-[12px] text-warn">
                           Skipped: {view.data.unresolved.map((u) => u.name || u.raw).join(', ')}
                         </div>
                       )}
-                      {view.data.needsConfirmation && <div className="text-[10px] text-faint">Some values are estimates. Check before adding.</div>}
+                      {view.data.needsConfirmation && <div className="text-[12px] text-faint">Some values are estimates. Check before adding.</div>}
                       <button className="btn-primary btn-sm btn-block" onClick={addFoods}>Add to today</button>
                     </div>
                   )}
@@ -351,20 +351,20 @@ export default function AskSK({ onLogged }) {
                   {view?.kind === 'context' && (
                     <div className="space-y-2.5 rounded-2xl border border-violetx/30 bg-violetx/5 p-3.5 anim-fadeUp">
                       <div className="flex items-center justify-between">
-                        <div className="text-[10px] text-violetx font-grotesk uppercase tracking-wider">Barbell Coach · {view.data.topic}</div>
-                        <span className="chip border-line !px-1.5 !py-0 text-[8px] text-mute">{view.data.provenance}</span>
+                        <div className="text-[13px] text-violetx font-grotesk font-medium">Barbell Coach · {view.data.topic}</div>
+                        <span className="chip border-line !px-1.5 !py-0 text-[12px] text-mute">{view.data.provenance}</span>
                       </div>
                       <div className="font-grotesk text-sm leading-relaxed">{view.data.summary}</div>
-                      {view.data.followup && <div className="text-[11px] text-mute">{view.data.followup}</div>}
+                      {view.data.followup && <div className="text-[12px] text-mute">{view.data.followup}</div>}
                       {view.data.detail?.remainingProtein != null && view.data.detail.remainingCalories != null && (
                         <div className="grid grid-cols-2 gap-2 mt-1">
                           <div className="rounded-xl border border-line bg-bg/60 px-3 py-2 text-center">
                             <div className="font-grotesk font-bold text-lg">{view.data.detail.remainingProtein}g</div>
-                            <div className="text-[9px] text-mute uppercase tracking-wide">protein left</div>
+                            <div className="text-[13px] text-mute font-medium">protein left</div>
                           </div>
                           <div className="rounded-xl border border-line bg-bg/60 px-3 py-2 text-center">
                             <div className="font-grotesk font-bold text-lg">{view.data.detail.remainingCalories}</div>
-                            <div className="text-[9px] text-mute uppercase tracking-wide">kcal left</div>
+                            <div className="text-[13px] text-mute font-medium">kcal left</div>
                           </div>
                         </div>
                       )}
@@ -374,9 +374,9 @@ export default function AskSK({ onLogged }) {
                   {/* workout review */}
                   {view?.kind === 'workout' && (
                     <div className="space-y-2.5 rounded-2xl border border-gold/30 bg-gold/5 p-3.5 anim-fadeUp">
-                      <div className="text-[10px] text-gold font-grotesk uppercase tracking-wider">Review workout log</div>
+                      <div className="text-[13px] text-gold font-grotesk font-medium">Review workout log</div>
                       <div className="font-grotesk text-sm font-bold">{view.data.exercise}</div>
-                      {view.data.resolved && <div className="text-[10px] text-faint">Resolved → {view.data.resolved.name} · {view.data.resolved.primary_muscle} · {view.data.resolved.equipment}</div>}
+                      {view.data.resolved && <div className="text-[12px] text-faint">Resolved → {view.data.resolved.name} · {view.data.resolved.primary_muscle} · {view.data.resolved.equipment}</div>}
                       <div className="space-y-1">
                         {view.data.sets.map((s, i) => (
                           <div key={i} className="flex justify-between rounded-lg border border-line bg-bg/60 px-3 py-1.5 text-[12px]">
@@ -386,9 +386,9 @@ export default function AskSK({ onLogged }) {
                         ))}
                       </div>
                       {!!view.data.candidates?.length && !view.data.resolved && (
-                        <div className="text-[11px] text-warn">Did you mean: {view.data.candidates.slice(0, 4).map((c) => c.name).join(', ')}?</div>
+                        <div className="text-[12px] text-warn">Did you mean: {view.data.candidates.slice(0, 4).map((c) => c.name).join(', ')}?</div>
                       )}
-                      <button className="btn-primary btn-sm btn-block" onClick={logWorkout}>✓ LOG {view.data.totalSets} SET{view.data.totalSets > 1 ? 'S' : ''}</button>
+                      <button className="btn-primary btn-sm btn-block" onClick={logWorkout}>Log {view.data.totalSets} set{view.data.totalSets > 1 ? 's' : ''}</button>
                     </div>
                   )}
 
@@ -396,41 +396,41 @@ export default function AskSK({ onLogged }) {
                   {view?.kind === 'program' && (
                     <div className="space-y-2.5 rounded-2xl border border-ember/30 bg-ember/5 p-3.5 anim-fadeUp">
                       <div className="flex items-center justify-between">
-                        <div className="text-[10px] text-ember font-grotesk uppercase tracking-wider">Generated program</div>
-                        <span className="chip border-ember/40 text-ember text-[8px]">TEMPLATE</span>
+                        <div className="text-[13px] text-ember font-grotesk font-medium">Generated program</div>
+                        <span className="chip border-ember/40 text-ember text-[12px]">Template</span>
                       </div>
-                      <div className="text-[11px] text-mute">{view.data.days}-day · {view.data.equipment.join(', ') || 'any'} · goal {view.data.goal}</div>
-                      {view.data.exclusions?.length > 0 && <div className="text-[10px] text-warn">Excluded: {view.data.exclusions.join(', ')}</div>}
+                      <div className="text-[12px] text-mute">{view.data.days}-day · {view.data.equipment.join(', ') || 'any'} · goal {view.data.goal}</div>
+                      {view.data.exclusions?.length > 0 && <div className="text-[12px] text-warn">Excluded: {view.data.exclusions.join(', ')}</div>}
                       <div className="space-y-2">
                         {view.data.week.map((d) => (
                           <div key={d.day} className="rounded-xl border border-line bg-bg/60 p-2.5">
                             <div className="flex items-center justify-between">
                               <span className="font-grotesk text-[12px] font-bold">{d.day} · {d.name}</span>
-                              <span className="text-[9px] text-faint">{d.exercises.length} exercises</span>
+                              <span className="text-[12px] text-faint">{d.exercises.length} exercises</span>
                             </div>
                             <div className="mt-1 flex flex-wrap gap-1">
                               {d.exercises.map((e) => (
-                                <span key={e.exercise_id} className="chip border-line !px-1.5 !py-0 text-[9px]">{e.name}</span>
+                                <span key={e.exercise_id} className="chip border-line !px-1.5 !py-0 text-[12px]">{e.name}</span>
                               ))}
                             </div>
                           </div>
                         ))}
                       </div>
-                      <div className="text-[9px] text-faint">Built from exercises that match your equipment.</div>
+                      <div className="text-[12px] text-faint">Built from exercises that match your equipment.</div>
                     </div>
                   )}
 
                   {/* exercise results */}
                   {view?.kind === 'exercises' && (
                     <div className="space-y-2 rounded-2xl border border-cyanx/25 bg-cyanx/5 p-3.5 anim-fadeUp">
-                      <div className="text-[10px] text-cyanx font-grotesk uppercase tracking-wider">Exercises found</div>
+                      <div className="text-[13px] text-cyanx font-grotesk font-medium">Exercises found</div>
                       {view.data.exercises.slice(0, 12).map((e) => (
                         <div key={e.id} className="flex items-center gap-2.5 rounded-xl border border-line bg-bg/60 px-3 py-2">
                           <div className="flex-1 min-w-0">
                             <div className="font-grotesk text-[13px] font-semibold">{e.name}</div>
-                            <div className="text-[10px] text-mute">{e.primary_muscle}{e.secondary_muscles && e.secondary_muscles !== '—' ? ` · ${e.secondary_muscles}` : ''} · {e.equipment}</div>
+                            <div className="text-[12px] text-mute">{e.primary_muscle}{e.secondary_muscles && e.secondary_muscles !== '—' ? ` · ${e.secondary_muscles}` : ''} · {e.equipment}</div>
                           </div>
-                          <span className="chip border-line !px-1.5 !py-0 text-[9px]">{e.difficulty}</span>
+                          <span className="chip border-line !px-1.5 !py-0 text-[12px]">{e.difficulty}</span>
                           {e.animation_key && <span title="Has an exercise animation" style={{ color: 'var(--faint)' }}><Icon name="film" size={12} /></span>}
                         </div>
                       ))}
@@ -441,7 +441,7 @@ export default function AskSK({ onLogged }) {
                   {view?.kind === 'error' && (
                     <div className="rounded-2xl border border-bad/30 bg-bad/5 p-4 text-[12px] text-ink/80 anim-fadeUp">
                       {view.data.message}
-                      <div className="text-[10px] text-faint mt-1.5">Try “220g paneer”, “Bench press 60x8” or “4 day hypertrophy”.</div>
+                      <div className="text-[12px] text-faint mt-1.5">Try “220g paneer”, “Bench press 60x8” or “4 day hypertrophy”.</div>
                     </div>
                   )}
                 </>
@@ -461,14 +461,14 @@ export default function AskSK({ onLogged }) {
                   {meal && (
                     <div className="space-y-2.5 rounded-2xl border border-warn/40 bg-warn/5 p-3.5 anim-fadeUp">
                       <div className="flex items-center justify-between">
-                        <div className="text-[10px] text-warn font-grotesk uppercase tracking-wider">Estimated meal · {meal.confidence || 'LOW'} confidence</div>
-                        <span className="chip border-warn/40 text-warn text-[8px]">ESTIMATED</span>
+                        <div className="text-[13px] text-warn font-grotesk font-medium">Estimated meal · {meal.confidence || 'LOW'} confidence</div>
+                        <span className="chip border-warn/40 text-warn text-[12px]">Estimated</span>
                       </div>
-                      {meal.note && <div className="text-[11px] text-mute">{meal.note}</div>}
+                      {meal.note && <div className="text-[12px] text-mute">{meal.note}</div>}
                       {meal.items?.length > 0 && (
                         <div className="space-y-1">
                           {meal.items.map((it, i) => (
-                            <div key={i} className="flex justify-between rounded-lg border border-line bg-bg/60 px-3 py-1.5 text-[11px]">
+                            <div key={i} className="flex justify-between rounded-lg border border-line bg-bg/60 px-3 py-1.5 text-[12px]">
                               <span className="text-mute">{it.food}</span>
                               <span className="font-grotesk font-semibold">{Array.isArray(it.portion_g) ? `${it.portion_g[0]}–${it.portion_g[1]}g` : (it.portion_g ?? '?')}g</span>
                             </div>
@@ -478,10 +478,10 @@ export default function AskSK({ onLogged }) {
                       {meal.range?.calories?.[0] != null && (
                         <div className="rounded-xl bg-bg/60 border border-line px-3 py-2 text-center">
                           <span className="font-grotesk font-bold text-base">~{meal.range.calories[0]}–{meal.range.calories[1]} kcal</span>
-                          <div className="text-[9px] text-mute uppercase tracking-wide">estimated range</div>
+                          <div className="text-[13px] text-mute font-medium">estimated range</div>
                         </div>
                       )}
-                      <div className="text-[9px] text-faint">Estimate only. Log foods for exact numbers.</div>
+                      <div className="text-[12px] text-faint">Estimate only. Log foods for exact numbers.</div>
                     </div>
                   )}
                 </div>
@@ -505,11 +505,11 @@ export default function AskSK({ onLogged }) {
                   {scan && (
                     <div className="space-y-2.5 rounded-2xl border border-gold/30 bg-gold/5 p-3.5 anim-fadeUp">
                       <div className="flex items-center justify-between">
-                        <div className="text-[10px] text-gold font-grotesk uppercase tracking-wider">We read this from your label</div>
-                        <span className="chip border-gold/40 text-gold text-[8px]">{scan.provenance}</span>
+                        <div className="text-[13px] text-gold font-grotesk font-medium">We read this from your label</div>
+                        <span className="chip border-gold/40 text-gold text-[12px]">{scan.provenance}</span>
                       </div>
                       <img src={scan.previewUrl} alt="Nutrition label" className="w-full max-h-40 object-contain rounded-xl border border-line" />
-                      <div className="text-[10px] text-faint">{scan.note}</div>
+                      <div className="text-[12px] text-faint">{scan.note}</div>
                       <div className="grid grid-cols-2 gap-2">
                         <input className="input col-span-2" placeholder="Product name *" value={scan.fields.name} onChange={(e) => setF('name', e.target.value)} />
                         <input className="input" placeholder="Brand" value={scan.fields.brand} onChange={(e) => setF('brand', e.target.value)} />

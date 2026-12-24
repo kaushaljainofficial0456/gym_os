@@ -41,7 +41,7 @@ export default function Staff() {
       {notice && <Notice tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Notice>}
 
       {error ? <ErrorState error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : !data.staff.length ? (
-        <Empty title="No managers yet" hint="Add a manager to let someone register members and record payments without your owner login."
+        <Empty art="people" title="No managers yet" hint="Add a manager to let someone register members and record payments without your owner login."
           action={<button className="btn-primary" onClick={() => setDialog({ t: 'add' })}>Add manager</button>} />
       ) : (
         <div className="grid gap-3">

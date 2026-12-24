@@ -103,7 +103,7 @@ export default function EnergyBalanceChart() {
               <button
                 key={r.key} type="button" onClick={() => { setDays(r.key); setPicked(null); }}
                 aria-pressed={on}
-                className="rounded-full px-3 text-[11.5px] font-semibold transition-colors"
+                className="rounded-full px-3 text-[12px] font-semibold transition-colors"
                 style={{
                   minHeight: 34,
                   background: on ? 'var(--cta-solid)' : 'transparent',
@@ -128,10 +128,10 @@ export default function EnergyBalanceChart() {
             className="input w-16 text-right tabular-nums"
             style={{ minHeight: 34, fontSize: 12 }}
           />
-          <span className="text-[11px]" style={{ color: 'var(--faint)' }}>days</span>
+          <span className="text-[12px]" style={{ color: 'var(--faint)' }}>days</span>
           <button
             type="submit" disabled={!custom}
-            className="rounded-full px-2.5 text-[11px] font-semibold disabled:opacity-35"
+            className="rounded-full px-2.5 text-[12px] font-semibold disabled:opacity-35"
             style={{ minHeight: 34, border: '1px solid var(--line)', color: 'var(--mute)' }}
           >Go</button>
         </form>
@@ -147,11 +147,11 @@ export default function EnergyBalanceChart() {
       </div>
 
       {loading && (
-        <div className="py-10 text-center text-[11.5px]" style={{ color: 'var(--faint)' }}>Loading…</div>
+        <div className="py-10 text-center text-[12px]" style={{ color: 'var(--faint)' }}>Loading…</div>
       )}
 
       {!loading && err && (
-        <div role="alert" className="py-8 text-center text-[11.5px]" style={{ color: 'var(--bad)' }}>{err}</div>
+        <div role="alert" className="py-8 text-center text-[12px]" style={{ color: 'var(--bad)' }}>{err}</div>
       )}
 
       {!loading && !err && data?.missing?.length > 0 && (
@@ -159,7 +159,7 @@ export default function EnergyBalanceChart() {
           <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>
             Add your {data.missing.join(', ')} first
           </div>
-          <div className="text-[11px] mt-1 leading-snug px-4" style={{ color: 'var(--faint)' }}>
+          <div className="text-[12px] mt-1 leading-snug px-4" style={{ color: 'var(--faint)' }}>
             Needed to estimate your burn.
           </div>
         </div>
@@ -168,7 +168,7 @@ export default function EnergyBalanceChart() {
       {!loading && !err && !data?.missing?.length && !model.plottable.length && (
         <div className="py-8 text-center">
           <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>Nothing logged in this range</div>
-          <div className="text-[11px] mt-1" style={{ color: 'var(--faint)' }}>
+          <div className="text-[12px] mt-1" style={{ color: 'var(--faint)' }}>
             Log food and workouts to see your balance.
           </div>
         </div>
@@ -229,7 +229,7 @@ export default function EnergyBalanceChart() {
             </div>
           </div>
 
-          <div className="flex justify-between text-[9.5px] mt-1.5 tabular-nums" style={{ color: 'var(--faint)' }}>
+          <div className="flex justify-between text-[12px] mt-1.5 tabular-nums" style={{ color: 'var(--faint)' }}>
             <span>{shortDate(model.all[0]?.date)}</span>
             <span>{shortDate(model.all[model.all.length - 1]?.date)}</span>
           </div>
@@ -245,12 +245,12 @@ export default function EnergyBalanceChart() {
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
             </button>
             {shown ? (
-              <button type="button" className="text-[11px] font-semibold px-2 py-1 rounded-lg" style={{ color: 'var(--mute)', minHeight: 32 }}
+              <button type="button" className="text-[12px] font-semibold px-2 py-1 rounded-lg" style={{ color: 'var(--mute)', minHeight: 32 }}
                 onClick={() => setPicked(null)}>
                 Back to {days}-day summary
               </button>
             ) : (
-              <span className="text-[11px]" style={{ color: 'var(--faint)' }}>Step through days</span>
+              <span className="text-[12px]" style={{ color: 'var(--faint)' }}>Step through days</span>
             )}
             <button type="button" className="chrome-btn btn-icon justify-center" aria-label="Next day"
               disabled={pickedIdx === -1 || pickedIdx === model.all.length - 1} onClick={() => stepDay(1)}>
@@ -262,13 +262,13 @@ export default function EnergyBalanceChart() {
           {shown ? (
             <div className="mt-3 rounded-xl p-3" style={{ border: '1px solid var(--line)' }}>
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[11.5px] font-semibold" style={{ color: 'var(--ink)' }}>{shortDate(shown.date)}</span>
+                <span className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>{shortDate(shown.date)}</span>
                 <span className="font-grotesk text-[16px] font-black tabular-nums"
                       style={{ color: shown.netKcal > 0 ? SURPLUS : shown.netKcal < 0 ? DEFICIT : 'var(--mute)' }}>
                   {fmtSigned(shown.netKcal)}
                 </span>
               </div>
-              <div className="text-[10.5px] mt-1 tabular-nums" style={{ color: 'var(--mute)' }}>
+              <div className="text-[12px] mt-1 tabular-nums" style={{ color: 'var(--mute)' }}>
                 Ate {shown.intakeKcal?.toLocaleString() ?? '—'} · burned {shown.burn.totalKcal?.toLocaleString() ?? '—'}
                 {shown.burn.workoutKcal > 0 ? ` (${shown.burn.workoutKcal} training)` : ''}
               </div>
@@ -276,22 +276,22 @@ export default function EnergyBalanceChart() {
           ) : (
             <div className="mt-3 grid grid-cols-3 gap-2">
               <div>
-                <div className="text-[9.5px] font-semibold uppercase tracking-[.06em]" style={{ color: 'var(--faint)' }}>Avg / day</div>
+                <div className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>Avg / day</div>
                 <div className="font-grotesk text-[17px] font-black tabular-nums mt-0.5"
                      style={{ color: model.avg > 0 ? SURPLUS : model.avg < 0 ? DEFICIT : 'var(--ink)' }}>
                   {fmtSigned(model.avg)}
                 </div>
               </div>
               <div>
-                <div className="text-[9.5px] font-semibold uppercase tracking-[.06em]" style={{ color: 'var(--faint)' }}>Total</div>
+                <div className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>Total</div>
                 <div className="font-grotesk text-[17px] font-black tabular-nums mt-0.5"
                      style={{ color: model.total > 0 ? SURPLUS : model.total < 0 ? DEFICIT : 'var(--ink)' }}>
                   {fmtSigned(model.total)}
                 </div>
               </div>
               <div>
-                <div className="text-[9.5px] font-semibold uppercase tracking-[.06em]" style={{ color: 'var(--faint)' }}>Days</div>
-                <div className="text-[11px] mt-1 tabular-nums" style={{ color: 'var(--mute)' }}>
+                <div className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>Days</div>
+                <div className="text-[12px] mt-1 tabular-nums" style={{ color: 'var(--mute)' }}>
                   <span style={{ color: SURPLUS }}>{model.surplusDays}</span> up ·{' '}
                   <span style={{ color: DEFICIT }}>{model.deficitDays}</span> down
                 </div>
@@ -307,7 +307,7 @@ export default function EnergyBalanceChart() {
               used to fill this slot the rest of the time is now behind the
               (i) in the header. */}
           {model.plottable.length >= 3 && Math.abs(model.total) > 3000 && (
-            <div className="text-[10px] mt-3 leading-snug" style={{ color: 'var(--faint)' }}>
+            <div className="text-[12px] mt-3 leading-snug" style={{ color: 'var(--faint)' }}>
               Over these {model.plottable.length} logged days that&rsquo;s roughly{' '}
               <strong style={{ color: 'var(--mute)' }}>
                 {(Math.abs(model.total) / 7700).toFixed(1)} kg

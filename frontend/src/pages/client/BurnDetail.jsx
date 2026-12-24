@@ -22,7 +22,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
-import { PageHeader, PageSkeleton, ErrorState, Card, Empty } from '../../components/UI.jsx';
+import { PageHeader, PageSkeleton, ErrorState, Card, Empty, ChevronRightIcon } from '../../components/UI.jsx';
 import ActivityRings from '../../components/ActivityRings.jsx';
 import { PROVIDER_LABEL } from '../../healthProviderLabels.js';
 
@@ -69,7 +69,7 @@ function Num({ value, unit = 'kcal', size = 'text-[15px]' }) {
   return (
     <span className={`${size} font-bold tabular-nums`} style={{ color: 'var(--ink)' }}>
       {Math.round(value).toLocaleString()}
-      <span className="ml-1 text-[10px] font-medium" style={{ color: 'var(--faint)' }}>{unit}</span>
+      <span className="ml-1 text-[12px] font-medium" style={{ color: 'var(--faint)' }}>{unit}</span>
     </span>
   );
 }
@@ -92,14 +92,14 @@ function EntryRow({ entry }) {
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <span className="text-[13.5px] font-semibold" style={{ color: 'var(--ink)' }}>{entry.label}</span>
           {entry.isEstimate && (
-            <span className="shrink-0 rounded-full px-1.5 py-[1px] text-[9px] font-semibold uppercase tracking-[.06em]"
+            <span className="shrink-0 rounded-full px-1.5 py-[1px] text-[12px] font-semibold"
               style={{ color: 'var(--faint)', border: '1px solid var(--line)' }}>
               Estimated
             </span>
           )}
         </div>
 
-        <div className="mt-0.5 text-[11px]" style={{ color: 'var(--faint)' }}>
+        <div className="mt-0.5 text-[12px]" style={{ color: 'var(--faint)' }}>
           {when} · {sourceLabel(entry)}
           {entry.sublabel ? ` · ${entry.sublabel}` : ''}
         </div>
@@ -107,18 +107,18 @@ function EntryRow({ entry }) {
         {/* Both numbers, side by side -- the wearable's measurement and
             what Barbell would have estimated on its own. */}
         {entry.comparison && entry.comparison.skosEstimateKcal != null && (
-          <div className="mt-1.5 text-[10.5px]" style={{ color: 'var(--mute)' }}>
+          <div className="mt-1.5 text-[12px]" style={{ color: 'var(--mute)' }}>
             {sourceLabel(entry)} measured {Math.round(entry.comparison.measuredKcal)} · Barbell estimated{' '}
             {Math.round(entry.comparison.skosEstimateKcal)}
           </div>
         )}
 
         {entry.detail && !entry.comparison && (
-          <div className="mt-1 text-[10.5px]" style={{ color: 'var(--faint)' }}>{entry.detail}</div>
+          <div className="mt-1 text-[12px]" style={{ color: 'var(--faint)' }}>{entry.detail}</div>
         )}
 
         {entry.dataQuality === 'suspicious' && (
-          <div className="mt-1 text-[10.5px]" style={{ color: 'var(--warn)' }}>
+          <div className="mt-1 text-[12px]" style={{ color: 'var(--warn)' }}>
             Duration looks wrong, so it wasn't counted.
           </div>
         )}
@@ -162,9 +162,9 @@ export default function BurnDetail() {
       {/* Day stepper -- "next" is disabled on today rather than hidden, so
           the control does not jump around as you move through days. */}
       <div className="flex items-center justify-between">
-        <button className="btn btn-sm" onClick={() => setDate(shiftDate(date, -1))}>← Previous</button>
+        <button className="btn btn-sm" onClick={() => setDate(shiftDate(date, -1))}><ChevronRightIcon style={{ transform: 'scaleX(-1)' }} /> Previous</button>
         {!isToday && <button className="btn btn-sm" onClick={() => setDate(todayKey())}>Today</button>}
-        <button className="btn btn-sm" disabled={isToday} onClick={() => setDate(shiftDate(date, 1))}>Next →</button>
+        <button className="btn btn-sm" disabled={isToday} onClick={() => setDate(shiftDate(date, 1))}>Next <ChevronRightIcon /></button>
       </div>
 
       {fetchState.loading && <PageSkeleton variant="list" label="Loading your day" />}
@@ -172,6 +172,7 @@ export default function BurnDetail() {
 
       {!fetchState.loading && !fetchState.error && !b && (
         <Empty
+          art="flame"
           title="Nothing recorded yet"
           hint="Log a workout or connect a wearable and this day will fill in."
         />
@@ -192,7 +193,7 @@ export default function BurnDetail() {
                   <Num value={b.totals.total} size="text-[34px]" />
                 </div>
                 {b.totals.total == null && (
-                  <div className="mt-1 text-[11px]" style={{ color: 'var(--faint)' }}>
+                  <div className="mt-1 text-[12px]" style={{ color: 'var(--faint)' }}>
                     Add height, weight, age and sex in Profile for a full-day total.
                   </div>
                 )}
@@ -202,17 +203,17 @@ export default function BurnDetail() {
             {/* resting vs active, the two halves of the total */}
             <div className="mt-5 grid grid-cols-2 gap-3">
               <div className="rounded-xl p-3" style={{ border: '1px solid var(--line)' }}>
-                <div className="text-[10px] font-semibold uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>Resting</div>
+                <div className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>Resting</div>
                 <div className="mt-1"><Num value={b.totals.resting} /></div>
               </div>
               <div className="rounded-xl p-3" style={{ border: '1px solid var(--line)' }}>
-                <div className="text-[10px] font-semibold uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>Active</div>
+                <div className="text-[13px] font-semibold" style={{ color: 'var(--mute)' }}>Active</div>
                 <div className="mt-1"><Num value={b.totals.active} /></div>
               </div>
             </div>
 
             {b.activeSource === 'wearable_daily_total' && (
-              <div className="mt-3 text-[10.5px]" style={{ color: 'var(--faint)' }}>
+              <div className="mt-3 text-[12px]" style={{ color: 'var(--faint)' }}>
                 Active energy is from your wearable. Sessions below aren't added on top.
               </div>
             )}
@@ -222,7 +223,7 @@ export default function BurnDetail() {
             <div className="section-head !mb-1">
               <span className="t-micro">Where it came from</span>
               {b.providers?.length > 0 && (
-                <span className="text-[10.5px]" style={{ color: 'var(--faint)' }}>
+                <span className="text-[12px]" style={{ color: 'var(--faint)' }}>
                   {b.providers.filter((p) => PROVIDER_LABEL[p]).map((p) => PROVIDER_LABEL[p]).join(' · ') || 'Barbell'}
                 </span>
               )}

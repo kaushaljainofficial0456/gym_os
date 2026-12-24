@@ -254,7 +254,7 @@ export default function MealFoodRow({ onAddFood, onAddCustom, onAddAI, onAdded, 
         {[['search', 'Search Food'], ['custom', 'Custom Macros']].map(([key, label]) => (
           <button key={key} onClick={() => { setMode(key); setCustomErr(''); setAddErr(''); setCustomDuplicate(null); setShowMoreMacros(false); }}
                   aria-pressed={mode === key}
-                  className="flex-1 py-1 rounded-md font-grotesk text-[10px] font-semibold transition-colors"
+                  className="flex-1 py-1 rounded-md font-grotesk text-[12px] font-semibold transition-colors"
                   style={mode === key ? { background: t.accent, color: 'var(--accent-contrast)' } : { color: t.mute }}>
             {label}
           </button>
@@ -273,7 +273,7 @@ export default function MealFoodRow({ onAddFood, onAddCustom, onAddAI, onAdded, 
             <input type="number" min="0.01" step="any" value={customForm.servingGrams}
                    onChange={(e) => setCustomField('servingGrams', e.target.value)}
                    placeholder="Serving size" aria-label={`Serving size in ${customForm.servingUnit || 'g'}`}
-                   className="input flex-1 !py-1.5 text-[11px] tabular-nums" />
+                   className="input flex-1 !py-1.5 text-[12px] tabular-nums" />
             <select value={customForm.servingUnit || 'g'}
                     onChange={(e) => {
                       const next = e.target.value;
@@ -289,11 +289,11 @@ export default function MealFoodRow({ onAddFood, onAddCustom, onAddAI, onAdded, 
                       });
                     }}
                     aria-label="Serving unit"
-                    className="input !py-1.5 text-[11px] shrink-0" style={{ width: 84 }}>
+                    className="input !py-1.5 text-[12px] shrink-0" style={{ width: 84 }}>
               {SERVING_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
             </select>
           </div>
-          <div className="text-[9px]" style={{ color: t.faint }}>
+          <div className="text-[12px]" style={{ color: t.faint }}>
             Macros below are for <b>that serving</b>
             {isMeasuredUnit(customForm.servingUnit || 'g') ? ', not per 100 g.' : '.'}
           </div>
@@ -302,7 +302,7 @@ export default function MealFoodRow({ onAddFood, onAddCustom, onAddAI, onAdded, 
               <input key={key} type="number" min="0" step="any" value={customForm[key]}
                      onChange={(e) => setCustomField(key, e.target.value)}
                      placeholder={label} aria-label={label}
-                     className="input w-full !py-1.5 text-[11px] tabular-nums" />
+                     className="input w-full !py-1.5 text-[12px] tabular-nums" />
             ))}
             {/* Calculated (protein×4 + carbs×4 + fat×9), not typed -- same
                 as FoodLogSheet.jsx's own Custom Macros form. */}
@@ -311,19 +311,19 @@ export default function MealFoodRow({ onAddFood, onAddCustom, onAddAI, onAdded, 
                      onChange={(e) => setCustomField('calories', e.target.value)}
                      placeholder={String(calculateCaloriesFromMacros({ protein: Number(customForm.protein), carbs: Number(customForm.carbs), fat: Number(customForm.fat) }))}
                      aria-label="Calories (manual override)"
-                     className="input w-full !py-1.5 text-[11px] tabular-nums" />
+                     className="input w-full !py-1.5 text-[12px] tabular-nums" />
             ) : (
-              <div className="input w-full !py-1.5 text-[11px] tabular-nums flex items-center" style={{ color: t.ink }}>
+              <div className="input w-full !py-1.5 text-[12px] tabular-nums flex items-center" style={{ color: t.ink }}>
                 {calculateCaloriesFromMacros({ protein: Number(customForm.protein), carbs: Number(customForm.carbs), fat: Number(customForm.fat) })} kcal
               </div>
             )}
           </div>
           <div className="flex items-center justify-between -mt-0.5">
-            <span className="text-[9px]" style={{ color: t.faint }}>
+            <span className="text-[12px]" style={{ color: t.faint }}>
               {customCalorieOverride ? 'Blank = calculated' : 'Calories calculated from macros'}
             </span>
             <button type="button" onClick={() => { setCustomCalorieOverride((v) => !v); if (customCalorieOverride) setCustomField('calories', ''); }}
-                    className="text-[9px] font-semibold underline-offset-2 hover:underline" style={{ color: t.faint }}>
+                    className="text-[12px] font-semibold underline-offset-2 hover:underline" style={{ color: t.faint }}>
               {customCalorieOverride ? 'Use calculated' : 'Override'}
             </button>
           </div>
@@ -333,35 +333,35 @@ export default function MealFoodRow({ onAddFood, onAddCustom, onAddAI, onAdded, 
                 <input key={key} type="number" min="0" step="any" value={customForm[key]}
                        onChange={(e) => setCustomField(key, e.target.value)}
                        placeholder={label} aria-label={label}
-                       className="input w-full !py-1.5 text-[10px] tabular-nums" />
+                       className="input w-full !py-1.5 text-[12px] tabular-nums" />
               ))}
             </div>
           ) : (
             <button type="button" onClick={() => setShowMoreMacros(true)}
-                    className="text-[10px] font-semibold underline-offset-2 hover:underline" style={{ color: t.mute }}>
+                    className="text-[12px] font-semibold underline-offset-2 hover:underline" style={{ color: t.mute }}>
               + Fiber, sugar, sodium (optional)
             </button>
           )}
-          {customErr && <div className="text-[10px]" style={{ color: t.danger }}>{customErr}</div>}
+          {customErr && <div className="text-[12px]" style={{ color: t.danger }}>{customErr}</div>}
           {customDuplicate ? (
             <div className="rounded-lg p-2.5 space-y-2" style={{ background: t.accentDim, border: `1px solid ${t.border}` }}>
-              <div className="text-[10px]" style={{ color: t.ink }}>
+              <div className="text-[12px]" style={{ color: t.ink }}>
                 You already have a custom food named "{customDuplicate.name}".
               </div>
               <div className="flex gap-1.5">
                 <button onClick={useDuplicateCustomFood} disabled={adding}
-                        className="flex-1 py-1.5 rounded-lg font-grotesk text-[10px] font-bold" style={{ border: `1px solid ${t.border}`, color: t.ink }}>
+                        className="flex-1 py-1.5 rounded-lg font-grotesk text-[12px] font-bold" style={{ border: `1px solid ${t.border}`, color: t.ink }}>
                   Use existing
                 </button>
                 <button onClick={() => handleAddCustom(true)} disabled={adding}
-                        className="flex-1 py-1.5 rounded-lg font-grotesk text-[10px] font-bold" style={{ background: t.accent, color: 'var(--accent-contrast)' }}>
+                        className="flex-1 py-1.5 rounded-lg font-grotesk text-[12px] font-bold" style={{ background: t.accent, color: 'var(--accent-contrast)' }}>
                   {adding ? 'Adding…' : 'Create another'}
                 </button>
               </div>
             </div>
           ) : (
             <button onClick={() => handleAddCustom(false)} disabled={adding || !customForm.name.trim()}
-                    className="w-full py-2 rounded-lg font-grotesk text-[11px] font-bold"
+                    className="w-full py-2 rounded-lg font-grotesk text-[12px] font-bold"
                     style={{ background: t.accent, color: 'var(--accent-contrast)', opacity: (adding || !customForm.name.trim()) ? 0.5 : 1 }}>
               {adding ? 'Adding…' : '+ Add to Meal'}
             </button>
@@ -371,62 +371,62 @@ export default function MealFoodRow({ onAddFood, onAddCustom, onAddAI, onAdded, 
         <div className="relative">
           <input value={q} onChange={(e) => { setQ(e.target.value); setAiPreview(null); setAiErr(''); setAddErr(''); }}
                  placeholder="Search food…" className="input w-full !py-2 text-[12px]" />
-          {addErr && <div className="text-[10px] mt-1" style={{ color: t.danger }}>{addErr}</div>}
+          {addErr && <div className="text-[12px] mt-1" style={{ color: t.danger }}>{addErr}</div>}
           {/* Recent (Part 40) -- only on this row's idle screen, before
               anything's typed, so it never competes with live results. */}
           {q.trim().length === 0 && recentFoods.length > 0 && (
             <div className="mt-1.5 space-y-1">
-              <div className="text-[9px] uppercase tracking-[.14em]" style={{ color: t.faint }}>Recent</div>
+              <div className="text-[13px] font-medium" style={{ color: t.faint }}>Recent</div>
               {recentFoods.map((r) => (
                 <button key={r.name} onClick={() => quickAddRecent(r)} disabled={adding}
                         className="w-full text-left rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2" style={{ border: `1px dashed ${t.border}` }}>
-                  <span className="min-w-0 truncate font-grotesk text-[11px] font-semibold" style={{ color: t.ink }}>{r.name}</span>
-                  <span className="shrink-0 font-grotesk text-[9px]" style={{ color: t.mute }}>{Math.round(r.calories)} kcal</span>
+                  <span className="min-w-0 truncate font-grotesk text-[12px] font-semibold" style={{ color: t.ink }}>{r.name}</span>
+                  <span className="shrink-0 font-grotesk text-[12px]" style={{ color: t.mute }}>{Math.round(r.calories)} kcal</span>
                 </button>
               ))}
             </div>
           )}
           {(searching || results.length > 0 || (!searching && q.trim().length >= 2)) && !aiPreview && (
             <div className="mt-1.5 space-y-1">
-              {searching && !results.length && <div className="text-[10px] py-1" style={{ color: t.faint }}>Searching…</div>}
+              {searching && !results.length && <div className="text-[12px] py-1" style={{ color: t.faint }}>Searching…</div>}
               {!searching && searchErr && (
                 <div className="py-1 space-y-1">
-                  <div className="text-[10px]" style={{ color: t.danger }}>{searchErr}</div>
-                  <button onClick={() => setSearchRetryNonce((n) => n + 1)} className="text-[10px] font-semibold underline-offset-2 hover:underline" style={{ color: t.accent }}>
+                  <div className="text-[12px]" style={{ color: t.danger }}>{searchErr}</div>
+                  <button onClick={() => setSearchRetryNonce((n) => n + 1)} className="text-[12px] font-semibold underline-offset-2 hover:underline" style={{ color: t.accent }}>
                     Try again
                   </button>
                 </div>
               )}
               {!searching && !searchErr && !results.length && q.trim().length >= 2 && (
-                <div className="text-[10px] py-1" style={{ color: t.faint }}>No close match found in Barbell for "{q.trim()}".</div>
+                <div className="text-[12px] py-1" style={{ color: t.faint }}>No close match found in Barbell for "{q.trim()}".</div>
               )}
               {results.map((f) => (
                 <button key={f.id || f.source_id} onClick={() => handleAddFood(f)} disabled={adding}
                         className="w-full text-left rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2" style={{ border: `1px solid ${t.border}` }}>
                   <span className="flex items-center gap-1.5 min-w-0">
-                    <span className="min-w-0 truncate font-grotesk text-[11px] font-semibold" style={{ color: t.ink }}>{f.name}</span>
+                    <span className="min-w-0 truncate font-grotesk text-[12px] font-semibold" style={{ color: t.ink }}>{f.name}</span>
                     {/* Same short marker FoodLogSheet.jsx's own search
                         results use -- gated on client_id, never a gym/
                         global library row. */}
                     {f.client_id && (
-                      <span className="shrink-0 text-[7px] uppercase tracking-wider font-semibold px-1 py-0.5 rounded-full" style={{ background: t.accentDim, color: t.accent }}>
+                      <span className="shrink-0 text-[12px] font-semibold px-1 py-0.5 rounded-full" style={{ background: t.accentDim, color: t.accent }}>
                         Custom
                       </span>
                     )}
                   </span>
-                  <span className="shrink-0 font-grotesk text-[9px]" style={{ color: t.mute }}>{f.calories == null ? '—' : Math.round(f.calories)} kcal/100g</span>
+                  <span className="shrink-0 font-grotesk text-[12px]" style={{ color: t.mute }}>{f.calories == null ? '—' : Math.round(f.calories)} kcal/100g</span>
                 </button>
               ))}
               {/* AI fallback in BOTH branches -- has-matches and zero-matches
                   -- exact original query, never the top result's name. */}
               {!searching && q.trim().length >= 2 && (
                 <button onClick={estimateWithAI} disabled={aiEstimating}
-                        className="w-full text-left rounded-lg px-2.5 py-1.5 flex items-center gap-2 font-grotesk text-[10px] font-semibold"
+                        className="w-full text-left rounded-lg px-2.5 py-1.5 flex items-center gap-2 font-grotesk text-[12px] font-semibold"
                         style={{ border: `1px dashed ${t.border}`, color: t.accent }}>
                   {aiEstimating ? 'Estimating…' : `Estimate "${q.trim()}" with AI`}
                 </button>
               )}
-              {aiErr && <div className="text-[10px]" style={{ color: t.danger }}>{aiErr}</div>}
+              {aiErr && <div className="text-[12px]" style={{ color: t.danger }}>{aiErr}</div>}
             </div>
           )}
 

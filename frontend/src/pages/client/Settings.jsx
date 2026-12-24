@@ -50,7 +50,7 @@ function ReminderDelivery() {
   };
   return (
     <div
-      className="rounded-xl px-3 py-2.5 mb-4 mt-2.5 text-[11.5px] leading-relaxed"
+      className="rounded-xl px-3 py-2.5 mb-4 mt-2.5 text-[12px] leading-relaxed"
       style={{ background: 'var(--accent-soft)', border: '1px solid var(--line)', color: 'var(--mute)' }}
     >
       Reminders appear in the bell
@@ -134,8 +134,8 @@ export default function Settings() {
       )}
 
       <div>
-        <h1 className="font-display font-bold text-2xl tracking-tight" style={{ color: 'var(--ink)' }}>Settings</h1>
-        <div className="text-xs mt-0.5" style={{ color: 'var(--mute)' }}>Manage your account and preferences</div>
+        <h1 className="t-title">Settings</h1>
+        <div className="t-sub mt-1">Manage your account and preferences</div>
       </div>
 
       {/* GROUPED, because eight peer cards in one column is a list, not a
@@ -146,16 +146,16 @@ export default function Settings() {
           what does it know about me. */}
       <Group title="Account" hint="Who you are and how you sign in.">
         {SETTINGS_SECTIONS.map((section) => (
-          <div key={section.id} data-tour={`settings-${section.id}`} className="card p-5">
-            <div className="flex items-center gap-2.5 mb-4">
-              <span className="shrink-0" style={{ color: 'var(--accent)' }}><Icon name={section.icon} size={18} /></span>
-              <span className="font-grotesk font-bold text-sm" style={{ color: 'var(--ink)' }}>{section.label}</span>
-            </div>
+          <Fold key={section.id} tour={`settings-${section.id}`} icon={section.icon} title={section.label}
+            /* The password form folds away: three empty password boxes in
+               the middle of the page were the loudest thing in Settings
+               and the thing people come here for least. */
+            hint={section.id === 'security' ? 'Change your password' : null} startOpen={section.id !== 'security'}>
 
             <div className="space-y-3">
               {section.fields.map((field) => (
                 <label key={field.key} className="block">
-                  <span className="text-[10.5px] font-grotesk uppercase tracking-wider font-medium" style={{ color: 'var(--faint)' }}>{field.label}</span>
+                  <span className="text-[13px] font-grotesk font-medium" style={{ color: 'var(--mute)' }}>{field.label}</span>
                   <input
                     type={field.type}
                     className="input mt-1.5"
@@ -166,7 +166,7 @@ export default function Settings() {
                     onChange={(e) => setFormState((s) => ({ ...s, [field.key]: e.target.value }))}
                   />
                   {field.readOnly && (
-                    <span className="text-[9px] mt-0.5 block" style={{ color: 'var(--faint)' }}>This field cannot be changed here</span>
+                    <span className="text-[12px] mt-0.5 block" style={{ color: 'var(--faint)' }}>This field cannot be changed here</span>
                   )}
                 </label>
               ))}
@@ -188,11 +188,11 @@ export default function Settings() {
                 Save changes
               </button>
             )}
-          </div>
+          </Fold>
         ))}
 
         <div className="card p-5">
-          <div className="font-grotesk text-[10.5px] uppercase tracking-[.14em] font-medium mb-3" style={{ color: 'var(--mute)' }}>Account Details</div>
+          <div className="font-grotesk text-[13px] font-medium mb-3" style={{ color: 'var(--mute)' }}>Account Details</div>
           <div className="space-y-2.5">
             <div className="flex justify-between items-center text-sm">
               <span style={{ color: 'var(--mute)' }}>Account type</span>
@@ -200,7 +200,7 @@ export default function Settings() {
             </div>
             <div className="flex justify-between items-center text-sm">
               <span style={{ color: 'var(--mute)' }}>Status</span>
-              <span className="chip border-good/40 text-good !text-[10px]">Active</span>
+              <span className="badge badge-good">Active</span>
             </div>
           </div>
         </div>
@@ -216,22 +216,15 @@ export default function Settings() {
 
       <Group title="Data & connections" hint="What Barbell reads, stores and remembers.">
         <PrivacyCard />
-        <div className="card p-5">
-          <div className="flex items-center gap-2.5 mb-3">
-            <span className="shrink-0" style={{ color: 'var(--accent)' }}><Icon name="trophy" size={18} /></span>
-            <span className="font-grotesk font-bold text-sm" style={{ color: 'var(--ink)' }}>Tournaments</span>
-          </div>
+        <Fold icon="trophy" hue="strength" title="Tournaments" hint="Your name and handle on leaderboards">
           <TournamentIdentity />
-        </div>
-        <div className="card p-5">
-          <div className="flex items-center gap-2.5 mb-1">
-            <span className="shrink-0" style={{ color: 'var(--accent)' }}><Icon name="trending" size={18} /></span>
-            <span className="font-grotesk font-bold text-sm" style={{ color: 'var(--ink)' }}>Health Intelligence</span>
-          </div>
-          <p className="text-[11px] mb-3" style={{ color: 'var(--mute)' }}>
-            Connect a wearable for a more accurate burn estimate.
-          </p>
-          <button className="btn w-full" onClick={() => nav('/app/client/health')}>Connected devices</button>
+        </Fold>
+        <div className="card cl-list">
+          <button type="button" className="cl-row" onClick={() => nav('/app/client/health')}>
+            <span className="cl-chip" style={{ '--t': 'var(--m-energy)', '--tb': 'var(--m-energy-bg)' }}><Icon name="heart" size={19} /></span>
+            <span className="cl-row-body"><b>Connected devices</b><small>A wearable gives a more accurate burn estimate</small></span>
+            <svg className="cl-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+          </button>
         </div>
         <CookieSettingsCard />
       </Group>
@@ -291,7 +284,7 @@ function YourDataCard({ email }) {
     <div className="card p-5 space-y-3">
       <div>
         <div className="font-grotesk font-bold text-sm" style={{ color: 'var(--ink)' }}>Download my data</div>
-        <p className="text-[11px] mt-0.5" style={{ color: 'var(--mute)' }}>
+        <p className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>
           Everything in your account, as one file.
         </p>
         <button type="button" className="btn w-full mt-2.5" onClick={download} disabled={!!busy}>
@@ -300,7 +293,7 @@ function YourDataCard({ email }) {
       </div>
       <div className="pt-3" style={{ borderTop: '1px solid var(--line)' }}>
         <div className="font-grotesk font-bold text-sm" style={{ color: 'var(--ink)' }}>Delete account</div>
-        <p className="text-[11px] mt-0.5" style={{ color: 'var(--mute)' }}>
+        <p className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>
           Permanently removes you and your data from Barbell.
         </p>
         <button type="button" className="btn w-full mt-2.5" style={{ color: 'var(--bad)', borderColor: 'rgb(var(--bad-rgb) / .4)' }}
@@ -308,7 +301,7 @@ function YourDataCard({ email }) {
           Delete account…
         </button>
       </div>
-      {err && !deleting && <p className="text-[11.5px]" role="alert" style={{ color: 'var(--bad)' }}>{err}</p>}
+      {err && !deleting && <p className="text-[12px]" role="alert" style={{ color: 'var(--bad)' }}>{err}</p>}
 
       <Sheet open={deleting} onClose={() => busy !== 'delete' && setDeleting(false)} title="Delete your account?"
         sub="This cannot be undone."
@@ -325,13 +318,28 @@ function YourDataCard({ email }) {
             history and check-ins &mdash; a gym has to keep its financial records.</p>
           <p>You may want to download your data first.</p>
           <label className="block">
-            <span className="text-[11px] font-semibold" style={{ color: 'var(--ink)' }}>Type <b>{email}</b> to confirm</span>
+            <span className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>Type <b>{email}</b> to confirm</span>
             <input className="input mt-1.5 w-full" type="email" autoComplete="off" value={typed}
               onChange={(e) => setTyped(e.target.value)} aria-label="Your account email" />
           </label>
           {err && <p role="alert" style={{ color: 'var(--bad)' }}>{err}</p>}
         </div>
       </Sheet>
+    </div>
+  );
+}
+
+/** A setting card whose form opens under its row. */
+function Fold({ icon, hue = 'recovery', title, hint, tour, startOpen = false, children }) {
+  const [open, setOpen] = useState(startOpen);
+  return (
+    <div data-tour={tour} className="card cl-list cl-fold">
+      <button type="button" className="cl-row" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className="cl-chip" style={{ '--t': `var(--m-${hue})`, '--tb': `var(--m-${hue}-bg)` }}><Icon name={icon} size={19} /></span>
+        <span className="cl-row-body"><b>{title}</b>{hint && !open && <small>{hint}</small>}</span>
+        <svg className="cl-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+      </button>
+      {open && <div className={`px-5 pb-5 pt-1 ${startOpen ? '' : 'anim-fadeUp'}`}>{children}</div>}
     </div>
   );
 }
@@ -347,10 +355,10 @@ function Group({ title, hint, children }) {
   return (
     <section className="space-y-3">
       <div className="px-0.5">
-        <h2 className="font-grotesk text-[10.5px] uppercase tracking-[.16em] font-bold" style={{ color: 'var(--accent)' }}>
+        <h2 className="font-grotesk text-[19px] font-bold tracking-[-.022em]" style={{ color: 'var(--ink)' }}>
           {title}
         </h2>
-        {hint && <p className="text-[11px] mt-0.5" style={{ color: 'var(--faint)' }}>{hint}</p>}
+        {hint && <p className="text-[13px] mt-0.5" style={{ color: 'var(--mute)' }}>{hint}</p>}
       </div>
       {children}
     </section>
@@ -380,7 +388,7 @@ function AppearanceCard() {
   ];
   return (
     <div className="card p-4">
-      <div className="font-grotesk text-[10.5px] uppercase tracking-[.14em] font-medium mb-3" style={{ color: 'var(--mute)' }}>
+      <div className="font-grotesk text-[13px] font-medium mb-3" style={{ color: 'var(--mute)' }}>
         Appearance
       </div>
       <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-2">
@@ -402,7 +410,7 @@ function AppearanceCard() {
               }}
             >
               <div className="text-[12.5px] font-semibold">{label}</div>
-              {hint && <div className="text-[9.5px] mt-0.5" style={{ color: 'var(--faint)' }}>{hint}</div>}
+              {hint && <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>{hint}</div>}
             </button>
           );
         })}
@@ -410,12 +418,12 @@ function AppearanceCard() {
       {/* Says what "System" currently resolves to, so the choice is not
           a guess about what the device is going to do. */}
       {theme === 'system' && (
-        <div className="text-[11px] mt-2.5" style={{ color: 'var(--mute)' }}>
+        <div className="text-[12px] mt-2.5" style={{ color: 'var(--mute)' }}>
           Your device is set to <strong style={{ color: 'var(--ink)' }}>{systemTheme}</strong> right now.
         </div>
       )}
       {theme !== 'system' && (
-        <div className="text-[11px] mt-2.5" style={{ color: 'var(--mute)' }}>
+        <div className="text-[12px] mt-2.5" style={{ color: 'var(--mute)' }}>
           Showing the {resolved} theme on every device you sign in on.
         </div>
       )}
@@ -442,7 +450,7 @@ function UnitsCard() {
   ];
   return (
     <div className="card p-4">
-      <div className="font-grotesk text-[10.5px] uppercase tracking-[.14em] font-medium mb-3" style={{ color: 'var(--mute)' }}>
+      <div className="font-grotesk text-[13px] font-medium mb-3" style={{ color: 'var(--mute)' }}>
         Units
       </div>
       <div role="radiogroup" aria-label="Measurement units" className="grid grid-cols-2 gap-2">
@@ -464,18 +472,18 @@ function UnitsCard() {
               }}
             >
               <div className="text-[12.5px] font-semibold">{label}</div>
-              <div className="text-[9.5px] mt-0.5" style={{ color: 'var(--faint)' }}>{hint}</div>
+              <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>{hint}</div>
             </button>
           );
         })}
       </div>
       {/* A live example beats an abstract label: it shows the exact
           formatting the rest of the app will use. */}
-      <div className="text-[11px] mt-2.5" style={{ color: 'var(--mute)' }}>
+      <div className="text-[12px] mt-2.5" style={{ color: 'var(--mute)' }}>
         Weights show as <strong style={{ color: 'var(--ink)' }}>{fmtWeight(75)}</strong>,
         height as <strong style={{ color: 'var(--ink)' }}>{fmtHeight(175)}</strong>.
       </div>
-      {err && <div className="text-[11.5px] mt-2" role="alert" style={{ color: 'var(--bad)' }}>{err}</div>}
+      {err && <div className="text-[12px] mt-2" role="alert" style={{ color: 'var(--bad)' }}>{err}</div>}
     </div>
   );
 }
@@ -533,12 +541,12 @@ function DayStartCard() {
         <span className="shrink-0" style={{ color: 'var(--accent)' }}><Icon name="clock" size={18} /></span>
         <span className="font-grotesk font-bold text-sm" style={{ color: 'var(--ink)' }}>My day starts at</span>
       </div>
-      <p className="text-[11px] mb-3" style={{ color: 'var(--mute)' }}>
+      <p className="text-[12px] mb-3" style={{ color: 'var(--mute)' }}>
         Anything logged before this counts toward the previous day.
       </p>
 
-      {hour === null && <div className="text-[11px]" style={{ color: 'var(--faint)' }}>Loading…</div>}
-      {err && <div className="text-[11px] mb-2" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
+      {hour === null && <div className="text-[12px]" style={{ color: 'var(--faint)' }}>Loading…</div>}
+      {err && <div className="text-[12px] mb-2" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
 
       {hour !== null && (
         <>
@@ -565,7 +573,7 @@ function DayStartCard() {
               );
             })}
           </div>
-          <p className="text-[10.5px] mt-2.5" style={{ color: 'var(--faint)' }}>
+          <p className="text-[12px] mt-2.5" style={{ color: 'var(--faint)' }}>
             {hour === 0
               ? 'Your day runs midnight to midnight.'
               : `Your day runs ${label(hour)} to ${label(hour)}.`}
@@ -672,7 +680,7 @@ function NotificationSettingsCard() {
         <div className="mt-1">
           {GROUPS.map((g) => (
             <div key={g.title} className="mt-3.5">
-              <div className="text-[10px] uppercase tracking-[.14em] font-semibold mb-1" style={{ color: 'var(--faint)' }}>
+              <div className="text-[13px] font-semibold mb-1" style={{ color: 'var(--mute)' }}>
                 {g.title}
               </div>
               {g.items.map(([key, label, hint]) => (
@@ -689,7 +697,7 @@ function NotificationSettingsCard() {
                       does not shuffle unrelated rows down the page. */}
                   {key === 'water_reminders' && prefs.water_reminders ? (
                     <div className="flex items-center justify-between pb-2.5 pl-1">
-                      <span className="text-[11.5px]" style={{ color: 'var(--mute)' }}>Remind me every</span>
+                      <span className="text-[12px]" style={{ color: 'var(--mute)' }}>Remind me every</span>
                       <select
                         className="input !py-1.5 !px-2 text-[12px]"
                         style={{ width: 104, minHeight: 38 }}
@@ -706,7 +714,7 @@ function NotificationSettingsCard() {
                   ) : null}
                   {key === 'daily_summary' && prefs.daily_summary ? (
                     <div className="flex items-center justify-between pb-2.5 pl-1">
-                      <span className="text-[11.5px]" style={{ color: 'var(--mute)' }}>Send it at</span>
+                      <span className="text-[12px]" style={{ color: 'var(--mute)' }}>Send it at</span>
                       <input
                         type="time"
                         className="input !py-1.5 !px-2 text-[12px]"
@@ -724,10 +732,10 @@ function NotificationSettingsCard() {
           ))}
 
           <div className="mt-4 pt-3.5" style={{ borderTop: '1px solid var(--line)' }}>
-            <div className="text-[10px] uppercase tracking-[.14em] font-semibold mb-1.5" style={{ color: 'var(--faint)' }}>
+            <div className="text-[13px] font-semibold mb-1.5" style={{ color: 'var(--mute)' }}>
               Quiet hours
             </div>
-            <div className="text-[11.5px] mb-2" style={{ color: 'var(--mute)' }}>
+            <div className="text-[12px] mb-2" style={{ color: 'var(--mute)' }}>
               Nothing is sent during these hours.
             </div>
             <div className="flex items-center gap-2">
@@ -740,7 +748,7 @@ function NotificationSettingsCard() {
                 disabled={saving}
                 aria-label="Quiet hours start"
               />
-              <span className="text-[11px] shrink-0" style={{ color: 'var(--faint)' }}>to</span>
+              <span className="text-[12px] shrink-0" style={{ color: 'var(--faint)' }}>to</span>
               <input
                 type="time"
                 className="input !py-1.5 !px-2 text-[12px] flex-1"
@@ -783,7 +791,7 @@ function ToggleRow({ label, hint, checked, onChange, disabled, emphasis = false 
           {label}
         </span>
         {hint && (
-          <span className="block text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--mute)' }}>
+          <span className="block text-[12px] mt-0.5 leading-snug" style={{ color: 'var(--mute)' }}>
             {hint}
           </span>
         )}
@@ -866,16 +874,16 @@ function PrivacyCard() {
         <span className="shrink-0" style={{ color: 'var(--accent)' }}><Icon name="lock" size={18} /></span>
         <span className="font-grotesk font-bold text-sm" style={{ color: 'var(--ink)' }}>Privacy</span>
       </div>
-      <p className="text-[11px] mb-3" style={{ color: 'var(--mute)' }}>
+      <p className="text-[12px] mb-3" style={{ color: 'var(--mute)' }}>
         What other people at your gym can see.
       </p>
 
-      {!prefs && !err && <div className="text-[11px]" style={{ color: 'var(--faint)' }}>Loading…</div>}
-      {err && <div className="text-[11px] mb-2" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
+      {!prefs && !err && <div className="text-[12px]" style={{ color: 'var(--faint)' }}>Loading…</div>}
+      {err && <div className="text-[12px] mb-2" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
 
       {prefs && (
         <>
-          <div className="font-grotesk text-[10px] uppercase tracking-[.12em] mb-1.5" style={{ color: 'var(--faint)' }}>
+          <div className="font-grotesk text-[13px] mb-1.5 font-medium" style={{ color: 'var(--mute)' }}>
             Who sees my personal records
           </div>
           <div className="space-y-1.5">
@@ -895,13 +903,13 @@ function PrivacyCard() {
                   }}
                 >
                   <div className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>{label}</div>
-                  <div className="text-[10.5px] leading-snug mt-0.5" style={{ color: 'var(--faint)' }}>{hint}</div>
+                  <div className="text-[12px] leading-snug mt-0.5" style={{ color: 'var(--faint)' }}>{hint}</div>
                 </button>
               );
             })}
           </div>
 
-          <div className="font-grotesk text-[10px] uppercase tracking-[.12em] mt-4 mb-1.5" style={{ color: 'var(--faint)' }}>
+          <div className="font-grotesk text-[13px] mt-4 mb-1.5 font-medium" style={{ color: 'var(--mute)' }}>
             My feed
           </div>
           <div className="flex gap-1.5">
@@ -914,7 +922,7 @@ function PrivacyCard() {
                   disabled={busy}
                   aria-pressed={on}
                   onClick={() => save({ feed_scope: value }, { feedScope: value })}
-                  className="flex-1 rounded-lg py-2 text-[11.5px] font-semibold transition-colors"
+                  className="flex-1 rounded-lg py-2 text-[12px] font-semibold transition-colors"
                   style={{
                     border: `1px solid ${on ? 'var(--accent)' : 'var(--line)'}`,
                     background: on ? 'var(--bg2)' : 'transparent',
@@ -926,7 +934,7 @@ function PrivacyCard() {
               );
             })}
           </div>
-          <p className="text-[10px] mt-1.5" style={{ color: 'var(--faint)' }}>
+          <p className="text-[12px] mt-1.5" style={{ color: 'var(--faint)' }}>
             This changes what you see, not what others see of you.
           </p>
         </>
@@ -936,12 +944,12 @@ function PrivacyCard() {
           than a row of switched-off toggles because there is nothing to
           switch: this data is not put into a community payload at all. */}
       <div className="mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
-        <div className="text-[11px] leading-snug" style={{ color: 'var(--mute)' }}>
+        <div className="text-[12px] leading-snug" style={{ color: 'var(--mute)' }}>
           Weight, measurements, food, sleep and device data are <strong style={{ color: 'var(--ink)' }}>never</strong> shared
           with your gym's community.
         </div>
         {joined === false && (
-          <div className="text-[11px] mt-2" style={{ color: 'var(--faint)' }}>
+          <div className="text-[12px] mt-2" style={{ color: 'var(--faint)' }}>
             You are not currently in your gym's community.
           </div>
         )}
@@ -954,16 +962,16 @@ function CookieSettingsCard() {
   const { openPreferences, categories } = useCookieConsent();
   return (
     <div className="card p-5">
-      <div className="font-grotesk text-[10.5px] uppercase tracking-[.14em] font-medium mb-3" style={{ color: 'var(--mute)' }}>Privacy &amp; Cookies</div>
+      <div className="font-grotesk text-[13px] font-medium mb-3" style={{ color: 'var(--mute)' }}>Privacy &amp; Cookies</div>
       <div className="space-y-2.5 text-sm mb-4">
         <div className="flex justify-between items-center">
           <span style={{ color: 'var(--mute)' }}>Essential cookies</span>
-          <span className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-full" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>Always on</span>
+          <span className="text-[12px] font-semibold px-1.5 py-0.5 rounded-full" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>Always on</span>
         </div>
         {['preferences', 'analytics', 'marketing'].map((cat) => (
           <div key={cat} className="flex justify-between items-center">
             <span style={{ color: 'var(--mute)' }}>{cat.charAt(0).toUpperCase() + cat.slice(1)}</span>
-            <span className={`text-[10px] font-semibold ${categories[cat] ? 'text-[var(--good)]' : 'text-[var(--faint)]'}`}>
+            <span className={`text-[12px] font-semibold ${categories[cat] ? 'text-[var(--good)]' : 'text-[var(--faint)]'}`}>
               {categories[cat] ? 'On' : 'Off'}
             </span>
           </div>

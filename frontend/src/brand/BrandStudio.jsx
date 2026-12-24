@@ -27,19 +27,19 @@ import './brand-studio.css';
 // tokens of theme.css's :root (dark) and .light.
 const BARBELL = {
   dark: {
-    '--bg': '#0A0909', '--bg2': '#121011', '--panel': '#1A1717', '--panel2': '#241F20',
-    '--ink': '#FFDFDD', '--mute': 'rgba(255,223,221,.68)', '--faint': 'rgba(255,223,221,.6)', '--line': 'rgba(255,223,221,.08)',
-    '--accent': '#B4C2CE', '--accent-rgb': '180 194 206', '--accent-soft': 'rgba(180,194,206,.12)', '--tint-rgb': '255 223 221',
-    '--cta-solid': '#262D33', '--cta-ink': '#E8EEF3', '--cta-edge': 'rgba(226,238,247,.15)',
-    '--accent-grad': 'linear-gradient(135deg, #1F2429, #272E34)', '--accent-grad-shadow': '0 1px 0 rgba(255,223,221,.06) inset, 0 6px 18px -10px rgba(0,0,0,.85)',
+    '--bg': '#08080A', '--bg2': '#101013', '--panel': '#161619', '--panel2': '#1F1F23',
+    '--ink': '#FFF1EF', '--mute': 'rgba(255,236,233,.66)', '--faint': 'rgba(255,236,233,.56)', '--line': 'rgba(255,236,233,.085)',
+    '--accent': '#C2CFDA', '--accent-rgb': '194 207 218', '--accent-soft': 'rgba(194,207,218,.12)', '--tint-rgb': '255 236 233',
+    '--cta-solid': '#E4EAF0', '--cta-ink': '#0C1014', '--cta-edge': 'rgba(255,255,255,.4)',
+    '--accent-grad': 'linear-gradient(180deg, #F8FAFC, #CBD6E0)', '--accent-grad-shadow': '0 1px 0 rgba(255,255,255,.7) inset, 0 12px 28px -14px rgba(194,207,218,.42)',
     colorScheme: 'dark',
   },
   light: {
-    '--bg': '#FAF5F3', '--bg2': '#F2EAE7', '--panel': '#FFFFFF', '--panel2': '#FBF6F4',
-    '--ink': '#1E1714', '--mute': 'rgba(30,23,20,.72)', '--faint': 'rgba(30,23,20,.64)', '--line': '#EBDFDA',
+    '--bg': '#F7F4F2', '--bg2': '#EFEAE7', '--panel': '#FFFFFF', '--panel2': '#FBF9F7',
+    '--ink': '#1E1714', '--mute': 'rgba(30,23,20,.72)', '--faint': 'rgba(30,23,20,.64)', '--line': '#E8E0DC',
     '--accent': '#8E2A3F', '--accent-rgb': '142 42 63', '--accent-soft': 'rgba(142,42,63,.10)', '--tint-rgb': '112 104 80',
     '--cta-solid': '#82263A', '--cta-ink': '#FDF6F7', '--cta-edge': 'rgba(36,10,16,.18)',
-    '--accent-grad': 'linear-gradient(135deg, #6E1F30, #8E2A3F)', '--accent-grad-shadow': '0 4px 14px -4px rgba(142,42,63,.26)',
+    '--accent-grad': 'linear-gradient(180deg, #9A3147, #7C2336)', '--accent-grad-shadow': '0 1px 0 rgba(255,255,255,.18) inset, 0 10px 24px -12px rgba(142,42,63,.5)',
     colorScheme: 'light',
   },
 };

@@ -5,6 +5,7 @@
  * frozen, or they owe money: the desk decides what to do, the screen just
  * makes sure nobody misses it. Today's list of who came in sits alongside.
  */
+import Icon from '../../components/Icon.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
@@ -80,7 +81,7 @@ export default function CheckIn() {
                     </span>
                     <MemberStatus status={m.status} />
                     {canCheck && (inToday.has(m.id)
-                      ? <span className="mp-in-today" aria-label={`${m.name} is already checked in today`}>✓ In today</span>
+                      ? <span className="mp-in-today" aria-label={`${m.name} is already checked in today`}><Icon name="check" size={14} strokeWidth={2.6} className="mr-1.5" />In today</span>
                       : <button className="btn-primary btn-sm" disabled={!!busy} onClick={() => checkIn(m)}>{busy === m.id ? 'Checking in…' : 'Check in'}</button>)}
                   </li>
                 ))}
@@ -89,6 +90,9 @@ export default function CheckIn() {
             {q.trim().length >= 2 && !found.length && <p className="t-sub text-sm mt-3">No member matches “{q.trim()}”.</p>}
             {!canCheck && <p className="t-sub text-sm mt-3">Your account can see check-ins but not record them.</p>}
           </Card>
+          {!result && !q.trim() && (
+            <div className="hidden lg:block"><Empty art="search" title="Ready for the next one" hint="Type a few letters or the last 4 digits, then press Enter." /></div>
+          )}
           {problem && <Notice tone="bad" onClose={() => setProblem('')}>{problem}</Notice>}
           {result && (
             <div className={`mp-checkin-result ${blocking || result.warnings.length ? 'is-warn' : 'is-ok'}`} role="status" aria-live="polite">
@@ -101,7 +105,7 @@ export default function CheckIn() {
                 <MemberStatus status={result.member.status} />
               </div>
               {result.warnings.length > 0 && (
-                <ul className="mt-3 grid gap-1 text-sm">{result.warnings.map((w) => <li key={w.code}>⚠ {w.text}</li>)}</ul>
+                <ul className="mt-3 grid gap-1 text-sm">{result.warnings.map((w) => <li key={w.code} className="flex items-start gap-2"><Icon name="alert" size={16} className="shrink-0 mt-0.5" />{w.text}</li>)}</ul>
               )}
               <div className="flex gap-2 flex-wrap mt-3">
                 <Link className="btn-secondary btn-sm" to={`/manager/members/${result.member.id}`}>Open profile</Link>
@@ -114,7 +118,7 @@ export default function CheckIn() {
         <Card className="lg:col-span-2">
           <div className="mp-card-head"><h2 className="mp-section-title">In today</h2><span className="mp-count">{list.data?.count ?? 0}</span></div>
           {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data ? <Spinner /> : !list.data.checkins.length
-            ? <Empty title="Nobody yet" hint="Members you check in appear here." /> : (
+            ? <Empty art="qr" title="Nobody yet" hint="Members you check in appear here." /> : (
               <div className="mp-list">
                 {list.data.checkins.map((c) => (
                   <Link key={c.memberId} to={`/manager/members/${c.memberId}`} className="mp-row">

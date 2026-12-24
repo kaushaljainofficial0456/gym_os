@@ -28,7 +28,7 @@ export default function CustomFoodBadge({ source, t }) {
   // fact if this badge is ever reused somewhere that value can appear.
   const isAI = source === 'ai_estimated' || source === 'ai_estimated_user_adjusted';
   return (
-    <span className="shrink-0 text-[8px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded-full"
+    <span className="shrink-0 text-[12px] font-semibold px-1.5 py-0.5 rounded-full"
           style={{ background: isAI ? t.accentDim : `${t.fat}18`, color: isAI ? t.accent : t.fat }}>
       {isAI ? 'AI Estimated' : '✓ Database'}
     </span>

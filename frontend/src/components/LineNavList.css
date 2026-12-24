@@ -19,7 +19,7 @@
 
 .line-nav__index {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 9px;
+  font-size: 12px;
   color: var(--faint);
   opacity: calc(0.5 + var(--effect, 0) * 0.5);
 }

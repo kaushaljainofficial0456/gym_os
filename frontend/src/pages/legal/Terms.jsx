@@ -91,7 +91,7 @@ export default function Terms() {
 
       <Section num={8} title="Fitness and Health Disclaimer">
         <div className="rounded-lg border border-[var(--line)] bg-[var(--bg2)] px-4 py-3">
-          <p className="font-semibold text-[var(--ink)]" style={{ fontFamily: 'Satoshi, system-ui, sans-serif' }}>
+          <p className="font-semibold text-[var(--ink)]" style={{ fontFamily: 'var(--font-ui), system-ui, sans-serif' }}>
             {BRAND} provides fitness-management tools and informational features. It does not replace
             professional medical advice, diagnosis, or treatment.
           </p>

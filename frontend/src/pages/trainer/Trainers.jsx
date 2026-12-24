@@ -34,6 +34,10 @@ function loadTone(pct) {
   return { color: 'var(--m-body)', label: 'Has room' };
 }
 
+/** "STRENGTH & HYPERTROPHY" typed with caps lock on reads as shouting next
+ *  to the name; anything not all capitals is left exactly as written. */
+const calm = (s) => (s === s.toUpperCase() && s.length > 4 ? s.charAt(0) + s.slice(1).toLowerCase() : s);
+
 export default function Trainers() {
   const { data, loading, error, reload } = useFetch(() => api('/admin/trainers'), [], { keep: '/admin/trainers' });
   const [query, setQuery] = useState('');
@@ -116,6 +120,7 @@ export default function Trainers() {
 
       {trainers.length === 0 ? (
         <Empty
+          art="people"
           title="No trainers yet"
           hint="Invite one: they scan your trainer QR code to join."
           action={<Link to="/app/trainer/enterprise/qr?for=trainer" className="btn-primary">+ Invite trainer</Link>}
@@ -153,7 +158,7 @@ export default function Trainers() {
               </div>
               <button
                 type="button" onClick={() => setQuery('')}
-                className="text-[11.5px] mt-1.5 font-semibold" style={{ color: 'var(--accent)' }}
+                className="text-[12px] mt-1.5 font-semibold" style={{ color: 'var(--accent)' }}
               >
                 Clear search
               </button>
@@ -179,13 +184,13 @@ function TrainerCard({ t }) {
             {/* An inactive trainer still holds clients, which is exactly
                 why it must be visible here rather than filtered away. */}
             {!t.active && (
-              <span className="rounded-md px-1.5 py-0.5 text-[9.5px] font-bold"
-                style={{ color: 'var(--mute)', border: '1px solid var(--line)' }}>INACTIVE</span>
+              <span className="rounded-md px-1.5 py-0.5 text-[12px] font-semibold"
+                style={{ color: 'var(--mute)', border: '1px solid var(--line)' }}>Inactive</span>
             )}
           </div>
           <div className="text-[13px] truncate" style={{ color: 'var(--mute)' }}>{t.email}</div>
           {t.specialization && (
-            <div className="text-[13px] mt-0.5 leading-snug" style={{ color: 'var(--mute)' }}>{t.specialization}</div>
+            <div className="text-[13px] mt-0.5 leading-snug" style={{ color: 'var(--mute)' }}>{calm(t.specialization)}</div>
           )}
         </div>
 
@@ -202,7 +207,7 @@ function TrainerCard({ t }) {
       </div>
 
       <div className="flex items-center justify-between mt-3 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
-        <span className="text-[11.5px] tabular-nums" style={{ color: 'var(--mute)' }}>
+        <span className="text-[12px] tabular-nums" style={{ color: 'var(--mute)' }}>
           <strong style={{ color: 'var(--ink)' }}>{t.activeClientCount}</strong>
           {t.maxClients > 0 ? ` of ${t.maxClients}` : ''} active
           {/* Inactive clients are counted separately rather than folded
@@ -212,7 +217,7 @@ function TrainerCard({ t }) {
             <span style={{ color: 'var(--faint)' }}> · {t.clientCount - t.activeClientCount} inactive</span>
           )}
         </span>
-        <span className="text-[10.5px] font-semibold" style={{ color: tone.color }}>{tone.label}</span>
+        <span className="text-[12px] font-semibold" style={{ color: tone.color }}>{tone.label}</span>
       </div>
 
       {/* HOW THEIR CLIENTS ARE DOING, AND WHETHER THEY TURNED UP.
@@ -226,7 +231,7 @@ function TrainerCard({ t }) {
           client outcomes are facts to discuss, and blending them into a
           single "performance" number would rank people on a definition
           nobody agreed to (spec 39). */}
-      <div className="flex items-center justify-between gap-2 mt-2 text-[10.5px] tabular-nums"
+      <div className="flex items-center justify-between gap-2 mt-2 text-[12px] tabular-nums"
            style={{ color: 'var(--faint)' }}>
         <span>
           {t.atRiskClients > 0 && (

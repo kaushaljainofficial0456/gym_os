@@ -17,7 +17,8 @@ import { loginHome, readPickedRole } from './loginDestination.js';
 // single tap off the login form, never on first paint.
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword.jsx'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword.jsx'));
-import SignUp from './pages/SignUp.jsx';
+// Sign-up is one tap further than sign-in and most visits never open it.
+const SignUp = lazy(() => import('./pages/SignUp.jsx'));
 // The signed-out screens' shared frame: eager with Login, which renders in it.
 import AuthLayout from './components/auth/AuthLayout.jsx';
 import ArrivalHost from './components/ArrivalHost.jsx';
@@ -276,7 +277,7 @@ export default function App() {
             definition not signed in. */}
         <Route path="/forgot-password" element={authPage(ForgotPassword)} />
         <Route path="/reset-password" element={authPage(ResetPassword)} />
-        <Route path="/signup" element={<GuestOnly ready={ready} authed={authed} target={home}><SignUp /></GuestOnly>} />
+        <Route path="/signup" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(SignUp)}</GuestOnly>} />
         <Route path="/signup/trainer" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(TrainerSignUp)}</GuestOnly>} />
         <Route path="/setup-org" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(SetupOrg)}</GuestOnly>} />
         <Route path="/independent" element={<GuestOnly ready={ready} authed={authed} target={home}>{authPage(IndependentLogin)}</GuestOnly>} />

@@ -27,6 +27,7 @@
  * One word for the people in the gym: "members", as the tab bar, the
  * Members page and the numbers above say. The to-do list said "clients".
  */
+import Art from '../Art.jsx';
 import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
@@ -261,6 +262,7 @@ export default function OwnerHome({ user, kpis, pulse, pulseError, onPulseRetry,
               <span>Collected in {today ? monthName(today.date.slice(0, 7)) : 'this month'}</span>
               <span className="oh-go td-go"><Chevron /></span>
             </div>
+            <Art name="coins" size={168} eager className={`td-hero-art${pulse && money(m.collectedThisMonth, cur).length > 9 ? ' is-long' : ''}`} />
             <div className="td-hero-value">{pulse ? <CountUp value={m.collectedThisMonth} format={(n) => money(n, cur)} /> : '—'}</div>
             {moneySay && <div className="td-hero-say">{moneyUp != null && <Arrow up={moneyUp} />}<span>{moneySay}</span></div>}
             <div className="td-hero-foot">

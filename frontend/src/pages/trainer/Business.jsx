@@ -250,7 +250,7 @@ export default function Business() {
                   );
                 })}
               </div>
-            ) : <Empty title="No payments yet" hint="When a member pays, record it here and they get a receipt." />}
+            ) : <Empty art="coins" title="No payments yet" hint="When a member pays, record it here and they get a receipt." />}
           </section>
 
           {/* Bars, one per month with its amount: a line drew equal months as
@@ -296,7 +296,7 @@ export default function Business() {
               </div>
             ))}
           </div>
-        ) : <Empty title="No plans yet" hint="Add what you sell, like Monthly for ₹1,500." action={<button type="button" className="btn-primary" onClick={() => setPkgOpen(true)}>New plan</button>} />
+        ) : <Empty art="clipboard" title="No plans yet" hint="Add what you sell, like Monthly for ₹1,500." action={<button type="button" className="btn-primary" onClick={() => setPkgOpen(true)}>New plan</button>} />
       )}
       {tab === 'plans' && (d.packages || []).length > 0 && <Link className="btn-ghost btn-sm inline-flex" to="/manager/plans">Change or hide a plan</Link>}
 

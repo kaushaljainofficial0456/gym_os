@@ -40,7 +40,7 @@ function Row({ m, first, onToggle, onEdit, onDelete, reduced }) {
     >
       {plan ? (
         <button type="button" onClick={() => onToggle(m)} aria-pressed={!!m.eaten} aria-label={`${m.eaten ? 'Unmark' : 'Mark'} ${m.name} as eaten`}
-                className="w-6 h-6 shrink-0 rounded-lg grid place-items-center text-[11px] transition-colors"
+                className="w-6 h-6 shrink-0 rounded-lg grid place-items-center text-[12px] transition-colors"
                 style={m.eaten
                   ? { background: 'var(--accent)', color: 'var(--accent-contrast)' }
                   : { border: '1.5px solid var(--line)', color: 'transparent' }}>
@@ -53,7 +53,7 @@ function Row({ m, first, onToggle, onEdit, onDelete, reduced }) {
               className="min-w-0 flex-1 text-left" aria-label={plan ? undefined : `Edit amount of ${m.name}`}>
         <span className="block font-grotesk text-[13.5px] font-semibold truncate" style={{ color: dim ? 'var(--faint)' : 'var(--ink)' }}>{m.name}</span>
         {(amount(m) || plan) && (
-          <span className="block font-grotesk text-[11px] truncate" style={{ color: 'var(--mute)' }}>
+          <span className="block font-grotesk text-[12px] truncate" style={{ color: 'var(--mute)' }}>
             {plan ? 'Plan' : amount(m)}
           </span>
         )}

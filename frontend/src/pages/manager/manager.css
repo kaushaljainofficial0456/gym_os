@@ -103,7 +103,7 @@
   color: var(--mute); background: rgb(var(--tint-rgb) / .07); transition: background-color .2s ease, color .2s ease;
 }
 .mp-tabs button:hover { color: var(--ink); }
-.mp-tabs button[aria-selected="true"] { background: var(--ink); color: var(--bg); }
+.mp-tabs button[aria-selected="true"] { background: var(--cta-solid); color: var(--cta-ink); }
 .mp-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mp-tabs b { margin-left: 6px; font-weight: 600; opacity: .65; font-variant-numeric: tabular-nums; }
 
@@ -124,7 +124,8 @@
 .mp-dot { flex: none; width: 9px; height: 9px; border-radius: 99px; }
 .mp-allclear { display: flex; gap: 12px; align-items: center; padding: 14px; border-radius: 16px; background: rgb(var(--good-rgb) / .08); }
 .mp-allclear > span { flex: none; width: 32px; height: 32px; border-radius: 99px; display: grid; place-items: center; font-weight: 800; color: rgb(var(--good-rgb)); background: rgb(var(--good-rgb) / .14); }
-.mp-visits { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 6px; height: 150px; align-items: end; }
+.mp-visits-card { display: flex; flex-direction: column; }
+.mp-visits { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 6px; flex: 1; min-height: 150px; max-height: 260px; margin-top: 8px; align-items: end; }
 .mp-visit { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; }
 .mp-visit-bar { width: 100%; max-width: 22px; border-radius: 6px 6px 3px 3px; background: rgb(var(--tint-rgb) / .14); }
 .mp-visit.is-today .mp-visit-bar { background: var(--accent); }

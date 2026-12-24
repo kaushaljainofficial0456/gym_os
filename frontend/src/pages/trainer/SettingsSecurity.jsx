@@ -8,6 +8,7 @@
  * Barbell requires it for owners (MFA_REQUIRED_ROLES), it cannot be turned
  * off here at all; Barbell support can reset it for a lost phone.
  */
+import Art from '../../components/Art.jsx';
 import { useState } from 'react';
 import { ShieldCheck, ShieldAlert } from 'lucide-react';
 import { api } from '../../api.js';
@@ -105,7 +106,8 @@ export default function SettingsSecurity() {
       )}
 
       {s && (
-        <div className="card p-5 space-y-4">
+        <div className="card p-5 ws-hold">
+        <div className="space-y-4">
           <div className="flex items-start gap-3">
             {s.enabled
               ? <ShieldCheck size={26} aria-hidden="true" style={{ color: 'rgb(var(--good-rgb))' }} className="shrink-0" />
@@ -133,15 +135,17 @@ export default function SettingsSecurity() {
           {!s.enabled && s.available && s.eligible && (
             <>
               <p className="t-sub" style={{ fontSize: '.8rem' }}>Turning it on signs you out on every other device.</p>
-              <button type="button" className="btn-primary w-full" onClick={() => setSheet('on')}>Turn on</button>
+              <button type="button" className="btn-primary w-full sm:w-auto" onClick={() => setSheet('on')}>Turn on</button>
             </>
           )}
           {s.enabled && (
-            <div className="grid gap-2">
-              <button type="button" className="btn w-full" onClick={() => setSheet('codes')}>New recovery codes</button>
-              {!s.required && <button type="button" className="btn w-full" onClick={() => setSheet('off')}>Turn off</button>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn max-sm:w-full" onClick={() => setSheet('codes')}>New recovery codes</button>
+              {!s.required && <button type="button" className="btn max-sm:w-full" onClick={() => setSheet('off')}>Turn off</button>}
             </div>
           )}
+        </div>
+        <Art name={s.enabled ? 'shield' : 'lock'} size={132} eager />
         </div>
       )}
 

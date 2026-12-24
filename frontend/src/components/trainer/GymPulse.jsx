@@ -65,7 +65,7 @@ export function MiniBars({ points, label, format, short, color = 'var(--m-traini
 
   if (!points.length || total === 0) {
     return (
-      <div className="py-6 text-center text-[11px]" style={{ color: 'var(--faint)' }}>{empty}</div>
+      <div className="py-6 text-center text-[12px]" style={{ color: 'var(--faint)' }}>{empty}</div>
     );
   }
 
@@ -80,7 +80,7 @@ export function MiniBars({ points, label, format, short, color = 'var(--m-traini
         {points.map((p) => (
           <div key={p.date || p.month} className="flex-1 min-w-0 flex flex-col items-center justify-end h-full"
                title={`${nameOf(p)}: ${format ? format(p.value) : p.value}`}>
-            <span className="text-[9.5px] font-semibold tabular-nums leading-none mb-1 whitespace-nowrap" style={{ color: 'var(--mute)' }}>
+            <span className="text-[12px] font-semibold tabular-nums leading-none mb-1 whitespace-nowrap" style={{ color: 'var(--mute)' }}>
               {p.value > 0 ? (short ? short(p.value) : p.value) : ''}
             </span>
             <div className="w-full max-w-[28px] flex items-end" style={{ height: 72 }}>
@@ -88,7 +88,7 @@ export function MiniBars({ points, label, format, short, color = 'var(--m-traini
                    style={{ height: `${p.value > 0 ? Math.max(6, (p.value / peak) * 100) : 0}%`, background: color }} />
             </div>
             <span className="w-full max-w-[28px] mt-1.5" style={{ height: 1, background: 'var(--line)' }} aria-hidden="true" />
-            <span className="text-[9.5px] mt-1 tabular-nums leading-none" style={{ color: 'var(--faint)' }}>{nameOf(p)}</span>
+            <span className="text-[12px] mt-1 tabular-nums leading-none" style={{ color: 'var(--faint)' }}>{nameOf(p)}</span>
           </div>
         ))}
       </div>
@@ -97,7 +97,7 @@ export function MiniBars({ points, label, format, short, color = 'var(--m-traini
 
   return (
     <div>
-      <div className="flex items-end gap-[2px]" style={{ height: 92 }}
+      <div className="flex items-end gap-[2px]" style={{ height: 118 }}
            role="img" aria-label={`${label}. ${points.length} points, highest ${format ? format(peak) : peak}.`}>
         {points.map((p) => (
           <div key={p.date || p.month} className="flex-1 min-w-[3px] flex items-end" style={{ height: '100%' }}
@@ -111,7 +111,7 @@ export function MiniBars({ points, label, format, short, color = 'var(--m-traini
           </div>
         ))}
       </div>
-      <div className="flex justify-between text-[9.5px] mt-1.5 tabular-nums" style={{ color: 'var(--faint)' }}>
+      <div className="flex justify-between text-[12px] mt-2 tabular-nums" style={{ color: 'var(--faint)' }}>
         <span>{points[0].date ? shortDate(points[0].date) : shortMonth(points[0].month)}</span>
         <span>{points[points.length - 1].date ? shortDate(points[points.length - 1].date) : shortMonth(points[points.length - 1].month)}</span>
       </div>
@@ -159,15 +159,15 @@ export function GymTrends({ pulse }) {
   const checkins30 = (series.attendance || []).reduce((s, p) => s + (Number(p.value) || 0), 0);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
       <section>
+        <Card className="p-5 h-full">
         <div className="ws-section-head">
-          <h2 className="ws-section-title">Memberships</h2>
+          <h2 className="t-card">Memberships</h2>
           {members.expiringSoon > 0 && (
             <span className="text-[13px]" style={{ color: 'var(--mute)' }}>{members.expiringSoon} ending in 30 days</span>
           )}
         </div>
-        <Card className="p-5">
           {ringRows.length ? (
             <div className="flex items-center gap-5">
               <div className="relative">
@@ -194,11 +194,11 @@ export function GymTrends({ pulse }) {
       </section>
 
       <section>
+        <Card className="p-5 h-full">
         <div className="ws-section-head">
-          <h2 className="ws-section-title">Check-ins</h2>
+          <h2 className="t-card">Check-ins</h2>
           <span className="text-[13px]" style={{ color: 'var(--mute)' }}>{checkins30} in {series.days} days</span>
         </div>
-        <Card className="p-5">
           <MiniBars points={series.attendance} label={`Daily check-ins over ${series.days} days`} color="var(--accent)" empty="No check-ins yet." />
         </Card>
       </section>

@@ -118,7 +118,7 @@ export default function LogPastCardio({ open, onClose, onSaved, bodyWeightKg, to
     >
       <div className="space-y-4">
         <label className="block">
-          <span className="text-[9.5px] uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>When</span>
+          <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>When</span>
           <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)}
             aria-label="Date" className="input mt-1 w-full" style={{ ...field, minHeight: 44 }} />
         </label>
@@ -132,7 +132,7 @@ export default function LogPastCardio({ open, onClose, onSaved, bodyWeightKg, to
             <div className="mt-2 space-y-3">
               {grouped.map((g) => (
                 <div key={g.key}>
-                  <div className="text-[9.5px] font-semibold uppercase tracking-[.08em] mb-1"
+                  <div className="text-[13px] font-semibold mb-1"
                        style={{ color: 'var(--faint)' }}>{g.label}</div>
                   <div className="grid grid-cols-2 gap-1.5">
                     {g.items.map((a) => (
@@ -146,7 +146,7 @@ export default function LogPastCardio({ open, onClose, onSaved, bodyWeightKg, to
                 </div>
               ))}
               {!grouped.length && (
-                <div className="text-[11px] py-3 text-center" style={{ color: 'var(--faint)' }}>
+                <div className="text-[12px] py-3 text-center" style={{ color: 'var(--faint)' }}>
                   Nothing matches “{search.trim()}”.
                 </div>
               )}
@@ -158,16 +158,16 @@ export default function LogPastCardio({ open, onClose, onSaved, bodyWeightKg, to
               <div className="font-grotesk text-[15px] font-bold" style={{ color: 'var(--ink)' }}>
                 {activityName(activityId)}
               </div>
-              <button className="text-[10.5px] font-semibold tap-target" style={{ color: 'var(--accent)' }}
+              <button className="text-[12px] font-semibold tap-target" style={{ color: 'var(--accent)' }}
                       onClick={() => setActivityId(null)}>Change</button>
             </div>
 
             <div>
-              <span className="text-[9.5px] uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>How long</span>
+              <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>How long</span>
               <div className="flex gap-1.5 mt-1 flex-wrap">
                 {[15, 30, 45, 60, 90].map((m) => (
                   <button key={m} type="button" onClick={() => setMinutes(m)}
-                    className="rounded-full px-3 text-[11.5px] font-semibold"
+                    className="rounded-full px-3 text-[12px] font-semibold"
                     style={{
                       minHeight: 40,
                       background: Number(minutes) === m ? 'var(--cta-solid)' : 'transparent',
@@ -185,7 +185,7 @@ export default function LogPastCardio({ open, onClose, onSaved, bodyWeightKg, to
               <div className="grid grid-cols-2 gap-2">
                 {activityFields(activityId).map((f) => (
                   <label key={f.key} className="block">
-                    <span className="text-[9.5px] uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>
+                    <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>
                       {f.label}{f.unit ? ` (${f.unit})` : ''}
                     </span>
                     <input type="number" inputMode="decimal" min={f.min} max={f.max}
@@ -203,11 +203,11 @@ export default function LogPastCardio({ open, onClose, onSaved, bodyWeightKg, to
                 double-count it. */}
             {usesEffortLevel(activityId) && (
               <div>
-                <span className="text-[9.5px] uppercase tracking-[.08em]" style={{ color: 'var(--faint)' }}>How hard</span>
+                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>How hard</span>
                 <div className="flex gap-1.5 mt-1">
                   {EFFORTS.map((e) => (
                     <button key={e.key} type="button" onClick={() => setEffort(e.key)}
-                      className="flex-1 rounded-lg px-2 text-[11.5px] font-semibold"
+                      className="flex-1 rounded-lg px-2 text-[12px] font-semibold"
                       style={{
                         minHeight: 42,
                         background: effort === e.key ? 'var(--cta-solid)' : 'transparent',
@@ -216,7 +216,7 @@ export default function LogPastCardio({ open, onClose, onSaved, bodyWeightKg, to
                       }}>{e.label}</button>
                   ))}
                 </div>
-                <div className="text-[10px] mt-1" style={{ color: 'var(--faint)' }}>
+                <div className="text-[12px] mt-1" style={{ color: 'var(--faint)' }}>
                   {EFFORTS.find((e) => e.key === effort)?.hint}
                 </div>
               </div>
@@ -224,12 +224,12 @@ export default function LogPastCardio({ open, onClose, onSaved, bodyWeightKg, to
 
             <div className="rounded-xl p-3" style={{ border: '1px solid var(--line)' }}>
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[11px]" style={{ color: 'var(--mute)' }}>Estimated burn</span>
+                <span className="text-[12px]" style={{ color: 'var(--mute)' }}>Estimated burn</span>
                 <span className="font-grotesk text-[19px] font-black tabular-nums" style={{ color: 'var(--ink)' }}>
-                  {kcal ? `~${kcal}` : '—'}<span className="text-[11px] font-medium ml-1" style={{ color: 'var(--mute)' }}>kcal</span>
+                  {kcal ? `~${kcal}` : '—'}<span className="text-[12px] font-medium ml-1" style={{ color: 'var(--mute)' }}>kcal</span>
                 </span>
               </div>
-              <div className="text-[10px] mt-1 leading-snug" style={{ color: 'var(--faint)' }}>
+              <div className="text-[12px] mt-1 leading-snug" style={{ color: 'var(--faint)' }}>
                 {bodyWeightKg
                   ? 'Estimated from activity, duration and body weight.'
                   : 'Add your weight in Profile to estimate this.'}
@@ -239,7 +239,7 @@ export default function LogPastCardio({ open, onClose, onSaved, bodyWeightKg, to
         )}
 
         {error && (
-          <div role="alert" className="rounded-xl px-3 py-2 text-[11.5px]"
+          <div role="alert" className="rounded-xl px-3 py-2 text-[12px]"
             style={{ background: 'rgb(var(--bad-rgb) / .10)', border: '1px solid rgb(var(--bad-rgb) / .35)', color: 'var(--bad)' }}>
             {error}
           </div>

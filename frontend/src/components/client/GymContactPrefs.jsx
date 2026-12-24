@@ -38,7 +38,7 @@ export default function GymContactPrefs() {
   return (
     <Card className="p-4 space-y-1">
       <div className="text-[14px] font-bold" style={{ color: 'var(--ink)' }}>Calls & messages from {d.gym}</div>
-      <p className="text-[11px] leading-snug pb-1" style={{ color: 'var(--mute)' }}>Reminders about renewals, payments and visits. Turn off any you don't want.</p>
+      <p className="text-[12px] leading-snug pb-1" style={{ color: 'var(--mute)' }}>Reminders about renewals, payments and visits. Turn off any you don't want.</p>
       {CHANNELS.map(([k, label, hint]) => (
         <Row key={k} label={label} hint={hint} checked={!!d.channels[k]} disabled={saving} onChange={(v) => save({ channels: { [k]: v } })} />
       ))}
@@ -53,7 +53,7 @@ export default function GymContactPrefs() {
             options={[{ value: '', label: 'Any time' }, { value: '09:00-12:00', label: 'Morning' }, { value: '12:00-17:00', label: 'Afternoon' }, { value: '17:00-21:00', label: 'Evening' }]} /></div>
         </label>
       </div>
-      {note && <p className="text-[11px] pt-1" role="status" style={{ color: 'var(--mute)' }}>{note}</p>}
+      {note && <p className="text-[12px] pt-1" role="status" style={{ color: 'var(--mute)' }}>{note}</p>}
     </Card>
   );
 }
@@ -64,7 +64,7 @@ function Row({ label, hint, checked, onChange, disabled }) {
       className="w-full flex items-center justify-between gap-3 text-left" style={{ minHeight: 46, paddingTop: 4, paddingBottom: 4 }}>
       <span className="min-w-0 flex-1">
         <span className="block truncate" style={{ fontSize: 13, fontWeight: 550, color: 'var(--ink)' }}>{label}</span>
-        <span className="block text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--mute)' }}>{hint}</span>
+        <span className="block text-[12px] mt-0.5 leading-snug" style={{ color: 'var(--mute)' }}>{hint}</span>
       </span>
       <span aria-hidden="true" className="relative shrink-0 rounded-full transition-colors" style={{ width: 42, height: 24, background: checked ? 'var(--accent)' : 'var(--line)' }}>
         <span className="absolute rounded-full transition-transform" style={{ top: 3, left: 3, width: 18, height: 18, background: checked ? 'var(--accent-contrast)' : 'var(--panel)', transform: checked ? 'translateX(18px)' : 'translateX(0)', boxShadow: '0 1px 2px rgba(0,0,0,.3)' }} />

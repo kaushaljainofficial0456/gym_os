@@ -1,47 +1,35 @@
-/* ── member home hero: the login's wine-and-champagne light, quieter ──
-   Replaces the three.js particle field, whose dots drifted across the
-   headline and button like dust on the screen, ended in a visible box edge
-   on wide screens, and cost a ~190 kB gzip download plus a 60fps WebGL loop
-   on every phone that opened Home. The mask fades the light out on every
-   side, so it never shows a seam. Imported by Home.jsx, so it ships in the
-   Home chunk rather than in the first-paint CSS budget. */
+/* ── member home hero ──
+   One object, lit like a product shot, beside the day's headline. The
+   object is a render (components/Art.jsx), so the hero costs one 12 kB
+   image: no WebGL, no loop, nothing moving once it has landed. It replaced
+   a wine-and-champagne glow that turned the first thing a member sees into
+   a brown smudge. Imported by Home.jsx, so it ships in the Home chunk
+   rather than in the first-paint CSS budget. */
 .home-aurora {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 45%, #000 40%, transparent 100%);
-          mask-image: radial-gradient(ellipse 50% 50% at 50% 45%, #000 40%, transparent 100%);
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(190px 170px at calc(100% - 96px) 92px, rgb(var(--accent-rgb) / .22), transparent 72%),
+    radial-gradient(220px 150px at calc(100% - 30px) 170px, rgb(var(--secondary-rgb) / .09), transparent 74%);
 }
-.home-aurora::before,
-.home-aurora::after {
-  content: '';
-  position: absolute;
-  border-radius: 50%;
+.light .home-aurora {
+  background: radial-gradient(200px 180px at calc(100% - 96px) 96px, rgb(var(--accent-rgb) / .11), transparent 72%);
 }
-.home-aurora::before {
-  width: 85%; height: 120%;
-  left: -20%; top: -35%;
-  background: radial-gradient(closest-side, rgba(150, 40, 64, .30), rgba(150, 40, 64, .08) 55%, transparent 75%);
-  animation: homeAurA 22s ease-in-out 1 forwards;
+.home-art {
+  position: absolute; right: 4px; top: -2px; pointer-events: none;
+  animation: homeArtIn .9s var(--app-spring) backwards;
 }
-.home-aurora::after {
-  width: 70%; height: 100%;
-  right: -15%; top: -10%;
-  background: radial-gradient(closest-side, rgba(222, 186, 140, .16), rgba(222, 186, 140, .04) 55%, transparent 75%);
-  animation: homeAurB 27s ease-in-out 1 forwards;
+@keyframes homeArtIn { from { opacity: 0; transform: translate3d(46px, 14px, 0) rotate(16deg) scale(.78); } }
+.home-title {
+  max-width: calc(100% - 150px);
+  font-size: clamp(34px, 10.4vw, 44px); font-weight: 760; line-height: 1; letter-spacing: -.042em;
+  color: var(--ink); text-wrap: balance;
 }
-.light .home-aurora::before {
-  background: radial-gradient(closest-side, rgba(150, 40, 64, .14), rgba(150, 40, 64, .04) 55%, transparent 75%);
+.home-copy { max-width: min(36ch, calc(100% - 140px)); }
+.home-muscle {
+  display: inline-flex; align-items: center; min-height: 28px; padding: 0 11px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 550; letter-spacing: -.006em; color: var(--ink);
+  background: rgb(var(--tint-rgb) / .07); border: 1px solid var(--line);
 }
-.light .home-aurora::after {
-  background: radial-gradient(closest-side, rgba(196, 150, 96, .18), rgba(196, 150, 96, .05) 55%, transparent 75%);
-}
-/* One slow pass, then still. Looping forever kept the header's backdrop
-   blur re-rendering every frame for as long as Home was open (see the
-   note on .dark body::before in theme.css). */
-@keyframes homeAurA { to { transform: translate(18%, 10%) scale(1.12); } }
-@keyframes homeAurB { to { transform: translate(-14%, 8%) scale(.9); } }
-@media (prefers-reduced-motion: reduce) {
-  .home-aurora::before, .home-aurora::after { animation: none; }
-}
+.home-cta { font-size: 16px !important; min-height: 54px !important; letter-spacing: -.012em; }
+@media (max-width: 350px) { .home-art { width: 140px; height: 140px; } .home-title { max-width: calc(100% - 118px); } }
+@media (prefers-reduced-motion: reduce) { .home-art { animation: none; } }

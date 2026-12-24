@@ -19,6 +19,7 @@ import { useState } from 'react';
 import { api, downloadFile } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { Card, PageHeader, ErrorState, Empty, Modal } from '../../components/UI.jsx';
+import Icon from '../../components/Icon.jsx';
 import PaymentCheckout from '../../components/PaymentCheckout.jsx';
 import PaymentResult from '../../components/PaymentResult.jsx';
 
@@ -122,29 +123,25 @@ function PaymentHistory({ reloadKey }) {
 
   return (
     <Card className="p-4">
-      <div className="t-micro mb-2.5">Payments</div>
-      <div className="space-y-2">
+      <div className="t-micro">Payments</div>
+      <div className="cl-list -mx-4 mt-1.5">
         {rows.map((p) => {
           const st = PAYMENT_STATUS[p.status] || { label: p.status, tone: 'var(--mute)' };
           return (
-            <div key={p.id} className="rounded-xl px-3 py-2.5" style={{ border: '1px solid var(--line)' }}>
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="text-[13px] font-bold tabular-nums" style={{ color: 'var(--ink)' }}>
-                  {money(p.amount, p.currency)}
-                </span>
-                <span className="text-[10.5px] font-semibold" style={{ color: st.tone }}>{st.label}</span>
-              </div>
-              <div className="mt-0.5 flex items-baseline justify-between gap-3 text-[10.5px]" style={{ color: 'var(--faint)' }}>
-                <span>
-                  {new Date(p.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
-                </span>
-                {p.invoice
-                  ? <span className="tabular-nums">Receipt {p.invoice.number}</span>
-                  : <span>{p.paymentId ? 'Receipt ready to download' : 'No receipt issued'}</span>}
-              </div>
+            <div key={p.id} className="cl-row">
+              <span className="cl-chip" style={{ '--t': st.tone }}><Icon name="receipt" size={19} /></span>
+              <span className="cl-row-body tabular-nums">
+                <b>{money(p.amount, p.currency)}</b>
+                <small>
+                  <span style={{ color: st.tone, fontWeight: 600 }}>{st.label}</span>
+                  {' · '}{new Date(p.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  {p.invoice ? ` · ${p.invoice.number}` : p.paymentId ? '' : ' · No receipt issued'}
+                </small>
+              </span>
               {p.paymentId && (
-                <button type="button" className="btn btn-sm mt-2 w-full" disabled={busy === p.paymentId} onClick={() => download(p)}>
-                  {busy === p.paymentId ? 'Preparing…' : 'Download receipt (PDF)'}
+                <button type="button" className="btn btn-sm shrink-0" disabled={busy === p.paymentId} onClick={() => download(p)}
+                  aria-label={`Download the receipt for ${money(p.amount, p.currency)} (PDF)`}>
+                  {busy === p.paymentId ? 'Preparing…' : 'Receipt'}
                 </button>
               )}
             </div>
@@ -152,7 +149,7 @@ function PaymentHistory({ reloadKey }) {
         })}
       </div>
       {err && <div className="field-error mt-2" role="alert">{err}</div>}
-      <p className="text-[10px] mt-2.5" style={{ color: 'var(--faint)' }}>
+      <p className="text-[12px] mt-2.5" style={{ color: 'var(--faint)' }}>
         Ask your gym if a charge here looks wrong.
       </p>
     </Card>
@@ -249,7 +246,7 @@ export default function Membership() {
   if (membership.error) return <ErrorState error={membership.error} onRetry={membership.reload} />;
   const m = membership.data?.membership;
 
-  if (!m) return <Empty title="No membership yet" hint="Once you join a gym, your plan and renewal will show up here." />;
+  if (!m) return <Empty art="calendar" title="No membership yet" hint="Once you join a gym, your plan and renewal will show up here." />;
 
   const daysLeft = Math.ceil((Date.parse(m.end_date) - Date.now()) / 86_400_000);
   /* `|| 'ACTIVE'` INVENTED A STATUS. A membership with no lifecycle
@@ -276,11 +273,15 @@ export default function Membership() {
 
   return (
     <div className="space-y-5 max-w-lg">
-      <PageHeader title="Membership" sub={membership.data.gym?.name} />
+      <PageHeader title="Membership" />
 
-      <Card className="p-5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="t-card">{m.plan_name}</div>
+      {/* The membership, as the card it is. */}
+      <div className="mcard">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="mcard-gym truncate">{membership.data.gym?.name || 'Your gym'}</div>
+            <div className="mcard-plan">{m.plan_name}</div>
+          </div>
           {/* No status is shown at all rather than a guessed one. */}
           {status && (
             <span className={`badge ${STATUS_BADGE[status] || 'badge-plain'} shrink-0`}>
@@ -289,34 +290,24 @@ export default function Membership() {
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-4 mt-4">
-          <div>
-            <div className="t-micro">Started</div>
-            <div className="font-grotesk text-sm font-semibold mt-1 tabular-nums" style={{ color: 'var(--ink)' }}>
-              {fmtDate(m.start_date)}
-            </div>
-          </div>
-          <div>
-            <div className="t-micro">{daysLeft >= 0 ? 'Expires' : 'Expired'}</div>
-            <div className="font-grotesk text-sm font-semibold mt-1 tabular-nums" style={{ color: 'var(--ink)' }}>
-              {fmtDate(m.end_date)}
-            </div>
-          </div>
-        </div>
+        <dl className="mcard-dates">
+          <div><dt>Started</dt><dd>{fmtDate(m.start_date)}</dd></div>
+          <div><dt>{daysLeft >= 0 ? 'Expires' : 'Expired'}</dt><dd>{fmtDate(m.end_date)}</dd></div>
+        </dl>
+      </div>
 
         {daysLeft >= 0 && daysLeft <= 7 && (
-          <div className="row mt-4" style={{ background: 'rgb(var(--warn-rgb) / .10)', borderColor: 'rgb(var(--warn-rgb) / .3)' }}>
+          <div className="row" style={{ background: 'rgb(var(--warn-rgb) / .10)', borderColor: 'rgb(var(--warn-rgb) / .3)' }}>
             <span className="t-sub" style={{ color: 'var(--ink)' }}>
               Expires in {daysLeft} day{daysLeft === 1 ? '' : 's'}. Renew below to keep your access.
             </span>
           </div>
         )}
         {daysLeft < 0 && (
-          <div className="row mt-4" style={{ background: 'rgb(var(--bad-rgb) / .10)', borderColor: 'rgb(var(--bad-rgb) / .3)' }}>
+          <div className="row" style={{ background: 'rgb(var(--bad-rgb) / .10)', borderColor: 'rgb(var(--bad-rgb) / .3)' }}>
             <span className="t-sub" style={{ color: 'var(--ink)' }}>This membership has expired.</span>
           </div>
         )}
-      </Card>
 
       {err && <div className="field-error" role="alert" style={{ marginTop: 0 }}>{err}</div>}
 
@@ -329,7 +320,7 @@ export default function Membership() {
         </Card>
       )}
       {canRenew && membership.data?.onlinePayments !== false && (
-        <button className="btn-primary" data-loading={busy ? 'true' : undefined} disabled={busy} onClick={startRenew}>
+        <button className="btn-primary btn-lg w-full sm:w-auto" data-loading={busy ? 'true' : undefined} disabled={busy} onClick={startRenew}>
           Renew membership
         </button>
       )}

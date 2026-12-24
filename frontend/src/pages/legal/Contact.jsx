@@ -8,7 +8,7 @@ export default function Contact() {
       path="/contact"
       description="Contact Barbell for questions about gym management software, your account, payments or support."
     >
-      <p className="text-base text-[var(--ink)] font-semibold" style={{ fontFamily: 'Satoshi, system-ui, sans-serif' }}>
+      <p className="text-base text-[var(--ink)] font-semibold" style={{ fontFamily: 'var(--font-ui), system-ui, sans-serif' }}>
         We're here to help.
       </p>
 
@@ -47,7 +47,7 @@ export default function Contact() {
       <p className="pt-2">
         <span className="font-brand font-bold text-sm" style={{ color: 'var(--ink)' }}>{BRAND}</span>
         <br />
-        <span className="text-[10px] uppercase tracking-[.2em] font-grotesk" style={{ color: 'var(--faint)' }}>
+        <span className="text-[13px] font-grotesk font-medium" style={{ color: 'var(--mute)' }}>
           {TAGLINE}
         </span>
       </p>

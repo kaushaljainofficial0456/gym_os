@@ -104,9 +104,9 @@ function MacroStat({ label, value, max, color, t }) {
   const over = value > max && max > 0;
   return (
     <div className="min-w-0">
-      <div className="font-grotesk text-[10.5px] uppercase tracking-[.12em] font-semibold" style={{ color: t.mute }}>{label}</div>
+      <div className="font-grotesk text-[13px] font-semibold" style={{ color: t.mute }}>{label}</div>
       <div className="font-grotesk text-[15px] font-bold tabular-nums mt-0.5" style={{ color: over ? t.danger : t.ink }}>
-        {animVal}<span className="text-[11px] font-medium" style={{ color: t.faint }}> / {max || 0} g</span>
+        {animVal}<span className="text-[12px] font-medium" style={{ color: t.faint }}> / {max || 0} g</span>
       </div>
       <div className="h-1 rounded-full overflow-hidden mt-1.5" style={{ background: t.ringTrack }}>
         <div className="h-full rounded-full" style={{ width: `${frac * 100}%`, background: color, transition: 'width 1s cubic-bezier(.22,.8,.3,1)' }} />
@@ -210,24 +210,24 @@ function EditLogModal({ open, log, onClose, onSave, t }) {
       <div ref={panelRef} className="w-full max-w-sm rounded-3xl overflow-hidden anim-scaleIn" style={{ background: t.bg, border: `1px solid ${t.border}`, boxShadow: '0 25px 60px rgba(0,0,0,0.5)' }}>
         <div className="px-5 pt-5 pb-3 flex items-start justify-between">
           <div>
-            <div className="font-grotesk text-[10px] uppercase tracking-[.14em] font-semibold" style={{ color: t.accent }}>Edit Entry</div>
+            <div className="font-grotesk text-[13px] font-semibold" style={{ color: t.accent }}>Edit Entry</div>
             <div className="font-grotesk text-base font-bold mt-1" style={{ color: t.ink }}>{log.name}</div>
           </div>
           <button className="w-8 h-8 rounded-full grid place-items-center text-sm transition-colors shrink-0" onClick={onClose} aria-label="Close" style={{ background: t.glass, color: t.mute, border: `1px solid ${t.border}` }}><XIcon /></button>
         </div>
         <div className="px-5 pb-4">
-          <label htmlFor="edit-log-quantity" className="font-grotesk text-[10px] uppercase tracking-[.14em] font-semibold mb-1.5 block" style={{ color: t.mute }}>Quantity ({log.unit || 'g'})</label>
+          <label htmlFor="edit-log-quantity" className="font-grotesk text-[13px] font-semibold mb-1.5 block" style={{ color: t.mute }}>Quantity ({log.unit || 'g'})</label>
           <input id="edit-log-quantity" type="number" className="w-full px-4 py-3 rounded-xl font-grotesk text-sm font-bold outline-none" style={{ background: t.glass, border: `1px solid ${t.border}`, color: t.ink }} value={quantity} onChange={(e) => setQuantity(e.target.value)} autoFocus />
         </div>
         <div className="px-5 pb-4">
           <div className="rounded-xl p-3" style={{ background: t.glass, border: `1px solid ${t.border}` }}>
-            <div className="font-grotesk text-[10px] uppercase tracking-[.14em] font-semibold mb-2" style={{ color: t.mute }}>Updated Nutrition</div>
+            <div className="font-grotesk text-[13px] font-semibold mb-2" style={{ color: t.mute }}>Updated Nutrition</div>
             <div className="grid grid-cols-4 gap-2 text-center">
               {[['Calories', log.calories, preview.calories, 'kcal'], ['Protein', log.protein, preview.protein, 'g'], ['Carbs', log.carbs, preview.carbs, 'g'], ['Fat', log.fat, preview.fat, 'g']].map(([label, old, newVal, unit]) => (
                 <div key={label}>
-                  <div className="font-grotesk text-[10px]" style={{ color: t.mute }}>{label}</div>
+                  <div className="font-grotesk text-[12px]" style={{ color: t.mute }}>{label}</div>
                   <div className="font-grotesk text-xs font-bold" style={{ color: t.ink }}>{old}{unit}</div>
-                  {Math.abs(old - newVal) > 0.5 && <div className="font-grotesk text-[10px] font-semibold" style={{ color: t.accent }}>→ {newVal}{unit}</div>}
+                  {Math.abs(old - newVal) > 0.5 && <div className="font-grotesk text-[12px] font-semibold" style={{ color: t.accent }}>→ {newVal}{unit}</div>}
                 </div>
               ))}
             </div>
@@ -537,7 +537,7 @@ export default function Nutrition() {
           ['Share', () => setShareOpen(true), 'M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13'],
         ].map(([label, go, d]) => (
           <button key={label} type="button" onClick={go}
-                  className="h-16 rounded-2xl flex flex-col items-center justify-center gap-1.5 font-grotesk text-[11.5px] font-semibold transition-transform active:scale-95"
+                  className="h-16 rounded-2xl flex flex-col items-center justify-center gap-1.5 font-grotesk text-[12px] font-semibold transition-transform active:scale-95"
                   style={{ background: t.surface, border: `1px solid ${t.border}`, color: t.ink }}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ color: t.mute }}><path d={d} /></svg>
             {label}
@@ -566,7 +566,7 @@ export default function Nutrition() {
                       style={taken
                         ? { background: t.accent, color: 'var(--accent-contrast)' }
                         : { background: t.surface, color: t.ink, border: `1px solid ${t.border}` }}>
-                <span className="w-4 h-4 rounded-md grid place-items-center text-[9px]"
+                <span className="w-4 h-4 rounded-md grid place-items-center text-[12px]"
                       style={{ border: `1.5px solid ${taken ? 'currentColor' : t.border}` }}>{taken && <CheckIcon />}</span>
                 {sup.name}
               </button>
@@ -587,7 +587,7 @@ export default function Nutrition() {
             <div key={sup.id} className="flex items-center gap-3 rounded-xl px-3 py-2.5" style={{ border: `1px solid ${t.border}` }}>
               <span className="min-w-0 flex-1">
                 <span className="block font-grotesk text-[14px] font-semibold truncate" style={{ color: t.ink }}>{sup.name}</span>
-                {sup.dose && <span className="block font-grotesk text-[11.5px]" style={{ color: t.mute }}>{sup.dose}</span>}
+                {sup.dose && <span className="block font-grotesk text-[12px]" style={{ color: t.mute }}>{sup.dose}</span>}
               </span>
               <button className="w-8 h-8 rounded-lg grid place-items-center shrink-0" aria-label={`Delete ${sup.name}`} style={{ color: t.danger }}
                       onClick={async () => { if (!(await confirm({ title: `Delete "${sup.name}"?`, confirmLabel: 'Delete supplement' }))) return; try { await api(`/tracking/clients/${clientId}/supplements/${sup.id}`, { method: 'DELETE' }); const r = await api(`/tracking/clients/${clientId}/supplements`); setSupList(r.supplements || []); } catch (err) { setToast(err.message || 'Failed to delete supplement'); } }}>

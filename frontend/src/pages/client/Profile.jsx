@@ -32,18 +32,18 @@ const GOALS = [
 const EXP = [['BEGINNER', 'Beginner'], ['INTERMEDIATE', 'Intermediate'], ['ADVANCED', 'Advanced']];
 
 const PROFILE_SECTIONS = [
-  { id: 'goal', label: 'Goal & Setup', icon: 'target', desc: 'View progress and update your goals' },
-  { id: 'equipment', label: 'My Equipment', icon: 'strength', desc: 'Manage your gym equipment' },
+  { id: 'goal', hue: 'energy', label: 'Goal & Setup', icon: 'target', desc: 'View progress and update your goals' },
+  { id: 'equipment', hue: 'training', label: 'My Equipment', icon: 'strength', desc: 'Manage your gym equipment' },
   /* "My Metrics" lived here and body measurements lived on Progress --
      two screens for "a number about me over time", and the sidebar row
      for this one was itself labelled "Measurements". They are one screen
      now (Progress), and this row points there rather than being a second
      half-version of it. */
-  { id: 'metrics', label: 'Measurements', icon: 'ruler', desc: 'Body measurements and anything else you track',
+  { id: 'metrics', hue: 'body', label: 'Measurements', icon: 'ruler', desc: 'Body measurements and anything else you track',
     href: '/app/client/progress?section=measurements' },
-  { id: 'nutrition-tracker', label: 'Nutrition Tracker', icon: 'food', desc: 'Calendar and full logging history' },
-  { id: 'coach', label: 'Coach Preference', icon: 'chat', desc: 'Coach settings and messages' },
-  { id: 'dashboard', label: 'Home Screen', icon: 'clipboard', desc: 'Choose which cards appear, and in what order' },
+  { id: 'nutrition-tracker', hue: 'nutrition', label: 'Nutrition Tracker', icon: 'food', desc: 'Calendar and full logging history' },
+  { id: 'coach', hue: 'recovery', label: 'Coach Preference', icon: 'chat', desc: 'Coach settings and messages' },
+  { id: 'dashboard', hue: 'strength', label: 'Home Screen', icon: 'clipboard', desc: 'Choose which cards appear, and in what order' },
   // Was '❓' — a literal emoji where the other six rows pass an Icon name,
   // so this one row rendered Icon.jsx's fallback glyph instead of a real
   // icon. Same bug class ClientLayout.jsx already documents fixing at 9
@@ -93,8 +93,7 @@ function JourneyHero({ client }) {
 
   return (
     <div
-      className="rounded-2xl p-4 mb-3"
-      style={{ background: 'var(--panel)', border: '1px solid var(--line)' }}
+      className="card p-5"
     >
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <div className="t-micro">Your journey</div>
@@ -123,7 +122,7 @@ function JourneyHero({ client }) {
               style={{ width: `${done}%`, background: overshot ? 'var(--m-body)' : 'var(--accent-grad)' }}
             />
           </div>
-          <div className="text-[11px] mt-1.5" style={{ color: 'var(--mute)' }}>
+          <div className="text-[12px] mt-1.5" style={{ color: 'var(--mute)' }}>
             {overshot
               /* Stated as a fact, not as a failure. Going past a target is
                  information, and calling it "-7 kg remaining" would be
@@ -140,12 +139,12 @@ function JourneyHero({ client }) {
 function Leg({ label, value, unit, emphasis }) {
   return (
     <div className="min-w-0">
-      <div className="text-[9px] uppercase tracking-[.12em]" style={{ color: 'var(--faint)' }}>{label}</div>
+      <div className="text-[12px]" style={{ color: 'var(--faint)' }}>{label}</div>
       <div
         className="font-grotesk font-bold leading-none mt-0.5"
-        style={{ fontSize: emphasis ? 22 : 15, color: emphasis ? 'var(--ink)' : 'var(--mute)' }}
+        style={{ fontSize: emphasis ? 26 : 17, color: emphasis ? 'var(--ink)' : 'var(--mute)' }}
       >
-        {value}<span className="text-[10px] font-semibold" style={{ color: 'var(--faint)' }}> {unit}</span>
+        {value}<span className="text-[12px] font-semibold" style={{ color: 'var(--faint)' }}> {unit}</span>
       </div>
     </div>
   );
@@ -156,7 +155,7 @@ function Arrow() {
 }
 
 function MiniSpark({ values, color = 'var(--accent)' }) {
-  if (!values?.length) return <div className="text-[10px] text-faint">No entries yet</div>;
+  if (!values?.length) return <div className="text-[12px] text-faint">No entries yet</div>;
   const pts = values.slice(-8).map((v, i, a) => {
     const min = Math.min(...a), max = Math.max(...a);
     const x = (i / Math.max(1, a.length - 1)) * 80 + 6;
@@ -287,10 +286,10 @@ function CoachField({ field, value, onChange }) {
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[11px] font-semibold" style={{ color: 'var(--ink)' }}>{field.label}</span>
-        {val ? null : <span className="text-[9.5px]" style={{ color: 'var(--faint)' }}>optional</span>}
+        <span className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>{field.label}</span>
+        {val ? null : <span className="text-[12px]" style={{ color: 'var(--faint)' }}>optional</span>}
       </div>
-      <div className="text-[10.5px] mt-0.5 mb-1.5 leading-snug" style={{ color: 'var(--faint)' }}>{field.why}</div>
+      <div className="text-[12px] mt-0.5 mb-1.5 leading-snug" style={{ color: 'var(--faint)' }}>{field.why}</div>
 
       {opts ? (
         <div className="flex flex-wrap gap-1.5">
@@ -300,7 +299,7 @@ function CoachField({ field, value, onChange }) {
               <button
                 key={o} type="button" aria-pressed={on}
                 onClick={() => onChange(on ? '' : o)}
-                className="rounded-full px-3 text-[11.5px] font-semibold transition-colors"
+                className="rounded-full px-3 text-[12px] font-semibold transition-colors"
                 style={{
                   minHeight: 38,
                   background: on ? 'var(--cta-solid)' : 'transparent',
@@ -336,12 +335,10 @@ function ThemeToggle() {
     ? `System · currently ${resolved}`
     : resolved === 'dark' ? 'Dark' : 'Light';
   return (
-    <Link to="/app/client/settings" className="card p-4 flex items-center justify-between gap-3">
-      <div className="min-w-0">
-        <div className="t-micro">Appearance</div>
-        <div className="text-sm font-grotesk mt-0.5" style={{ color: 'var(--ink)' }}>{label}</div>
-      </div>
-      <span className="text-[11.5px] shrink-0" style={{ color: 'var(--accent)' }}>Change in Settings</span>
+    <Link to="/app/client/settings" className="cl-row">
+      <span className="cl-chip"><Icon name="palette" size={19} /></span>
+      <span className="cl-row-body"><b>Appearance</b><small>{label}. Change in Settings</small></span>
+      <svg className="cl-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
     </Link>
   );
 }
@@ -788,7 +785,7 @@ export default function Profile() {
                           style={{ color: 'var(--ink)' }}>{Math.round(progress)}</span>
                     <span className="text-[12px]" style={{ color: 'var(--faint)' }}>%</span>
                   </div>
-                  <div className="text-[11px] mt-1" style={{ color: 'var(--mute)' }}>
+                  <div className="text-[12px] mt-1" style={{ color: 'var(--mute)' }}>
                     {c.targetWeight == null
                       ? 'No target set yet'
                       : reached
@@ -798,14 +795,14 @@ export default function Profile() {
                 </div>
               </div>
 
-              <div className="mt-3 flex items-center justify-between gap-2 text-[10.5px] tabular-nums"
+              <div className="mt-3 flex items-center justify-between gap-2 text-[12px] tabular-nums"
                    style={{ color: 'var(--faint)' }}>
                 <span>Start {units.fmtWeight(c.startWeight)}</span>
                 <span style={{ color: 'var(--ink)' }}>Now {units.fmtWeight(c.currentWeight)}</span>
                 <span>Target {units.fmtWeight(c.targetWeight)}</span>
               </div>
               {c.goalDate && (
-                <div className="mt-1 text-[10.5px] text-center" style={{ color: 'var(--faint)' }}>
+                <div className="mt-1 text-[12px] text-center" style={{ color: 'var(--faint)' }}>
                   by {c.goalDate.slice(0, 10)}
                 </div>
               )}
@@ -817,7 +814,7 @@ export default function Profile() {
                 <div className="card p-4">
                   <div className="t-micro mb-3">What you're working toward</div>
 
-                  <div className="text-[10px] mb-1.5 font-grotesk" style={{ color: 'var(--faint)' }}>PRIMARY GOAL</div>
+                  <div className="text-[12px] mb-1.5 font-grotesk" style={{ color: 'var(--faint)' }}>Primary goal</div>
                   <div className="grid grid-cols-2 gap-1.5">
                     {GOALS.map(([v, l]) => {
                       const on = gForm.goal === v;
@@ -837,7 +834,7 @@ export default function Profile() {
 
                   <div className="grid grid-cols-2 gap-2 mt-3">
                     <label className="block">
-                      <span className="text-[10px] font-grotesk" style={{ color: 'var(--faint)' }}>
+                      <span className="text-[12px] font-grotesk" style={{ color: 'var(--faint)' }}>
                         TARGET WEIGHT ({units.weightUnit.toUpperCase()})
                       </span>
                       <WeightInput className="input mt-1" valueKg={gForm.targetWeight} emptyValue={''}
@@ -845,13 +842,13 @@ export default function Profile() {
                         onChangeKg={(kg) => setGForm((f) => ({ ...f, targetWeight: kg }))} />
                     </label>
                     <label className="block">
-                      <span className="text-[10px] font-grotesk" style={{ color: 'var(--faint)' }}>TARGET DATE</span>
+                      <span className="text-[12px] font-grotesk" style={{ color: 'var(--faint)' }}>Target date</span>
                       <input type="date" className="input mt-1" value={gForm.goalDate || ''}
                         aria-label="Target date"
                         onChange={(e) => setGForm((f) => ({ ...f, goalDate: e.target.value }))} />
                     </label>
                   </div>
-                  <p className="text-[10.5px] mt-2 leading-snug" style={{ color: 'var(--faint)' }}>
+                  <p className="text-[12px] mt-2 leading-snug" style={{ color: 'var(--faint)' }}>
                     Add a date to track your pace.
                   </p>
                 </div>
@@ -859,11 +856,11 @@ export default function Profile() {
                 {/* ── who the maths is about ── */}
                 <div className="card p-4">
                   <div className="t-micro">About you</div>
-                  <p className="text-[10.5px] mt-0.5 mb-3 leading-snug" style={{ color: 'var(--faint)' }}>
+                  <p className="text-[12px] mt-0.5 mb-3 leading-snug" style={{ color: 'var(--faint)' }}>
                     Used to calculate your calorie targets.
                   </p>
 
-                  <div className="text-[10px] mb-1.5 font-grotesk" style={{ color: 'var(--faint)' }}>EXPERIENCE</div>
+                  <div className="text-[12px] mb-1.5 font-grotesk" style={{ color: 'var(--faint)' }}>Experience</div>
                   <div className="flex gap-1.5">
                     {EXP.map(([v, l]) => {
                       const on = gForm.experience === v;
@@ -888,7 +885,7 @@ export default function Profile() {
                         so once imperial existed, typing 165 meaning pounds
                         stored 165 kg. */}
                     <label className="block">
-                      <span className="text-[10px] font-grotesk" style={{ color: 'var(--faint)' }}>
+                      <span className="text-[12px] font-grotesk" style={{ color: 'var(--faint)' }}>
                         HEIGHT ({units.lengthUnit.toUpperCase()})
                       </span>
                       <LengthInput className="input mt-1" placeholder={units.isImperial ? '69' : '170'}
@@ -897,7 +894,7 @@ export default function Profile() {
                         onChangeCm={(cm) => setGForm((f) => ({ ...f, heightCm: cm }))} />
                     </label>
                     <label className="block">
-                      <span className="text-[10px] font-grotesk" style={{ color: 'var(--faint)' }}>
+                      <span className="text-[12px] font-grotesk" style={{ color: 'var(--faint)' }}>
                         CURRENT WEIGHT ({units.weightUnit.toUpperCase()})
                       </span>
                       <WeightInput className="input mt-1" placeholder={units.isImperial ? '165' : '75'}
@@ -906,13 +903,13 @@ export default function Profile() {
                         onChangeKg={(kg) => setGForm((f) => ({ ...f, currentWeight: kg }))} />
                     </label>
                     <label className="block">
-                      <span className="text-[10px] font-grotesk" style={{ color: 'var(--faint)' }}>AGE</span>
+                      <span className="text-[12px] font-grotesk" style={{ color: 'var(--faint)' }}>AGE</span>
                       <input type="number" className="input mt-1" placeholder="25" aria-label="Age"
                         value={gForm.age ?? ''}
                         onChange={(e) => setGForm((f) => ({ ...f, age: e.target.value }))} />
                     </label>
                     <label className="block">
-                      <span className="text-[10px] font-grotesk" style={{ color: 'var(--faint)' }}>SEX</span>
+                      <span className="text-[12px] font-grotesk" style={{ color: 'var(--faint)' }}>SEX</span>
                       <select className="input mt-1" value={gForm.sex || ''} aria-label="Sex"
                         onChange={(e) => setGForm((f) => ({ ...f, sex: e.target.value }))}>
                         <option value="">Select…</option>
@@ -953,7 +950,7 @@ export default function Profile() {
                     {EQUIPMENT.map((eq) => (
                       <button key={eq.id} onClick={() => toggleEq(eq.id)}
                         className={`chip ${gForm.equipment.includes(eq.id) ? '!border-cyanx/50 !text-cyanx bg-cyanx/10' : ''}`}>
-                        {gForm.equipment.includes(eq.id) ? '✓ ' : ''}{eq.label}
+                        {eq.label}
                       </button>
                     ))}
                   </div>
@@ -973,7 +970,7 @@ export default function Profile() {
             <div className="card p-4">
               <div className="flex items-center justify-between mb-1">
                 <div className="t-micro">My metrics</div>
-                <span className="text-[10px] text-faint font-grotesk">track what matters to you</span>
+                <span className="text-[12px] text-faint font-grotesk">track what matters to you</span>
               </div>
               {/* create form */}
               <div className="rounded-xl border border-line bg-tint/[.03] p-3 space-y-2 mt-2">
@@ -995,7 +992,7 @@ export default function Profile() {
               {/* edit metric form */}
               {editingM && (
                 <div className="rounded-xl border border-gold/30 bg-gold/5 p-3 space-y-2 mt-2">
-                  <div className="text-[10px] text-gold font-grotesk uppercase tracking-wider">EDIT METRIC</div>
+                  <div className="text-[13px] text-gold font-grotesk font-medium">Edit metric</div>
                   <div className="grid grid-cols-2 gap-2">
                     <input className="input" value={editingM.name} onChange={(e) => setEditingM((f) => ({ ...f, name: e.target.value }))} />
                     <input className="input" placeholder="Unit" value={editingM.unit || ''} onChange={(e) => setEditingM((f) => ({ ...f, unit: e.target.value }))} />
@@ -1024,20 +1021,20 @@ export default function Profile() {
                       <div className="flex items-center justify-between gap-2">
                         <div>
                           <span className="font-grotesk text-sm font-bold">{m.name}</span>
-                          {m.unit && <span className="text-[10px] text-mute font-grotesk"> ({m.unit})</span>}
-                          {m.target != null && <span className="text-[10px] text-faint font-grotesk"> · target {m.target}</span>}
-                          {m.latest && <span className="block text-[11px] text-gold font-grotesk">latest {m.latest.value} {m.unit || ''} · {m.latest.date}</span>}
+                          {m.unit && <span className="text-[12px] text-mute font-grotesk"> ({m.unit})</span>}
+                          {m.target != null && <span className="text-[12px] text-faint font-grotesk"> · target {m.target}</span>}
+                          {m.latest && <span className="block text-[12px] text-gold font-grotesk">latest {m.latest.value} {m.unit || ''} · {m.latest.date}</span>}
                         </div>
                         <div className="flex gap-1.5 shrink-0">
-                          <button className="text-[10px] text-mute hover:text-ink tap-target" onClick={() => setEditingM({ id: m.id, name: m.name, unit: m.unit || '', frequency: m.frequency, target: m.target ?? '', type: m.type || 'number' })} aria-label={`Edit ${m.name}`}>Edit</button>
-                          <button className="text-[10px] text-bad/80 hover:text-bad tap-target" onClick={() => deleteMetric(m.id)} aria-label={`Delete ${m.name}`}><XIcon /></button>
+                          <button className="text-[12px] text-mute hover:text-ink tap-target" onClick={() => setEditingM({ id: m.id, name: m.name, unit: m.unit || '', frequency: m.frequency, target: m.target ?? '', type: m.type || 'number' })} aria-label={`Edit ${m.name}`}>Edit</button>
+                          <button className="text-[12px] text-bad/80 hover:text-bad tap-target" onClick={() => deleteMetric(m.id)} aria-label={`Delete ${m.name}`}><XIcon /></button>
                         </div>
                       </div>
                       <MiniSpark values={vals} color={m.color || 'var(--accent)'} />
                       {(m.entries || []).slice(0, 4).length > 0 && (
                         <div className="flex flex-wrap gap-1.5 mt-1.5">
                           {(m.entries || []).slice(0, 4).map((e) => (
-                            <span key={e.id} className="inline-flex items-center gap-1 chip border-line !px-2 !py-0.5 text-[10px]">
+                            <span key={e.id} className="inline-flex items-center gap-1 chip border-line !px-2 !py-0.5 text-[12px]">
                               {m.type === 'boolean' ? (e.value ? '✓ done' : '✗ no') : `${e.value}${m.unit ? ' ' + m.unit : ''}`} · {e.date}
                               <button
                                 className="text-faint hover:text-bad tap-target"
@@ -1088,13 +1085,13 @@ export default function Profile() {
             </div>
             {/* coach message */}
             <div className="rounded-2xl p-4" style={{ background: 'var(--accent-soft)', border: '1px solid var(--line)' }}>
-              <div className="text-[10px] uppercase tracking-wider text-ember font-grotesk mb-1.5">Coach message</div>
+              <div className="text-[13px] text-ember font-grotesk mb-1.5 font-medium">Coach message</div>
               <p className="text-sm leading-relaxed">{data.coachMessage}</p>
             </div>
             {/* coach preferences */}
             <div className="card p-4">
               <div className="t-micro">Coach preferences</div>
-              <p className="text-[10.5px] mt-0.5 mb-3 leading-snug" style={{ color: 'var(--faint)' }}>
+              <p className="text-[12px] mt-0.5 mb-3 leading-snug" style={{ color: 'var(--faint)' }}>
                 Your coach uses these to build your plans.
               </p>
 
@@ -1149,9 +1146,9 @@ export default function Profile() {
                     return (
                       <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
                         <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-[13px] ${mine ? 'bg-gradient-to-br from-ember/25 to-gold/15 border border-gold/30 rounded-br-md' : 'bg-tint/[.05] border border-line rounded-bl-md'}`}>
-                          {!mine && <div className="text-[9px] text-mute font-grotesk mb-0.5">{m.from_name}</div>}
+                          {!mine && <div className="text-[12px] text-mute font-grotesk mb-0.5">{m.from_name}</div>}
                           <div>{m.body}</div>
-                          <div className="text-[8px] text-faint mt-1 font-grotesk">{new Date(m.created_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</div>
+                          <div className="text-[12px] text-faint mt-1 font-grotesk">{new Date(m.created_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</div>
                         </div>
                       </div>
                     );
@@ -1217,11 +1214,11 @@ export default function Profile() {
             )}
             <div className="flex-1 min-w-0">
               <div className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>{cd.label}</div>
-              <div className="text-[10.5px] leading-snug mt-0.5" style={{ color: 'var(--faint)' }}>{cd.desc}</div>
+              <div className="text-[12px] leading-snug mt-0.5" style={{ color: 'var(--faint)' }}>{cd.desc}</div>
             </div>
             <button
               onClick={() => setHidden((h) => (shown ? [...h, cd.key] : h.filter((x) => x !== cd.key)))}
-              className={`tap-target chip !text-[10px] shrink-0 ${shown ? '!border-line text-mute' : '!border-good/40 !text-good'}`}
+              className={`tap-target chip !text-[12px] shrink-0 ${shown ? '!border-line text-mute' : '!border-good/40 !text-good'}`}
               aria-label={`${shown ? 'Hide' : 'Show'} ${cd.label} on your home screen`}
             >
               {shown ? 'Hide' : 'Show'}
@@ -1234,7 +1231,7 @@ export default function Profile() {
             <BackButton onClick={goBack} />
             <div className="card p-4">
               <div className="t-micro">My home screen</div>
-              <p className="text-[11px] leading-snug mt-1" style={{ color: 'var(--mute)' }}>
+              <p className="text-[12px] leading-snug mt-1" style={{ color: 'var(--mute)' }}>
                 Choose which cards appear on Home, and their order.
               </p>
 
@@ -1246,7 +1243,7 @@ export default function Profile() {
                 {!visibleCards.length && (
                   <div className="rounded-xl border border-line px-3 py-4 text-center">
                     <div className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>Nothing on your home screen</div>
-                    <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--faint)' }}>
+                    <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>
                       Turn a card back on below.
                     </div>
                   </div>
@@ -1270,7 +1267,7 @@ export default function Profile() {
                   Reset
                 </button>
               </div>
-              <p className="text-[10px] mt-2" style={{ color: 'var(--faint)' }}>
+              <p className="text-[12px] mt-2" style={{ color: 'var(--faint)' }}>
                 Home picks up your layout as soon as you open it.
               </p>
             </div>
@@ -1302,7 +1299,7 @@ export default function Profile() {
           </button>
           {/* X/remove button when photo exists */}
           {(localAvatar || c.avatar) && (
-            <button onClick={(e) => { e.stopPropagation(); setRemoveConfirmOpen(true); }} className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full grid place-items-center text-[8px] font-bold border transition-all hover:scale-110" style={{ background: 'var(--panel)', borderColor: 'var(--line)', color: 'var(--mute)' }} title="Remove photo"><XIcon /></button>
+            <button onClick={(e) => { e.stopPropagation(); setRemoveConfirmOpen(true); }} className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full grid place-items-center text-[12px] font-bold border transition-all hover:scale-110" style={{ background: 'var(--panel)', borderColor: 'var(--line)', color: 'var(--mute)' }} title="Remove photo"><XIcon /></button>
           )}
           {/* Photo menu */}
           {avatarMenuOpen && (
@@ -1349,7 +1346,7 @@ export default function Profile() {
             <div ref={removeConfirmRef} className="w-full max-w-xs rounded-2xl p-5 anim-scaleIn" style={{ background: 'var(--panel)', border: '1px solid var(--line)' }}>
               <div className="text-center mb-4">
                 <div className="font-grotesk font-bold text-sm" style={{ color: 'var(--ink)' }}>Remove profile photo?</div>
-                <div className="text-[11px] mt-1" style={{ color: 'var(--mute)' }}>Your initial letter will be shown instead.</div>
+                <div className="text-[12px] mt-1" style={{ color: 'var(--mute)' }}>Your initial letter will be shown instead.</div>
               </div>
               <div className="flex gap-3">
                 <button onClick={() => setRemoveConfirmOpen(false)} className="flex-1 py-2.5 rounded-xl font-grotesk text-xs font-semibold" style={{ background: 'var(--bg2)', border: '1px solid var(--line)', color: 'var(--mute)' }}>Cancel</button>
@@ -1359,12 +1356,12 @@ export default function Profile() {
           </div>
         )}
         <div className="flex-1 min-w-0">
-          <div className="font-display font-bold text-lg" style={{ color: 'var(--ink)' }}>{c.name}</div>
+          <div className="font-display font-bold text-[21px] tracking-[-.025em] leading-tight" style={{ color: 'var(--ink)' }}>{c.name}</div>
           {/* `c.height_cm` never existed on this object -- the API sends
               heightCm -- so the height segment silently never rendered.
               Each fact is also dropped when absent rather than leaving a
               stray separator behind. */}
-          <div className="text-xs" style={{ color: 'var(--mute)' }}>
+          <div className="text-[13px] mt-1 leading-snug" style={{ color: 'var(--mute)' }}>
             {[
               GOAL_LABEL[c.goal] || String(c.goal || '').replace(/_/g, ' ').toLowerCase(),
               c.currentWeight ? units.fmtWeight(c.currentWeight) : null,
@@ -1380,22 +1377,19 @@ export default function Profile() {
         <Ring
           value={data.adherence ?? 0}
           max={100}
-          size={72}
+          size={78}
           stroke={7}
           color={data.adherence == null ? 'var(--line)' : undefined}
           label={(
-            <span className="font-grotesk font-bold text-sm" style={{ color: 'var(--ink)' }}>
+            <span className="font-grotesk font-bold text-[17px] tracking-[-.03em]" style={{ color: 'var(--ink)' }}>
               {data.adherence == null ? '—' : `${Math.round(data.adherence)}%`}
             </span>
           )}
-          sub={<span className="text-[7px]" style={{ color: 'var(--mute)' }}>adh.</span>}
+          sub={<span className="text-[12px]" style={{ color: 'var(--mute)' }}>on plan</span>}
         />
       </div>
 
       <JourneyHero client={c} />
-
-      {/* Theme toggle */}
-      <ThemeToggle />
 
       {/* Active section or section list */}
       {activeSection === 'help' ? (
@@ -1406,7 +1400,10 @@ export default function Profile() {
       ) : activeSection ? (
         renderSection(activeSection)
       ) : (
-        <div className="space-y-2 anim-fadeUp">
+        <div className="space-y-4 anim-fadeUp">
+          {/* One grouped list, not seven floating cards: these are seven
+              rows of the same kind of thing, and the eye scans a list. */}
+          <div className="card cl-list">
           {PROFILE_SECTIONS.map((section) => (
             <button
               key={section.id}
@@ -1420,18 +1417,15 @@ export default function Profile() {
                 if (section.id === 'nutrition-tracker') { nav('/app/client/nutrition-tracker'); return; }
                 setActiveSection(section.id);
               }}
-              className="w-full card p-4 flex items-center gap-4 text-left hover:border-gold/40 transition-colors group"
+              className="cl-row"
             >
-              <span className="shrink-0" style={{ color: 'var(--accent)' }}><Icon name={section.icon} size={22} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="font-grotesk font-bold text-sm" style={{ color: 'var(--ink)' }}>{section.label}</div>
-                <div className="text-[11px] mt-0.5" style={{ color: 'var(--mute)' }}>{section.desc}</div>
-              </div>
-              <svg className="w-4 h-4 group-hover:text-gold transition-colors shrink-0" viewBox="0 0 16 16" fill="none" stroke="var(--faint)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M6 3L11 8L6 13" />
-              </svg>
+              <span className="cl-chip" style={section.hue && { '--t': `var(--m-${section.hue})`, '--tb': `var(--m-${section.hue}-bg)` }}><Icon name={section.icon} size={19} /></span>
+              <span className="cl-row-body"><b>{section.label}</b><small>{section.desc}</small></span>
+              <svg className="cl-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
             </button>
           ))}
+          <ThemeToggle />
+          </div>
           {!isIndependent && <MyConcerns />}
         </div>
       )}

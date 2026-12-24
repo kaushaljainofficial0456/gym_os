@@ -75,8 +75,8 @@ export default function JoinWithCodeSheet({ onClose, onJoined, toast }) {
           type="button"
           onClick={preview.alreadyMember ? () => onJoined(preview.communityId) : join}
           disabled={busy}
-          className="w-full rounded-xl font-semibold text-[13px]"
-          style={{ minHeight: 46, background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+          className="w-full rounded-full font-semibold text-[13px]"
+          style={{ minHeight: 46, background: 'var(--accent-grad)', color: 'var(--cta-ink)', boxShadow: 'var(--accent-grad-shadow)' }}
         >
           {preview.alreadyMember ? `Open ${preview.community.name}` : busy ? 'Joining…' : `Join ${preview.community.name}`}
         </button>
@@ -85,11 +85,11 @@ export default function JoinWithCodeSheet({ onClose, onJoined, toast }) {
           type="button"
           onClick={check}
           disabled={!ready || busy}
-          className="w-full rounded-xl font-semibold text-[13px]"
+          className="w-full rounded-full font-semibold text-[13px]"
           style={{
             minHeight: 46,
-            background: ready ? 'var(--accent)' : 'var(--line)',
-            color: ready ? 'var(--accent-contrast)' : 'var(--mute)',
+            background: ready ? 'var(--accent-grad)' : 'var(--line)',
+            color: ready ? 'var(--cta-ink)' : 'var(--mute)',
           }}
         >
           {busy ? 'Checking…' : 'Check code'}
@@ -125,18 +125,18 @@ export default function JoinWithCodeSheet({ onClose, onJoined, toast }) {
           <IdentityMark name={preview.community.name} theme={preview.community.theme} mark={preview.community.mark} size={48} />
           <div className="min-w-0">
             <div className="font-bold text-[15px] truncate" style={{ color: 'var(--ink)' }}>{preview.community.name}</div>
-            <div className="text-[11.5px] mt-0.5" style={{ color: 'var(--mute)' }}>
+            <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>
               {preview.community.memberCount} {preview.community.memberCount === 1 ? 'member' : 'members'} · Private
             </div>
             {preview.alreadyMember && (
-              <div className="text-[11.5px] mt-1" style={{ color: 'var(--accent)' }}>You are already in this one.</div>
+              <div className="text-[12px] mt-1" style={{ color: 'var(--accent)' }}>You are already in this one.</div>
             )}
           </div>
         </div>
       )}
 
       {preview && !preview.alreadyMember && (
-        <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: 'var(--faint)' }}>
+        <p className="text-[12px] mt-3 leading-relaxed" style={{ color: 'var(--faint)' }}>
           Members see your workout stats, streak and record count. Health data is never shared.
         </p>
       )}

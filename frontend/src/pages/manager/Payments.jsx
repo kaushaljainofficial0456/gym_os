@@ -47,7 +47,7 @@ export default function Payments() {
       {error ? <ErrorState error={error} onRetry={reload} /> : !data ? <Spinner /> : (
         <>
           <Table list head={['Date', 'Member', 'Plan', { label: 'Amount', right: true }, 'Method', 'Receipt', '']}
-            empty={!data.payments.length && <Empty title="No payments found" hint="Payments appear here as they are recorded." />}>
+            empty={!data.payments.length && <Empty art="coins" title="No payments found" hint="Payments appear here as they are recorded." />}>
             {data.payments.map((p) => (
               <tr key={p.id}>
                 <td data-ls="meta" className="whitespace-nowrap">{fmtDate(p.paidAt)}</td>

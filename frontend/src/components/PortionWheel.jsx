@@ -99,7 +99,7 @@ export default function PortionWheel({ open, portion, initialQty = 1, onCancel, 
       <div ref={panelRef} className="card w-full sm:max-w-xs rounded-b-none sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="px-5 pt-5 pb-1 text-center">
           <div className="text-[13px] font-bold" style={{ color: 'var(--ink)' }}>{portion.label}</div>
-          <div className="text-[10px] mt-0.5" style={{ color: 'var(--faint)' }}>{portion.grams}g each</div>
+          <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>{portion.grams}g each</div>
         </div>
 
         <div className="relative px-5 mt-2" style={{ height: ROW_H * 5 }}>
@@ -135,7 +135,7 @@ export default function PortionWheel({ open, portion, initialQty = 1, onCancel, 
         </div>
 
         <div className="px-5 pt-3 flex items-center justify-center gap-2">
-          <span className="text-[9px] uppercase tracking-[.14em]" style={{ color: 'var(--faint)' }}>Custom quantity</span>
+          <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Custom quantity</span>
           <input type="number" min="0.05" step="0.05" value={customText}
                  onChange={(e) => setCustomText(e.target.value)}
                  onBlur={applyCustom}
@@ -143,7 +143,7 @@ export default function PortionWheel({ open, portion, initialQty = 1, onCancel, 
                  className="w-16 text-center text-[13px] rounded-lg px-1.5 py-1 tabular-nums"
                  style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }} />
         </div>
-        <div className="px-5 pt-1.5 text-center text-[10px]" style={{ color: 'var(--mute)' }}>≈ {totalGrams}g total</div>
+        <div className="px-5 pt-1.5 text-center text-[12px]" style={{ color: 'var(--mute)' }}>≈ {totalGrams}g total</div>
 
         <div className="px-5 pt-3 pb-5 flex gap-2">
           <button onClick={onCancel} className="flex-1 py-2.5 rounded-xl text-[12px] font-semibold" style={{ border: '1px solid var(--line)', color: 'var(--mute)' }}>Cancel</button>

@@ -46,7 +46,7 @@ export default function WeightSelector({ value, onChange, t, unit, onUnitChange 
           style={{ background: 'transparent' }}
         />
         <div
-          className="font-grotesk text-[11px] uppercase tracking-[.14em] mt-1"
+          className="font-grotesk text-[13px] mt-1 font-medium"
           style={{ color: t.faint }}
         >
           {unit}

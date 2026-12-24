@@ -135,7 +135,7 @@ export default function LogCard({ slot, usuals, meals, onLogged, onAdjust, onOpe
             </button>
             <button type="submit" disabled={!!busy} aria-label={looksLikeMeal(text) ? 'Add' : 'Show all matches'}
                     className="w-10 h-10 shrink-0 rounded-xl grid place-items-center"
-                    style={{ background: 'var(--ink)', color: 'var(--bg)' }}>
+                    style={{ background: 'var(--cta-solid)', color: 'var(--cta-ink)' }}>
               {busy === 'describe' ? <Spinner /> : <Glyph d={ARROW} />}
             </button>
           </>

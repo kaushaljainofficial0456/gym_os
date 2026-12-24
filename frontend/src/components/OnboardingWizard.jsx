@@ -168,7 +168,7 @@ function StepWelcome({ t, name }) {
       <p className="text-[13px] mt-2.5 leading-relaxed" style={{ color: t.mute }}>
         {COUNT_WORDS[QUESTION_COUNT] || QUESTION_COUNT} quick questions to set your targets. About a minute.
       </p>
-      <p className="text-[11px] mt-6" style={{ color: t.faint }}>
+      <p className="text-[12px] mt-6" style={{ color: t.faint }}>
         You can change these later in Profile.
       </p>
     </div>
@@ -256,7 +256,7 @@ function StepAge({ form, setForm, t }) {
           label="Your age in years"
           style={{ background: 'transparent' }}
         />
-        <div className="font-grotesk text-[11px] uppercase tracking-[.14em] mt-1" style={{ color: t.faint }}>
+        <div className="font-grotesk text-[13px] mt-1 font-medium" style={{ color: t.faint }}>
           years
         </div>
       </div>
@@ -503,7 +503,7 @@ export default function OnboardingWizard({ open, onComplete, initialName = '' })
               ))}
             </div>
             <div
-              className="font-grotesk text-[11px] uppercase tracking-[.14em] font-semibold mt-3"
+              className="font-grotesk text-[13px] font-semibold mt-3"
               style={{ color: t.faint }}
             >
               {isReview ? 'Review' : `${questionIndex + 1} of ${questionCount} · ${STEPS[step]}`}

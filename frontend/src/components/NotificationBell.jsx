@@ -51,6 +51,9 @@ function bucketOf(iso) {
   return 'Earlier';
 }
 
+/** The bell has its own marks, so an emoji at the front of a title is dropped. */
+const plainTitle = (t) => String(t || '').replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '');
+
 const BUCKETS = ['Today', 'This week', 'Earlier'];
 
 export default function NotificationBell({
@@ -173,22 +176,23 @@ export default function NotificationBell({
            thumb. It expands the HIT area by 12px in every direction
            without moving a pixel of chrome, and the nearest neighbour in
            this header is 130px away, so nothing overlaps. */
-        className="chrome-btn tap-target relative !px-2.5 !py-1.5"
+        className="chrome-btn tap-target relative !px-2.5 !py-2"
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={unreadCount > 0 ? `Notifications — ${unreadCount} unread` : 'Notifications'}
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0" />
         </svg>
         {attention && (
-          <span aria-hidden="true" className="absolute top-0.5 right-1 rounded-full"
+          <span aria-hidden="true" className="absolute rounded-full tabular-nums"
             style={{
-              minWidth: unreadCount > 0 ? 15 : 8, height: unreadCount > 0 ? 15 : 8,
+              top: unreadCount > 0 ? 0 : 6, right: unreadCount > 0 ? 0 : 8,
+              minWidth: unreadCount > 0 ? 16 : 8, height: unreadCount > 0 ? 16 : 8,
               background: 'var(--accent)', color: 'var(--accent-contrast)',
               boxShadow: '0 0 0 2px rgb(var(--bg-rgb))',
-              fontSize: 9, lineHeight: '15px', fontWeight: 700, textAlign: 'center',
+              fontSize: 10, lineHeight: '16px', fontWeight: 700, textAlign: 'center',
               padding: unreadCount > 9 ? '0 3px' : 0,
             }}>
             {unreadCount > 0 ? (unreadCount > 9 ? '9+' : unreadCount) : ''}
@@ -205,7 +209,7 @@ export default function NotificationBell({
             <span className="font-grotesk text-[12.5px] font-bold" style={{ color: 'var(--ink)' }}>Notifications</span>
             {unreadCount > 0 && (
               <button onClick={markAllRead}
-                      className="text-[10.5px] font-semibold rounded-lg px-2"
+                      className="text-[12px] font-semibold rounded-lg px-2"
                       style={{ minHeight: 28, color: 'var(--accent)' }}>
                 Mark all read
               </button>
@@ -231,7 +235,7 @@ export default function NotificationBell({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>Coach brief</span>
-                  <span className="block text-[10.5px] mt-0.5" style={{ color: 'var(--mute)' }}>
+                  <span className="block text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>
                     {hasBrief ? (briefPriority ? 'New guidance for you' : 'Your latest guidance') : 'Nothing new right now'}
                   </span>
                 </span>
@@ -247,7 +251,7 @@ export default function NotificationBell({
                 <button
                   onClick={() => setOnlyUnread((v) => !v)}
                   aria-pressed={onlyUnread}
-                  className="rounded-lg px-2.5 text-[10.5px] font-semibold"
+                  className="rounded-lg px-2.5 text-[12px] font-semibold"
                   style={{
                     minHeight: 30,
                     background: onlyUnread ? 'var(--accent-soft)' : 'transparent',
@@ -261,17 +265,17 @@ export default function NotificationBell({
             )}
 
             {loading && (
-              <div className="px-3.5 py-6 text-center text-[11px]" style={{ color: 'var(--faint)' }}>Loading…</div>
+              <div className="px-3.5 py-6 text-center text-[12px]" style={{ color: 'var(--faint)' }}>Loading…</div>
             )}
             {!loading && err && (
-              <div className="px-3.5 py-6 text-center text-[11px]" style={{ color: 'var(--bad)' }}>{err}</div>
+              <div className="px-3.5 py-6 text-center text-[12px]" style={{ color: 'var(--bad)' }}>{err}</div>
             )}
             {!loading && !err && shown.length === 0 && (
               <div className="px-3.5 py-7 text-center">
                 <div className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>
                   {onlyUnread ? 'Nothing unread' : 'You’re all caught up'}
                 </div>
-                <div className="text-[10.5px] mt-1 leading-relaxed" style={{ color: 'var(--faint)' }}>
+                <div className="text-[12px] mt-1 leading-relaxed" style={{ color: 'var(--faint)' }}>
                   {onlyUnread ? 'Everything here has been read.' : 'Updates from your gym and your coach appear here.'}
                 </div>
               </div>
@@ -279,7 +283,7 @@ export default function NotificationBell({
 
             {!loading && !err && grouped.map(([bucket, list]) => (
               <div key={bucket}>
-                <div className="px-3.5 pt-2.5 pb-1 text-[9.5px] uppercase tracking-[.14em] font-semibold"
+                <div className="px-3.5 pt-2.5 pb-1 text-[13px] font-semibold"
                      style={{ color: 'var(--faint)' }}>
                   {bucket}
                 </div>
@@ -294,9 +298,9 @@ export default function NotificationBell({
                     <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full shrink-0 mt-1.5"
                       style={{ background: n.read ? 'transparent' : 'var(--accent)' }} />
                     <div className="min-w-0 flex-1">
-                      <div className="text-[12px] font-semibold truncate" style={{ color: 'var(--ink)' }}>{n.title}</div>
-                      {n.body && <div className="text-[10.5px] mt-0.5 line-clamp-2" style={{ color: 'var(--mute)' }}>{n.body}</div>}
-                      <div className="text-[9.5px] mt-1" style={{ color: 'var(--faint)' }}>{timeAgo(n.created_at)}</div>
+                      <div className="text-[12px] font-semibold truncate" style={{ color: 'var(--ink)' }}>{plainTitle(n.title)}</div>
+                      {n.body && <div className="text-[12px] mt-0.5 line-clamp-2" style={{ color: 'var(--mute)' }}>{n.body.replace(/\s*\n+\s*/g, ' · ')}</div>}
+                      <div className="text-[12px] mt-1" style={{ color: 'var(--faint)' }}>{timeAgo(n.created_at)}</div>
                     </div>
                   </button>
                 ))}

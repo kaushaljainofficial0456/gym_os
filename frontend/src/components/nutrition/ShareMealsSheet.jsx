@@ -135,7 +135,7 @@ export default function ShareMealsSheet({ open, onClose }) {
       <div className="grid gap-4">
         {meals.length > 0 && (
           <section className="grid gap-1.5">
-            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.14em', textTransform: 'uppercase', color: 'var(--mute)' }}>Saved meals</span>
+            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--mute)' }}>Saved meals</span>
             <div className="sh-pick">
               {meals.map((m) => <PickRow key={m.id} on={selMeals.has(m.id)} name={m.name} meta={`${Math.round(m.calories || 0)} kcal`} onClick={() => flip(selMeals, setSelMeals, m.id)} />)}
             </div>
@@ -143,7 +143,7 @@ export default function ShareMealsSheet({ open, onClose }) {
         )}
         {foods.length > 0 && (
           <section className="grid gap-1.5">
-            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.14em', textTransform: 'uppercase', color: 'var(--mute)' }}>Saved foods</span>
+            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--mute)' }}>Saved foods</span>
             <div className="sh-pick">
               {foods.map((f) => <PickRow key={f.id} on={selFoods.has(f.id)} name={f.name} meta={`${f.serving || '100 g'} · ${Math.round(f.calories || 0)} kcal`} onClick={() => flip(selFoods, setSelFoods, f.id)} />)}
             </div>

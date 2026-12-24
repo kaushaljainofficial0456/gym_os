@@ -85,7 +85,7 @@ export default function MemberNew() {
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!plans.length) {
     return (
-      <Empty title="No membership plans yet"
+      <Empty art="clipboard" title="No membership plans yet"
         hint={portal.can('plans.manage') ? 'Create a plan before registering members.' : 'Ask the gym owner to create a membership plan first.'}
         action={portal.can('plans.manage') && <button className="btn-primary" onClick={() => nav('/manager/plans')}>Create a plan</button>} />
     );

@@ -68,7 +68,7 @@ export default function FoodResults({ results, query, searching, showAll, onShow
             <button type="button" onClick={() => onPick(f)} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left">
               <span className="min-w-0 flex-1">
                 <span className="block font-grotesk text-[13.5px] font-semibold truncate" style={{ color: 'var(--ink)' }}>{f.name}</span>
-                <span className="block font-grotesk text-[11px] truncate" style={{ color: 'var(--mute)' }}>
+                <span className="block font-grotesk text-[12px] truncate" style={{ color: 'var(--mute)' }}>
                   {def ? (/^\d/.test(def.label) ? def.label : `1 ${String(def.label).toLowerCase()}`) : '100 g'} · {kcal} kcal{f.brand ? ` · ${f.brand}` : ''}
                 </span>
               </span>

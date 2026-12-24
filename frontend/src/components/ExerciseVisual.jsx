@@ -613,7 +613,7 @@ export default function ExerciseVisual({
         <div className="absolute top-2 left-2 flex gap-1.5 max-w-[85%] z-10">
           {muscle && (
             <span
-              className="px-2 py-0.5 rounded-full text-[9px] font-grotesk font-semibold backdrop-blur-sm"
+              className="px-2 py-0.5 rounded-full text-[12px] font-grotesk font-semibold backdrop-blur-sm"
               style={{ background: t.chipBg, border: `1px solid ${t.muscleGlow}40`, color: t.muscleGlow }}
             >
               {muscle}
@@ -621,7 +621,7 @@ export default function ExerciseVisual({
           )}
           {label && (
             <span
-              className="px-2 py-0.5 rounded-full text-[9px] font-grotesk backdrop-blur-sm"
+              className="px-2 py-0.5 rounded-full text-[12px] font-grotesk backdrop-blur-sm"
               style={{ background: t.chipBg, border: `1px solid ${t.chipBorder}`, color: t.textSecondary }}
             >
               {label}
@@ -635,7 +635,7 @@ export default function ExerciseVisual({
         <div className="absolute bottom-2 right-2 flex items-center gap-1.5 z-10">
           <button
             onClick={togglePlay}
-            className="w-7 h-7 rounded-full grid place-items-center text-[11px] backdrop-blur-sm active:scale-90 transition-transform"
+            className="w-7 h-7 rounded-full grid place-items-center text-[12px] backdrop-blur-sm active:scale-90 transition-transform"
             style={{ background: t.controlBg, border: `1px solid ${t.controlBorder}`, color: t.textPrimary }}
             aria-label={playing ? 'Pause animation' : 'Play animation'}
           >
@@ -645,7 +645,7 @@ export default function ExerciseVisual({
             <button
               key={s}
               onClick={() => setSpeed(s)}
-              className="w-7 h-7 rounded-full grid place-items-center text-[9px] font-grotesk font-semibold backdrop-blur-sm active:scale-90 transition-transform"
+              className="w-7 h-7 rounded-full grid place-items-center text-[12px] font-grotesk font-semibold backdrop-blur-sm active:scale-90 transition-transform"
               style={{
                 background: speed === s ? `${t.muscleGlow}30` : t.controlBg,
                 border: `1px solid ${speed === s ? t.muscleGlow + '50' : t.controlBorder}`,

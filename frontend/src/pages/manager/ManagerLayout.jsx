@@ -8,7 +8,7 @@
  * answer -- not anything in this file -- is the access control; this
  * screen only turns it into a page that says so instead of a crash.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useInsertionEffect, useMemo, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { MotionConfig, motion } from 'framer-motion';
 import { useAuth } from '../../auth.jsx';
@@ -59,7 +59,8 @@ export default function ManagerLayout() {
   const [counts, setCounts] = useState({});
   const compactTitle = useCompactTitle(`${loc.pathname}${portal ? '' : '-loading'}`);
 
-  useEffect(() => {
+  // Before anything measures itself (see TrainerLayout).
+  useInsertionEffect(() => {
     document.documentElement.classList.add('ws');
     return () => document.documentElement.classList.remove('ws');
   }, []);

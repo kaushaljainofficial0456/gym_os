@@ -98,7 +98,7 @@ export default function QrScanner({
          role="dialog" aria-modal="true" aria-label={title}>
       <div ref={panelRef} className="card w-full max-w-sm p-4">
         <div className="flex items-center justify-between mb-3">
-          <div className="text-[11px] uppercase tracking-[.18em]" style={{ color: 'var(--faint)' }}>{title}</div>
+          <div className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>{title}</div>
           <button onClick={() => { stop(); onClose(); }} aria-label="Close scanner" style={{ color: 'var(--mute)' }}><XIcon /></button>
         </div>
 
@@ -111,11 +111,11 @@ export default function QrScanner({
           </div>
         )}
 
-        {!!hint && <div className="text-[11.5px] mb-3" style={{ color: 'var(--mute)' }}>{hint}</div>}
-        {!!status && <div className="text-[11px] mb-3" style={{ color: 'var(--mute)' }}>{status}</div>}
+        {!!hint && <div className="text-[12px] mb-3" style={{ color: 'var(--mute)' }}>{hint}</div>}
+        {!!status && <div className="text-[12px] mb-3" style={{ color: 'var(--mute)' }}>{status}</div>}
 
         <label className="block">
-          <span className="text-[9px] uppercase tracking-[.16em]" style={{ color: 'var(--faint)' }}>Or paste the code</span>
+          <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Or paste the code</span>
           <div className="flex gap-2 mt-1">
             <input value={manual} onChange={(e) => setManual(e.target.value.trim())}
                    placeholder={placeholder}

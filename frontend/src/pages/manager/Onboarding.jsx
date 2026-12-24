@@ -108,7 +108,7 @@ export default function Onboarding() {
               onChange={(e) => setPicked(e.target.checked ? new Set(invitable.map((m) => m.id)) : new Set())} />,
           } : '', 'Member', 'Status', 'Last invite', '']}
             empty={!data.members.length && (
-              <Empty title={tab || q ? 'No members match' : 'No members yet'}
+              <Empty art={tab || q ? 'search' : 'people'} title={tab || q ? 'No members match' : 'No members yet'}
                 hint={tab || q ? 'Try another tab or search.' : 'Import your existing member list to get started.'}
                 action={!tab && !q && portal.can('members.import') && <Link className="btn-primary" to="/manager/members/import">Import a list</Link>} />
             )}>

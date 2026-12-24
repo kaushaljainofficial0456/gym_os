@@ -71,7 +71,7 @@ export default function MembershipTab({ clientId }) {
         {!m ? (
           <div className="mt-3">
             <div className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>No membership on record</div>
-            <div className="text-[11.5px] mt-1" style={{ color: 'var(--faint)' }}>
+            <div className="text-[12px] mt-1" style={{ color: 'var(--faint)' }}>
               No plan yet. Add one in Payments.
             </div>
           </div>
@@ -80,13 +80,13 @@ export default function MembershipTab({ clientId }) {
             <div className="mt-3 flex items-baseline justify-between gap-3 flex-wrap">
               <div className="min-w-0">
                 <div className="font-grotesk text-[19px] font-black" style={{ color: 'var(--ink)' }}>{m.plan_name}</div>
-                <div className="text-[11.5px] mt-0.5" style={{ color: 'var(--mute)' }}>
+                <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>
                   {money(m.amount, m.currency)} · {prettyDate(m.start_date)} → {prettyDate(m.end_date)}
                 </div>
               </div>
               {/* The status WORD, outlined rather than filled — this is a
                   statement of fact, not an alert to shout. */}
-              <span className="rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-[.06em] shrink-0"
+              <span className="rounded-full px-3 py-1 text-[12px] font-bold shrink-0"
                     style={{ color: tone, border: `1px solid ${tone}` }}>
                 {m.effectiveStatus}
               </span>
@@ -113,11 +113,11 @@ export default function MembershipTab({ clientId }) {
 
         {data.history && data.history.length > 0 && (
           <div className="mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
-            <div className="text-[9.5px] font-bold uppercase tracking-[.1em] mb-2" style={{ color: 'var(--faint)' }}>
+            <div className="text-[13px] font-bold mb-2" style={{ color: 'var(--mute)' }}>
               Earlier plans
             </div>
             {data.history.map((h) => (
-              <div key={h.id} className="flex items-baseline justify-between gap-2 py-1 text-[11.5px]">
+              <div key={h.id} className="flex items-baseline justify-between gap-2 py-1 text-[12px]">
                 <span style={{ color: 'var(--mute)' }}>{h.plan_name}</span>
                 <span className="tabular-nums" style={{ color: 'var(--faint)' }}>
                   {prettyDate(h.start_date)} → {prettyDate(h.end_date)}
@@ -132,15 +132,15 @@ export default function MembershipTab({ clientId }) {
         <Kicker>Attendance</Kicker>
         <div className="grid grid-cols-3 gap-4 mt-3">
           <div className="min-w-0">
-            <div className="text-[9.5px] font-bold uppercase tracking-[.1em]" style={{ color: 'var(--faint)' }}>Last 90 days</div>
+            <div className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>Last 90 days</div>
             <div className="font-grotesk text-[22px] font-black tabular-nums mt-1" style={{ color: 'var(--ink)' }}>{att.last90}</div>
           </div>
           <div className="min-w-0">
-            <div className="text-[9.5px] font-bold uppercase tracking-[.1em]" style={{ color: 'var(--faint)' }}>All time</div>
+            <div className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>All time</div>
             <div className="font-grotesk text-[22px] font-black tabular-nums mt-1" style={{ color: 'var(--ink)' }}>{att.allTime}</div>
           </div>
           <div className="min-w-0">
-            <div className="text-[9.5px] font-bold uppercase tracking-[.1em]" style={{ color: 'var(--faint)' }}>Last visit</div>
+            <div className="text-[13px] font-bold" style={{ color: 'var(--mute)' }}>Last visit</div>
             <div className="font-grotesk text-[13px] font-bold mt-2" style={{ color: 'var(--ink)' }}>
               {att.lastVisit ? prettyDate(att.lastVisit) : 'Never'}
             </div>
@@ -150,14 +150,14 @@ export default function MembershipTab({ clientId }) {
         {att.recentDates.length > 0 ? (
           <div className="mt-4 flex flex-wrap gap-1.5">
             {att.recentDates.slice(0, 24).map((d) => (
-              <span key={d} className="rounded-md px-2 py-1 text-[10.5px] tabular-nums"
+              <span key={d} className="rounded-md px-2 py-1 text-[12px] tabular-nums"
                     style={{ background: 'var(--bg2)', color: 'var(--mute)', border: '1px solid var(--line)' }}>
                 {shortDate(d)}
               </span>
             ))}
           </div>
         ) : (
-          <div className="mt-4 text-[11.5px]" style={{ color: 'var(--faint)' }}>
+          <div className="mt-4 text-[12px]" style={{ color: 'var(--faint)' }}>
             No check-ins recorded in the last 90 days.
           </div>
         )}
@@ -169,7 +169,7 @@ export default function MembershipTab({ clientId }) {
       {data.payments === null ? (
         <Card className="p-5">
           <Kicker>Payments</Kicker>
-          <div className="text-[11.5px] mt-2" style={{ color: 'var(--faint)' }}>
+          <div className="text-[12px] mt-2" style={{ color: 'var(--faint)' }}>
             Payment history is visible to the gym owner only.
           </div>
         </Card>
@@ -185,13 +185,13 @@ export default function MembershipTab({ clientId }) {
                     <div className="text-[12.5px] font-semibold tabular-nums" style={{ color: 'var(--ink)' }}>
                       {money(p.amount, p.currency)}
                     </div>
-                    <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--faint)' }}>
+                    <div className="text-[12px] mt-0.5" style={{ color: 'var(--faint)' }}>
                       {prettyDate(p.paid_at)}{p.method ? ` · ${p.method}` : ''}
                     </div>
                   </div>
                   {/* The word, not just a colour: a failed payment must not
                       be distinguishable by hue alone. */}
-                  <span className="text-[11px] font-bold uppercase tracking-[.05em] shrink-0"
+                  <span className="text-[13px] font-bold shrink-0"
                         style={{ color: p.status === 'paid' ? 'var(--good)' : 'var(--bad)' }}>
                     {p.status}
                   </span>
@@ -199,7 +199,7 @@ export default function MembershipTab({ clientId }) {
               ))}
             </div>
           ) : (
-            <div className="px-5 pb-5 text-[11.5px]" style={{ color: 'var(--faint)' }}>
+            <div className="px-5 pb-5 text-[12px]" style={{ color: 'var(--faint)' }}>
               No payments recorded for this client yet.
             </div>
           )}

@@ -124,7 +124,7 @@ export const OWNER_HUBS = [
     // second menu; a list with a line under each row says what is inside.
     key: 'settings', label: 'Settings', icon: 'settings', tabs: false,
     pages: [
-      page('/app/trainer/settings', 'Settings', 'settings', TINT.gray, { keywords: 'settings preferences account appearance' }),
+      page('/app/trainer/settings', 'Settings', 'settings', TINT.gray, { also: ['/app/trainer/settings/security'], keywords: 'settings preferences account appearance' }),
       page('/app/trainer/settings/gym', 'Gym & member app', 'home', TINT.blue, { keywords: 'gym name tagline capacity workout mode swap exercises permissions community leaderboards gym code' }),
       page('/app/trainer/enterprise/brand', 'Branding', 'palette', TINT.accent, { keywords: 'brand colours colors logo theme look white label own app join link' }),
       page('/app/trainer/settings/payouts', 'Getting paid', 'receipt', TINT.green, { keywords: 'payouts bank account razorpay route online payments' }),
@@ -169,7 +169,12 @@ export function workspaceSections(isOwner) {
  * section without a tab of its own, so the bar always says where you are.
  */
 export function workspaceTabs(isOwner) {
-  if (!isOwner) return [HOME, CLIENTS, WORKOUTS, MESSAGES, MORE];
+  if (!isOwner) {
+    // Same rule for a trainer: More is lit on every page it leads to.
+    const shown = [HOME, CLIENTS, WORKOUTS, MESSAGES];
+    const rest = workspaceSections(false).flatMap((s) => s.items).filter((i) => !shown.includes(i));
+    return [...shown, { ...MORE, match: [MORE.to, ...rest.flatMap((i) => [i.to, `${i.to}/*`])] }];
+  }
   const members = OWNER_HUBS.find((h) => h.key === 'members');
   const payments = OWNER_HUBS.find((h) => h.key === 'payments');
   const rest = OWNER_HUBS.filter((h) => h !== members && h !== payments);

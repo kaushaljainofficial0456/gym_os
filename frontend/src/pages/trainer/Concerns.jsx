@@ -75,7 +75,7 @@ export default function Concerns() {
 
       {concerns.length === 0 ? (
         <Card>
-          <Empty icon="inbox"
+          <Empty art={filtered ? 'search' : 'shield'}
             title={filtered ? 'Nothing matches these filters' : 'No concerns yet'}
             hint={filtered ? 'Try another status or category.' : 'When a member or trainer raises something privately, it lands here.'} />
         </Card>

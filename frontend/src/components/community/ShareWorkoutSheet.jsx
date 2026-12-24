@@ -78,12 +78,12 @@ export default function ShareWorkoutSheet({ onClose, onShared, alreadyShared, to
             Close
           </button>
         </div>
-        <p className="text-[11.5px] mb-3" style={{ color: 'var(--mute)' }}>
+        <p className="text-[12px] mb-3" style={{ color: 'var(--mute)' }}>
           Only the session you pick becomes visible. You can remove it later.
         </p>
 
         <div className="mb-4">
-          <div className="text-[10px] uppercase tracking-[.13em] font-semibold mb-1.5" style={{ color: 'var(--faint)' }}>
+          <div className="text-[13px] font-semibold mb-1.5" style={{ color: 'var(--mute)' }}>
             Who can see it
           </div>
           <div className="flex gap-1.5" role="radiogroup" aria-label="Who can see this workout">
@@ -99,7 +99,7 @@ export default function ShareWorkoutSheet({ onClose, onShared, alreadyShared, to
                   role="radio"
                   aria-checked={on}
                   onClick={() => setAudience(key)}
-                  className="flex-1 rounded-xl text-[11.5px] font-semibold px-2"
+                  className="flex-1 rounded-xl text-[12px] font-semibold px-2"
                   style={{
                     minHeight: 42,
                     background: on ? 'var(--accent-soft)' : 'transparent',
@@ -137,7 +137,7 @@ export default function ShareWorkoutSheet({ onClose, onShared, alreadyShared, to
                   <div className="text-[12.5px] font-semibold truncate" style={{ color: 'var(--ink)' }}>
                     {w.name || 'Workout'}
                   </div>
-                  <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--mute)' }}>
+                  <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>
                     {w.scheduled_date}
                     {w.exercise_count > 0
                       ? ` · ${w.exercise_count} ${w.exercise_count === 1 ? 'exercise' : 'exercises'}`
@@ -148,11 +148,11 @@ export default function ShareWorkoutSheet({ onClose, onShared, alreadyShared, to
                   type="button"
                   disabled={done || busy === w.id}
                   onClick={() => share(w)}
-                  className="rounded-lg px-3 text-[11.5px] font-semibold shrink-0"
+                  className="rounded-full px-3 text-[12px] font-semibold shrink-0"
                   style={{
                     minHeight: 36,
-                    background: done ? 'transparent' : 'var(--accent)',
-                    color: done ? 'var(--mute)' : 'var(--accent-contrast)',
+                    background: done ? 'transparent' : 'var(--accent-grad)',
+                    color: done ? 'var(--mute)' : 'var(--cta-ink)',
                     border: done ? '1px solid var(--line)' : 'none',
                   }}
                 >
@@ -163,7 +163,7 @@ export default function ShareWorkoutSheet({ onClose, onShared, alreadyShared, to
           })}
         </div>
 
-        {err && <div className="text-[11.5px] mt-3" style={{ color: 'var(--bad)' }}>{err}</div>}
+        {err && <div className="text-[12px] mt-3" style={{ color: 'var(--bad)' }}>{err}</div>}
       </div>
     </div>
   ), document.body);
