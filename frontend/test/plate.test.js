@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   fromPlateItem, fromSearchFood, fromUsual, priceItem, plateTotals, stepQty, switchUnit,
-  amountLabel, toLogItems, dayList, mealGroup, slotForTime, looksLikeMeal, setOil, unitGramsHint, fromAIEstimate,
+  amountLabel, toLogItems, mealGroup, parseServing, fromSavedFood, fromMealItem, fromBarcode, slotForTime, looksLikeMeal, setOil, unitGramsHint, fromAIEstimate,
 } from '../src/components/nutrition/logger/plate.js';
 
 // Shapes as POST /me/nutrition/describe returns them.
@@ -77,6 +77,35 @@ describe('search results join the plate at their default portion', () => {
   });
 });
 
+describe('food that was saved or scanned', () => {
+  const row = (it) => toLogItems([it])[0];
+  it('a saved amount is read off its own words', () => {
+    expect(['100 g', '1 bowl', '2.5 slices', 'bowl', '250', null].map((s) => Object.values(parseServing(s))))
+      .toEqual([[100, 'g'], [1, 'bowl'], [2.5, 'slices'], [1, 'bowl'], [250, 'g'], [100, 'g']]);
+  });
+  it('a food saved per bowl is logged by the bowl, one saved per 100 g by the gram', () => {
+    const bowl = fromSavedFood({ name: 'Poha', serving: '1 bowl', calories: 250, protein: 6, carbs: 45, fat: 6 });
+    expect(row({ ...bowl, qty: 2 })).toMatchObject({ quantity: 2, unit: 'bowl', calories: 500 });
+    const paneer = fromSavedFood({ name: 'Paneer', serving: '100 g', calories: 296, protein: 18, carbs: 4, fat: 23 });
+    expect(stepQty(paneer, 1)).toBe(110);
+    expect(row({ ...paneer, qty: 150 })).toMatchObject({ quantity: 150, unit: 'g', calories: 444, protein: 27 });
+  });
+  it('a saved meal keeps the amounts it was saved with, old way and new', () => {
+    const per = { calories: 200, protein: 10, carbs: 20, fat: 8 };
+    expect(row(fromMealItem({ name: 'Dal', quantity: 2, unit: '100 g', ...per }))).toMatchObject({ quantity: 200, unit: 'g', calories: 200 });
+    expect(row(fromMealItem({ name: 'Roti', quantity: 2, unit: 'roti', ...per }))).toMatchObject({ quantity: 2, unit: 'roti', calories: 200 });
+    expect(row(fromMealItem({ name: 'Old', quantity: 1, unit: null, ...per }))).toMatchObject({ quantity: 1, unit: 'serving' });
+  });
+  it('a scanned pack is one serving of it, and says when the serving is a guess', () => {
+    const pack = { food: { food_name: 'Oats', brand: 'Acme' }, quantity: { grams: 40, serving_grams_each: 40, serving_grams_known: true }, totals: { calories: 156, protein: 5.2, carbs: 26, fat: 2.8 }, confidence: 'high' };
+    const it1 = fromBarcode(pack);
+    expect(row(it1)).toMatchObject({ name: 'Oats, Acme', quantity: 1, unit: 'serving', calories: 156, protein: 5.2 });
+    expect(row(switchUnit(it1, 'g'))).toMatchObject({ quantity: 40, unit: 'g', calories: 156 });
+    const guess = fromBarcode({ ...pack, quantity: { grams: 100, serving_grams_each: 100, serving_grams_known: false } });
+    expect([guess.assumed, guess.unitKey, guess.qty]).toEqual([true, 'g', 100]);
+  });
+});
+
 describe('logging', () => {
   it('every row carries its quantity and unit', () => {
     const rows = toLogItems([roti, switchUnit(milk, 'g')]);
@@ -89,24 +118,6 @@ describe('the day', () => {
   it('folds every slot name into four meals', () => {
     expect(['breakfast', 'Lunch', 'mid_morning', 'post_workout', 'Snack', 'dinner', 'before_bed', null].map(mealGroup))
       .toEqual(['breakfast', 'lunch', 'snack', 'snack', 'snack', 'dinner', 'dinner', 'snack']);
-  });
-
-  it('is one list in the order the day happened, totalling only what was eaten', () => {
-    const day = dayList([
-      { id: 'd', slot: 'dinner', calories: 500, protein: 30, carbs: 50, fat: 15, eaten: true },
-      { id: 's1', slot: 'Snack', calories: 90, protein: 3, carbs: 13, fat: 3, eaten: true },
-      { id: 'b1', slot: 'breakfast', calories: 300, protein: 10, carbs: 40, fat: 8, eaten: true },
-      { id: 'b2', slot: 'breakfast', calories: 200, protein: 5, carbs: 20, fat: 5, eaten: false },
-      { id: 's2', slot: 'post_workout', calories: 120, protein: 24, carbs: 3, fat: 1, eaten: true },
-    ]);
-    // Breakfast before snacks before dinner; arrival order kept within a meal.
-    expect(day.items.map((m) => m.id)).toEqual(['b1', 'b2', 's1', 's2', 'd']);
-    expect(day.eatenCount).toBe(4);
-    expect(day.total).toEqual({ calories: 1010, protein: 67, carbs: 106, fat: 27 });
-  });
-
-  it('an empty day is an empty list, not an error', () => {
-    expect(dayList(undefined)).toEqual({ items: [], total: { calories: 0, protein: 0, carbs: 0, fat: 0 }, eatenCount: 0 });
   });
 
   it('guesses the meal from the clock', () => {

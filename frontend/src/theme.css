@@ -182,7 +182,7 @@
   --bad-rgb: 240 118 104;
   /* Bare aliases: several components read `var(--good)` etc. directly in
      inline styles (not through a Tailwind rgb(var(..)/<alpha>) utility,
-     which is why only the -rgb form existed before) -- FoodLogSheet,
+     which is why only the -rgb form existed before) --
      GymCrowdDetail, Home's crowd-level map, Workout's completed-set
      button. Without these three lines those inline styles silently
      resolved to nothing. Kept as plain rgb() of the same channel tokens
@@ -1003,7 +1003,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     transition: border-color var(--dur-base) ease, box-shadow var(--dur-base) ease, background-color var(--dur-base) ease;
   }
   .input::placeholder { color: var(--faint); }
-  .input:hover:not(:focus):not(:disabled) { border-color: rgb(var(--tint-rgb) / .18); }
+  .input:hover:not(:focus):not(:disabled) { border-color: rgb(var(--ink-rgb) / .55); }
   .input:focus {
     @apply outline-none;
     border-color: var(--accent);
@@ -1157,10 +1157,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
      without drawing a scrollbar under every row. */
   .no-scrollbar { scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
-  /* A text input inside a rounded field: the focus ring goes on the FIELD,
-     following its shape, instead of a square outline drawn inside it. */
-  .pill-field input:focus-visible { outline: none; }
-  .pill-field:focus-within { outline: 2px solid rgb(var(--accent-rgb) / .9); outline-offset: 2px; }
   .segmented-item {
     @apply relative font-grotesk text-center whitespace-nowrap;
     /* `flex: 1 0 auto` not `flex-1`: shrinking to 0 is what let long labels

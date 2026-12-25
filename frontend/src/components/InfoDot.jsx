@@ -17,7 +17,7 @@
  * transformed ancestor becomes the containing block for any `position:
  * fixed` DESCENDANT. Rendered in place, this panel would anchor to a
  * scrolled card box instead of the viewport and land off-screen. Same bug,
- * same fix, as FoodLogSheet and the Build Today modal.
+ * same fix, as Modal and Sheet in UI.jsx.
  *
  * MEASURED, THEN PLACED. The panel is laid out invisibly first, its real
  * height read, and only then positioned -- above the trigger instead of

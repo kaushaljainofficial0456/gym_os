@@ -34,6 +34,7 @@ async function memDb() {
     async q(sql, params = []) { const stmt = db.prepare(sql); return params.length ? stmt.all(...params) : stmt.all(); },
     async q1(sql, params = []) { const rows = await mk().q(sql, params); return rows[0] || null; },
     async run(sql, params = []) { const stmt = db.prepare(sql); const res = params.length ? stmt.run(...params) : stmt.run(); return { changes: Number(res.changes) }; },
+    async tx(fn) { return fn(mk()); },
     exec(sql) { db.exec(sql); },
     raw: db,
   });

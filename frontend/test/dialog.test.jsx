@@ -73,7 +73,7 @@ describe('useDialog focus', () => {
     expect(document.activeElement).toBe(save);
   });
 
-  // PlateSheet's footer "Log" is a motion.button with whileTap, which gets
+  // A motion.button with whileTap gets
   // tabindex="0" even while disabled. The browser skips it; the wrap must too.
   it('wraps past a disabled last control that still carries a tabindex', async () => {
     const user = userEvent.setup();

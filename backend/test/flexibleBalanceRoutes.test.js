@@ -80,6 +80,8 @@ async function seedFixtures(db) {
     ['c2', 'u2', 'o2', 'GENERAL', '2026-01-01T00:00:00Z']);
   await db.run('INSERT INTO nutrition_plans (id, org_id, trainer_id, client_id, name, calories, protein, carbs, fat, is_template, created_at) VALUES (?,?,?,?,?,?,?,?,?,0,?)',
     ['np2', 'o2', 'u2', 'c2', 'My Nutrition Plan', 1800, 120, 180, 60, '2026-01-01T00:00:00Z']);
+  // Calendar days, so "yesterday" here is the day the routes compute at any hour.
+  for (const c of ['c1', 'c2']) await db.run('INSERT INTO client_profiles (client_id, day_start_hour) VALUES (?, 0)', [c]);
 }
 
 async function logMeal(db, clientId, date, calories) {

@@ -84,7 +84,7 @@ const EnterpriseBilling = lazy(() => import('./pages/trainer/EnterpriseBilling.j
 const Home = lazy(TAB['/app/client']);
 const Workout = lazy(TAB['/app/client/workout']);
 const Nutrition = lazy(TAB['/app/client/nutrition']);
-const NutritionTracker = lazy(() => import('./pages/client/NutritionTracker.jsx'));
+const FoodHistory = lazy(() => import('./pages/client/nutrition/History.jsx'));
 const Progress = lazy(TAB['/app/client/progress']);
 const Profile = lazy(() => import('./pages/client/Profile.jsx'));
 const Settings = lazy(() => import('./pages/client/Settings.jsx'));
@@ -450,7 +450,7 @@ export default function App() {
         <Route path="tournaments/*" element={page(TournamentArea)} />
         <Route path="workout" element={page(Workout)} />
         <Route path="nutrition" element={page(Nutrition)} />
-        <Route path="nutrition-tracker" element={page(NutritionTracker)} />
+        <Route path="nutrition-tracker" element={page(FoodHistory)} />
         <Route path="progress" element={page(Progress)} />
         <Route path="profile" element={page(Profile)} />
         <Route path="membership" element={page(Membership)} />

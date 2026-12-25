@@ -2,9 +2,9 @@
 // NUTRITION CALCULATION — single source of truth for any math this app
 // does client-side over already-known macro/portion numbers. Deliberately
 // NOT the place grams/macros are derived from a food + quantity (that
-// stays server-authoritative -- see FoodLogSheet.jsx's own header comment
-// on `/me/foods/resolve` and why re-implementing it client-side is exactly
-// how the UI and the model start disagreeing). This file only ever
+// stays server-authoritative: portion to grams depends on the food's own
+// density and measured serving weight, and re-implementing it client-side
+// is exactly how the UI and the model start disagreeing). This file only ever
 // combines numbers the server has already computed and handed back.
 // ============================================================
 

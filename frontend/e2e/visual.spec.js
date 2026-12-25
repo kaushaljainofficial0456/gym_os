@@ -76,6 +76,9 @@ for (const [name, who, path, project, open] of SHOTS) {
       await page.addInitScript(markFirstRunSeen);
       await page.addInitScript(() => { try { localStorage.setItem('sk-os-theme', 'dark'); } catch { /* */ } });
 
+      // Nutrition offers the meal of the hour, and what is usual at it.
+      if (path.endsWith('/nutrition')) await page.clock.setFixedTime(new Date().setHours(13, 0, 0, 0));
+
       await page.goto(path);
       await expect(page).toHaveURL(new RegExp(`${path}$`));
       await page.waitForLoadState('networkidle');
@@ -93,7 +96,7 @@ for (const [name, who, path, project, open] of SHOTS) {
       // behind it covered the drawer's own items and the sheet's search field.
       const scope = open ? page.getByRole('dialog').last() : page;
       await expect(page).toHaveScreenshot(`${name}.png`, {
-        mask: [scope.getByText(MONTH_OR_DAY), scope.getByText(RELATIVE), scope.locator('time')],
+        mask: [scope.getByText(MONTH_OR_DAY), scope.getByText(RELATIVE), scope.locator('time'), scope.locator('.nt-week')],
         maskColor: '#FF00FF',
       });
     });

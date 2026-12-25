@@ -9,6 +9,7 @@ import { generateCoachMessage } from '../services/aiCoach.js';
 import { todaySession, nextSession, getActiveProgram, getProgramDays } from '../services/trainingProgram.js';
 import { track } from '../services/events.js';
 import { getProgressIntel, exerciseHistory } from '../services/progress/progressIntel.js';
+import { dayMeals, eatenTotals, planTarget } from '../services/nutrition/day.js';
 
 export default function trackingRoutes(db) {
   const r = Router();
@@ -329,13 +330,11 @@ export default function trackingRoutes(db) {
     ]);
     // Only asked for on a rest day, so a training day costs nothing more.
     const nextWorkout = session ? null : await nextSession(db, client, tz);
-    const logMap = new Map(logs.map(l => [l.meal_id, l]));
-    const eaten = logs.filter(l => l.eaten).reduce((s, l) => ({
-      calories: s.calories + l.calories, protein: s.protein + l.protein,
-      carbs: s.carbs + l.carbs, fat: s.fat + l.fat
-    }), { calories: 0, protein: 0, carbs: 0, fat: 0 });
+    const meals = dayMeals(latestPlan, logs);
 
     res.json({
+      // The member's logging day, so no screen has to work it out again.
+      today: d,
       client: {
         id: client.id, name: user.name, goal: client.goal,
         currentWeight: client.current_weight, targetWeight: client.target_weight,
@@ -349,18 +348,9 @@ export default function trackingRoutes(db) {
       todayWorkout: session ? { ...session.workout, exercises: session.workout.exercises, focus: session.focus, meta: session.meta } : null,
       nextWorkout,
       nutrition: {
-        plan: plan ? { calories: plan.calories, protein: plan.protein, carbs: plan.carbs, fat: plan.fat } : null,
-        meals: [
-          ...latestPlan.map(m => ({ ...m, eaten: !!logMap.get(m.id)?.eaten })),
-          // client's own logged foods/meals (source: custom) — count toward today's ring + macros
-          ...logs.filter(l => !l.meal_id).map(l => ({
-            id: l.id, name: l.name, slot: l.slot || 'Logged', calories: l.calories,
-            protein: l.protein, carbs: l.carbs, fat: l.fat, eaten: !!l.eaten, source: l.source,
-            meal_template_id: l.meal_template_id || null,
-            quantity: l.quantity, unit: l.unit
-          }))
-        ],
-        eaten, customLogs: logs.filter(l => !l.meal_id)
+        plan: planTarget(plan),
+        meals,
+        eaten: eatenTotals(meals), customLogs: logs.filter(l => !l.meal_id)
       },
       water: { litres: water?.litres ?? 0, target: profile?.water_target_l ?? 3 },
       sleep: sleep || null,

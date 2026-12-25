@@ -368,7 +368,9 @@ export default function nutritionRoutes(db) {
     if (!client) return;
     const tz = req.tz || 'Asia/Kolkata';
     const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-    const to = DATE_RE.test(req.query.to) ? req.query.to : dayKey(new Date(), tz);
+    // The member's logging day: at 1am the day in progress is still yesterday.
+    const today = await clientLogDay(db, client.id, tz);
+    const to = DATE_RE.test(req.query.to) ? req.query.to : today;
     const from = DATE_RE.test(req.query.from) ? req.query.from : dayKey(addDays(new Date(), -29), tz);
     if (from > to) return res.status(400).json({ error: '"from" must not be after "to"' });
     // Generous cap (a little over a year) -- covers every range the UI
@@ -405,7 +407,7 @@ export default function nutritionRoutes(db) {
     // excluded from the day's totals.
     const days = [...byDate.values()].map((day) => ({ ...day, ...sumEatenTotals(day.logs) }));
     res.json({
-      from, to,
+      from, to, today,
       target: plan ? { calories: plan.calories, protein: plan.protein, carbs: plan.carbs, fat: plan.fat } : null,
       // Only dates with at least one log are included -- the frontend
       // already knows every date in [from, to] from the calendar/range it

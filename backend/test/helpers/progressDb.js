@@ -26,6 +26,8 @@ async function sqlite() {
     async q(sql, p = []) { return raw.prepare(sql).all(...p); },
     async q1(sql, p = []) { return raw.prepare(sql).all(...p)[0] || null; },
     async run(sql, p = []) { return { changes: Number(raw.prepare(sql).run(...p).changes) }; },
+    // Not a real transaction: these suites test figures, not rollbacks.
+    async tx(fn) { return fn(db); },
   };
   return db;
 }
@@ -38,12 +40,14 @@ async function postgres() {
   open.push({ pool, name });
   await pool.query(`DROP SCHEMA IF EXISTS ${name} CASCADE; CREATE SCHEMA ${name}`);
   await pool.query(schema);
-  return {
+  const db = {
     driver: 'postgres',
+    async tx(fn) { return fn(db); },
     async q(sql, p = []) { return (await pool.query(translateSql(sql), p)).rows; },
     async q1(sql, p = []) { return (await pool.query(translateSql(sql), p)).rows[0] || null; },
     async run(sql, p = []) { return { changes: (await pool.query(translateSql(sql), p)).rowCount ?? 0 }; },
   };
+  return db;
 }
 after(async () => {
   for (const { pool, name } of open) { await pool.query(`DROP SCHEMA IF EXISTS ${name} CASCADE`).catch(() => {}); await pool.end(); }

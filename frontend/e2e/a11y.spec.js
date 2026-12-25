@@ -18,7 +18,7 @@ const WCAG_22_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const SCREENS = {
   public: ['/login', '/signup', '/forgot-password', '/privacy', '/terms', '/contact'],
   client: [
-    '/app/client', '/app/client/workout', '/app/client/nutrition', '/app/client/progress',
+    '/app/client', '/app/client/workout', '/app/client/nutrition', '/app/client/nutrition-tracker', '/app/client/progress',
     '/app/client/profile', '/app/client/settings', '/app/client/history', '/app/client/help',
     '/app/client/community', '/app/client/membership',
   ],

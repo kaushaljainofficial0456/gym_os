@@ -97,9 +97,8 @@ function SessionFacts({ focus = [], exercises, minutes }) {
 // Loaded after the page, never with it: a side feature must not hold up Home.
 const TournamentPulse = lazy(() => import('../../components/TournamentPulse.jsx').catch(() => ({ default: () => null })));
 
-// Same rounding convention used everywhere else this app shows a macro
-// total (MyDietCard.jsx, Nutrition.jsx, CustomizeMealSheet.jsx all define
-// this identically).
+// Same rounding as everywhere else this app shows a macro total
+// (nutrition/day.js).
 const r1 = (n) => Math.round((n || 0) * 10) / 10;
 
 /* The two tiles that are half a row wide. Everything else spans the
@@ -440,6 +439,7 @@ export default function Home() {
                 max={plan.calories || 1}
                 size={104}
                 stroke={8}
+                color="var(--m-nutrition)"
                 label={
                   <span className="font-black tracking-[-.02em] tabular-nums"
                         style={{ color: kcalOver ? 'var(--bad)' : 'var(--ink)', fontSize: kcalPx }}>
@@ -450,11 +450,11 @@ export default function Home() {
                            style={{ color: 'var(--faint)' }}>{kcalOver ? 'kcal over' : 'kcal left'}</span>}
               />
               <div className="flex-1 space-y-3">
-                <Bar label="Protein" value={eaten.protein} max={plan.protein || 1} color="var(--accent)"
+                <Bar label="Protein" value={eaten.protein} max={plan.protein || 1} color="var(--mac-p)"
                      right={`${eaten.protein} / ${plan.protein || 0} g`} height="h-1.5" />
-                <Bar label="Carbs" value={eaten.carbs} max={plan.carbs || 1} color="var(--warn)"
+                <Bar label="Carbs" value={eaten.carbs} max={plan.carbs || 1} color="var(--mac-c)"
                      right={`${eaten.carbs} / ${plan.carbs || 0} g`} height="h-1.5" />
-                <Bar label="Fat" value={eaten.fat} max={plan.fat || 1} color="var(--good)"
+                <Bar label="Fat" value={eaten.fat} max={plan.fat || 1} color="var(--mac-f)"
                      right={`${eaten.fat} / ${plan.fat || 0} g`} height="h-1.5" />
               </div>
             </div>

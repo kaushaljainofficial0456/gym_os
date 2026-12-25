@@ -244,8 +244,7 @@ export function Seg({ options, value, onChange, label }) {
  * BEHIND it -- Tab walked through controls hidden under the scrim -- and on
  * close landed at the top of the document instead of on the button they
  * pressed. And because every dialog listened to Escape independently, one
- * keypress closed a confirmation AND the sheet under it; FoodLogSheet had
- * to hand-code "topmost layer only" to work around exactly that.
+ * keypress closed a confirmation AND the sheet under it.
  *
  *   const panelRef = useDialog(open, onClose);
  *   <div ref={panelRef}>…the dialog's own content…</div>
@@ -257,8 +256,8 @@ export function Seg({ options, value, onChange, label }) {
  *   · the page behind cannot scroll (reference-counted, so nesting is safe)
  * On close, focus returns to whatever had it before opening.
  *
- * Pass `onClose` as null when the dialog owns a multi-step Escape of its own
- * (FoodLogSheet steps back through its screens); it still gets the rest.
+ * Pass `onClose` as null when the dialog owns a multi-step Escape of its own;
+ * it still gets the rest.
  *
  * Deliberately Tab-boundary wrapping, not a focusin trap: a focusin trap
  * would pull focus back out of third-party iframes opened over a dialog
@@ -290,8 +289,7 @@ export function useDialog(open, onClose) {
     // of the panel; where it is unsupported every candidate counts.
     // FOCUSABLE also matches controls the browser's Tab order skips: a
     // disabled button that carries a tabindex (framer-motion adds
-    // tabindex="0" to anything with whileTap -- PlateSheet's "Log" while the
-    // plate is empty) and anything set to tabindex="-1". When one of those
+    // tabindex="0" to anything with whileTap) and anything set to tabindex="-1". When one of those
     // was "last", focus never landed on it, the wrap below never fired, and
     // Tab walked out of the dialog onto the page behind it.
     const tabbables = () => [...(panelRef.current?.querySelectorAll(FOCUSABLE) || [])]
@@ -356,7 +354,7 @@ export function useDialog(open, onClose) {
 export function Modal({ open, onClose, title, children, wide, sub, footer, onBack }) {
   const panelRef = useDialog(open, onClose);
   if (!open) return null;
-  // Portalled to <body>, for the reason FoodLogSheet.jsx documents at length:
+  // Portalled to <body>, and that is not a matter of taste:
   // ClientLayout.jsx wraps every page in `.anim-fadeUp`, an animation with
   // fill-mode `both` whose end keyframe leaves a transform applied forever --
   // and any ancestor with a transform becomes the containing block for
@@ -478,11 +476,10 @@ export function useConfirm() {
  * PORTALLED, always. `position: fixed` resolves against the nearest
  * transformed ancestor rather than the viewport, and this app animates
  * pages with transforms -- so a sheet rendered in place can end up
- * fixed to a card instead of the screen (this has bitten FoodLogSheet
- * and CustomizeMealSheet before; both carry their own note about it).
+ * fixed to a card instead of the screen (it has happened more than once).
  */
 export function Sheet({
-  open, onClose, title, sub, children, footer, wide, labelledBy,
+  open, onClose, onBack, title, sub, children, footer, wide, labelledBy,
   closeLabel = 'Close', dismissOnBackdrop = true,
 }) {
   /* useDialog also locks page scroll: on iOS a touch that starts on the
@@ -527,9 +524,10 @@ export function Sheet({
         <div {...drag} className="shrink-0 touch-none select-none">
           <div className="sheet-handle sm:hidden" />
           {(title || sub || onClose) && (
-            <div className="px-4 pt-3 pb-3 flex items-start justify-between gap-3"
+            <div className="px-4 pt-2 pb-2 flex items-center justify-between gap-3"
                  style={{ borderBottom: '1px solid var(--line)' }}>
-              <div className="min-w-0">
+              {onBack && <button type="button" className="chrome-btn btn-icon justify-center shrink-0" onClick={onBack} aria-label="Back"><GlyphSvg style={{ fontSize: 17 }}><path d="m15 18-6-6 6-6" /></GlyphSvg></button>}
+              <div className="min-w-0 flex-1">
                 {title && <div className="font-grotesk font-bold text-[15px] truncate" style={{ color: 'var(--ink)' }}>{title}</div>}
                 {sub && <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>{sub}</div>}
               </div>

@@ -13,7 +13,7 @@
 // the API refuses, turning "fix my mis-tap" into an error toast.
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { nextWaterLitres } from '../src/pages/client/Nutrition.jsx';
+import { nextWaterLitres } from '../src/pages/client/nutrition/day.js';
 
 describe('nextWaterLitres', () => {
   it('goes past the target, because people drink past their target', () => {

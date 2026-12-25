@@ -84,8 +84,8 @@ function validateFoodRecord(record = {}) {
   // with 15g protein/15g carbs/8g fat converts to 60+60+32=152 per 100g,
   // which is high but not remotely "impossible" for a concentrated food).
   // Never reinstate an equality/upper-bound check between macro grams and
-  // a serving/reference weight -- see FoodLogSheet.jsx's Custom Macros
-  // screen for the reference-quantity-vs-eaten-quantity model this
+  // a serving/reference weight -- see FoodForm.jsx (Your own
+  // numbers) for the reference-quantity-vs-eaten-quantity model this
   // function's callers now use instead.
 
   return { valid: errors.length === 0, errors, warnings };

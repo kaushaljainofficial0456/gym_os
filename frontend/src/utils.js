@@ -126,8 +126,10 @@ export function useFetch(fn, deps = [], { keep } = {}) {
   // silently "leaks" into a later non-silent reload.
   const silentNext = useRef(false);
   const lastTick = useRef(tick);
+  const puts = useRef(0);
   useEffect(() => {
     let alive = true;
+    const began = puts.current;
     const silent = silentNext.current;
     silentNext.current = false;
     // Opening a screen (or switching its filter) may show what is remembered;
@@ -138,7 +140,7 @@ export function useFetch(fn, deps = [], { keep } = {}) {
     if (last !== undefined) { setData(last); setLoading(false); } else if (!silent) setLoading(true);
     const mark = readMark();
     fn()
-      .then((d) => { remember(keep, d, mark); if (alive) { setData(d); setError(null); } })
+      .then((d) => { remember(keep, d, mark); if (alive && began === puts.current) { setData(d); setError(null); } })
       .catch((e) => { if (alive) setError(e); })
       .finally(() => { if (alive && !silent) setLoading(false); });
     return () => { alive = false; };
@@ -167,7 +169,11 @@ export function useFetch(fn, deps = [], { keep } = {}) {
     if (opts?.silent) silentNext.current = true;
     setTick((t) => t + 1);
   }, []);
-  return { data, loading, error, reload };
+  // put(data): what the screen shows from now on, before the server has saved
+  // it. An answer already on its way was read before the change, so it is
+  // dropped: it would undo the tap for a moment. Always reload() once saved.
+  const put = useCallback((d) => { puts.current += 1; setData(d); setLoading(false); }, []);
+  return { data, loading, error, reload, put };
 }
 
 // Tiny deterministic SVGs for empty/loading states are in UI.jsx.

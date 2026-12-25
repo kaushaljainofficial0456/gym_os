@@ -112,6 +112,9 @@ export function fromSearchFood(f) {
  */
 export function fromUsual(u) {
   const qty = Number(u.quantity) > 0 ? Number(u.quantity) : 1;
+  // Something weighed prices by the gram, and steps by ten of them: as "one
+  // unit of g" its + went from 150 g to 151 g.
+  const weighed = /^(g|gm|gms|grams?)$/i.test(String(u.unit || '').trim());
   const per = {
     calories: (Number(u.calories) || 0) / qty,
     protein: (Number(u.protein) || 0) / qty,
@@ -126,15 +129,60 @@ export function fromUsual(u) {
     stapleKey: null,
     confidence: null,
     alternatives: [],
-    per100: null,
+    per100: weighed ? { calories: per.calories * 100, protein: per.protein * 100, carbs: per.carbs * 100, fat: per.fat * 100 } : null,
     oil: null,
     oilKey: null,
-    units: [{ key: 'own', label: u.unit || 'serving', perUnit: per }],
-    unitKey: 'own',
+    units: weighed ? [{ key: 'g', label: 'g', grams: 1 }] : [{ key: 'own', label: u.unit || 'serving', perUnit: per }],
+    unitKey: weighed ? 'g' : 'own',
     qty,
     // The person's own last amount -- not a guess.
     assumed: false,
     origin: 'usual',
+  };
+}
+
+/** "100 g" → 100 of "g"; "1 bowl" → 1 "bowl"; "bowl" → 1 "bowl". How much a
+ *  saved food's numbers are for is written out like this, and it is the only
+ *  record of it. */
+export function parseServing(serving) {
+  const s = String(serving || '100 g').trim();
+  const m = s.match(/^([\d.]+)\s*(.*)$/);
+  return m && Number(m[1]) > 0 ? { amount: Number(m[1]), unit: (m[2].trim() || 'g').slice(0, 30) } : { amount: 1, unit: s.slice(0, 30) || 'serving' };
+}
+
+/** A food from the member's own list, at the amount it was saved for. */
+export function fromSavedFood(f) {
+  const { amount, unit } = parseServing(f.serving);
+  return { ...fromUsual({ ...f, quantity: amount, unit }), origin: 'saved' };
+}
+
+/** One food of a saved meal. Older ones count servings of a food ("2" of
+ *  "100 g"); on the plate that is 200 g. */
+export function fromMealItem(it) {
+  const m = String(it.unit || '').trim().match(/^([\d.]+)\s*(.+)$/);
+  const own = m && Number(m[1]) > 0 ? { quantity: (Number(it.quantity) || 1) * Number(m[1]), unit: m[2].slice(0, 30) } : { quantity: it.quantity, unit: it.unit || 'serving' };
+  return { ...fromUsual({ ...it, ...own }), origin: 'saved' };
+}
+
+/** A scanned product: what its pack says, by the serving or by the gram. */
+export function fromBarcode(res) {
+  const g = Number(res?.quantity?.grams) || 100;
+  const t = res?.totals || {};
+  const per = (v) => ((Number(v) || 0) / g) * 100;
+  const each = Number(res?.quantity?.serving_grams_each) || g;
+  const known = res?.quantity?.serving_grams_known !== false;
+  return {
+    id: nextId(),
+    name: [res.food.food_name, res.food.brand].filter((x, i, a) => x && !(i && a[0].toLowerCase().includes(String(x).toLowerCase()))).join(', ').slice(0, 100),
+    sourceName: null, sourceId: null, stapleKey: null, confidence: res.confidence || null, alternatives: [],
+    per100: { calories: per(t.calories), protein: per(t.protein), carbs: per(t.carbs), fat: per(t.fat) },
+    oil: null,
+    oilKey: null,
+    units: [...(known ? [{ key: 'serving', label: 'serving', grams: each }] : []), { key: 'g', label: 'g', grams: 1 }],
+    unitKey: known ? 'serving' : 'g',
+    qty: known ? 1 : Math.round(g),
+    assumed: !known, // the pack gives no serving: 100 g is a guess to look at
+    origin: 'barcode',
   };
 }
 
@@ -310,33 +358,6 @@ export function toLogItems(items) {
       ...(CONFIDENCE.has(it.confidence) ? { confidence: it.confidence } : {}),
     };
   });
-}
-
-/** The order a day happens in: snacks sit in the afternoon, before dinner. */
-const DAY_ORDER = { breakfast: 0, lunch: 1, snack: 2, dinner: 3 };
-
-/**
- * Today's rows as ONE list, in the order the day happened, with the total of
- * what was actually eaten. The meal each row was logged to only decides its
- * place in the list; it is never shown as a heading (see TodayLog.jsx).
- * Within a meal the rows keep the order they arrived in -- the sort is stable.
- */
-export function dayList(meals) {
-  const items = [...(meals || [])]
-    .map((m, i) => ({ m, i }))
-    .sort((a, b) => (DAY_ORDER[mealGroup(a.m.slot)] - DAY_ORDER[mealGroup(b.m.slot)]) || (a.i - b.i))
-    .map(({ m }) => m);
-  const total = { calories: 0, protein: 0, carbs: 0, fat: 0 };
-  let eatenCount = 0;
-  for (const m of items) {
-    if (!m.eaten) continue;
-    eatenCount += 1;
-    total.calories += Number(m.calories) || 0;
-    total.protein = r1(total.protein + (Number(m.protein) || 0));
-    total.carbs = r1(total.carbs + (Number(m.carbs) || 0));
-    total.fat = r1(total.fat + (Number(m.fat) || 0));
-  }
-  return { items, total, eatenCount };
 }
 
 /** Whether to look the text up as one food (type-ahead) or parse it as a

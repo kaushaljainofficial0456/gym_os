@@ -618,8 +618,8 @@ export function CommentsSheet({ target, you, onClose, toast, comments: commentsA
   // Portalled to <body>: ClientLayout's page wrapper carries `.anim-fadeUp`,
   // whose end-state transform makes it the containing block for every
   // `position: fixed` descendant -- so without this the sheet opens at the
-  // bottom of the PAGE instead of the viewport (see UI.jsx's Modal and
-  // FoodLogSheet.jsx for the same fix and the full reasoning).
+  // bottom of the PAGE instead of the viewport (see UI.jsx's Modal
+  // for the same fix and the full reasoning).
   return createPortal((
     <div
       className="fixed inset-0 z-50 flex items-end justify-center"

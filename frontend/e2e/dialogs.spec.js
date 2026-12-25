@@ -117,8 +117,7 @@ test.describe('confirmation: allowing self check-in', () => {
 test.describe('removing a logged food', () => {
   test.use({ storageState: storageFor('client') });
 
-  // Not a confirmation any more: since the one-list redesign (TodayLog.jsx)
-  // the ✕ removes at once and the toast offers Undo, rather than a dialog in
+  // Not a confirmation: the ✕ (or a swipe) removes at once and the toast offers Undo, rather than a dialog in
   // front of every slip of the thumb. So the safety net to prove is Undo --
   // it must bring back the same entry, on the server and not just on screen
   // -- and a removal left alone must really be gone.
@@ -136,12 +135,8 @@ test.describe('removing a logged food', () => {
     };
 
     await page.goto('/app/client/nutrition');
-    const today = page.getByRole('list', { name: 'Eaten today' });
-    await expect(today).toBeVisible();
-    // The list folds after six rows and a new snack sorts late, so unfold it
-    // -- only decidable once the list has rendered.
-    const showAll = page.locator('[data-tour="nutrition-meals"]').getByRole('button', { name: /^Show all/ });
-    if (await showAll.count()) await showAll.click();
+    const today = page.locator('[data-tour="nutrition-meals"]');
+    await expect(today.getByRole('heading').first()).toBeVisible();
 
     const row = today.getByRole('listitem').filter({ hasText: name });
     const remove = row.getByRole('button', { name: `Remove ${name}`, exact: true });
@@ -156,7 +151,7 @@ test.describe('removing a logged food', () => {
 
     await toast.getByRole('button', { name: 'Undo', exact: true }).click();
     // Exact: the timestamped name is digits too.
-    await expect(row.getByText('1 serving', { exact: true })).toBeVisible();
+    await expect(row.getByText('1 serving · 5 g protein', { exact: true })).toBeVisible();
     await expect(row.getByText('120', { exact: true })).toBeVisible();
     await expect.poll(onServer).toEqual(['1 serving · 120 kcal']);
 
@@ -164,8 +159,7 @@ test.describe('removing a logged food', () => {
     await expect(row).toHaveCount(0);
     await expect.poll(onServer).toEqual([]);
     await page.reload();
-    await expect(today).toBeVisible();
-    if (await showAll.count()) await showAll.click();
+    await expect(today.getByRole('heading').first()).toBeVisible();
     await expect(row).toHaveCount(0);
   });
 });
@@ -178,18 +172,8 @@ test.describe('dialog layering: the barcode scanner inside the food log sheet', 
   test('Escape closes the scanner and nothing under it', async ({ page }) => {
     await page.goto('/app/client/nutrition');
     await page.getByRole('button', { name: /^Log food/ }).click();
-    // The full logger's Barcode button opens the classic sheet straight into
-    // the scanner.
-    await page.getByRole('dialog', { name: 'Add food' }).getByRole('button', { name: 'Scan a barcode' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Log Food' });
-    const autoScanner = page.getByRole('dialog', { name: 'Scan barcode' });
-    await expect(autoScanner).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(autoScanner).toBeHidden();
-    await expect(sheet).toBeVisible();
-
-    // And opened from the sheet's own button, focus comes back to it.
-    const scanButton = sheet.getByRole('button', { name: 'Scan barcode' });
+    const sheet = page.getByRole('dialog', { name: 'Add food' });
+    const scanButton = sheet.getByRole('button', { name: 'Scan a barcode' });
     await scanButton.click();
     const scanner = page.getByRole('dialog', { name: 'Scan barcode' });
     await expect(scanner).toBeVisible();
@@ -207,7 +191,7 @@ test.describe('nutrition targets', () => {
 
   // Was a setup wizard whose only way out was Save, so Escape did nothing.
   // Since cd589b4 it is a sheet like the rest: it holds focus, and Escape
-  // leaves it WITHOUT saving and hands focus back to the rings that opened it.
+  // leaves it WITHOUT saving and hands focus back to what opened it.
   test('holds focus, and Escape leaves it without saving', async ({ page }) => {
     const saves = [];
     page.on('request', (r) => {

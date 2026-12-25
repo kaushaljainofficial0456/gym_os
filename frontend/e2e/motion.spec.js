@@ -7,7 +7,7 @@ import { test, expect } from '@playwright/test';
 import { storageFor, markFirstRunSeen } from './fixtures.js';
 
 const PAGES = {
-  client: ['/app/client', '/app/client/workout', '/app/client/nutrition', '/app/client/progress', '/app/client/community', '/app/client/profile', '/app/client/settings', '/app/client/history'],
+  client: ['/app/client', '/app/client/workout', '/app/client/nutrition', '/app/client/nutrition-tracker', '/app/client/progress', '/app/client/community', '/app/client/profile', '/app/client/settings', '/app/client/history'],
   owner: ['/app/trainer', '/app/trainer/clients', '/app/trainer/attendance', '/app/trainer/business', '/app/trainer/analytics', '/app/trainer/reports', '/app/trainer/settings', '/app/trainer/more',
     '/manager/today', '/manager/members', '/manager/payments', '/manager/reports', '/manager/settings'],
   trainer: ['/app/trainer', '/app/trainer/clients', '/app/trainer/workouts', '/app/trainer/more'],
@@ -99,6 +99,19 @@ test.describe('member: where a page opens', () => {
     await expect(page.locator('.client-title')).toHaveText('Progress');
     await tab(page, 'Home').click();
     await expect(page.locator('#main')).toHaveAttribute('data-from', 'prev');
+  });
+
+  test('the 3D food rings stop drawing once they have settled', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.drawn = 0;
+      const { drawElements } = WebGL2RenderingContext.prototype;
+      WebGL2RenderingContext.prototype.drawElements = function count(...a) { window.drawn += 1; return drawElements.apply(this, a); };
+    });
+    await page.goto('/app/client/nutrition');
+    const drawn = () => page.evaluate(() => window.drawn);
+    const inOneSecond = async () => { const was = await drawn(); await page.waitForTimeout(1000); return (await drawn()) - was; };
+    await expect.poll(drawn, { message: 'the rings are drawn' }).toBeGreaterThan(0);
+    await expect.poll(inOneSecond, { message: 'draws a second at rest', timeout: 12_000, intervals: [0] }).toBe(0);
   });
 
   test('with Reduce Motion nothing is hidden or held back', async ({ page }) => {
