@@ -233,3 +233,76 @@ test('repeat days are refused in prescribed mode like the rest of the planner', 
   const r = await api.call('PUT', '/me/planner/workouts/cw_x/days', { days: [1] });
   assert.equal(r.status, 403);
 });
+
+// ---- a rest day says what comes next ----
+async function coachProgram(db, inDays) {
+  await db.run(`INSERT INTO users (id, org_id, email, password_hash, role, name, active, created_at) VALUES ('t1', 'o1', 't@x.in', 'x', 'TRAINER', 'Coach', 1, '2026-01-01T00:00:00Z')`);
+  await db.run(`INSERT INTO workout_templates (id, org_id, trainer_id, name, created_at) VALUES ('tp1', 'o1', 't1', 'Leg Day', '2026-01-01T00:00:00Z')`);
+  await db.run(`INSERT INTO workout_exercises (id, template_id, exercise_id, position, name, sets, reps, weight) VALUES ('tx1', 'tp1', 'ex3', 0, 'Squat', 4, '8', '60')`);
+  await db.run(`INSERT INTO training_programs (id, org_id, client_id, name, active, created_at) VALUES ('pr1', 'o1', 'c1', 'Split', 1, '2026-01-01T00:00:00Z')`);
+  await db.run(`INSERT INTO training_days (id, program_id, day_of_week, name, template_id, position) VALUES ('td1', 'pr1', ?, 'Leg Day', 'tp1', 0)`, [weekDay(shiftDayKey(today(), inDays))]);
+}
+const home = async (api) => (await api.call('GET', '/tracking/me/home')).json;
+
+test('a rest day announces the next session, and creates nothing', async (t) => {
+  const db = await fixture();
+  const api = await startApi(db);
+  t.after(() => api.close());
+  await api.call('POST', '/me/planner/workouts', { name: 'Push Pull', exercises: PLAN, days: [plannerDay(shiftDayKey(today(), 2))] });
+
+  const h = await home(api);
+  assert.equal(h.todayWorkout, null);
+  assert.equal(h.nextWorkout.name, 'Push Pull');
+  assert.equal(h.nextWorkout.inDays, 2);
+  assert.equal(h.nextWorkout.date, shiftDayKey(today(), 2));
+  assert.equal(h.nextWorkout.meta.exerciseCount, 3);
+  assert.deepEqual(h.nextWorkout.focus.map((f) => f.muscle).sort(), ['BACK', 'CHEST', 'QUADS']);
+  assert.deepEqual(await db.q('SELECT id FROM workouts'), [], 'reading the week ahead must not put sessions in it');
+});
+
+test('the announced session is the one that will be there: dated, then coach, then own schedule', async (t) => {
+  const db = await fixture();
+  await coachProgram(db, 1);
+  const api = await startApi(db);
+  t.after(() => api.close());
+  await api.call('POST', '/me/planner/workouts', { name: 'My Own', exercises: PLAN, days: [plannerDay(shiftDayKey(today(), 1))] });
+  assert.equal((await home(api)).nextWorkout.name, 'Leg Day', 'the coach\'s day wins over the member\'s');
+
+  await insertWorkout(db, { id: 'w_next', date: shiftDayKey(today(), 1), name: 'Assigned Push' });
+  const h = await home(api);
+  assert.equal(h.nextWorkout.name, 'Assigned Push', 'and a dated workout wins over both');
+  assert.equal(h.nextWorkout.inDays, 1);
+});
+
+test('the minutes announced on the rest day are the minutes shown on the day', async (t) => {
+  const db = await fixture();
+  await coachProgram(db, 3);
+  const { nextSession, todaySession } = await import('../src/services/trainingProgram.js');
+  const next = await nextSession(db, { id: 'c1', org_id: 'o1' }, TZ);
+  await db.run('UPDATE training_days SET day_of_week = ?', [weekDay(today())]);
+  const session = await todaySession(db, 'c1', TZ);
+  assert.equal(next.meta.estMinutes, session.meta.estMinutes);
+  assert.equal(next.meta.exerciseCount, session.meta.exerciseCount);
+  assert.deepEqual(next.focus, session.focus);
+});
+
+test('a weekly session today, already gone by, comes round again in seven days; nothing planned is null', async (t) => {
+  const db = await fixture();
+  const { nextSession } = await import('../src/services/trainingProgram.js');
+  const client = { id: 'c1', org_id: 'o1' };
+  assert.equal(await nextSession(db, client, TZ), null);
+  await coachProgram(db, 0);
+  assert.equal((await nextSession(db, client, TZ)).inDays, 7);
+  await db.run('DELETE FROM workout_exercises');
+  assert.equal(await nextSession(db, client, TZ), null, 'a day with no exercises is not a session');
+});
+
+test('a training day asks for no next session', async (t) => {
+  const db = await fixture();
+  await insertWorkout(db, { id: 'w_now', date: today(), name: 'Now' });
+  const api = await startApi(db);
+  t.after(() => api.close());
+  const h = await home(api);
+  assert.equal(h.todayWorkout.name, 'Now');
+  assert.equal(h.nextWorkout, null);
+});

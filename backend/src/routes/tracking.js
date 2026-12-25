@@ -6,7 +6,7 @@ import { dayKey, getOrgTzCached } from '../utils/time.js';
 import { clientLogDay } from '../services/logDay.js';
 import { computeAdherence } from '../services/adherence.js';
 import { generateCoachMessage } from '../services/aiCoach.js';
-import { todaySession, getActiveProgram, getProgramDays } from '../services/trainingProgram.js';
+import { todaySession, nextSession, getActiveProgram, getProgramDays } from '../services/trainingProgram.js';
 import { track } from '../services/events.js';
 import { getProgressIntel, exerciseHistory } from '../services/progress/progressIntel.js';
 
@@ -329,6 +329,8 @@ export default function trackingRoutes(db) {
       todaySession(db, client.id, tz),
       generateCoachMessage(db, client.id, adherence),
     ]);
+    // Only asked for on a rest day, so a training day costs nothing more.
+    const nextWorkout = session ? null : await nextSession(db, client, tz);
     const logMap = new Map(logs.map(l => [l.meal_id, l]));
     const eaten = logs.filter(l => l.eaten).reduce((s, l) => ({
       calories: s.calories + l.calories, protein: s.protein + l.protein,
@@ -347,6 +349,7 @@ export default function trackingRoutes(db) {
       adherence: adherence.score,
       adherenceComponents: adherence.components,
       todayWorkout: session ? { ...session.workout, exercises: session.workout.exercises, focus: session.focus, meta: session.meta } : null,
+      nextWorkout,
       nutrition: {
         plan: plan ? { calories: plan.calories, protein: plan.protein, carbs: plan.carbs, fat: plan.fat } : null,
         meals: [

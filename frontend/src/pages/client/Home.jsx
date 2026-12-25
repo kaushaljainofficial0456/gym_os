@@ -28,7 +28,7 @@
  * final state when it is set. There is no bare CSS transition in this file
  * that would survive that preference.
  */
-import { lazy, Suspense, useState } from 'react';
+import { Fragment, lazy, Suspense, useState } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useUnits } from '../../unitsContext.jsx';
@@ -49,7 +49,52 @@ import './Home.css';
 /** "UPPER CHEST" -> "Upper chest": the API sends muscle names in capitals. */
 const sentence = (s) => { const t = String(s || '').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
 
-// Loaded after the page, never with it: a corner badge must not hold up Home.
+/** "2026-12-26", one day ahead -> "Tomorrow". The weekday is read from the
+ *  calendar date itself, so the phone's own timezone cannot shift it. */
+const dayWord = ({ date, inDays }) => {
+  if (inDays === 1) return 'Tomorrow';
+  const day = new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', timeZone: 'UTC' });
+  return inDays === 7 ? `Next ${day}` : day;
+};
+
+/** Who and when, in one quiet line. It used to be a full date over a serif
+ *  greeting: two lines to read before the one that matters. */
+function Hello({ name }) {
+  return (
+    <p className="home-hello">
+      <span>Hi {name.split(' ')[0]}</span>
+      <time>{new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</time>
+    </p>
+  );
+}
+
+/** What a session is, at a glance: the muscles as chips (what you train),
+ *  then one line for how much of it. The same for today's session and, on a
+ *  rest day, the next one. */
+function SessionFacts({ focus = [], exercises, minutes }) {
+  return (
+    <>
+      {!!focus.length && (
+        <div className="mt-5 flex flex-wrap gap-1.5">
+          {focus.slice(0, 4).map((f) => (
+            <span key={f.muscle} className="home-muscle">{sentence(f.muscle)}</span>
+          ))}
+        </div>
+      )}
+      <div className="mt-3 flex items-center gap-2 text-[14px] tabular-nums" style={{ color: 'var(--mute)' }}>
+        <span>{exercises} {exercises === 1 ? 'exercise' : 'exercises'}</span>
+        {!!minutes && (
+          <>
+            <span aria-hidden="true" style={{ color: 'var(--faint)' }}>·</span>
+            <span>about {minutes} min</span>
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+// Loaded after the page, never with it: a side feature must not hold up Home.
 const TournamentPulse = lazy(() => import('../../components/TournamentPulse.jsx').catch(() => ({ default: () => null })));
 
 // Same rounding convention used everywhere else this app shows a macro
@@ -242,8 +287,8 @@ export default function Home() {
   // is planned (see ensureTodayWorkout).
   const complete = today?.status === 'completed' || (totalEx > 0 && doneEx === totalEx);
 
-  const hour = new Date().getHours();
-  const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  // On a rest day, the session that comes next (null when none is planned).
+  const next = data.nextWorkout;
 
   /* Goal progress used to be `(start - current) / (start - target)` guarded
      by `span > 0`, which only describes CUTTING. A client bulking from 68kg
@@ -289,8 +334,9 @@ export default function Home() {
 
   /* The object beside the headline says what kind of day it is before a
      word is read: iron on a training day (the kettlebell for legs and
-     core), the cup once it is done, the moon when it is a rest day. */
-  const heroArt = !today ? 'moon' : complete ? 'trophy' : /leg|lower|core|abs|glute|full/i.test(today.name) ? 'kettlebell' : 'dumbbell';
+     core), the cup once it is done, the moon when it is a rest day, a
+     calendar when nothing is planned at all. */
+  const heroArt = !today ? (next ? 'moon' : 'calendar') : complete ? 'trophy' : /leg|lower|core|abs|glute|full/i.test(today.name) ? 'kettlebell' : 'dumbbell';
 
   const workoutBlock = today ? (
     <Stagger step={70} className="mt-3">
@@ -298,29 +344,7 @@ export default function Home() {
         {today.name}
       </h1>
 
-      {/* THE MUSCLES ARE THE ANSWER TO A DIFFERENT QUESTION than the
-          length of the session, so they stopped being one dash-separated
-          run-on. "QUADS · HAMSTRINGS · CORE — 5 exercises — 58 min" made
-          the reader parse a sentence to find two facts. Chips for what
-          you are training; one quiet line for how much of it. */}
-      {!!today.focus?.length && (
-        <div className="mt-4 flex flex-wrap gap-1.5">
-          {today.focus.slice(0, 4).map((f) => (
-            <span key={f.muscle} className="home-muscle">{sentence(f.muscle)}</span>
-          ))}
-        </div>
-      )}
-
-      <div className="mt-3 flex items-center gap-2 text-[14px] tabular-nums"
-           style={{ color: 'var(--mute)' }}>
-        <span>{totalEx} {totalEx === 1 ? 'exercise' : 'exercises'}</span>
-        {today.meta?.estMinutes && (
-          <>
-            <span aria-hidden="true" style={{ color: 'var(--faint)' }}>·</span>
-            <span>about {today.meta.estMinutes} min</span>
-          </>
-        )}
-      </div>
+      <SessionFacts focus={today.focus} exercises={totalEx} minutes={today.meta?.estMinutes} />
 
       {/* Progress. Rendered only mid-session: a 0/6 bar before you
           start is a reminder of nothing, and a full bar after you
@@ -354,19 +378,22 @@ export default function Home() {
     </Stagger>
   ) : (
     <Stagger step={70} className="mt-3">
-      <h1 className="home-title">
-        Rest day
-      </h1>
-      <p className="mt-2.5 text-[14px] leading-[1.6] home-copy"
-         style={{ color: 'var(--mute)' }}>
-        Recovery is training. Eat to your target and sleep eight hours.
-      </p>
+      {/* A rest day answers the question a training day does: what am I
+          training, and how long will it take? It is just the next session
+          instead of today's. This was a line of advice about sleep. */}
+      <h1 className="home-title">{next ? 'Rest day' : 'No workout today'}</h1>
+      <div className="home-next">
+        {next
+          ? <><span>{dayWord(next)}:</span> {next.name}</>
+          : <span>Nothing planned for the week ahead</span>}
+      </div>
+      {next && <SessionFacts focus={next.focus} exercises={next.meta.exerciseCount} minutes={next.meta.estMinutes} />}
       <Pressable
         as={Link}
         to="/app/client/workout"
         className="btn btn-lg home-cta mt-5 btn-block"
       >
-        View training week
+        {next ? 'View training week' : 'Open workouts'}
       </Pressable>
     </Stagger>
   );
@@ -382,22 +409,9 @@ export default function Home() {
          masks itself out on every side, so there is no seam where it stops. */
       <section data-tour="home-hero" className="relative -mx-4 -mt-2 px-4 pt-6 pb-5 overflow-hidden">
         <div className="home-aurora" aria-hidden="true" />
-        <Art key={heroArt} name={heroArt} size={176} eager className="home-art" />
+        <Art key={heroArt} name={heroArt} size={136} eager className="home-art" />
         <div className="relative">
-          <Reveal>
-            {/* The date, because "today" is the whole premise of this
-                screen and nothing on it said which day that was. Quiet:
-                it orients, it does not announce. */}
-            <div className="text-[13px] font-medium" style={{ color: 'var(--faint)' }}>
-              {new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
-            </div>
-            {/* Sentient, the one serif on the screen: this is the only
-                human sentence here, everything else is data. */}
-            <div className="font-serif text-[18px] mt-1" style={{ color: 'var(--mute)' }}>
-              {greet}, {c.name.split(' ')[0]}
-            </div>
-          </Reveal>
-          <Suspense fallback={null}><TournamentPulse badge /></Suspense>
+          <Reveal><Hello name={c.name} /></Reveal>
           {workoutBlock}
         </div>
       </section>
@@ -659,6 +673,26 @@ export default function Home() {
     community: () => <CommunityCard />,
   };
 
+  /* A tournament that is on gets its own row, under the food card: near the
+     top, but no longer a badge sitting on the hero's picture. */
+  const pulseRow = Math.max(0, rows.findIndex((row) => row.includes('fuel')));
+  const renderRow = (row, i) => {
+    // Stagger follows POSITION, not a hardcoded per-card delay: a
+    // card moved to the top should not still wait for whatever used
+    // to sit above it.
+    const delay = i === 0 ? 0 : 60 + i * 40;
+    const rendered = row.map((key) => [key, CARD[key]()]).filter(([, node]) => node);
+    if (!rendered.length) return null;
+    if (rendered.length === 1 && !HALF_WIDTH.has(rendered[0][0])) return <Reveal delay={delay}>{rendered[0][1]}</Reveal>;
+    return (
+      <div className={rendered.length > 1 ? 'grid grid-cols-2 gap-4' : ''}>
+        {rendered.map(([key, node], j) => (
+          <Reveal key={key} delay={delay + j * 60}>{node}</Reveal>
+        ))}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-4">
       {/* The greeting is not a card and cannot be hidden -- but it lives
@@ -666,31 +700,16 @@ export default function Home() {
           only rendered on its own once the band is gone. */}
       {!dash.isVisible('workout') && (
         <Reveal>
-          <div className="font-serif text-[15px] pt-1" style={{ color: 'var(--mute)' }}>
-            {greet}, {c.name.split(' ')[0]}
-          </div>
+          <div className="pt-1"><Hello name={c.name} /></div>
         </Reveal>
       )}
 
-      {rows.map((row, i) => {
-        // Stagger follows POSITION, not a hardcoded per-card delay: a
-        // card moved to the top should not still wait for whatever used
-        // to sit above it.
-        const delay = i === 0 ? 0 : 60 + i * 40;
-        const rendered = row.map((key) => [key, CARD[key]()]).filter(([, node]) => node);
-        if (!rendered.length) return null;
-        if (rendered.length === 1 && !HALF_WIDTH.has(rendered[0][0])) {
-          const [key, node] = rendered[0];
-          return <Reveal key={key} delay={delay}>{node}</Reveal>;
-        }
-        return (
-          <div key={rendered.map(([k]) => k).join('-')} className={rendered.length > 1 ? 'grid grid-cols-2 gap-4' : ''}>
-            {rendered.map(([key, node], j) => (
-              <Reveal key={key} delay={delay + j * 60}>{node}</Reveal>
-            ))}
-          </div>
-        );
-      })}
+      {rows.map((row, i) => (
+        <Fragment key={row.join('-')}>
+          {renderRow(row, i)}
+          {i === pulseRow && <Suspense fallback={null}><TournamentPulse home /></Suspense>}
+        </Fragment>
+      ))}
 
       {/* Hiding everything is a state the customiser can produce, so the
           screen has to say so and offer the way back rather than

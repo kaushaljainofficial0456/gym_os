@@ -55,8 +55,8 @@ export function TodayHero({ workout, meta = {}, focus = [], suggestions = [], u,
     return (
       <section className="wk-hero wk-hero--rest">
         <div className="wk-hero__rest-icon"><Moon size={22} strokeWidth={1.7} aria-hidden="true" /></div>
-        <div className="wk-kicker">Rest day</div>
-        <h2 className="wk-hero__name">Recovery is training too</h2>
+        <div className="wk-kicker">Today</div>
+        <h2 className="wk-hero__name">Rest day</h2>
         <p className="wk-hero__lede">
           {onBuild ? 'Nothing planned today. Rest, or build a workout.' : 'Nothing scheduled today.'}
         </p>

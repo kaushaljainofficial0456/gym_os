@@ -21,7 +21,7 @@ Read this first; where an older section below disagrees, this one wins.
 - **Filled buttons and selected chips** use `--accent-grad` or `--cta-solid`
   with `--cta-ink` for the text. Not `--ink` on `--bg`, which ignores branding.
 - **Type.** SF Pro on Apple devices, Inter everywhere else (one file, with the
-  optical-size axis). Sentient only for greetings and sign-in titles. Nothing
+  optical-size axis). Sentient only for sign-in titles. Nothing
   below 12px, and no wide-tracked capitals: section labels are 13px sentence
   case (`.t-micro`, `.section-title`, `.kicker`). Bar and phone tab labels are
   the one exception.
