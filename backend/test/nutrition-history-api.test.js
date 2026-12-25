@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import jwt from 'jsonwebtoken';
 import express from 'express';
 import { config } from '../src/config.js';
-import { dayKey } from '../src/utils/time.js';
+import { logDayKey } from '../src/utils/time.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
@@ -45,9 +45,11 @@ async function memDb() {
   return mk();
 }
 
-// "Today" exactly as the ROUTE computes it, via the route's own dayKey and
-// the same tz it falls back to when a request carries none (see the history
-// handler in routes/nutrition.js: `req.tz || 'Asia/Kolkata'`).
+// "Today" exactly as the ROUTE computes it: the member's logging day, which
+// runs until 4am, via the route's own helper and the same tz it falls back to
+// when a request carries none (see the history handler in
+// routes/nutrition.js: `req.tz || 'Asia/Kolkata'`). This used the calendar
+// day, so it failed on any run between midnight and 4am.
 //
 // This used to build the key from the RUNNER's local date parts. That agreed
 // with the route only on a machine already set to that zone -- it passed on a
@@ -56,7 +58,7 @@ async function memDb() {
 // helper makes the assertion track the route's real contract on any runner,
 // which is what the test is actually for.
 function todayKey() {
-  return dayKey(new Date(), 'Asia/Kolkata');
+  return logDayKey(new Date(), 'Asia/Kolkata');
 }
 
 let mealLogSeq = 0;
