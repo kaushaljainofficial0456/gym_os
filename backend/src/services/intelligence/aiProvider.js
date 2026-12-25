@@ -31,9 +31,15 @@
 // the exact same zero-cost gate — nothing about vendor wiring or safety
 // is duplicated, only which provider name and API key get used.
 // ============================================================
+import { sniffBase64Image } from '../../imageSniff.js';
 
 const PROVIDER = (process.env.AI_PROVIDER || 'ollama').toLowerCase();
-const KEY = process.env.LLM_API_KEY || process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY || '';
+// Only the chosen vendor's own key (or the generic LLM_API_KEY), and only
+// for a vendor callAI knows. This used to be "the first key that is set",
+// so one vendor's key could be sent to another, and 'mock' or a mistyped
+// name with any key set counted as configured and called OpenAI.
+const HOSTED_PROVIDERS = new Set(['openai', 'gemini', 'groq', 'openrouter']);
+const KEY = HOSTED_PROVIDERS.has(PROVIDER) ? (process.env.LLM_API_KEY || keyFor(PROVIDER)) : '';
 
 // --- ZERO-COST GATE ---
 // Paid providers require BOTH the provider selection AND an explicit
@@ -110,21 +116,18 @@ export function paidProviderDiagnostics() {
 // OLLAMA — local LLM. POST /api/chat (OpenAI-compatible shape).
 // Ollama's /api/chat returns { message: { role, content } }.
 // ------------------------------------------------------------------
-async function callOllama(system, user, { json = true, imageDataUrl = null, signal } = {}) {
+async function callOllama(system, user, { json = true, image = null, signal } = {}) {
   const payload = {
     model: OLLAMA_MODEL,
     messages: [
       { role: 'system', content: system },
-      { role: 'user', content: user }
+      // /api/chat reads pictures from the MESSAGE, as bare base64. A
+      // top-level `images` (sent here before) is /api/generate's field.
+      { role: 'user', content: user, ...(image ? { images: [image.data] } : {}) }
     ],
     stream: false,
     options: { temperature: 0.2 }
   };
-  if (imageDataUrl) {
-    // Ollama vision models accept base64 in "images"
-    const m = String(imageDataUrl).match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/);
-    if (m) payload.images = [m[2]];
-  }
   // `signal` was silently dropped here before -- callProviderRaw's
   // AbortController-based timeout (used by foodAI.js) had NO EFFECT on the
   // ollama path specifically, because this function never read it out of
@@ -169,15 +172,30 @@ export async function ping() {
   }
 }
 
-async function callOpenAI(system, user, { json = true, model } = {}) {
+// The model each hosted vendor gets from callAI when the caller names none.
+const APP_MODEL = {
+  openai: () => process.env.LLM_MODEL || 'gpt-4o-mini',
+  gemini: () => process.env.LLM_MODEL || 'gemini-3.5-flash-lite',
+  groq: () => process.env.GROQ_MODEL || process.env.LLM_MODEL || 'openai/gpt-oss-120b',
+  openrouter: () => process.env.OPENROUTER_MODEL || process.env.LLM_MODEL || 'openrouter/free',
+};
+
+// `image` is parsePhoto()'s { mime, data }. OpenAI, Groq and OpenRouter all
+// take a picture as an image_url part holding a data URL; without one the
+// content stays the plain string it always was.
+const chatContent = (text, image) => (image
+  ? [{ type: 'text', text }, { type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.data}` } }]
+  : text);
+
+async function callOpenAI(system, user, { json = true, model, image, signal } = {}) {
   const res = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
+    method: 'POST', signal,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${KEY}` },
     body: JSON.stringify({
-      model: model || process.env.LLM_MODEL || 'gpt-4o-mini',
+      model: model || APP_MODEL.openai(),
       messages: [
         { role: 'system', content: system },
-        { role: 'user', content: user }
+        { role: 'user', content: chatContent(user, image) }
       ],
       ...(json ? { response_format: { type: 'json_object' } } : {}),
       temperature: 0.2
@@ -188,18 +206,21 @@ async function callOpenAI(system, user, { json = true, model } = {}) {
   return data.choices?.[0]?.message?.content || '';
 }
 
-async function callGemini(system, user, { json = true, model } = {}) {
-  const modelId = model || process.env.LLM_MODEL || 'gemini-3.5-flash-lite';
+async function callGemini(system, user, { json = true, model, image, signal } = {}) {
+  const modelId = model || APP_MODEL.gemini();
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`,
     {
-      method: 'POST',
+      method: 'POST', signal,
       headers: {
         'Content-Type': 'application/json',
         'x-goog-api-key': KEY
       },
       body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: `${system}\n\n${user}` }] }],
+        contents: [{
+          role: 'user',
+          parts: [{ text: `${system}\n\n${user}` }, ...(image ? [{ inlineData: { mimeType: image.mime, data: image.data } }] : [])]
+        }],
         ...(json ? { generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } } : {})
       })
     });
@@ -208,7 +229,7 @@ async function callGemini(system, user, { json = true, model } = {}) {
   return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
 }
 
-async function callGroq(system, user, { json = true, model } = {}) {
+async function callGroq(system, user, { json = true, model, image, signal } = {}) {
   // Groq's API is OpenAI-compatible (same chat-completions shape, same
   // response_format.type: 'json_object' JSON mode) at a different host and
   // model namespace, hence a near-duplicate of callOpenAI rather than a
@@ -216,13 +237,13 @@ async function callGroq(system, user, { json = true, model } = {}) {
   // keeps that divergence local instead of forcing a shared abstraction
   // over two things that only coincidentally match today.
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
+    method: 'POST', signal,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${KEY}` },
     body: JSON.stringify({
-      model: model || process.env.GROQ_MODEL || process.env.LLM_MODEL || 'openai/gpt-oss-120b',
+      model: model || APP_MODEL.groq(),
       messages: [
         { role: 'system', content: system },
-        { role: 'user', content: user }
+        { role: 'user', content: chatContent(user, image) }
       ],
       ...(json ? { response_format: { type: 'json_object' } } : {}),
       temperature: 0.2
@@ -233,7 +254,7 @@ async function callGroq(system, user, { json = true, model } = {}) {
   return data.choices?.[0]?.message?.content || '';
 }
 
-async function callOpenRouter(system, user, { json = true, model } = {}) {
+async function callOpenRouter(system, user, { json = true, model, image, signal } = {}) {
   // OpenRouter is ALSO OpenAI-compatible chat-completions, at yet another
   // host/model namespace -- same near-duplicate-on-purpose reasoning as
   // Groq above. Two OpenRouter-specific optional headers (HTTP-Referer,
@@ -245,7 +266,7 @@ async function callOpenRouter(system, user, { json = true, model } = {}) {
   // (already required for Ollama's looser JSON mode) is the real safety
   // net for this provider, not a guarantee from the API shape.
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
+    method: 'POST', signal,
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${KEY}`,
@@ -253,10 +274,10 @@ async function callOpenRouter(system, user, { json = true, model } = {}) {
       'X-Title': 'Barbell'
     },
     body: JSON.stringify({
-      model: model || process.env.OPENROUTER_MODEL || process.env.LLM_MODEL || 'openrouter/free',
+      model: model || APP_MODEL.openrouter(),
       messages: [
         { role: 'system', content: system },
-        { role: 'user', content: user }
+        { role: 'user', content: chatContent(user, image) }
       ],
       ...(json ? { response_format: { type: 'json_object' } } : {}),
       temperature: 0.2
@@ -550,7 +571,78 @@ async function callAI(system, user, opts = {}) {
   if (PAID_BLOCKED) throw new Error(`Zero-cost policy: paid provider '${PROVIDER}' is disabled. Set ALLOW_PAID_AI=true to enable.`);
   if (!KEY) throw new Error('AI provider not configured');
   if (PROVIDER === 'gemini') return callGemini(system, user, opts);
-  return callOpenAI(system, user, opts);
+  if (PROVIDER === 'openrouter') return callOpenRouter(system, user, opts);
+  if (PROVIDER === 'openai') return callOpenAI(system, user, opts);
+  throw new Error(`Unknown AI provider '${PROVIDER}'`);
+}
+
+// ------------------------------------------------------------------
+// PHOTOS (visionLabel, estimateMeal). The picture goes in the vendor's own
+// image field and NEVER in the prompt text: as text it is hundreds of
+// thousands of billed tokens the model cannot see. A model that can't look
+// at pictures is not called at all -- it would refuse, or invent a meal.
+// ------------------------------------------------------------------
+// Under the browser's own 60 s limit, so the member still gets the "enter
+// it yourself" answer rather than a dead request.
+const PHOTO_TIMEOUT_MS = 30_000;
+
+// Groq's list, console.groq.com/docs/vision, checked 2026-12-25. Its other
+// models (the default gpt-oss-120b included) read text only.
+const GROQ_VISION_MODELS = new Set(['qwen/qwen3.8-27b', 'meta-models/muse-spark-open']);
+
+function readsImages(provider, model) {
+  const m = String(model || '').toLowerCase();
+  // Every current OpenAI chat model does; these older ones don't.
+  if (provider === 'openai') return !/^(gpt-3|gpt-4$|gpt-4-(\d{4}|32k|turbo-preview)|o1-(mini|preview)|o3-mini|gpt-oss)/.test(m);
+  if (provider === 'gemini') return m.startsWith('gemini-') && !/embedding|tts|live|audio/.test(m);
+  if (provider === 'groq') return GROQ_VISION_MODELS.has(m);
+  if (provider === 'openrouter') {
+    if (m === 'openrouter/free') return true; // picks a free model that fits the request, images included
+    const [vendor, name = ''] = m.split('/');
+    if (vendor === 'openai') return readsImages('openai', name);
+    if (vendor === 'google') return readsImages('gemini', name);
+    return vendor === 'anthropic';
+  }
+  return false;
+}
+
+// A local model says so itself. This matters most here: the default
+// llama3.2 is text-only, and would describe a meal it never saw.
+async function ollamaReadsImages(signal) {
+  const res = await fetch(`${OLLAMA_BASE}/api/show`, {
+    method: 'POST', signal,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: OLLAMA_MODEL })
+  });
+  if (!res.ok) throw new Error(`ollama ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  return ((await res.json()).capabilities || []).includes('vision');
+}
+
+/** A data URL -> { mime, data }, or null when no provider could read it. The
+ *  type comes from the bytes: vendors refuse a picture whose label is wrong. */
+function parsePhoto(dataUrl) {
+  const m = String(dataUrl || '').match(/^data:[^;,]+;base64,([A-Za-z0-9+/=]+)$/);
+  const mime = m && sniffBase64Image(m[1]);
+  if (!mime || (mime === 'image/gif' && PROVIDER !== 'openai')) return null; // only OpenAI documents GIF
+  return { mime, data: m[1] };
+}
+
+/** The model's raw answer, or null (nothing sent) when it can't see pictures. */
+async function askAboutPhoto(system, user, image) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PHOTO_TIMEOUT_MS);
+  const { signal } = controller;
+  try {
+    const model = APP_MODEL[PROVIDER]?.();
+    const canSee = PROVIDER === 'ollama' ? await ollamaReadsImages(signal) : readsImages(PROVIDER, model);
+    if (!canSee) return null;
+    return await callAI(system, user, { image, model, signal });
+  } catch (e) {
+    if (e?.name === 'AbortError') throw new Error(`${PROVIDER} timed out after ${PHOTO_TIMEOUT_MS}ms`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Exported: foodAI.js (and any future caller parsing model output) reuses
@@ -599,14 +691,17 @@ Use ASK_CONTEXT for questions about the user's own data. If a food or exercise n
 // Never fabricates missing values; confidence reflects OCR quality.
 // ------------------------------------------------------------------
 export async function visionLabel(imageDataUrl) {
-  if (PROVIDER !== 'ollama' && !isConfigured()) {
-    return { ok: false, requiresKey: true, note: 'No OCR provider configured — enter the values manually (provenance: LABEL SCANNED).' };
-  }
+  const noVision = { ok: false, requiresKey: true, note: 'No OCR provider configured — enter the values manually (provenance: LABEL SCANNED).' };
+  const unreadable = { ok: false, error: 'Could not read the label. Please enter values manually.' };
+  if (PROVIDER !== 'ollama' && !isConfigured()) return noVision;
+  const image = parsePhoto(imageDataUrl);
+  if (!image) return unreadable;
   const system = `You extract nutrition facts from a photo of a packaged food label. Return ONLY JSON. Do NOT invent values. Allowed keys: brand, name, serving_size (number), unit, servings_per_container, calories, protein, carbs, fat, saturated_fat, fiber, sugar, sodium. Numbers are per serving. Add "confidence": "HIGH|MEDIUM|LOW" based on how legible the label is. Add "missing": ["list of standard fields not visible"].`;
   try {
-    const raw = await callAI(system, `Nutrition label photo (data URL): ${imageDataUrl}`, { imageDataUrl });
+    const raw = await askAboutPhoto(system, 'The nutrition label is in the attached photo.', image);
+    if (raw === null) return noVision;
     const out = parseJSON(raw);
-    return out ? { ok: true, ...out } : { ok: false, error: 'Could not read the label. Please enter values manually.' };
+    return out ? { ok: true, ...out } : unreadable;
   } catch (e) {
     return { ok: false, requiresKey: true, error: `OCR unavailable (${e.message}). Enter the values manually.` };
   }
@@ -617,18 +712,21 @@ export async function visionLabel(imageDataUrl) {
 // Never claims exact calories from a photo.
 // ------------------------------------------------------------------
 export async function estimateMeal(imageDataUrl) {
-  if (PROVIDER !== 'ollama' && !isConfigured()) {
-    return {
-      ok: true, estimated: true, requiresKey: true,
-      note: 'Meal-photo estimation needs an AI vision provider. Estimated values are ranges, never exact.',
-      items: [], range: { calories: [null, null] }, confidence: 'LOW'
-    };
-  }
+  const noVision = {
+    ok: true, estimated: true, requiresKey: true,
+    note: 'Meal-photo estimation needs an AI vision provider. Estimated values are ranges, never exact.',
+    items: [], range: { calories: [null, null] }, confidence: 'LOW'
+  };
+  const unreadable = { ok: true, estimated: true, note: 'Could not estimate from this photo.', items: [], range: { calories: [null, null] }, confidence: 'LOW' };
+  if (PROVIDER !== 'ollama' && !isConfigured()) return noVision;
+  const image = parsePhoto(imageDataUrl);
+  if (!image) return unreadable;
   const system = `You estimate a meal from a photo. This is ESTIMATION ONLY — never present as exact. Return ONLY JSON: {"items":[{"food":"rice","portion_g":[150,200],"calories":[173,231]}],"range":{"calories":[450,550]},"confidence":"HIGH|MEDIUM|LOW","note":"brief caveat"}. Use realistic per-100g values. Portion sizes are ranges. If you cannot identify the food, say so in "note" and use wide ranges.`;
   try {
-    const raw = await callAI(system, `Meal photo (data URL): ${imageDataUrl}`, { imageDataUrl });
+    const raw = await askAboutPhoto(system, 'The meal is in the attached photo.', image);
+    if (raw === null) return noVision;
     const out = parseJSON(raw);
-    if (!out) return { ok: true, estimated: true, note: 'Could not estimate from this photo.', items: [], range: { calories: [null, null] }, confidence: 'LOW' };
+    if (!out) return unreadable;
     return { ok: true, estimated: true, ...out };
   } catch (e) {
     return { ok: true, estimated: true, requiresKey: true, note: `Vision provider unavailable (${e.message}).`, items: [], range: { calories: [null, null] }, confidence: 'LOW' };
