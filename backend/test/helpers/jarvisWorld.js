@@ -113,8 +113,11 @@ export async function world(t, { db = null } = {}) {
 
 export let seq = 0;
 export const key = () => `jv-test-${Date.now()}-${++seq}`;
-/** Register a member through the real desk route. */
-export async function member(w, org, { name, start = today, plan = 'quarterly', paid = true, email } = {}) {
+/**
+ * Register a member through the real desk route. `endsOn` picks the day a
+ * monthly membership ends instead of the day it starts.
+ */
+export async function member(w, org, { name, endsOn, start = endsOn ? monthlyStartFor(endsOn) : today, plan = 'quarterly', paid = true, email } = {}) {
   seq += 1;
   const amount = { monthly: 1200, quarterly: 3000, annual: 10000 }[plan];
   const res = await w.call('POST', '/manager/members', {
@@ -127,11 +130,19 @@ export async function member(w, org, { name, start = today, plan = 'quarterly', 
     },
   });
   assert.equal(res.status, 201, JSON.stringify(res.body));
+  if (endsOn && membershipEndDate(start, 1, 'month') !== endsOn) {
+    await w.db.run('UPDATE subscriptions SET end_date = ?, renewal_date = ? WHERE id = ?', [endsOn, endsOn, res.body.membershipId]);
+  }
   return res.body;
 }
-/** A start date whose one-month membership ends on `end`. */
-export function monthlyStartEndingOn(end) {
-  for (let d = -35; d <= -25; d += 1) if (membershipEndDate(shiftDayKey(end, d), 1, 'month') === end) return shiftDayKey(end, d);
+/**
+ * The start date whose one-month membership ends on `end`, or the latest that
+ * ends just before it. Seven days a year have no exact answer: nothing ends on
+ * 30 December, because 30 November runs to the 29th and 1 December to the
+ * 31st. Tests that wanted "ends in 5 days" failed on 25 December for that.
+ */
+export function monthlyStartFor(end) {
+  for (let d = -25; d >= -35; d -= 1) if (membershipEndDate(shiftDayKey(end, d), 1, 'month') <= end) return shiftDayKey(end, d);
   throw new Error('no start date found');
 }
 export const count = async (db, sql, params = []) => Number((await db.q1(sql, params))?.n || 0);
