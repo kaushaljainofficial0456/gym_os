@@ -17,7 +17,7 @@ import { getProgressIntel } from '../src/services/progress/progressIntel.js';
 // The same day key the route writes with. Computing "today" independently
 // here is how a test passes in UTC and fails everywhere east of it: the
 // server's local date can already be tomorrow while toISOString() is not.
-import { dayKey } from '../src/utils/time.js';
+import { dayKey, shiftDayKey } from '../src/utils/time.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
@@ -38,11 +38,7 @@ async function memDb() {
   return mk();
 }
 
-function dayKeyOffset(daysAgo) {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() - daysAgo);
-  return d.toISOString().slice(0, 10);
-}
+const dayKeyOffset = (daysAgo) => shiftDayKey(dayKey(), -daysAgo);
 
 async function seedClientWithWeights(db, { unitSystem }) {
   await db.run('INSERT INTO organizations (id, name, slug, created_at) VALUES (?,?,?,?)', ['o1', 'Gym', 'gym', ts]);
@@ -107,6 +103,7 @@ test('saving a weight on the profile appends it to the weight series', async (t)
   const todayRows = after.filter((r) => r.date === today);
   assert.equal(todayRows.length, 1, 'exactly one row for today');
   assert.equal(todayRows[0].weight, 77.5);
+  assert.equal(after.length, before.length, "it took the place of the 80 kg already logged today");
 
   // And the two stores now agree, which is the whole point.
   const client = await db.q1('SELECT current_weight FROM clients WHERE id = ?', ['c1']);
@@ -118,12 +115,8 @@ test('saving a weight on the profile appends it to the weight series', async (t)
   // Saving again the same day REPLACES today's reading rather than
   // stacking a second row for one date -- a person correcting a typo has
   // not weighed themselves twice.
-  /* Counted from AFTER the first save, not from the seed. Whether the
-     first save inserts a row or updates one depends on whether the
-     server's local date already matches the seeded one -- which flips at
-     midnight and made this assertion fail by the clock rather than by
-     the code. What actually matters is that the SECOND save of the day
-     adds nothing. */
+  /* Counted from AFTER the first save, not from the seed: what matters
+     here is that the SECOND save of the day adds nothing. */
   const countAfterFirst = after.length;
   await put({ current_weight: 76 });
   const after2 = await db.q('SELECT date, weight FROM weight_logs WHERE client_id = ? AND date = ?', ['c1', today]);
