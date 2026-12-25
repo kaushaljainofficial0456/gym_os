@@ -3,7 +3,7 @@
  * It answers "how has the week gone" and is how you get to another day.
  * One marker for the whole strip slides to the day you choose.
  */
-import { memo, useLayoutEffect, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import { fmtDay } from '../progress/model.js';
 import { still } from '../progress/parts.jsx';
 import { dayName, left, n0, weeksOf } from './day.js';
@@ -30,6 +30,18 @@ export default memo(function DayStrip({ from, to, day, today, days, target, onPi
     else el.scrollLeft = x;
     placed.current = from;
   }, [week, from]);
+
+  // Turned on its side, or the window resized: a week is a new width, so the
+  // same place is no longer the same week.
+  const at0 = useRef(week); at0.current = week;
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    let wide = el.clientWidth;
+    const ro = new ResizeObserver(() => { if (el.clientWidth !== wide) { wide = el.clientWidth; el.scrollLeft = Math.max(0, at0.current) * wide; } });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const move = (e) => {
     const step = { ArrowRight: 1, ArrowLeft: -1, ArrowUp: -7, ArrowDown: 7 }[e.key];

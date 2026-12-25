@@ -100,7 +100,12 @@ function Muscles({ rows }) {
     return out;
   }, [rows]);
   const peak = Math.max(1, ...Object.values(byRegion));
-  const shown = all ? rows : rows.slice(0, 6);
+  const row = (r) => (
+    <li key={r.muscle}>
+      <span>{muscleName(r.muscle)}</span><b className="tabular-nums">{r.sets}</b>
+      <i style={{ '--w': r.sets / most }} aria-hidden="true" />
+    </li>
+  );
   return (
     <div className="card pg-card pg-muscles">
       <h3>Sets per muscle</h3>
@@ -116,17 +121,11 @@ function Muscles({ rows }) {
           ))}
         </div>
         <div className="pg-muscles-list">
-          <ul>
-            {shown.map((r) => (
-              <li key={r.muscle}>
-                <span>{muscleName(r.muscle)}</span><b className="tabular-nums">{r.sets}</b>
-                <i style={{ '--w': r.sets / most }} aria-hidden="true" />
-              </li>
-            ))}
-          </ul>
-          {rows.length > 6 && <button type="button" className="pg-link" aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</button>}
+          <ul>{rows.slice(0, 6).map(row)}</ul>
         </div>
       </div>
+      {all && <ul className="pg-muscles-more">{rows.slice(6).map(row)}</ul>}
+      {rows.length > 6 && <button type="button" className="pg-link" aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</button>}
     </div>
   );
 }

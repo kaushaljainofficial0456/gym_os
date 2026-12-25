@@ -85,8 +85,12 @@ export default function TrendArea({ data, color = 'var(--accent)', height = 160,
     const drawn = p.filter(([, py]) => py != null);
     const idx = vals.flatMap((v, i) => (v == null ? [] : [i]));
     // At most five dates, evenly spread, the last one always shown.
-    const want = Math.min(data.length, 5);
-    const pick = [...new Set(Array.from({ length: want }, (_, i) => Math.round((i / Math.max(1, want - 1)) * (data.length - 1))))];
+    // Eight days do not divide by four, and two dates a day apart would print
+    // over each other: fewer dates, until none is closer than a date is wide.
+    const spread = (want) => [...new Set(Array.from({ length: want }, (_, i) => Math.round((i / Math.max(1, want - 1)) * (data.length - 1))))];
+    let want = Math.min(data.length, 5);
+    while (want > 2 && spread(want).some((v, i, a) => i && (v - a[i - 1]) / (data.length - 1) < 0.22)) want -= 1;
+    const pick = spread(want);
     return { ticks: tk, pts: p, line: drawn.length > 1 || data.length === 1 ? monotonePath(drawn) : '', xs: pick, ends: [idx[0], idx[idx.length - 1]], stops: snap ? idx : vals.map((_, i) => i) };
   }, [data, domain[0], domain[1], snap]); // eslint-disable-line react-hooks/exhaustive-deps
 

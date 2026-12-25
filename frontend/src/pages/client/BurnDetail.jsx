@@ -182,7 +182,7 @@ export default function BurnDetail() {
           response while the next one is in flight, which meant switching
           days briefly showed yesterday's totals under today's heading. */}
       {b && !fetchState.loading && (
-        <>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-6 lg:items-start">
           <Card className="p-5">
             <div className="flex flex-col items-center">
               <ActivityRings values={rings} size={190} />
@@ -240,10 +240,10 @@ export default function BurnDetail() {
             )}
           </Card>
 
-          <button className="btn w-full" onClick={() => nav('/app/client/health')}>
+          <button className="btn w-full lg:col-span-2 lg:w-auto lg:justify-self-center" onClick={() => nav('/app/client/health')}>
             Manage connected devices
           </button>
-        </>
+        </div>
       )}
     </div>
   );
