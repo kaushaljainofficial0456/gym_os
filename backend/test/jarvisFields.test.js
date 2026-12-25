@@ -10,7 +10,7 @@
 //     fails on any field Jarvis reads that the reply does not have.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { world, member, monthlyStartEndingOn, owner, today, TZ } from './helpers/jarvisWorld.js';
+import { world, member, monthlyStartFor, owner, today, TZ } from './helpers/jarvisWorld.js';
 import { allActions } from '../src/services/jarvis/registry.js';
 import { inr } from '../src/services/jarvis/text.js';
 import { makeTokenCaller } from '../src/services/jarvis/inject.js';
@@ -49,8 +49,8 @@ async function busyGym(t) {
   const paid = await member(w, 'A', { name: 'Asha Verma', plan: 'quarterly' });
   await member(w, 'A', { name: 'Kabir Rao', plan: 'annual' });
   await member(w, 'A', { name: 'Owing Omkar', plan: 'monthly', paid: false });
-  await member(w, 'A', { name: 'Ending Esha', plan: 'monthly', start: monthlyStartEndingOn(K(4)) });
-  await member(w, 'A', { name: 'Ended Dev', plan: 'monthly', start: monthlyStartEndingOn(K(-9)) });
+  await member(w, 'A', { name: 'Ending Esha', plan: 'monthly', endsOn: K(4) });
+  await member(w, 'A', { name: 'Ended Dev', plan: 'monthly', endsOn: K(-9) });
   return { w, paid };
 }
 
@@ -135,4 +135,17 @@ test('no question reads a field the app does not send', async (t) => {
   assert.deepEqual(failed, []);
   assert.ok(asked >= 45, `only ${asked} questions were asked`);
   assert.deepEqual([...missing].map(([f, by]) => `${f}  (${by.join(', ')})`), []);
+});
+
+test('a member can be given any end date, whatever day the suite runs on', async (t) => {
+  for (let i = 0; i < 365; i += 1) {
+    const end = shiftDayKey(today, i);
+    assert.ok(monthlyStartFor(end) < end, end);
+  }
+  const w = await world(t);
+  for (let i = 1; i <= 9; i += 1) {
+    const m = await member(w, 'A', { name: `Ends ${i}`, plan: 'monthly', endsOn: shiftDayKey(today, i) });
+    const row = await w.db.q1('SELECT end_date FROM subscriptions WHERE id = ?', [m.membershipId]);
+    assert.equal(String(row.end_date).slice(0, 10), shiftDayKey(today, i));
+  }
 });

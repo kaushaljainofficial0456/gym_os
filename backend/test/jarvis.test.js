@@ -22,7 +22,7 @@ import { inject } from '../src/services/jarvis/inject.js';
 import { toSpeech } from '../src/services/jarvis/text.js';
 import express from 'express';
 import { NAV_IDS } from '../src/services/jarvis/nav.js';
-import { world, member, monthlyStartEndingOn, count, statuses, owner, tokenFor } from './helpers/jarvisWorld.js';
+import { world, member, count, statuses, owner, tokenFor } from './helpers/jarvisWorld.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TZ = 'Asia/Kolkata';
@@ -245,7 +245,7 @@ test('reads: revenue, active count, attendance, pending payments, report, compar
 
 test('reads: who expires tomorrow, then "send them a reminder" reaches exactly those members', async (t) => {
   const w = await world(t);
-  const due = await member(w, 'A', { name: 'Asha Verma', plan: 'monthly', start: monthlyStartEndingOn(K(1)) });
+  const due = await member(w, 'A', { name: 'Asha Verma', plan: 'monthly', endsOn: K(1) });
   await member(w, 'A', { name: 'Later Person', plan: 'annual' });
   let r = await w.say('A', 'Who expires tomorrow?');
   assert.match(r.text, /1 membership ends tomorrow: Asha Verma/);
@@ -441,8 +441,8 @@ test('cross-gym: names, lists and pronouns never reach another gym', async (t) =
 
 test('one request across modules: revenue, expiring, reminders -- reads run, the write waits for confirmation', async (t) => {
   const w = await world(t);
-  const due1 = await member(w, 'A', { name: 'Asha Verma', plan: 'monthly', start: monthlyStartEndingOn(K(1)) });
-  const due2 = await member(w, 'A', { name: 'Ravi Kumar', plan: 'monthly', start: monthlyStartEndingOn(K(1)) });
+  const due1 = await member(w, 'A', { name: 'Asha Verma', plan: 'monthly', endsOn: K(1) });
+  const due2 = await member(w, 'A', { name: 'Ravi Kumar', plan: 'monthly', endsOn: K(1) });
   const r = await w.say('A', "Show today's revenue, who expires tomorrow, and send them a renewal reminder");
   assert.deepEqual(statuses(r), ['ok', 'ok', 'confirm']);
   assert.equal(r.pending.preview.risk, 'L3', 'two recipients is a bulk message');

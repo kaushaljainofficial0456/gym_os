@@ -5,7 +5,7 @@
 // not in Jarvis's reply: a reply that says "done" proves nothing.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { world, member, monthlyStartEndingOn, count, owner, tokenFor, today } from './helpers/jarvisWorld.js';
+import { world, member, count, owner, tokenFor, today } from './helpers/jarvisWorld.js';
 import { shiftDayKey, dayStartUtc } from '../src/utils/time.js';
 import { allActions, getAction, describeAll } from '../src/services/jarvis/registry.js';
 import { NAV_IDS } from '../src/services/jarvis/nav.js';
@@ -140,10 +140,10 @@ test('model: unreachable model falls back to the rules and says so', async (t) =
 
 test('renewal desk: expiring this week, keep those who paid, remind only them', async (t) => {
   const w = await world(t);
-  const paid = await member(w, 'A', { name: 'Paid Pooja', plan: 'monthly', start: monthlyStartEndingOn(K(3)) });
-  const owes = await member(w, 'A', { name: 'Owing Omkar', plan: 'monthly', start: monthlyStartEndingOn(K(4)), paid: false });
+  const paid = await member(w, 'A', { name: 'Paid Pooja', plan: 'monthly', endsOn: K(3) });
+  const owes = await member(w, 'A', { name: 'Owing Omkar', plan: 'monthly', endsOn: K(4), paid: false });
   await member(w, 'A', { name: 'Annual Anil', plan: 'annual' });
-  await member(w, 'B', { name: 'Other Gym Ojas', plan: 'monthly', start: monthlyStartEndingOn(K(3)) });
+  await member(w, 'B', { name: 'Other Gym Ojas', plan: 'monthly', endsOn: K(3) });
 
   const r = await w.say('A', 'Find memberships expiring this week, separate the members who still owe money, and send renewal reminders to those who have cleared their dues');
   assert.deepEqual(r.items.map((i) => [i.actionId, i.status]).slice(0, 2), [['workflows.renewal_desk', 'ok'], ['lists.filter', 'ok']], JSON.stringify(r.items.map((i) => i.text)));
@@ -161,7 +161,7 @@ test('renewal desk: expiring this week, keep those who paid, remind only them', 
 
 test('workflows: briefing and monthly review are read-only reports built from real data', async (t) => {
   const w = await world(t);
-  await member(w, 'A', { name: 'Asha Verma', plan: 'monthly', start: monthlyStartEndingOn(K(2)) });
+  await member(w, 'A', { name: 'Asha Verma', plan: 'monthly', endsOn: K(2) });
   await member(w, 'A', { name: 'Ravi Kumar', plan: 'quarterly', paid: false });
   const before = await count(w.db, 'SELECT COUNT(*) AS n FROM payments');
   let r = await w.say('A', 'Give me a complete overview of my gym today');
@@ -178,7 +178,7 @@ test('workflows: briefing and monthly review are read-only reports built from re
 
 test('insights: at-risk is labelled an estimate; collection is actual money', async (t) => {
   const w = await world(t);
-  await member(w, 'A', { name: 'Never Came', plan: 'monthly', start: monthlyStartEndingOn(K(5)), paid: false });
+  await member(w, 'A', { name: 'Never Came', plan: 'monthly', endsOn: K(5), paid: false });
   let r = await w.say('A', 'Which members are at risk of leaving?');
   assert.equal(r.items[0].actionId, 'insights.at_risk');
   assert.equal(r.items[0].display?.basis?.kind, 'estimate');
@@ -1131,8 +1131,8 @@ test('member questions: Hinglish, and every reading of a profile question carrie
 
 test('member questions: the answer leads with what was asked, read from the member page', async (t) => {
   const w = await world(t);
-  const f = await member(w, 'A', { name: 'Farah Khan', plan: 'monthly', start: monthlyStartEndingOn(K(5)) });
-  const o = await member(w, 'A', { name: 'Oscar Dsouza', plan: 'monthly', start: monthlyStartEndingOn(K(9)), paid: false });
+  const f = await member(w, 'A', { name: 'Farah Khan', plan: 'monthly', endsOn: K(5) });
+  const o = await member(w, 'A', { name: 'Oscar Dsouza', plan: 'monthly', endsOn: K(9), paid: false });
   await w.db.run('UPDATE clients SET trainer_id = ? WHERE id = ?', ['trainer_A', f.memberId]);
   await w.db.run('INSERT INTO attendance (id, org_id, client_id, date, present) VALUES (?, ?, ?, ?, 1)', ['att_fk', 'A', f.memberId, K(-3)]);
   let r = await w.say('A', "what's Farah Khan's phone number", { fresh: true });
@@ -1191,7 +1191,7 @@ test('messages: "about" something asks for the words and sends exactly them; "ev
 
 test('the day and the gym: a priority, a verdict, and nothing read out that is zero', async (t) => {
   const w = await world(t);
-  await member(w, 'A', { name: 'Omkar Rao', plan: 'monthly', start: monthlyStartEndingOn(K(4)), paid: false });
+  await member(w, 'A', { name: 'Omkar Rao', plan: 'monthly', endsOn: K(4), paid: false });
   let r = await w.say('A', 'what should i focus on today', { fresh: true });
   assert.match(r.text, /^Two things today\. First, collect ₹1,200 from 1 member \(Omkar Rao\)\. Then, chase 1 renewal, starting with Omkar \(ends \d+ \w+\)\.$/);
   r = await w.say('B', 'what should i focus on today', { fresh: true });
@@ -1576,7 +1576,7 @@ async function waGym(w, org = 'A', { consent = true, language = 'hi', template =
   return { consent, language };
 }
 async function waMember(w, org, name, { end = K(3), consent = true, language = 'hi' } = {}) {
-  const m = await member(w, org, { name, plan: 'monthly', start: monthlyStartEndingOn(end) });
+  const m = await member(w, org, { name, plan: 'monthly', endsOn: end });
   if (consent) await recordConsent(w.db, { orgId: org, clientId: m.memberId, channels: ['whatsapp'], action: 'granted', source: 'owner', evidence: 'Signed membership form', actorId: `owner_${org}` });
   if (language) {
     await fuEngine.getSettings(w.db, org);
@@ -1719,7 +1719,7 @@ test('morning briefing: its commands never take a request meant for something el
 test('morning briefing: the card, the setting by voice, and an honest "not on WhatsApp yet"', async (t) => {
   const w = await world(t);
   await member(w, 'A', { name: 'Kavya Rao', paid: false });
-  await member(w, 'A', { name: 'Ishaan Mehta', plan: 'monthly', start: monthlyStartEndingOn(shiftDayKey(today, 2)) });
+  await member(w, 'A', { name: 'Ishaan Mehta', plan: 'monthly', endsOn: shiftDayKey(today, 2) });
   let r = await w.call('GET', '/jarvis/briefing', { token: owner('A') });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const keys = r.body.card.rows.map((x) => x.key);

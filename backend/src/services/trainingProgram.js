@@ -7,7 +7,7 @@
 // exactly as they do for trainer-assigned workouts.
 // ============================================================
 import { id, now } from '../ids.js';
-import { dayKey, weekDay, plannerDay, getOrgTz } from '../utils/time.js';
+import { dayKey, shiftDayKey, weekDay, plannerDay, getOrgTz } from '../utils/time.js';
 import { suggestNextTarget } from './progressiveOverload.js';
 import { requiredItems, parseAvailable, suggestAlternatives } from './equipment.js';
 import { estimateWorkoutCalories, buildWorkoutCalorieInput, resolveBodyWeight, completedSetCount, mlCanonicalExerciseId } from './intelligence/calorieModel.js';
@@ -180,6 +180,69 @@ export async function ensureTodayWorkout(db, clientId, tz) {
   return null;
 }
 
+/** Which muscles a session trains, most-trained first. */
+function muscleFocus(exercises) {
+  const dist = new Map();
+  for (const ex of exercises) {
+    if (!ex.primary_muscle) continue;
+    dist.set(ex.primary_muscle, (dist.get(ex.primary_muscle) || 0) + 1);
+  }
+  return [...dist.entries()]
+    .map(([muscle, count]) => ({ muscle, count }))
+    .sort((a, b) => b.count - a.count);
+}
+
+const plannedSets = (exercises) => exercises.reduce((s, e) => s + (e.sets || 0), 0);
+const plannedMinutes = (exercises) => Math.max(15, Math.round(plannedSets(exercises) * (1.6 + (exercises[0]?.rest_sec || 90) / 60)));
+
+/**
+ * The next session after today, within a week: what a rest day shows.
+ *
+ * Each day is resolved in ensureTodayWorkout's order (a dated workout, then
+ * the coach's program, then the member's own schedule), so what is announced
+ * is what will be there. It only reads: the session is still created on its
+ * day. A day whose workout has no exercises is passed over.
+ */
+export async function nextSession(db, client, tz) {
+  const today = dayKey(new Date(), tz || await getOrgTz(db, client.org_id));
+  const [dated, prog, mine] = await Promise.all([
+    db.q(
+      `SELECT id, name, scheduled_date FROM workouts
+        WHERE client_id = ? AND status = 'assigned' AND scheduled_date > ? AND scheduled_date <= ?
+        ORDER BY scheduled_date, created_at DESC, id DESC`,
+      [client.id, today, shiftDayKey(today, 7)]),
+    getActiveProgram(db, client.id),
+    db.q(
+      `SELECT s.day_of_week, w.id, w.name FROM client_workout_schedule s
+         JOIN client_workouts w ON w.id = s.workout_id
+        WHERE s.client_id = ?`, [client.id])
+  ]);
+  const days = prog ? await getProgramDays(db, prog.id) : [];
+  const exercisesOf = (table, column, ownerId) => db.q(
+    `SELECT x.sets, x.rest_sec, el.primary_muscle
+       FROM ${table} x LEFT JOIN exercise_library el ON el.id = x.exercise_id
+      WHERE x.${column} = ? ORDER BY x.position`, [ownerId]);
+
+  for (let inDays = 1; inDays <= 7; inDays++) {
+    const date = shiftDayKey(today, inDays);
+    const own = dated.find((w) => String(w.scheduled_date).slice(0, 10) === date);
+    const coach = days.find((d) => d.day_of_week === weekDay(date) && d.template_id);
+    const saved = mine.find((s) => Number(s.day_of_week) === plannerDay(date));
+    const pick = own ? { name: own.name, from: ['workout_exercises', 'workout_id', own.id] }
+      : coach ? { name: coach.name, from: ['workout_exercises', 'template_id', coach.template_id] }
+        : saved ? { name: saved.name, from: ['client_workout_exercises', 'workout_id', saved.id] }
+          : null;
+    const exercises = pick ? await exercisesOf(...pick.from) : [];
+    if (!exercises.length) continue;
+    return {
+      name: pick.name, date, inDays,
+      focus: muscleFocus(exercises),
+      meta: { exerciseCount: exercises.length, estMinutes: plannedMinutes(exercises) }
+    };
+  }
+  return null;
+}
+
 // Full "today's session" bundle used by the client portal:
 // workout + exercises + muscle distribution + session meta + per-exercise next targets.
 export async function todaySession(db, clientId, tz) {
@@ -191,19 +254,9 @@ export async function todaySession(db, clientId, tz) {
        LEFT JOIN exercise_library el ON el.id = we.exercise_id
       WHERE we.workout_id = ? ORDER BY we.position`, [w.id]);
 
-  // muscle distribution across today's exercises
-  const dist = new Map();
-  for (const ex of exercises) {
-    if (!ex.primary_muscle) continue;
-    dist.set(ex.primary_muscle, (dist.get(ex.primary_muscle) || 0) + 1);
-  }
-  const focus = [...dist.entries()]
-    .map(([muscle, count]) => ({ muscle, count }))
-    .sort((a, b) => b.count - a.count);
-
-  // session meta
-  const totalSets = exercises.reduce((s, e) => s + (e.sets || 0), 0);
-  const estMinutes = Math.max(15, Math.round(totalSets * (1.6 + (exercises[0]?.rest_sec || 90) / 60)));
+  const focus = muscleFocus(exercises);
+  const totalSets = plannedSets(exercises);
+  const estMinutes = plannedMinutes(exercises);
 
   // Calorie estimate — single choke point: the calorieModel service.
   //   completed -> PERSISTED estimate computed from ACTUAL set logs at
