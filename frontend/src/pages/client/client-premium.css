@@ -119,6 +119,7 @@
 
 /* ONE LARGE TITLE. Every page wrote its own heading -- 20, 24, 26, 34 px,
    three weights -- so moving between tabs the title jumped about. */
+.client-shell h1.profile-name { font-size: 22px !important; letter-spacing: -.028em !important; line-height: 1.15; overflow-wrap: anywhere; }
 .client-shell h1:not(.home-title):not(:where(.tr-root *, .prose *)) {
   font-size: clamp(28px, 8vw, 34px); font-weight: 750; letter-spacing: -.034em; line-height: 1.08; text-wrap: balance;
 }
@@ -212,3 +213,19 @@
 .mcard .badge { background: rgba(8,8,10,.5); }
 .mcard .badge-good { color: #8EE0A6; } .mcard .badge-warn { color: #F2C27C; } .mcard .badge-bad { color: #FFA396; }
 @media (prefers-reduced-motion: reduce) { .mcard::after { animation: none; } }
+
+/* ── the large title tucks into the bar ──
+   At the top of a page the bar shows the gym. Once the page's own title
+   has gone under it, the title takes the gym's place. */
+.client-mid { position: relative; display: flex; flex: 1; align-items: center; justify-content: center; min-width: 0; height: 32px; padding-inline: 4px; }
+.client-mid .client-brand { min-width: 0; transition: opacity .2s ease, transform .5s var(--app-spring); }
+.client-title {
+  position: absolute; inset: 0; line-height: 32px; text-align: center;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 17px; font-weight: 650; letter-spacing: -.022em; color: var(--ink);
+  opacity: 0; transform: translateY(12px); pointer-events: none;
+  transition: opacity .2s ease, transform .5s var(--app-spring);
+}
+.client-mid.is-compact .client-brand { opacity: 0; transform: translateY(-12px); }
+.client-mid.is-compact .client-title { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .client-mid .client-brand, .client-title { transition: opacity .2s ease; transform: none !important; } }

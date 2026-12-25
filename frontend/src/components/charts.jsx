@@ -74,7 +74,7 @@ export function AdherenceBreakdown({ components }) {
             <span className="font-grotesk text-xs font-bold" style={{ color: 'var(--ink)' }}>{val}%</span>
           </div>
           <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--line)' }}>
-            <div className="h-full rounded-full" style={{ width: `${Math.min(100, val)}%`, background: color, transition: 'width .7s ease' }} />
+            <div data-fill className="h-full rounded-full" style={{ width: `${Math.min(100, val)}%`, background: color, transition: 'width .7s ease' }} />
           </div>
         </div>
       ))}

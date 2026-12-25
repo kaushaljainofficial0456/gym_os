@@ -33,9 +33,10 @@
  * Reduced motion: the lens moves without travel and never lifts.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { NavLink, matchPath, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useReducedMotion } from 'framer-motion';
 import Icon from './Icon.jsx';
+import { isTabActive } from './shell/tabs.js';
 import './glassTabBar.css';
 
 // The edge moving TOWARD the new tab leads; the one leaving it trails.
@@ -63,13 +64,6 @@ function spring(s, target, cfg, dt) {
 const still = (s, target, eps) => Math.abs(s.x - target) < eps && Math.abs(s.v) < eps * 20;
 const at = (x) => ({ x, v: 0 });
 const copy = (st) => ({ l: { ...st.l }, r: { ...st.r }, lift: { ...st.lift } });
-
-/* A tab is lit on its own route, or -- when it carries `match` -- on any of
-   those route patterns, so a tab can stand for a whole section (the owner's
-   Members tab stays lit on Attendance and Live crowd). */
-const isTabActive = (it, pathname) => (it.match
-  ? it.match.some((path) => !!matchPath({ path, end: true }, pathname))
-  : !!matchPath({ path: it.to, end: !!it.end }, pathname));
 
 /* `accessory` is drawn beside the pill, not in it: a button (the owner's
    "+ New") that is not a place, so the lens never lands on it. */
@@ -394,6 +388,11 @@ export default function GlassTabBar({ items, ariaLabel = 'Main', tourId, accesso
               if (!e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                 moveTo(i);
                 if (i !== active) setPending(i);
+                // The tab you are already on takes you back to the top.
+                else if (loc.pathname === it.to) {
+                  e.preventDefault();
+                  window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+                }
               }
             }}
             className={`gtb__tab${shown === i ? ' is-active' : ''}${under === i ? ' is-under' : ''}`}

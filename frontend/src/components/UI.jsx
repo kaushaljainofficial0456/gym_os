@@ -179,7 +179,7 @@ export function Bar({ value, max, color, label, right, height = 'h-2' }) {
         </div>
       )}
       <div className={cls('rounded-full overflow-hidden', height)} style={{ background: 'var(--line)' }}>
-        <div className="h-full rounded-full" style={{ width: `${frac * 100}%`, background: barColor, transition: 'width .7s var(--ease-out)' }} />
+        <div data-fill className="h-full rounded-full" style={{ width: `${frac * 100}%`, background: barColor, transition: 'width .7s var(--ease-out)' }} />
       </div>
     </div>
   );
@@ -206,7 +206,7 @@ export function StatusChip({ status }) {
  * options of different widths work), instead of the highlight blinking
  * from one to the next.
  */
-export function Seg({ options, value, onChange }) {
+export function Seg({ options, value, onChange, label }) {
   const track = useRef(null);
   const [thumb, setThumb] = useState(null);
   useLayoutEffect(() => {
@@ -222,7 +222,7 @@ export function Seg({ options, value, onChange }) {
     return () => ro.disconnect();
   }, [value, options.length]);
   return (
-    <div className={`segmented${thumb ? ' has-thumb' : ''}`} role="tablist" ref={track}>
+    <div className={`segmented${thumb ? ' has-thumb' : ''}`} role="tablist" aria-label={label} ref={track}>
       {thumb && <span className="segmented-thumb" aria-hidden="true" style={{ transform: `translateX(${thumb.left}px)`, width: thumb.width }} />}
       {options.map((o) => (
         <button key={o.value} role="tab" aria-selected={value === o.value}

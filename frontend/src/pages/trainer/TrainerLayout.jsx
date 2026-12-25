@@ -20,6 +20,7 @@ import SectionTabs from '../../components/trainer/SectionTabs.jsx';
 import NewMenu from '../../components/trainer/NewMenu.jsx';
 import { GLIDE } from '../../components/trainer/wsMotion.jsx';
 import useCompactTitle from '../../components/trainer/useCompactTitle.js';
+import usePageFeel from '../../components/shell/pageFeel.js';
 import '../../components/trainer/workspace.css';
 import '../../components/trainer/workspace-premium.css';
 
@@ -178,6 +179,8 @@ export default function TrainerLayout() {
 
   // The page's title, small in the phone bar once the large one scrolls away.
   const compactTitle = useCompactTitle(loc.pathname);
+  const tabs = workspaceTabs(isOwner);
+  const feel = usePageFeel(tabs);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -303,7 +306,7 @@ export default function TrainerLayout() {
           {/* Outside the keyed div too: switching tabs within a section
               animates the page, not the tabs above it. */}
           {isOwner && <SectionTabs badges={badges} />}
-          <div key={loc.pathname} className="ws-route">
+          <div key={loc.pathname} {...feel} className="ws-route">
             <Outlet />
           </div>
         </div>
@@ -311,7 +314,7 @@ export default function TrainerLayout() {
 
       {/* ── phone & tablet: the bottom tab bar ── */}
       <div className="ws-tabs">
-        <GlassTabBar items={workspaceTabs(isOwner)} ariaLabel="Workspace" tourId="trainer-hamburger"
+        <GlassTabBar items={tabs} ariaLabel="Workspace" tourId="trainer-hamburger"
           accessory={isOwner ? <NewMenu variant="fab" /> : null} />
       </div>
 

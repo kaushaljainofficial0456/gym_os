@@ -97,6 +97,7 @@ export const schemas = {
     weight: bodyWeight(),
     source: z.enum(['manual', 'scale', 'estimate']).default('manual')
   }),
+  weightPatch: z.object({ weight: bodyWeight() }),
   mealLog: z.object({
     date: z.string().optional(),
     meal_id: z.string().optional(),

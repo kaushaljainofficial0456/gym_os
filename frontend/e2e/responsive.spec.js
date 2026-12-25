@@ -27,15 +27,6 @@ const SCREENS = {
   ],
 };
 
-/**
- * The energy-balance bars are narrower than 24px by design (one per day,
- * up to 90 across a phone). WCAG 2.5.8 allows that when an equivalent
- * control meets the size -- the chart's Previous/Next day stepper does, and
- * progress.spec.js checks it works. axe cannot see equivalents, so the bars
- * are excluded here and ONLY here.
- */
-const TARGET_SIZE_EXEMPT = '[aria-label^="Net energy balance"] > button';
-
 /** Elements whose right edge passes the viewport and are not inside something that clips or scrolls them. */
 const findOverflow = () => {
   const vw = document.documentElement.clientWidth;
@@ -92,7 +83,7 @@ for (const [who, paths] of Object.entries(SCREENS)) {
           await page.setViewportSize({ width: 375, height: 812 });
           await page.goto(path);
           await page.waitForLoadState('networkidle');
-          const { violations } = await new AxeBuilder({ page }).withRules(['target-size']).exclude(TARGET_SIZE_EXEMPT).analyze();
+          const { violations } = await new AxeBuilder({ page }).withRules(['target-size']).analyze();
           const summary = violations.flatMap((v) => v.nodes.slice(0, 6).map((n) => `${n.target.join(' ')} -- ${n.html.slice(0, 90)}`));
           expect(summary.join('\n')).toBe('');
         });

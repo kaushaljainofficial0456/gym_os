@@ -1,0 +1,44 @@
+/* HOW PAGES MOVE: the CSS half of pageFeel.js. Loaded with each portal's
+   layout, never with the first page.
+
+   Two kinds of movement live here. A page ARRIVES on a short spring, from
+   the side it lies on. And a few things are tied to the SCROLL itself: the
+   bar's edge appears as the page slides under it, and the picture at the
+   top of a page drifts and turns a little as it leaves. Those follow the
+   finger, need no script, and where a browser cannot do it they simply
+   stay still. Everything is off with Reduce Motion. */
+
+@media (prefers-reduced-motion: no-preference) {
+  /* ── a page arrives ── mostly visible on its first frame, so a tab
+     still answers at once. `backwards`: once settled, no transform is left
+     to trap a fixed child. */
+  @keyframes pageNext { from { opacity: .3; transform: translate3d(34px, 0, 0); } }
+  @keyframes pagePrev { from { opacity: .3; transform: translate3d(-34px, 0, 0); } }
+  [data-from="next"]:is(.anim-route, .ws-route) { animation: pageNext .42s var(--app-glide, var(--ws-spring)) backwards; }
+  [data-from="prev"]:is(.anim-route, .ws-route) { animation: pagePrev .42s var(--app-glide, var(--ws-spring)) backwards; }
+  .ws-main { overflow-x: clip; }
+
+  /* ── the card under the pointer catches the light ── */
+  [data-lit] {
+    background-image: radial-gradient(360px circle at var(--lx) var(--ly), rgb(var(--tint-rgb) / .075), transparent 70%), var(--card-gradient, none);
+    border-color: rgb(var(--tint-rgb) / .15);
+  }
+  .light [data-lit] { background-image: radial-gradient(360px circle at var(--lx) var(--ly), rgb(var(--tint-rgb) / .035), transparent 70%); }
+
+  @supports (animation-timeline: scroll()) {
+    /* ── the bar has no edge until something is under it ── */
+    @keyframes barEdge { from { border-bottom-color: transparent; background-color: transparent; } }
+    :is(.client-header, .ws-top) { animation: barEdge linear both; animation-timeline: scroll(root); animation-range: 0 44px; }
+
+    /* ── the picture at the top of a page ── drifts slower than the page,
+       turns, and goes. translate/rotate/scale, so it adds to the arrival
+       animation (which uses transform) instead of replacing it. */
+    @keyframes artLeave { to { translate: 0 56px; rotate: -14deg; scale: .84; opacity: .25; } }
+    .home-art { animation: homeArtIn .9s var(--app-spring) backwards, artLeave linear both; animation-timeline: auto, scroll(root); animation-range: normal, 0 260px; }
+    .td-hero-art { animation: artLeave linear both; animation-timeline: scroll(root); animation-range: 40px 380px; }
+
+    /* ── a picture further down ── turns gently as it passes. */
+    @keyframes artPass { from { translate: 0 12px; rotate: 10deg; } to { translate: 0 -12px; rotate: -10deg; } }
+    .pg-best .art { animation: artPass linear both; animation-timeline: view(); }
+  }
+}

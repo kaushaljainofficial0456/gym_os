@@ -18,26 +18,8 @@
 // ============================================================
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { evaluatePRs, computePRCandidates } from '../src/services/personalRecords.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
-
-async function memDb() {
-  const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(':memory:');
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec(schema);
-  const mk = () => ({
-    async q(sql, params = []) { const stmt = db.prepare(sql); return params.length ? stmt.all(...params) : stmt.all(); },
-    async q1(sql, params = []) { const rows = await mk().q(sql, params); return rows[0] || null; },
-    async run(sql, params = []) { const stmt = db.prepare(sql); const res = params.length ? stmt.run(...params) : stmt.run(); return { changes: Number(res.changes) }; },
-  });
-  return mk();
-}
+import { evaluatePRs, computePRCandidates, rebuildPRsForExercise } from '../src/services/personalRecords.js';
+import { memDb } from './helpers/progressDb.js';
 
 const rid = (p) => `${p}_${Math.random().toString(36).slice(2, 10)}`;
 
@@ -162,4 +144,48 @@ test('client isolation: two clients evaluating the same exercise never share PR 
   // client A's 150kg session leaked in, this would read 150.
   const bHeaviest = await db.q1('SELECT value FROM personal_records WHERE client_id=? AND exercise_id=? AND type=?', [clientB, exId, 'heaviest_weight']);
   assert.equal(bHeaviest.value, 40, "client B's heaviest_weight must be their own 40kg, not client A's 150kg");
+});
+
+/** 60x12, 80x8, 100x4, stored the way the logger stores it: the summary row
+ *  carries the heaviest weight and the most reps, which are different sets. */
+async function seedPyramid(db, clientId, exId, date) {
+  const log = rid('wlg');
+  await db.run(
+    `INSERT INTO workout_logs (id, client_id, workout_id, exercise_id, date, sets_done, reps, weight) VALUES (?,?,NULL,?,?,3,12,100)`,
+    [log, clientId, exId, date]);
+  for (const [i, [w, r]] of [[60, 12], [80, 8], [100, 4]].entries()) {
+    await db.run(
+      `INSERT INTO exercise_set_logs (id, workout_log_id, client_id, exercise_id, set_number, actual_weight, actual_reps, completed) VALUES (?,?,?,?,?,?,?,1)`,
+      [rid('set'), log, clientId, exId, i + 1, w, r]);
+  }
+}
+
+test('the estimated max names the set it came from', () => {
+  // 100x1 is the heaviest; 90x8 is worth more.
+  const c = computePRCandidates([...sets(100, 1, 1), ...sets(90, 8, 1)]);
+  assert.deepEqual(c.est_1rm, { value: 114, weight: 90, reps: 8 });
+  assert.deepEqual(c.heaviest_weight, { value: 100, weight: 100, reps: 1 });
+});
+
+test('rebuilding after a deletion uses the sets that were done', async () => {
+  const db = await memDb();
+  const { clientId, exId } = await seedClient(db);
+  await seedPyramid(db, clientId, exId, '2026-09-01');
+  await seedLegacyHistory(db, clientId, exId, '2026-08-01', 70, 5);
+  await rebuildPRsForExercise(db, clientId, exId);
+  const rows = Object.fromEntries((await db.q('SELECT type, value, weight, reps, date FROM personal_records')).map((r) => [r.type, r]));
+  // Not 140 ("100 kg x 12") and not 1,200.
+  assert.equal(rows.est_1rm.value, 113.33);
+  assert.deepEqual([rows.est_1rm.weight, rows.est_1rm.reps, rows.est_1rm.date], [100, 4, '2026-09-01']);
+  assert.equal(rows.best_volume.value, 720);
+  assert.equal(rows.best_reps.value, 4);
+});
+
+test('a real best is not hidden behind a lift that never happened', async () => {
+  const db = await memDb();
+  const { clientId, exId } = await seedClient(db);
+  await seedPyramid(db, clientId, exId, '2026-08-01');
+  // 100x8 is worth 126.7: more than 100x4, less than the invented 100x12.
+  const prs = await evaluatePRs(db, clientId, exId, sets(100, 8), '2026-09-01');
+  assert.ok(prs.some((p) => p.type === 'est_1rm' && p.previous === 113.33));
 });

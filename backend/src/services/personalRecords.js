@@ -25,31 +25,49 @@ export function computePRCandidates(sets) {
     if (w > heaviest.w) heaviest = { w, r };
     else if (w === heaviest.w && r > heaviest.r) heaviest = { w, r };
   }
-  const oneRepMax = Math.max(...done.map(s => Number(s.actual_weight) * (1 + Number(s.actual_reps) / 30)));
+  // The set the figure came from, which is often not the heaviest one.
+  let strongest = { v: 0, w: 0, r: 0 };
+  for (const s of done) {
+    const w = Number(s.actual_weight), r = Number(s.actual_reps), v = w * (1 + r / 30);
+    if (v > strongest.v) strongest = { v, w, r };
+  }
   const bestVolume = Math.max(...done.map(s => Number(s.actual_weight) * Number(s.actual_reps)));
   return {
     heaviest_weight: { value: heaviest.w, weight: heaviest.w, reps: heaviest.r },
     best_reps: { value: heaviest.r, weight: heaviest.w, reps: heaviest.r },
-    est_1rm: { value: round2(oneRepMax), weight: heaviest.w, reps: heaviest.r },
+    est_1rm: { value: round2(strongest.v), weight: strongest.w, reps: strongest.r },
     best_volume: { value: round2(bestVolume), weight: null, reps: null }
   };
 }
 
+/**
+ * The sets logged for one exercise, with the day each was done.
+ *
+ * From exercise_set_logs, because a workout_logs row holds the heaviest
+ * set's weight beside the longest set's reps -- 100 kg and 12 reps out of
+ * 60x12 and 100x4 -- and reading those as one set credits a lift that never
+ * happened. The summary row stands in only where no sets were recorded.
+ */
+async function loggedSets(db, clientId, exerciseId, beforeDate = null) {
+  const args = beforeDate ? [clientId, exerciseId, beforeDate] : [clientId, exerciseId];
+  const until = beforeDate ? ' AND wl.date < ?' : '';
+  const [sets, bare] = await Promise.all([
+    db.q(`SELECT wl.date, s.actual_weight, s.actual_reps, s.completed
+            FROM exercise_set_logs s JOIN workout_logs wl ON wl.id = s.workout_log_id
+           WHERE wl.client_id = ? AND wl.exercise_id = ?${until} ORDER BY wl.date`, args),
+    db.q(`SELECT wl.date, wl.weight AS actual_weight, wl.reps AS actual_reps, 1 AS completed
+            FROM workout_logs wl
+           WHERE wl.client_id = ? AND wl.exercise_id = ?${until}
+             AND NOT EXISTS (SELECT 1 FROM exercise_set_logs s WHERE s.workout_log_id = wl.id)
+           ORDER BY wl.date`, args),
+  ]);
+  return [...sets, ...bare].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+}
+
 // Baseline from existing workout history (used when no PR rows exist yet,
 // so pre-existing performance isn't ignored on first evaluation).
-// Aggregate logs carry best weight/reps — volume/1RM are approximate.
 async function historyBaseline(db, clientId, exerciseId, beforeDate) {
-  const h = await db.q1(
-    `SELECT MAX(weight) AS max_w, MAX(reps) AS max_r FROM workout_logs
-      WHERE client_id = ? AND exercise_id = ? AND date < ?`,
-    [clientId, exerciseId, beforeDate]);
-  if (!h?.max_w || h.max_w <= 0) return {};
-  return {
-    heaviest_weight: { value: h.max_w },
-    best_reps: { value: h.max_r || 0 },
-    est_1rm: { value: round2(h.max_w * (1 + (h.max_r || 1) / 30)) },
-    best_volume: { value: round2(h.max_w * (h.max_r || 0)) }
-  };
+  return computePRCandidates(await loggedSets(db, clientId, exerciseId, beforeDate)) || {};
 }
 
 // Returns new PRs: [{ type, label, value, previous, weight, reps, date }]
@@ -118,37 +136,25 @@ function round2(v) { return Math.round(v * 100) / 100; }
  * record it set standing forever -- the app would keep congratulating
  * someone on a lift they never did, with no trace of where it came from.
  *
- * Recomputed from workout_logs rather than adjusted, because "undo the
+ * Recomputed from the logged sets rather than adjusted, because "undo the
  * effect of one session" is not something a running maximum can answer:
  * the previous best might have come from any earlier session, or from
  * none at all.
  */
 export async function rebuildPRsForExercise(db, clientId, exerciseId) {
-  const rows = await db.q(
-    `SELECT weight, reps, sets_done, date FROM workout_logs
-      WHERE client_id = ? AND exercise_id = ? AND weight IS NOT NULL`,
-    [clientId, exerciseId]);
-
-  // computePRCandidates reads the LIVE LOGGER's shape -- actual_weight,
-  // actual_reps, completed -- not the column names workout_logs uses.
-  // Passing the row through unmapped silently produces no candidates,
-  // which would clear every record instead of recomputing it.
-  const sets = rows
-    .filter((r) => Number(r.weight) > 0 && Number(r.reps) > 0)
-    .map((r) => ({ actual_weight: Number(r.weight), actual_reps: Number(r.reps), completed: 1 }));
-
+  const sets = await loggedSets(db, clientId, exerciseId);
   const candidates = computePRCandidates(sets);
   if (!candidates) {
     await db.run('DELETE FROM personal_records WHERE client_id = ? AND exercise_id = ?', [clientId, exerciseId]);
     return { cleared: true };
   }
 
-  // The date of the effort that produced each best, so the record still
-  // points at a session that exists.
-  const dateFor = (weight, reps) => {
-    const hit = rows.find((r) => Number(r.weight) === weight && Number(r.reps) === reps);
-    return hit?.date || rows[rows.length - 1]?.date || null;
-  };
+  // The day each best was first reached, so the record still points at a
+  // session that exists.
+  const dateFor = (type, best) => sets.find((s) => {
+    const one = computePRCandidates([s])?.[type];
+    return one && one.value === best.value && one.weight === best.weight;
+  })?.date || sets[sets.length - 1].date;
 
   for (const { type } of PR_TYPES) {
     const cand = candidates[type];
@@ -159,7 +165,7 @@ export async function rebuildPRsForExercise(db, clientId, exerciseId) {
        ON CONFLICT (client_id, exercise_id, type) DO UPDATE SET
          value = excluded.value, weight = excluded.weight, reps = excluded.reps, date = excluded.date`,
       [id('pr_'), clientId, exerciseId, type, cand.value, cand.weight, cand.reps,
-       dateFor(cand.weight, cand.reps), now()]);
+       dateFor(type, cand), now()]);
   }
   return { cleared: false };
 }

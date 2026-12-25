@@ -368,6 +368,7 @@ export function ChallengeCard({ challenge, onOpen }) {
 
       <div className="mt-3 h-2 rounded-full overflow-hidden" style={{ background: hue.bg }}>
         <div
+          data-fill
           className="h-full rounded-full"
           style={{
             width: `${pct}%`,
@@ -747,6 +748,7 @@ export function MilestoneStrip({ milestones }) {
         <>
           <div className="mt-2.5 h-2 rounded-full overflow-hidden" style={{ background: HUE.workouts.bg }}>
             <div
+              data-fill
               className="h-full rounded-full"
               style={{ width: `${pct}%`, background: HUE.workouts.fg, transition: 'width .6s cubic-bezier(.22,.8,.3,1)' }}
             />

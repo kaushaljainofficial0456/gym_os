@@ -359,7 +359,11 @@ const STEPS = ['Welcome', 'Name', 'Sex', 'Height', 'Weight', 'Age', 'Goal', 'Exp
 const QUESTION_COUNT = STEPS.length - 2;
 const COUNT_WORDS = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 
-export default function OnboardingWizard({ open, onComplete, initialName = '' }) {
+/** `known`: what the gym already has on file ({ sex, age, heightCm,
+ *  currentWeight }). The wheels start there. They used to start at 70 kg for
+ *  everyone, so an existing member who tapped through put a false weigh-in
+ *  into their own history. */
+export default function OnboardingWizard({ open, onComplete, initialName = '', known = {} }) {
   // `resolved` (never the raw choice): 'system' is now a storable
   // value, and every comparison below is against light/dark.
   const { resolved: theme } = useTheme();
@@ -369,10 +373,10 @@ export default function OnboardingWizard({ open, onComplete, initialName = '' })
   const reduceMotion = useReducedMotion();
   const [form, setForm] = useState({
     name: initialName || '',
-    sex: '',
-    height: 170,
-    weight: 70,
-    age: 25,
+    sex: ['MALE', 'FEMALE', 'OTHER'].includes(known.sex) ? known.sex : '',
+    height: Math.round(known.heightCm) || 170,
+    weight: Math.round(known.currentWeight) || 70,
+    age: known.age || 25,
     goal: '',
     experience: 'INTERMEDIATE',
     /* The wheels' display unit. Storage stays cm/kg; this is only which
@@ -424,7 +428,9 @@ export default function OnboardingWizard({ open, onComplete, initialName = '' })
           name: form.name.trim(),
           sex: form.sex,
           height_cm: Number(form.height),
-          current_weight: Number(form.weight),
+          // The wheel holds whole kilos. Left where it started, it still
+          // means the recorded 87.4, not 87.
+          current_weight: Number(form.weight) === Math.round(known.currentWeight) ? known.currentWeight : Number(form.weight),
           age: Number(form.age),
           goal: form.goal,
           experience: form.experience,

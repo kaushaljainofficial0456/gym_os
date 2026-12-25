@@ -45,28 +45,6 @@ export function normalizeSeries(rows, { dateKey = 'date', valueKey = 'value' } =
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
-export function sliceByDays(series, days) {
-  if (!days || !series.length) return series;
-  const last = Date.parse(`${series[series.length - 1].date}T00:00:00Z`);
-  const cutoff = last - (days - 1) * 86400000;
-  return series.filter((p) => Date.parse(`${p.date}T00:00:00Z`) >= cutoff);
-}
-
-/** Centred rolling average -- the "smoothed trend" line drawn UNDER the
- *  raw points. Kept visually distinct from the raw series by the UI: one
- *  is a measurement, the other is an interpretation. */
-export function rollingAverage(series, window = 7) {
-  if (!series.length) return [];
-  const half = Math.floor(window / 2);
-  return series.map((p, i) => {
-    const from = Math.max(0, i - half);
-    const to = Math.min(series.length - 1, i + half);
-    let sum = 0;
-    for (let j = from; j <= to; j++) sum += series[j].value;
-    return { date: p.date, value: sum / (to - from + 1) };
-  });
-}
-
 /** Least-squares slope in units PER DAY, using real calendar gaps so a
  *  series with missing days is not silently treated as evenly spaced. */
 export function linearSlopePerDay(series) {
@@ -83,20 +61,13 @@ export function linearSlopePerDay(series) {
   return numr / den;
 }
 
-export function stdDev(values) {
-  if (values.length < 2) return null;
-  const m = values.reduce((a, b) => a + b, 0) / values.length;
-  return Math.sqrt(values.reduce((a, b) => a + (b - m) ** 2, 0) / (values.length - 1));
-}
-
 /**
  * The full picture of one metric over one window.
  * `insufficient` is a first-class outcome, not an error: it tells the UI
  * exactly what to say instead of drawing a meaningless line.
  */
-export function analyzeSeries(rows, { days = null, dateKey = 'date', valueKey = 'value', smoothing = 7 } = {}) {
-  const all = normalizeSeries(rows, { dateKey, valueKey });
-  const series = days ? sliceByDays(all, days) : all;
+export function analyzeSeries(rows, { dateKey = 'date', valueKey = 'value' } = {}) {
+  const series = normalizeSeries(rows, { dateKey, valueKey });
   if (!series.length) {
     return { points: [], count: 0, insufficient: true, reason: 'no_data' };
   }
@@ -112,7 +83,6 @@ export function analyzeSeries(rows, { days = null, dateKey = 'date', valueKey = 
 
   return {
     points: series,
-    smoothed: series.length >= 3 ? rollingAverage(series, smoothing) : [],
     count: series.length,
     spanDays,
     current: last.value,
@@ -124,7 +94,6 @@ export function analyzeSeries(rows, { days = null, dateKey = 'date', valueKey = 
     min: Math.min(...values),
     max: Math.max(...values),
     average: values.reduce((a, b) => a + b, 0) / values.length,
-    volatility: stdDev(values),
     // Per-week rate is the number people actually reason with ("0.4 kg a
     // week"), but it is only honest once the series spans a real week.
     ratePerWeek: slopePerDay != null && enoughSpan ? slopePerDay * 7 : null,
@@ -134,31 +103,6 @@ export function analyzeSeries(rows, { days = null, dateKey = 'date', valueKey = 
     insufficient: !enoughPoints,
     reason: !enoughPoints ? (series.length === 1 ? 'single_point' : 'too_few_points') : null,
     pointsNeeded: enoughPoints ? 0 : MIN_POINTS_FOR_TREND - series.length,
-  };
-}
-
-/** Two windows of the same metric, for Compare mode. `previous` is the
- *  window immediately BEFORE `current`, never an overlapping one. */
-export function comparePeriods(rows, { days, dateKey = 'date', valueKey = 'value' } = {}) {
-  const all = normalizeSeries(rows, { dateKey, valueKey });
-  if (!all.length || !days) return null;
-  const lastMs = Date.parse(`${all[all.length - 1].date}T00:00:00Z`);
-  const curFrom = lastMs - (days - 1) * 86400000;
-  const prevFrom = curFrom - days * 86400000;
-  const inRange = (p, from, to) => {
-    const t = Date.parse(`${p.date}T00:00:00Z`);
-    return t >= from && t <= to;
-  };
-  const cur = all.filter((p) => inRange(p, curFrom, lastMs));
-  const prev = all.filter((p) => inRange(p, prevFrom, curFrom - 86400000));
-  if (!cur.length || !prev.length) return null;   // nothing to compare against yet
-  const mean = (arr) => arr.reduce((a, b) => a + b.value, 0) / arr.length;
-  const c = mean(cur); const p = mean(prev);
-  return {
-    current: c, previous: p,
-    change: c - p,
-    changePercent: p !== 0 ? ((c - p) / Math.abs(p)) * 100 : null,
-    currentDays: cur.length, previousDays: prev.length,
   };
 }
 

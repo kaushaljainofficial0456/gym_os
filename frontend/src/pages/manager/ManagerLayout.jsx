@@ -23,6 +23,7 @@ import GymMark from '../../brand/GymMark.jsx';
 import SectionTabs from '../../components/trainer/SectionTabs.jsx';
 import ThemeSwitch from '../../components/trainer/ThemeSwitch.jsx';
 import useCompactTitle from '../../components/trainer/useCompactTitle.js';
+import usePageFeel from '../../components/shell/pageFeel.js';
 import { GLIDE } from '../../components/trainer/wsMotion.jsx';
 import CommandPalette from './CommandPalette.jsx';
 import { PortalCtx, makePortal } from './portal.jsx';
@@ -58,6 +59,9 @@ export default function ManagerLayout() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [counts, setCounts] = useState({});
   const compactTitle = useCompactTitle(`${loc.pathname}${portal ? '' : '-loading'}`);
+  const hubs = useMemo(() => (portal ? portalHubs(portal) : []), [portal]);
+  const tabs = useMemo(() => portalTabs(hubs), [hubs]);
+  const feel = usePageFeel(tabs);
 
   // Before anything measures itself (see TrainerLayout).
   useInsertionEffect(() => {
@@ -109,7 +113,6 @@ export default function ManagerLayout() {
     );
   }
 
-  const hubs = portalHubs(portal);
   const current = portalHubFor(hubs, loc.pathname.replace(/\/+$/, ''));
   const here = portalPageFor(hubs, loc.pathname);
   const flat = hubs.flatMap((h) => h.pages);
@@ -184,11 +187,11 @@ export default function ManagerLayout() {
         <main className="ws-main">
           <div className="ws-content">
             <SectionTabs badges={counts} at={here} />
-            <div key={loc.pathname} className="ws-route"><Outlet /></div>
+            <div key={loc.pathname} {...feel} className="ws-route"><Outlet /></div>
           </div>
         </main>
 
-        <div className="ws-tabs"><GlassTabBar items={portalTabs(hubs)} ariaLabel="Manager Portal" /></div>
+        <div className="ws-tabs"><GlassTabBar items={tabs} ariaLabel="Manager Portal" /></div>
         {searchOpen && <CommandPalette onClose={() => setSearchOpen(false)} items={flat} />}
       </div>
       </MotionConfig>

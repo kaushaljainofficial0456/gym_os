@@ -100,7 +100,7 @@ test('a run counts as a training day in Progress', async (t) => {
 
   const intel = await getProgressIntel(db, { userId: 'u1', clientId: 'c1', days: 90 });
   assert.ok(intel.consistency.trainedDays.includes(day), 'the run is a training day');
-  assert.equal(intel.cardio.sessions.length, 1);
+  assert.equal(intel.training.days.length, 1);
 });
 
 test('a two-minute bout is not a training day', async (t) => {
@@ -113,7 +113,7 @@ test('a two-minute bout is not a training day', async (t) => {
 
   const intel = await getProgressIntel(db, { userId: 'u1', clientId: 'c1', days: 90 });
   assert.ok(!intel.consistency.trainedDays.includes(day));
-  assert.equal(intel.cardio.sessions.length, 1, 'it is still recorded, just not qualifying');
+  assert.equal(intel.training.days.length, 1, 'it is still recorded, just not qualifying');
 });
 
 test('a session cannot be logged in the future', async (t) => {

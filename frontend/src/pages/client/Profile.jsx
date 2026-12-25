@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useOutletContext, useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useFetch, GOAL_LABEL } from '../../utils.js';
@@ -32,8 +32,8 @@ const GOALS = [
 const EXP = [['BEGINNER', 'Beginner'], ['INTERMEDIATE', 'Intermediate'], ['ADVANCED', 'Advanced']];
 
 const PROFILE_SECTIONS = [
-  { id: 'goal', hue: 'energy', label: 'Goal & Setup', icon: 'target', desc: 'View progress and update your goals' },
-  { id: 'equipment', hue: 'training', label: 'My Equipment', icon: 'strength', desc: 'Manage your gym equipment' },
+  { id: 'goal', hue: 'energy', label: 'Goal and setup', icon: 'target', desc: 'View progress and update your goals' },
+  { id: 'equipment', hue: 'training', label: 'Equipment', icon: 'strength', desc: 'Manage your gym equipment' },
   /* "My Metrics" lived here and body measurements lived on Progress --
      two screens for "a number about me over time", and the sidebar row
      for this one was itself labelled "Measurements". They are one screen
@@ -41,9 +41,9 @@ const PROFILE_SECTIONS = [
      half-version of it. */
   { id: 'metrics', hue: 'body', label: 'Measurements', icon: 'ruler', desc: 'Body measurements and anything else you track',
     href: '/app/client/progress?section=measurements' },
-  { id: 'nutrition-tracker', hue: 'nutrition', label: 'Nutrition Tracker', icon: 'food', desc: 'Calendar and full logging history' },
-  { id: 'coach', hue: 'recovery', label: 'Coach Preference', icon: 'chat', desc: 'Coach settings and messages' },
-  { id: 'dashboard', hue: 'strength', label: 'Home Screen', icon: 'clipboard', desc: 'Choose which cards appear, and in what order' },
+  { id: 'nutrition-tracker', hue: 'nutrition', label: 'Nutrition tracker', icon: 'food', desc: 'Calendar and full logging history' },
+  { id: 'coach', hue: 'recovery', label: 'Coach', icon: 'chat', desc: 'Coach settings and messages' },
+  { id: 'dashboard', hue: 'strength', label: 'Home screen', icon: 'clipboard', desc: 'Choose which cards appear, and in what order' },
   // Was '❓' — a literal emoji where the other six rows pass an Icon name,
   // so this one row rendered Icon.jsx's fallback glyph instead of a real
   // icon. Same bug class ClientLayout.jsx already documents fixing at 9
@@ -169,14 +169,16 @@ function MiniSpark({ values, color = 'var(--accent)' }) {
   );
 }
 
-function BackButton({ onClick }) {
+/** The top of an opened section: the way back, and what this is. */
+function SectionTop({ id, onBack }) {
   return (
-    <button onClick={onClick} className="chrome-btn gap-2 mb-4 -ml-2 px-2 py-1.5">
-      <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="m15 18-6-6 6-6" />
-      </svg>
-      <span className="font-grotesk text-sm font-semibold">Back to Profile</span>
-    </button>
+    <div className="mb-5">
+      <button type="button" onClick={onBack} className="ws-back">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+        Profile
+      </button>
+      <h1>{PROFILE_SECTIONS.find((s) => s.id === id)?.label || 'Help'}</h1>
+    </div>
   );
 }
 
@@ -350,17 +352,26 @@ export default function Profile() {
   const nav = useNavigate();
   /* Which panel is open lives in the URL, not only in state, so the
      header menu's "Measurements" / "Goals" rows can land on the panel they
-     name instead of dumping you on the hub to find it yourself. Back still
-     works: closing a panel clears the param rather than pushing history. */
+     name instead of dumping you on the hub to find it yourself. An opened
+     panel is a step in history, so the phone's own Back closes it. */
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedSection = searchParams.get('section');
   const [activeSection, setActiveSectionState] = useState(
     () => (PROFILE_SECTIONS.some((s) => s.id === requestedSection) ? requestedSection : null)
   );
+  const openedFrom = useRef(null);   // how far down the list we were
   const setActiveSection = (id) => {
-    setActiveSectionState(id);
-    setSearchParams(id ? { section: id } : {}, { replace: true });
+    if (id) {
+      openedFrom.current = window.scrollY;
+      setSearchParams({ section: id });
+    } else if (openedFrom.current != null) nav(-1);
+    else setSearchParams({}, { replace: true });   // came straight here by a link
+    if (id) setActiveSectionState(id);
   };
+  useLayoutEffect(() => {
+    if (activeSection) window.scrollTo(0, 0);
+    else if (openedFrom.current != null) { window.scrollTo(0, openedFrom.current); openedFrom.current = null; }
+  }, [activeSection]);
   // A later navigation to ?section=… (menu row tapped while already on
   // Profile) doesn't remount, so the param has to be watched, not just read
   // once at mount.
@@ -766,7 +777,7 @@ export default function Profile() {
 
         return (
           <div className="space-y-4 anim-fadeUp">
-            <BackButton onClick={goBack} />
+            <SectionTop id={sectionId} onBack={goBack} />
 
             {/* ── where you are ── */}
             <div className="card p-4">
@@ -936,11 +947,11 @@ export default function Profile() {
       case 'equipment':
         return (
           <div className="space-y-4 anim-fadeUp">
-            <BackButton onClick={goBack} />
+            <SectionTop id={sectionId} onBack={goBack} />
             <div className="card p-4">
               <div className="flex items-center gap-1 mb-3">
-                <div className="t-micro">My Equipment</div>
-                <InfoDot label="My Equipment" title="Why this matters">
+                <div className="t-micro">Tap what you can use</div>
+                <InfoDot label="Equipment" title="Why this matters">
                   Your plans and exercise suggestions only use this equipment.
                 </InfoDot>
               </div>
@@ -966,7 +977,7 @@ export default function Profile() {
       case 'metrics':
         return (
           <div className="space-y-4 anim-fadeUp">
-            <BackButton onClick={goBack} />
+            <SectionTop id={sectionId} onBack={goBack} />
             <div className="card p-4">
               <div className="flex items-center justify-between mb-1">
                 <div className="t-micro">My metrics</div>
@@ -1077,7 +1088,7 @@ export default function Profile() {
       case 'coach':
         return (
           <div className="space-y-4 anim-fadeUp">
-            <BackButton onClick={goBack} />
+            <SectionTop id={sectionId} onBack={goBack} />
             {/* adherence breakdown */}
             <div className="card p-4">
               <div className="t-micro mb-3">This week</div>
@@ -1228,10 +1239,9 @@ export default function Profile() {
 
         return (
           <div className="space-y-4 anim-fadeUp">
-            <BackButton onClick={goBack} />
+            <SectionTop id={sectionId} onBack={goBack} />
             <div className="card p-4">
-              <div className="t-micro">My home screen</div>
-              <p className="text-[12px] leading-snug mt-1" style={{ color: 'var(--mute)' }}>
+              <p className="text-[13px] leading-snug" style={{ color: 'var(--mute)' }}>
                 Choose which cards appear on Home, and their order.
               </p>
 
@@ -1286,7 +1296,11 @@ export default function Profile() {
     <div className="space-y-4">
       {toast && <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 rounded-xl border border-gold/40 px-4 py-2 text-sm shadow-card anim-fadeUp" style={{ background: 'var(--panel)', color: 'var(--ink)' }}>{toast}</div>}
 
-      {/* Profile header — always visible */}
+      {confirmDialog}
+
+      {/* Who you are. An opened section is a page of its own: it used to
+          open underneath all of this, below the fold on a phone. */}
+      {!activeSection && (<>
       <div data-tour="profile-header" className="card p-5 flex items-center gap-4">
         {/* Avatar with photo menu */}
         <div className="relative shrink-0">
@@ -1338,7 +1352,6 @@ export default function Profile() {
             and "file upload, blank" is not an answer to what it does. */}
         <input id="avatar-camera" aria-label="Take a profile photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={handleAvatarUpload} />
         <input id="avatar-gallery" aria-label="Choose a profile photo from your device" type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleAvatarUpload} />
-        {confirmDialog}
         {/* Remove photo confirmation */}
         {removeConfirmOpen && (
           <div className="fixed inset-0 z-50 grid place-items-center p-4 anim-fadeIn" onClick={(e) => { if (e.target === e.currentTarget) setRemoveConfirmOpen(false); }} style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(8px)' }}
@@ -1356,7 +1369,7 @@ export default function Profile() {
           </div>
         )}
         <div className="flex-1 min-w-0">
-          <div className="font-display font-bold text-[21px] tracking-[-.025em] leading-tight" style={{ color: 'var(--ink)' }}>{c.name}</div>
+          <h1 className="profile-name">{c.name}</h1>
           {/* `c.height_cm` never existed on this object -- the API sends
               heightCm -- so the height segment silently never rendered.
               Each fact is also dropped when absent rather than leaving a
@@ -1390,11 +1403,12 @@ export default function Profile() {
       </div>
 
       <JourneyHero client={c} />
+      </>)}
 
       {/* Active section or section list */}
       {activeSection === 'help' ? (
         <div className="anim-fadeUp">
-          <BackButton onClick={() => setActiveSection(null)} />
+          <SectionTop id="help" onBack={() => setActiveSection(null)} />
           <HelpInline />
         </div>
       ) : activeSection ? (

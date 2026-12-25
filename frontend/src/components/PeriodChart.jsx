@@ -2,10 +2,10 @@
  * PERIOD CHART — the "weekly trends" instrument: one labelled column per
  * day, values printed above, weekday + date beneath, today picked out.
  *
- * WHY THIS EXISTS ALONGSIDE MetricChart. They answer different questions
+ * WHY THIS EXISTS ALONGSIDE TrendArea. They answer different questions
  * and so they are shaped differently:
  *
- *   MetricChart  a continuous quantity over a long window (90 days of
+ *   TrendArea    a continuous quantity over a long window (90 days of
  *                body weight). Dense, scrubbable, one value per pixel-ish.
  *   PeriodChart  a handful of discrete days you want to READ, not scrub.
  *                Every value is printed, so nothing needs to be tapped to
@@ -13,7 +13,7 @@
  *                cannot hover or drag at all.
  *
  * Printing every value only works while the columns are few; past ~14 the
- * labels collide and MetricChart is the right tool. The caller chooses.
+ * labels collide and TrendArea is the right tool. The caller chooses.
  *
  * Supports stacked series (macros, sleep stages, HR zones) with a legend.
  * Stacks are drawn bottom-up in the order given, so the legend order and

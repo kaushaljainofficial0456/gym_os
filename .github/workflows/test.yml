@@ -119,6 +119,12 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
         run: node --test --test-concurrency=1 backend/test/owedMoney.test.js backend/test/recordPayment.test.js
+      # The member's Progress page and personal records: every figure is a
+      # total or an average, and those come back from PostgreSQL as text.
+      - name: Progress figures and personal records on PostgreSQL
+        env:
+          TEST_DATABASE_URL: postgres://skos_test:skos_test@localhost:5432/skos_test
+        run: node --test --test-concurrency=1 backend/test/progressIntel.test.js backend/test/personalRecords.test.js backend/test/energyBalance.test.js backend/test/weighIns.test.js
       # The deploy preflight (Vercel runs `db:check` before every build):
       # db:init twice keeps every row, db:check passes as a read-only
       # NOSUPERUSER role, and fails closed when a policy is dropped.

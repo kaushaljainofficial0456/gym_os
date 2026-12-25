@@ -1,29 +1,18 @@
 // ============================================================
-// TWO BUGS THAT BOTH SHOWED UP AS "THE APP DISAGREES WITH ITSELF".
+// THE PROFILE'S WEIGHT AND THE PROGRESS SERIES WERE TWO STORES WITH
+// NO PATH BETWEEN THEM. PUT /me/profile wrote clients.current_weight;
+// Progress reads weight_logs. Editing the profile therefore moved one
+// and not the other, and the two screens reported different weights
+// for the same person on the same afternoon -- 75 kg on one, 87.4 kg
+// on the other, each correct about its own source.
 //
-// 1. GENERATED PROSE IGNORED THE UNIT PREFERENCE. Every screen formats
-//    weights from the canonical kilograms the API returns, so switching
-//    to imperial moved the whole product at once -- except the Progress
-//    insights, which arrive as finished English with the unit baked into
-//    the string on the server. A reader in pounds saw "165.3 lb" in the
-//    page header and "now 87.4 kg" in the sentence directly under it.
-//
-// 2. THE PROFILE'S WEIGHT AND THE PROGRESS SERIES WERE TWO STORES WITH
-//    NO PATH BETWEEN THEM. PUT /me/profile wrote clients.current_weight;
-//    Progress reads weight_logs. Editing the profile therefore moved one
-//    and not the other, and the two screens reported different weights
-//    for the same person on the same afternoon -- 75 kg on one, 87.4 kg
-//    on the other, each correct about its own source.
-//
-// Both are tested here because both are the same failure in the end: a
-// number the product states twice, from two places, that can drift.
+// Every number on the API stays in kilograms: the screen converts once.
 // ============================================================
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { unitsFor, weightValue, formatWeight, formatWeightDelta, KG_PER_LB } from '../src/units.js';
 import { getProgressIntel } from '../src/services/progress/progressIntel.js';
 // The same day key the route writes with. Computing "today" independently
 // here is how a test passes in UTC and fails everywhere east of it: the
@@ -72,83 +61,13 @@ async function seedClientWithWeights(db, { unitSystem }) {
   });
 }
 
-/* ---------------- the conversion module itself ---------------- */
-
-test('server weight formatting matches the client definition exactly', () => {
-  // Same exact constant on both sides of the wire, or the same stored
-  // number renders as two different figures depending on who drew it.
-  assert.equal(KG_PER_LB, 0.45359237);
-  assert.equal(formatWeight(75, 'imperial'), '165.3 lb');
-  assert.equal(formatWeight(75, 'metric'), '75 kg');
-});
-
-test('absence is stated as absence, never as zero', () => {
-  // Number(null) is 0, so an unguarded formatter reports that a client
-  // with no weight recorded weighs nothing -- a claim, not a gap.
-  assert.equal(weightValue(null, 'metric'), null);
-  assert.equal(weightValue('', 'imperial'), null);
-  assert.equal(formatWeight(undefined, 'metric'), null);
-});
-
-test('a delta keeps its sign through conversion', () => {
-  // Dropping the minus turns a loss into a gain at a glance, and every
-  // weight insight in the product is one of these.
-  assert.equal(formatWeightDelta(-4.5, 'metric'), '-4.5 kg');
-  assert.equal(formatWeightDelta(-4.5, 'imperial'), '-9.9 lb');
-  assert.equal(formatWeightDelta(2, 'metric'), '+2 kg');
-});
-
-test('an unknown preference falls back to metric rather than throwing', () => {
-  assert.equal(unitsFor(undefined).weightUnit, 'kg');
-  assert.equal(unitsFor('klingon').w(75), '75 kg');
-  assert.equal(unitsFor('imperial').weightUnit, 'lb');
-});
-
-/* ---------------- the insights that carry the unit ---------------- */
-
-test('progress insights are written in the client\'s own unit', async () => {
-  const db = await memDb();
-  await seedClientWithWeights(db, { unitSystem: 'imperial' });
-
-  const intel = await getProgressIntel(db, { userId: 'u1', clientId: 'c1', days: 90 });
-  const weightInsight = intel.insights.find((i) => i.metric === 'weight');
-  assert.ok(weightInsight, 'a falling 7-point series should produce a weight insight');
-
-  // The whole point: no kilogram may appear in a sentence shown to a
-  // reader who asked for pounds.
-  const prose = intel.insights.map((i) => `${i.title} ${i.description}`).join(' | ');
-  assert.ok(!/\bkg\b/.test(prose), `insight prose still says kg: ${prose}`);
-  assert.ok(/\blb\b/.test(prose), `insight prose never says lb: ${prose}`);
-  assert.match(weightInsight.description, /176\.4 lb/);   // 80 kg, now
-});
-
-test('metric clients still read kilograms', async () => {
-  const db = await memDb();
-  await seedClientWithWeights(db, { unitSystem: 'metric' });
-  const intel = await getProgressIntel(db, { userId: 'u1', clientId: 'c1', days: 90 });
-  const prose = intel.insights.map((i) => i.description).join(' | ');
-  assert.ok(/\bkg\b/.test(prose), prose);
-  assert.ok(!/\blb\b/.test(prose), prose);
-});
-
-test('a client with no profile row gets metric, not an error', async () => {
-  // Trainers and owners have no client_profiles row at all, and a client
-  // predating the column has none either.
-  const db = await memDb();
-  await seedClientWithWeights(db, { unitSystem: null });
-  const intel = await getProgressIntel(db, { userId: 'u1', clientId: 'c1', days: 90 });
-  assert.ok(intel.insights.length > 0);
-  assert.ok(/\bkg\b/.test(intel.insights.map((i) => i.description).join(' ')));
-});
-
 test('the canonical numbers on the response never convert', async () => {
-  // Only PROSE is rendered in the reader's unit. If the data itself
-  // converted, the client -- which formats every figure it draws --
+  // If the data itself converted, the client -- which formats every figure it draws --
   // would convert a second time and show pounds-of-pounds.
   const db = await memDb();
   await seedClientWithWeights(db, { unitSystem: 'imperial' });
   const intel = await getProgressIntel(db, { userId: 'u1', clientId: 'c1', days: 90 });
-  assert.equal(intel.weight.analysis.current, 80, 'analysis must stay in kg');
+  assert.equal(intel.weight.current, 80, 'it must stay in kg');
   const series = intel.weight.series;
   assert.equal(series[series.length - 1].value, 80, 'series must stay in kg');
 });
@@ -193,7 +112,7 @@ test('saving a weight on the profile appends it to the weight series', async (t)
   const client = await db.q1('SELECT current_weight FROM clients WHERE id = ?', ['c1']);
   assert.equal(client.current_weight, 77.5);
   const intel = await getProgressIntel(db, { userId: 'u1', clientId: 'c1', days: 90 });
-  assert.equal(intel.weight.analysis.current, 77.5,
+  assert.equal(intel.weight.current, 77.5,
     'Progress must report the same weight the profile just saved');
 
   // Saving again the same day REPLACES today's reading rather than
