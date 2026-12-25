@@ -1,0 +1,71 @@
+/* The food box and the plate (nl-*), on the Nutrition page and in the "Add
+   food" sheet. Loaded with whichever comes first. */
+.nl-field { display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 16px; border-radius: 18px; background: var(--bg2); border: 1.5px solid var(--line); transition: border-color .2s ease, box-shadow .2s ease; }
+.nl-field:focus-within { border-color: rgb(var(--accent-rgb) / .6); box-shadow: 0 0 0 4px rgb(var(--accent-rgb) / .1); }
+.nl-field[data-on] { border-color: var(--m-nutrition); box-shadow: 0 0 0 4px var(--m-nutrition-bg); }
+.nl-field input { flex: 1 1 0; min-width: 0; height: 46px; background: none; outline: none; font-size: 16px; letter-spacing: -.012em; color: var(--ink); }
+.nl-field input::placeholder { color: var(--mute); }
+.nl-field button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; color: var(--mute); transition: transform .5s var(--app-spring), background-color .2s ease; }
+.nl-field button:active { transform: scale(.9); transition-duration: .08s, .2s; }
+.nl-field .is-go { background: var(--cta-solid); color: var(--cta-ink); }
+.nl-field .is-plus { background: rgb(var(--tint-rgb) / .1); color: var(--ink); }
+.light .nl-field .is-plus { background: rgb(var(--ink-rgb) / .07); }
+.nl-field .is-live { position: relative; background: var(--m-nutrition); color: var(--bg); }
+.nl-field .is-live::after { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 2px solid var(--m-nutrition); animation: nlLive 1.2s ease-out infinite; }
+@keyframes nlLive { to { transform: scale(1.45); opacity: 0; } }
+.nl-wait { display: block; width: 17px; height: 17px; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; animation: spin .7s linear infinite; }
+.nl-err { margin: 10px 4px 0; font-size: 13.5px; line-height: 1.4; color: var(--warn); }
+
+/* ── matches ── */
+.nl-found { margin-top: 10px; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: var(--panel2); }
+.nl-found li + li { border-top: 1px solid var(--line); }
+.nl-found button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 9px 12px 9px 15px; text-align: left; }
+.nl-found button:active { background: rgb(var(--tint-rgb) / .06); }
+.nl-found button > span { flex: 1 1 0; min-width: 0; }
+.nl-found :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nl-found b { font-size: 15px; font-weight: 600; letter-spacing: -.014em; }
+.nl-found small { margin-top: 2px; font-size: 13px; color: var(--mute); }
+.nl-found button > i { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--ink); background: rgb(var(--tint-rgb) / .1); }
+.light .nl-found button > i { background: rgb(var(--ink-rgb) / .07); }
+.nl-found .is-more, .nl-found-wait { min-height: 44px; padding: 0 15px; font-size: 14px; font-weight: 600; color: var(--mute); }
+.nl-found-wait { display: flex; align-items: center; font-weight: 450; }
+
+/* ── the plate ── */
+.nl-plate > li { overflow: hidden; }
+.nl-plate > li + li { border-top: 1px solid var(--line); }
+.nl-item { display: flex; align-items: center; gap: 10px; padding: 11px 0; }
+.nl-item-main { flex: 1 1 0; min-width: 0; min-height: 40px; text-align: left; }
+.nl-item-main b { display: flex; align-items: center; gap: 6px; font-size: 15.5px; font-weight: 600; letter-spacing: -.015em; line-height: 1.3; }
+.nl-item-main b > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nl-item-main b em { flex: none; padding: 1px 6px; border-radius: 6px; font-size: 12px; font-style: normal; font-weight: 600; color: var(--mute); background: rgb(var(--tint-rgb) / .1); }
+.nl-item-main b i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+.nl-item-main small { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--mute); }
+.nl-item > strong { flex: none; min-width: 38px; text-align: right; font-size: 16px; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.nl-step { flex: none; display: flex; align-items: center; border-radius: 13px; background: rgb(var(--tint-rgb) / .08); }
+.light .nl-step { background: rgb(var(--ink-rgb) / .055); }
+.nl-step button { display: grid; place-items: center; width: 38px; height: 40px; border-radius: 13px; color: var(--ink); transition: transform .45s var(--app-spring); }
+.nl-step button:active { transform: scale(.82); transition-duration: .07s; }
+.nl-step span { min-width: 24px; text-align: center; font-size: 15.5px; font-weight: 680; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.nl-more { overflow: hidden; }
+.nl-more > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; padding: 2px 0 14px; }
+.nl-more p { font-size: 13.5px; line-height: 1.4; }
+:is(.nl-plate, .nt, .nt-sheet) [data-tone="warn"] { color: var(--warn); }
+:is(.nl-plate, .nt, .nt-sheet) [data-tone="bad"] { color: var(--bad); }
+.nl-amount { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--mute); }
+.nl-amount .input { width: 104px; min-height: 42px; text-align: right; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.nl-chips { display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; margin-inline: -2px; padding: 2px; }
+.nl-chips::-webkit-scrollbar { display: none; }
+.nl-chip { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 40px; padding: 0 13px; border-radius: 99px; border: 1px solid var(--line-strong, var(--line)); font-size: 13.5px; font-weight: 570; letter-spacing: -.01em; white-space: nowrap; color: var(--mute); transition: transform .45s var(--app-spring), background-color .2s ease, color .2s ease; }
+.nl-chip small { font-size: 12.5px; font-weight: 450; }
+.nl-chip:active { transform: scale(.95); transition-duration: .08s, .2s, .2s; }
+.nl-chip:is([aria-pressed="true"], [aria-checked="true"]) { background: var(--cta-solid); border-color: transparent; color: var(--cta-ink); }
+.nl-chip:disabled { opacity: .5; }
+.nl-or { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 13.5px; color: var(--mute); }
+.nl-or .nl-chip { white-space: normal; text-align: left; color: var(--ink); }
+.nl-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.nl-foot button { flex: none; min-height: 40px; font-size: 14px; font-weight: 600; color: var(--bad); }
+.nl-lost { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14.5px; color: var(--mute); }
+.nl-lost span:first-child { flex: 1 1 0; min-width: 0; }
+.nl-lost button { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 38px; padding: 0 13px; border-radius: 99px; font-size: 13.5px; font-weight: 600; color: var(--ink); background: rgb(var(--tint-rgb) / .1); }
+.light .nl-lost button { background: rgb(var(--ink-rgb) / .07); }
+@media (prefers-reduced-motion: reduce) { .nl-field .is-live::after { animation: none; } .nl-field button, .nl-step button, .nl-chip { transition: none; } }

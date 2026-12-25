@@ -24,6 +24,17 @@ export function validate(schema) {
 const round2 = (v) => Math.round(v * 100) / 100;
 const bodyWeight = () => z.number().min(20, 'A body weight under 20 kg looks like a typo').max(500).transform(round2);
 
+/** The foods a saved meal is made of, as they stood on the plate. */
+const mealFoods = () => z.array(z.object({
+  name: z.string().trim().min(1).max(100),
+  quantity: z.number().finite().positive().max(100000),
+  unit: z.string().trim().min(1).max(30),
+  calories: z.number().finite().min(0).max(10000),
+  protein: z.number().finite().min(0).max(1000),
+  carbs: z.number().finite().min(0).max(1000),
+  fat: z.number().finite().min(0).max(1000),
+})).min(1).max(30);
+
 export const schemas = {
   email: z.string().email(),
   login: z.object({
@@ -167,6 +178,7 @@ export const schemas = {
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     slot: z.string().trim().min(1).max(30),
     to_slot: z.string().trim().min(1).max(30).optional(),
+    to_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   }),
   // ---- My Diet: saved foods + saved meal templates + today's log entries ----
   // These routes previously did type coercion inline (Number()/String()
@@ -284,7 +296,8 @@ export const schemas = {
     protein: z.number().finite().optional(),
     carbs: z.number().finite().optional(),
     fat: z.number().finite().optional(),
-    foods: z.string().max(300).optional()
+    foods: z.string().max(300).optional(),
+    items: mealFoods().optional(),
   }),
   mealUpdate: z.object({
     name: z.string().min(1).max(80).optional(),
@@ -293,12 +306,14 @@ export const schemas = {
     protein: z.number().finite().optional(),
     carbs: z.number().finite().optional(),
     fat: z.number().finite().optional(),
-    foods: z.string().max(300).optional()
+    foods: z.string().max(300).optional(),
+    items: mealFoods().optional()
   }),
   // `servings` scales a saved meal template's totals for ONE log entry --
   // optional, defaults to 1 (the route's own existing fallback).
   mealLogFromTemplate: z.object({
-    servings: z.number().finite().positive().max(1000).optional()
+    servings: z.number().finite().positive().max(1000).optional(),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
   }),
   // POST /me/meals/:id/items has two mutually-exclusive shapes: a
   // database-food reference (food_id and/or a free-text name to search),
@@ -333,7 +348,15 @@ export const schemas = {
   // with NaN (Math.max(0.1, Number('garbage')) === NaN, which node:sqlite
   // and pg both happily bind without erroring).
   mealLogEntryUpdate: z.object({
-    quantity: z.number().finite().positive().max(100000),
+    // At least one of: how much, which meal, or the numbers themselves (the
+    // pack says 320, not 450). Numbers sent with a quantity describe that
+    // quantity, so they are saved as they are and not scaled.
+    slot: z.string().trim().min(1).max(30).optional(),
+    calories: z.number().finite().min(0).max(10000).optional(),
+    protein: z.number().finite().min(0).max(1000).optional(),
+    carbs: z.number().finite().min(0).max(1000).optional(),
+    fat: z.number().finite().min(0).max(1000).optional(),
+    quantity: z.number().finite().positive().max(100000).optional(),
     // .nullable() matters here, not just .optional(): meal_logs.unit is a
     // nullable column, and any log NOT created from a meal template (quick-
     // log, portion picker, Custom Macros, AI estimate, Recent quick-add --
@@ -344,6 +367,26 @@ export const schemas = {
     // broke "edit a logged entry's quantity" for the common case, found
     // during a live end-to-end verification pass.
     unit: z.string().max(30).nullable().optional()
+  }).refine((b) => ['quantity', 'slot', 'calories', 'protein', 'carbs', 'fat'].some((k) => b[k] !== undefined), { message: 'Nothing to change' }),
+  /* Undo for a removed entry: the row DELETE handed back, put back as it
+     was. Everything in it is something the member could have logged. */
+  mealLogRestore: z.object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    slot: z.string().max(30).nullable().optional(),
+    name: z.string().min(1).max(200),
+    calories: z.number().finite().min(0).max(10000),
+    protein: z.number().finite().min(0).max(1000),
+    carbs: z.number().finite().min(0).max(1000),
+    fat: z.number().finite().min(0).max(1000),
+    source: z.enum(['plan', 'ai', 'manual', 'custom', 'ai_estimated', 'ai_estimated_user_adjusted', 'knn_estimated']).catch('manual'),
+    estimate: z.coerce.boolean().default(false),
+    ai_provider: z.string().max(40).nullable().optional(),
+    ai_model: z.string().max(80).nullable().optional(),
+    ai_confidence: z.enum(['high', 'medium', 'low', 'unreliable']).nullable().optional(),
+    quantity: z.number().finite().positive().max(100000).nullable().optional(),
+    unit: z.string().max(30).nullable().optional(),
+    unit_type: z.string().max(30).nullable().optional(),
+    meal_template_id: z.string().max(60).nullable().optional(),
   }),
   waterLog: z.object({ date: z.string().optional(), litres: z.number().min(0).max(20) }),
   sleepLog: z.object({

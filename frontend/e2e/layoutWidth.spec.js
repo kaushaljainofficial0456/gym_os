@@ -11,7 +11,7 @@ import { storageFor, markFirstRunSeen } from './fixtures.js';
    These tests make a child too wide ON PURPOSE, the way Safari did, and
    require the page to hold its width anyway: cards stay the column's
    width, and the page never becomes wider than the screen. */
-const PAGES = ['/app/client', '/app/client/workout', '/app/client/nutrition', '/app/client/progress', '/app/client/community'];
+const PAGES = ['/app/client', '/app/client/workout', '/app/client/nutrition', '/app/client/nutrition-tracker', '/app/client/progress', '/app/client/community'];
 
 test.describe('member pages never grow wider than the screen', () => {
   test.use({ storageState: storageFor('client'), viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });

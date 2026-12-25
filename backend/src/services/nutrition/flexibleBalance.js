@@ -38,7 +38,8 @@
 // past date IS retroactively reflected — see recalculateForEditedDate.
 // ============================================================
 import { id, now } from '../../ids.js';
-import { dayKey, addDays, daysBetween } from '../../utils/time.js';
+import { dayKey, addDays, daysBetween, shiftDayKey } from '../../utils/time.js';
+import { clientLogDay } from '../logDay.js';
 
 const round1 = (n) => Math.round((n || 0) * 10) / 10;
 const roundTo = (n, step) => Math.round(n / step) * step;
@@ -267,9 +268,10 @@ export async function isDeclined(db, clientId, sourceDate) {
 // between the auto-shown prompt card and a quiet manual "reconsider" row.
 export async function checkSurplusPrompt(db, client, tz, liveBase) {
   if (!liveBase) return null;
-  const today = dayKey(new Date(), tz);
-  const yesterday = dayKey(addDays(new Date(), -1), tz);
-  if (yesterday >= today) return null; // defensive; addDays(-1) always precedes today
+  // The member's day, not the calendar's: at 1am yesterday is still going, and
+  // a day that is still going cannot have gone over yet.
+  const today = await clientLogDay(db, client.id, tz);
+  const yesterday = shiftDayKey(today, -1);
   const actual = await sumEatenForDate(db, client.id, yesterday);
   const surplus = round1(actual - liveBase.calories);
   if (surplus <= BALANCE_CONFIG.SURPLUS_PROMPT_THRESHOLD) return null;
@@ -287,7 +289,7 @@ export async function reconcileActivePlan(db, client, tz) {
   const active = await getActivePlan(db, client.id);
   if (!active) return { plan: null, justCompleted: false, justExpired: false };
 
-  const today = dayKey(new Date(), tz);
+  const today = await clientLogDay(db, client.id, tz);
 
   // Safety valve: a plan untouched for longer than the longest any plan
   // is ever allowed to run has been abandoned (see this module's header

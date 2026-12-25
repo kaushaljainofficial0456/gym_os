@@ -119,8 +119,7 @@ export default function BarcodeScanner({ open, onClose, onScanned }) {
 
   return (
     // stopPropagation: this can be rendered inside another modal's own
-    // backdrop (e.g. FoodLogSheet, which closes itself on any click that
-    // reaches its outer div). Without this, tapping anything in here --
+    // backdrop, which closes itself on any click that reaches its outer div. Without this, tapping anything in here --
     // "Find", the video frame, even the close button -- bubbled straight
     // up and closed the parent sheet too, since nothing between here and
     // there stops it.

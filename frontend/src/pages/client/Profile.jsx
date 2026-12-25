@@ -41,7 +41,7 @@ const PROFILE_SECTIONS = [
      half-version of it. */
   { id: 'metrics', hue: 'body', label: 'Measurements', icon: 'ruler', desc: 'Body measurements and anything else you track',
     href: '/app/client/progress?section=measurements' },
-  { id: 'nutrition-tracker', hue: 'nutrition', label: 'Nutrition tracker', icon: 'food', desc: 'Calendar and full logging history' },
+  { id: 'nutrition-tracker', hue: 'nutrition', label: 'Food history', icon: 'food', desc: 'Every day you logged, month by month' },
   { id: 'coach', hue: 'recovery', label: 'Coach', icon: 'chat', desc: 'Coach settings and messages' },
   { id: 'dashboard', hue: 'strength', label: 'Home screen', icon: 'clipboard', desc: 'Choose which cards appear, and in what order' },
   // Was '❓' — a literal emoji where the other six rows pass an Icon name,

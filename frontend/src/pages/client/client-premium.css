@@ -25,6 +25,13 @@
   :root { --app-spring: cubic-bezier(.2, .9, .25, 1); --app-glide: cubic-bezier(.2, .9, .25, 1); }
 }
 
+/* Protein, carbs and fat: one set of colours wherever a member sees them.
+   They were the accent and the two status colours on Nutrition (so carbs
+   looked like a warning) and three others in the target sheet. Checked with
+   the chart palette tool for both themes; always with their name beside. */
+:root { --mac-p: #F0D3B0; --mac-c: #D98A6E; --mac-f: #A8456B; }
+.light { --mac-p: #BC8A50; --mac-c: #A84A3C; --mac-f: #5E1F3E; }
+
 /* ── arrivals: pages, cards, rows ── */
 /* Switching tabs is instant on iOS: the new screen is simply there. A
    0.6 s fade-and-rise on every tab made the whole app feel slow even when

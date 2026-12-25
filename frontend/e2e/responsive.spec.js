@@ -17,7 +17,7 @@ const WIDTHS = [320, 375, 390, 430, 768, 1024, 1280, 1440];
 const SCREENS = {
   public: ['/login', '/signup'],
   client: [
-    '/app/client', '/app/client/workout', '/app/client/nutrition', '/app/client/progress',
+    '/app/client', '/app/client/workout', '/app/client/nutrition', '/app/client/nutrition-tracker', '/app/client/progress',
     '/app/client/profile', '/app/client/settings', '/app/client/community',
   ],
   owner: [

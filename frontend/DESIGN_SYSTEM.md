@@ -18,6 +18,10 @@ Read this first; where an older section below disagrees, this one wins.
   (`.btn-primary`: platinum in dark, burgundy in light, the gym's own colour in
   a branded gym). Other colour belongs to data and to the soft tint behind an
   icon (`--m-training`, `--m-nutrition`, `--m-body`...).
+- **Food colours.** Calories are rose (`--m-nutrition`). Protein, carbs and fat
+  are one warm family, `--mac-p` champagne, `--mac-c` rose gold, `--mac-f` wine,
+  always with the name beside them. A tick is one colour, never split into the
+  three. (Green, orange and blue were tried and looked like a flag.)
 - **Filled buttons and selected chips** use `--accent-grad` or `--cta-solid`
   with `--cta-ink` for the text. Not `--ink` on `--bg`, which ignores branding.
 - **Type.** SF Pro on Apple devices, Inter everywhere else (one file, with the

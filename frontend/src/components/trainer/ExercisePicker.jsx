@@ -115,7 +115,7 @@ export default function ExercisePicker({ open, onClose, onAdd, onOpenMuscleMap, 
      this overlay was therefore laid out against the scrolled page rather
      than the viewport: measured on a 375x812 screen it began 1292px
      above the fold and ran 2309px tall. The same fix is already used by
-     FoodLogSheet and the client Workout builder for the same reason. */
+     the client Workout builder for the same reason. */
   return createPortal((
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center sm:justify-center"

@@ -20,6 +20,7 @@ import {
 } from '../services/sharing.js';
 import { invalidateDayStart } from '../services/logDay.js';
 import { balanceRange } from '../services/energyBalance.js';
+import { foodDays } from '../services/nutrition/day.js';
 import { rebuildPRsForExercise } from '../services/personalRecords.js';
 import { track, trackOnce } from '../services/events.js';
 import { crowdHistory } from '../services/occupancy.js';
@@ -66,10 +67,10 @@ const r1 = (n) => Math.round((n || 0) * 10) / 10;
 // "1 slice"); the LEADING number is the base quantity the stored calories/
 // protein/carbs/fat already represent. Absent entirely for most Custom
 // Macros entries (the form never asks for one) -- defaults to 100, the
-// same "treat it as per-100g" convention MyDietCard.jsx's own frontend
-// parseServing() already uses for the exact same field. Kept as ONE
-// definition so a future serving-format change only needs updating here
-// AND in MyDietCard.jsx's mirror, not a third place too.
+// same "treat it as per-100g" convention the app's own parseServing()
+// (components/nutrition/logger/plate.js) uses for the exact same field. Kept
+// as ONE definition so a future serving-format change only needs updating
+// here AND in that mirror, not a third place too.
 function baseServingAmount(serving) {
   const s = String(serving || '100').trim();
   const m = s.match(/^([\d.]+)/);
@@ -605,14 +606,11 @@ export default function meRoutes(db) {
   //
   // `calories` is deliberately NEVER trusted from the request -- it's
   // derived server-side from protein/carbs/fat via the canonical 4/4/9
-  // (Atwater) conversion, the ONE place this route computes it. This is
-  // the single source of truth the target-editing UI's macro inputs feed
-  // into (NutritionTargetSetup.jsx has no calories input at all -- protein/
-  // carbs/fat are the only editable fields, calories is always a derived
-  // display), so a stale or mismatched client-supplied calories figure can
-  // never be persisted, and the saved plan is provably internally
-  // consistent -- previously the four fields were saved as independent,
-  // unrelated numbers with no cross-check at all.
+  // (Atwater) conversion, the ONE place this route computes it, so a stale
+  // or mismatched figure can never be persisted and the plan saved here is
+  // provably consistent. (The app's Daily target sheet saves through PUT
+  // /nutrition/targets below instead: there the calories typed are kept, and
+  // the sheet says so when the macros come to something else.)
   const MACRO_BOUNDS = {
     protein: { min: 20, max: 500, label: 'Protein' },
     carbs: { min: 20, max: 800, label: 'Carb' },
@@ -962,7 +960,7 @@ export default function meRoutes(db) {
   /**
    * Tier 4 — AI food estimate. Reached ONLY when a user has already tried
    * /foods/search above and it came back with nothing usable ("Nothing
-   * matched ..." in FoodLogSheet) -- this is explicitly NOT called
+   * matched ..." under the food box) -- this is explicitly NOT called
    * automatically on every search miss (spec: "Do NOT call AI for every
    * food query" -- cost, latency, rate limits, trust). The frontend gates
    * this behind an explicit "Estimate with AI" tap.
@@ -1411,11 +1409,29 @@ export default function meRoutes(db) {
     res.json({ today, meals });
   });
 
-  /** Log a past meal again, today: every food in it, as it was logged. */
+  /**
+   * The food of each day in a range, for looking back from the Nutrition page:
+   * what was eaten, its total, and the water. Bounded, since every day comes
+   * with its list.
+   */
+  r.get('/nutrition/days', async (req, res) => {
+    const c = await getClient(req, res); if (!c) return;
+    const today = await logToday(c.id, req.tz || 'Asia/Kolkata');
+    const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+    const to = isDay(req.query.to) && req.query.to < today ? req.query.to : today;
+    const from = isDay(req.query.from) ? req.query.from : shiftDayKey(to, -20);
+    if (from > to) return res.status(400).json({ error: '"from" must not be after "to"' });
+    if (from < shiftDayKey(to, -62)) return res.status(400).json({ error: 'Ask for two months at most' });
+    res.json(await foodDays(db, c.id, { from, to, today }));
+  });
+
+  /** Log a past meal again: every food in it, as it was logged. */
   r.post('/nutrition/repeat', plateLimit, validate(schemas.mealRepeat), async (req, res) => {
     const c = await getClient(req, res); if (!c) return;
     const tz = req.tz || 'Asia/Kolkata';
     const today = await logToday(c.id, tz);
+    const onto = req.body.to_date || today;
+    if (onto > today) return res.status(400).json({ error: 'Cannot log food for a future day' });
     const group = mealGroup(req.body.slot);
     const rows = (await db.q(
       `SELECT * FROM meal_logs
@@ -1432,14 +1448,14 @@ export default function meRoutes(db) {
           `INSERT INTO meal_logs (id, client_id, meal_id, date, slot, name, calories, protein, carbs, fat,
                                   eaten, source, estimate, ai_provider, ai_model, ai_confidence, quantity, unit, unit_type)
            VALUES (?,?,NULL,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?)`,
-          [lId, c.id, today, slot, row.name, row.calories, row.protein, row.carbs, row.fat,
+          [lId, c.id, onto, slot, row.name, row.calories, row.protein, row.carbs, row.fat,
            row.source, row.estimate ? 1 : 0, row.ai_provider ?? null, row.ai_model ?? null,
            row.ai_confidence ?? null, row.quantity ?? null, row.unit ?? null, row.unit_type ?? null]);
       }
     });
     track(db, 'meal_logged', req.user.org, req.user.sub, { client_id: c.id, source: 'repeat', items: ids.length });
-    recalculateForEditedDate(db, c, today).catch(() => {});
-    res.status(201).json({ ids, date: today, slot });
+    recalculateForEditedDate(db, c, onto).catch(() => {});
+    res.status(201).json({ ids, date: onto, slot });
   });
 
   // NOTE: a second, simpler `GET /foods/search` used to be registered here,
@@ -1460,17 +1476,33 @@ export default function meRoutes(db) {
     res.json({ meals });
   });
 
+  // The foods of a saved meal, as they stood on the plate it was saved from.
+  // With its foods, the total is theirs: never a number sent beside them.
+  const mealTotal = (items, k) => Math.round(items.reduce((s, it) => s + it[k], 0) * 10) / 10;
+  const putMealItems = async (tx, mealId, items) => {
+    for (const [i, it] of items.entries()) {
+      await tx.run(
+        `INSERT INTO meal_items (id, meal_template_id, food_id, name, quantity, unit, calories, protein, carbs, fat, position)
+         VALUES (?,?,NULL,?,?,?,?,?,?,?,?)`,
+        [id('mi'), mealId, it.name.slice(0, 80), it.quantity, it.unit, it.calories, it.protein, it.carbs, it.fat, i]);
+    }
+  };
+
   r.post('/meals', validate(schemas.mealCreate), async (req, res) => {
     const c = await getClient(req, res); if (!c) return;
-    const { slot, name, time, calories, protein, carbs, fat, foods } = req.body || {};
+    const { slot, name, time, calories, protein, carbs, fat, foods, items } = req.body || {};
     if (!name || !String(name).trim()) return res.status(400).json({ error: 'Meal name is required' });
     const mId = id('cmt');
-    await db.run(
-      `INSERT INTO client_meal_templates (id, org_id, client_id, slot, name, time, calories, protein, carbs, fat, foods, position)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?, COALESCE((SELECT MAX(position)+1 FROM client_meal_templates WHERE client_id = ?), 0))`,
-      [mId, c.org_id, c.id, String(slot || 'Meal').slice(0, 30), String(name).trim().slice(0, 80),
-       time ? String(time).slice(0, 10) : null, num(calories) || 0, num(protein) || 0, num(carbs) || 0, num(fat) || 0,
-       foods ? String(foods).slice(0, 300) : null, c.id]);
+    const total = (k, sent) => (items ? mealTotal(items, k) : num(sent) || 0);
+    await db.tx(async (tx) => {
+      await tx.run(
+        `INSERT INTO client_meal_templates (id, org_id, client_id, slot, name, time, calories, protein, carbs, fat, foods, position)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?, COALESCE((SELECT MAX(position)+1 FROM client_meal_templates WHERE client_id = ?), 0))`,
+        [mId, c.org_id, c.id, String(slot || 'Meal').slice(0, 30), String(name).trim().slice(0, 80),
+         time ? String(time).slice(0, 10) : null, total('calories', calories), total('protein', protein), total('carbs', carbs), total('fat', fat),
+         foods ? String(foods).slice(0, 300) : null, c.id]);
+      if (items) await putMealItems(tx, mId, items);
+    });
     res.json({ id: mId });
   });
 
@@ -1486,7 +1518,9 @@ export default function meRoutes(db) {
     const servings = Number(req.body?.servings);
     const scale = Number.isFinite(servings) && servings > 0 ? servings : 1;
     const tz = req.tz || 'Asia/Kolkata';
-    const d = await logToday(c.id, tz);
+    const today = await logToday(c.id, tz);
+    const d = req.body?.date || today;
+    if (d > today) return res.status(400).json({ error: 'Cannot log food for a future day' });
     const lId = id('mlg');
     const r1 = (n) => Math.round(n * 10) / 10;
     await db.run(
@@ -1496,15 +1530,19 @@ export default function meRoutes(db) {
        scale, 'serving', m.id]);
     track(db, 'meal_logged', req.user.org, req.user.sub, { client_id: c.id, source: 'client_custom', servings: scale });
     await trackOnce(db, { type: 'first_meal_logged', orgId: c.org_id, userId: c.user_id, data: { client_id: c.id, source: 'client_custom' } });
-    res.json({ id: lId });
+    recalculateForEditedDate(db, c, d).catch(() => {});
+    res.json({ id: lId, date: d, calories: Math.round(m.calories * scale) });
   });
 
-  // Update a meal template (name, nutrition, foods)
+  // Update a meal template (name, nutrition, foods). `items` replaces what it
+  // is made of, and its totals with it.
   r.put('/meals/:id', validate(schemas.mealUpdate), async (req, res) => {
     const c = await getClient(req, res); if (!c) return;
     const m = await db.q1('SELECT * FROM client_meal_templates WHERE id = ? AND client_id = ?', [req.params.id, c.id]);
     if (!m) return res.status(404).json({ error: 'Meal not found' });
-    const { name, slot, calories, protein, carbs, fat, foods } = req.body || {};
+    const { name, slot, foods, items } = req.body || {};
+    const { calories, protein, carbs, fat } = items
+      ? Object.fromEntries(['calories', 'protein', 'carbs', 'fat'].map((k) => [k, mealTotal(items, k)])) : req.body || {};
     const sets = [], params = [];
     if (name !== undefined) { sets.push('name = ?'); params.push(String(name).trim().slice(0, 80)); }
     if (slot !== undefined) { sets.push('slot = ?'); params.push(String(slot).slice(0, 30)); }
@@ -1513,24 +1551,24 @@ export default function meRoutes(db) {
     if (carbs !== undefined) { sets.push('carbs = ?'); params.push(num(carbs) || 0); }
     if (fat !== undefined) { sets.push('fat = ?'); params.push(num(fat) || 0); }
     if (foods !== undefined) { sets.push('foods = ?'); params.push(String(foods).slice(0, 300)); }
-    if (sets.length) { params.push(m.id); await db.run(`UPDATE client_meal_templates SET ${sets.join(', ')} WHERE id = ?`, params); }
+    await db.tx(async (tx) => {
+      if (sets.length) await tx.run(`UPDATE client_meal_templates SET ${sets.join(', ')} WHERE id = ?`, [...params, m.id]);
+      if (items) {
+        await tx.run('DELETE FROM meal_items WHERE meal_template_id = ?', [m.id]);
+        await putMealItems(tx, m.id, items);
+      }
+    });
     res.json({ ok: true });
   });
 
-  // Delete a meal template and its items.
-  // Also remove any meal_logs from TODAY that were logged from this template.
-  // Historical logs from previous dates are preserved.
+  // Delete a saved meal and its items. What was eaten stays eaten: this used
+  // to take today's logged copy with it, so tidying the list changed the day's
+  // calories without a word.
   r.delete('/meals/:id', async (req, res) => {
     const c = await getClient(req, res); if (!c) return;
     const m = await db.q1('SELECT * FROM client_meal_templates WHERE id = ? AND client_id = ?', [req.params.id, c.id]);
     if (!m) return res.status(404).json({ error: 'Meal not found' });
-    const tz = req.tz || 'Asia/Kolkata';
-    const today = await logToday(c.id, tz);
     await db.run('DELETE FROM meal_items WHERE meal_template_id = ?', [m.id]);
-    // Remove today's logged meals that came from this template
-    await db.run(
-      'DELETE FROM meal_logs WHERE client_id = ? AND meal_template_id = ? AND date = ?',
-      [c.id, m.id, today]);
     await db.run('DELETE FROM client_meal_templates WHERE id = ?', [m.id]);
     res.json({ ok: true });
   });
@@ -1549,18 +1587,44 @@ export default function meRoutes(db) {
     // flexibleBalance.js). Best-effort: must never block a successful
     // delete the client is waiting on.
     recalculateForEditedDate(db, c, log.date).catch(() => {});
-    res.json({ ok: true });
+    const { client_id: _owner, ...entry } = log;
+    res.json({ ok: true, entry }); // what Undo sends back, below
   });
 
-  // Edit a logged entry's quantity (recalculates nutrition from food data)
+  // Undo of the delete above. The same row under the same id, so its day, its
+  // amount, its "estimate" mark and the saved meal it came from all survive:
+  // logging it afresh used to move it to today and lose the rest.
+  r.post('/meal-logs/:logId/restore', validate(schemas.mealLogRestore), async (req, res) => {
+    const c = await getClient(req, res); if (!c) return;
+    const lId = req.params.logId;
+    if (!/^mlg_[A-Za-z0-9]{6,40}$/.test(lId)) return res.status(400).json({ error: 'Not a log entry' });
+    const b = req.body;
+    if (b.date > await logToday(c.id, req.tz || 'Asia/Kolkata')) return res.status(400).json({ error: 'Cannot log food for a future day' });
+    const there = await db.q1('SELECT client_id FROM meal_logs WHERE id = ?', [lId]);
+    if (there) return there.client_id === c.id ? res.json({ ok: true }) : res.status(404).json({ error: 'Log entry not found' });
+    const template = b.meal_template_id
+      ? await db.q1('SELECT id FROM client_meal_templates WHERE id = ? AND client_id = ?', [b.meal_template_id, c.id]) : null;
+    await db.run(
+      `INSERT INTO meal_logs (id, client_id, meal_id, date, slot, name, calories, protein, carbs, fat, eaten, source,
+                              estimate, ai_provider, ai_model, ai_confidence, quantity, unit, unit_type, meal_template_id)
+       VALUES (?,?,NULL,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?)`,
+      [lId, c.id, b.date, b.slot ?? null, b.name, b.calories, b.protein, b.carbs, b.fat, b.source,
+       b.estimate ? 1 : 0, b.ai_provider ?? null, b.ai_model ?? null, b.ai_confidence ?? null,
+       b.quantity ?? null, b.unit ?? null, b.unit_type ?? null, template?.id ?? null]);
+    recalculateForEditedDate(db, c, b.date).catch(() => {});
+    res.status(201).json({ ok: true });
+  });
+
+  // Edit a logged entry: how much (its nutrition scales with it), which meal
+  // it belongs to, or its numbers when they are known to be wrong.
   r.put('/meal-logs/:logId', validate(schemas.mealLogEntryUpdate), async (req, res) => {
     const c = await getClient(req, res); if (!c) return;
     const { logId } = req.params;
-    const { quantity, unit } = req.body || {};
+    const { quantity, unit, slot } = req.body || {};
     const log = await db.q1('SELECT * FROM meal_logs WHERE id = ? AND client_id = ?', [logId, c.id]);
     if (!log) return res.status(404).json({ error: 'Log entry not found' });
-    if (quantity === undefined || quantity === null) return res.status(400).json({ error: 'quantity is required' });
-    const newQty = Math.max(0.1, Number(quantity));
+    const newSlot = slot ?? log.slot;
+    const newQty = quantity == null ? log.quantity : Math.max(0.1, Number(quantity));
     // `unit === null` is a real, intended value (see validate.js's
     // mealLogEntryUpdate comment) -- must be preserved as an actual NULL,
     // not coerced by String(null) into the literal string "null".
@@ -1589,23 +1653,32 @@ export default function meRoutes(db) {
     // later edit (2 bowls -> 3) then scales correctly from it.
     const origQty = Number(log.quantity);
     const haveBaseline = Number.isFinite(origQty) && origQty > 0;
-    if (haveBaseline) {
+    if (haveBaseline && newQty != null) {
       const scale = newQty / origQty;
       newCalories = Math.round(log.calories * scale * 10) / 10;
       newProtein = Math.round(log.protein * scale * 10) / 10;
       newCarbs = Math.round(log.carbs * scale * 10) / 10;
       newFat = Math.round(log.fat * scale * 10) / 10;
     }
+    // Numbers typed by the person replace whatever the scaling came to. They
+    // are the person's now, so the row stops being an estimate.
+    const own = ['calories', 'protein', 'carbs', 'fat'].some((k) => req.body[k] !== undefined);
+    if (own) {
+      newCalories = req.body.calories ?? newCalories;
+      newProtein = req.body.protein ?? newProtein;
+      newCarbs = req.body.carbs ?? newCarbs;
+      newFat = req.body.fat ?? newFat;
+    }
 
     await db.run(
-      'UPDATE meal_logs SET quantity = ?, unit = ?, calories = ?, protein = ?, carbs = ?, fat = ? WHERE id = ? AND client_id = ?',
-      [newQty, newUnit, newCalories, newProtein, newCarbs, newFat, logId, c.id]
+      'UPDATE meal_logs SET quantity = ?, unit = ?, slot = ?, calories = ?, protein = ?, carbs = ?, fat = ?, estimate = ? WHERE id = ? AND client_id = ?',
+      [newQty, newUnit, newSlot, newCalories, newProtein, newCarbs, newFat, own ? 0 : log.estimate, logId, c.id]
     );
     track(db, 'meal_log_updated', req.user.org, req.user.sub, { clientId: c.id, logId });
     // Retroactive Flexible Calorie Balance correction -- see the DELETE
     // route above for why this is a safe, best-effort, mostly-no-op call.
     recalculateForEditedDate(db, c, log.date).catch(() => {});
-    res.json({ ok: true, log: { id: logId, quantity: newQty, unit: newUnit, calories: newCalories, protein: newProtein, carbs: newCarbs, fat: newFat } });
+    res.json({ ok: true, log: { id: logId, quantity: newQty, unit: newUnit, slot: newSlot, calories: newCalories, protein: newProtein, carbs: newCarbs, fat: newFat } });
   });
 
   // ---------------- my custom workouts ----------------
@@ -1802,7 +1875,9 @@ export default function meRoutes(db) {
     const tz = req.tz || 'Asia/Kolkata';
     const days = Math.min(Math.max(parseInt(req.query.days, 10) || 14, 1), 365);
 
-    const toKey = await logToday(c.id, tz);
+    // `to` looks back at a day that is over; without it, up to now.
+    const now_ = await logToday(c.id, tz);
+    const toKey = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to) && !Number.isNaN(Date.parse(req.query.to)) && req.query.to < now_ ? req.query.to : now_;
     const from = new Date(toKey + 'T00:00:00Z');
     from.setUTCDate(from.getUTCDate() - (days - 1));
     const fromKey = from.toISOString().slice(0, 10);
@@ -2526,7 +2601,22 @@ export default function meRoutes(db) {
     const tz = await getOrgTz(db, c.org_id);
     const liveBase = await getBaseTargets(db, c.id);
     const { plan: active, justCompleted, justExpired } = await reconcileActivePlan(db, c, tz);
-    const promptEligible = active ? null : await checkSurplusPrompt(db, c, tz, liveBase);
+    const prompt = active ? null : await checkSurplusPrompt(db, c, tz, liveBase);
+    // What spreading it over so many days comes to, so the choice is between
+    // "130 kcal a day for 2 days" and "50 for 5" and not between adjectives.
+    // Only plans that stay as short as asked and inside the safe limits.
+    const today = await logToday(c.id, tz);
+    const promptEligible = prompt && {
+      ...prompt,
+      options: [2, 3, 4, 5, 7, 10, 14].map((days) => calculateFlexibleCaloriePlan({
+        baseCalorieTarget: liveBase.calories, proteinTarget: liveBase.protein,
+        carbsTarget: liveBase.carbs, fatTarget: liveBase.fat, surplusCalories: prompt.surplusCalories,
+        strategy: 'CUSTOM', customDays: days, customProteinTarget: liveBase.protein,
+      })).filter((p) => p.feasible && !p.extended && p.dailyAdjustmentCalories > 0).map((p) => ({
+        days: p.plannedDays, less: p.dailyAdjustmentCalories, target: p.adjustedCalorieTarget,
+        back: shiftDayKey(today, p.plannedDays),
+      })),
+    };
 
     res.json({
       baseTarget: liveBase,

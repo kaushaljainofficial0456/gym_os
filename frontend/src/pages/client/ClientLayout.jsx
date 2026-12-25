@@ -71,7 +71,7 @@ const PROFILE_MENU = [
   ],
   [
     { to: '/app/client/tournaments', label: 'Tournaments', icon: 'trophy' },
-    { to: '/app/client/nutrition-tracker', label: 'Nutrition tracker', icon: 'food' },
+    { to: '/app/client/nutrition-tracker', label: 'Food history', icon: 'calendar' },
     { to: '/app/client/membership', label: 'Membership', icon: 'clipboard' },
   ],
   [
@@ -215,12 +215,12 @@ export default function ClientLayout() {
 
   // WIDTH IS PER-ROUTE, and only widens on a genuinely large screen.
   //
-  // Every client page is a single centred 512px column, which is right for
-  // a phone-first product and right for Home/Workout/Nutrition at any
-  // size -- they are task screens, not dashboards. Progress is the one
-  // exception: it is an analytics surface with charts that gain real
-  // information density from width, and squeezing 11 sections into 512px
-  // on a 27" monitor wastes the screen it is being read on.
+  // Most client pages are a single centred 512px column, which is right for
+  // a phone-first product and right for Home and Workout at any size.
+  // Progress is an analytics surface with charts that gain real information
+  // density from width, and squeezing 11 sections into 512px on a 27"
+  // monitor wastes the screen it is being read on. Nutrition puts the day's
+  // figures beside the food they come from.
   //
   // A first attempt put a fixed side rail INSIDE the 512px column, which
   // collapsed the main column to ~180px and stacked the hero's stat
@@ -233,7 +233,7 @@ export default function ClientLayout() {
   // collapsed to ~130px -- rank, streak and volume all overlapping. If a
   // page grows an xl side column, its route belongs in this list, or it
   // will scramble the same way.
-  const WIDE_ROUTES = ['/app/client/progress', '/app/client/community'];
+  const WIDE_ROUTES = ['/app/client/progress', '/app/client/community', '/app/client/nutrition'];
   const wide = WIDE_ROUTES.some((r) => loc.pathname.startsWith(r));
   const feel = usePageFeel(NAV);
   // The page's title, small in the bar once the large one has scrolled away.
