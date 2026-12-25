@@ -109,7 +109,7 @@ function MacroStat({ label, value, max, color, t }) {
         {animVal}<span className="text-[12px] font-medium" style={{ color: t.faint }}> / {max || 0} g</span>
       </div>
       <div className="h-1 rounded-full overflow-hidden mt-1.5" style={{ background: t.ringTrack }}>
-        <div className="h-full rounded-full" style={{ width: `${frac * 100}%`, background: color, transition: 'width 1s cubic-bezier(.22,.8,.3,1)' }} />
+        <div data-fill className="h-full rounded-full" style={{ width: `${frac * 100}%`, background: color, transition: 'width 1s cubic-bezier(.22,.8,.3,1)' }} />
       </div>
     </div>
   );
@@ -160,7 +160,7 @@ function HydrationCard({ waterState, target, onAdd, t }) {
           <span className="text-[12px] font-medium" style={{ color: t.mute }}> / {target} L</span>
         </div>
         <div className="h-1 rounded-full overflow-hidden mt-2" style={{ background: t.ringTrack }}>
-          <div className="h-full rounded-full" style={{ width: `${pct * 100}%`, background: t.water, transition: 'width .7s cubic-bezier(.22,.8,.3,1)' }} />
+          <div data-fill className="h-full rounded-full" style={{ width: `${pct * 100}%`, background: t.water, transition: 'width .7s cubic-bezier(.22,.8,.3,1)' }} />
         </div>
       </div>
       {waterState > 0 && (

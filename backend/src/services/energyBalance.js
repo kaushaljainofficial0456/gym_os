@@ -41,7 +41,7 @@
 // ============================================================
 import { mifflinStJeorBmr, restingEnergyForSeconds, elapsedSecondsOfDay } from './intelligence/restingEnergy.js';
 import { dayStartHour } from './logDay.js';
-import { DEFAULT_TZ } from '../utils/time.js';
+import { DEFAULT_TZ, dayStartUtc, logDayKey, shiftDayKey } from '../utils/time.js';
 
 /** Milliseconds at which `dateKey` begins for this client — the logging
  *  day boundary (day_start_hour), not midnight, so the elapsed-time
@@ -121,6 +121,10 @@ export function missingForBmr(client) {
  * Days with nothing logged are still returned. A gap in a cut IS
  * information — a chart that silently closes up over the days you tracked
  * nothing would draw a continuous line through weeks that never happened.
+ *
+ * `foodLogged` says whether there is an intake to speak of. Without it a
+ * net figure is only the burn with a minus sign: a trained day nobody wrote
+ * the food down for read as a 2,500 kcal deficit.
  */
 export async function balanceRange(db, client, { fromKey, toKey, tz = DEFAULT_TZ, now = new Date() }) {
   const startHour = await dayStartHour(db, client.id);
@@ -129,24 +133,29 @@ export async function balanceRange(db, client, { fromKey, toKey, tz = DEFAULT_TZ
   });
 
   const [meals, workouts, cardio] = await Promise.all([
-    db.q('SELECT date, SUM(calories) AS kcal FROM meal_logs'
+    db.q('SELECT date, SUM(calories) AS kcal, COUNT(*) AS n FROM meal_logs'
        + ' WHERE client_id = ? AND date >= ? AND date <= ? AND eaten = 1 GROUP BY date',
     [client.id, fromKey, toKey]),
     // Only COMPLETED sessions burned anything. One still in progress, or
-    // scheduled and never done, must not contribute.
-    db.q('SELECT substr(completed_at, 1, 10) AS date, SUM(estimated_active_kcal) AS kcal'
-       + ' FROM workouts WHERE client_id = ? AND completed_at IS NOT NULL'
-       + ' AND estimated_active_kcal IS NOT NULL'
-       + ' AND substr(completed_at, 1, 10) >= ? AND substr(completed_at, 1, 10) <= ?'
-       + ' GROUP BY substr(completed_at, 1, 10)',
-    [client.id, fromKey, toKey]),
+    // scheduled and never done, must not contribute. completed_at is UTC, so
+    // the window is asked for with a day to spare and each session is then
+    // put on the MEMBER'S day: 6am in India is still yesterday in UTC.
+    db.q('SELECT completed_at, estimated_active_kcal AS kcal FROM workouts'
+       + ' WHERE client_id = ? AND completed_at >= ? AND completed_at < ?'
+       + ' AND estimated_active_kcal IS NOT NULL',
+    [client.id, dayStartUtc(fromKey, tz), dayStartUtc(shiftDayKey(toKey, 2), tz)]),
     db.q('SELECT date, kcal, duration_sec FROM cardio_sessions'
        + ' WHERE client_id = ? AND date >= ? AND date <= ?',
     [client.id, fromKey, toKey]),
   ]);
 
   const intakeBy = new Map(meals.map((m) => [m.date, Number(m.kcal) || 0]));
-  const workoutBy = new Map(workouts.map((w) => [w.date, Number(w.kcal) || 0]));
+  const foodOn = new Set(meals.filter((m) => Number(m.n) > 0).map((m) => m.date));
+  const workoutBy = new Map();
+  for (const w of workouts) {
+    const key = logDayKey(new Date(w.completed_at), tz, startHour);
+    workoutBy.set(key, (workoutBy.get(key) || 0) + (Number(w.kcal) || 0));
+  }
   const cardioBy = new Map();
   for (const c of cardio) {
     if (!cardioBy.has(c.date)) cardioBy.set(c.date, []);
@@ -159,14 +168,20 @@ export async function balanceRange(db, client, { fromKey, toKey, tz = DEFAULT_TZ
   for (let guard = 0; guard < 800; guard += 1) {
     const key = cursor.toISOString().slice(0, 10);
     if (key > toKey) break;
-    days.push(composeBalance({
-      dateKey: key,
-      bmrPerDay,
-      elapsedSeconds: elapsedSecondsOfDay({ dayStartMs: dayStartMsFor(key, tz, startHour), nowMs }),
-      intakeKcal: intakeBy.get(key) || 0,
-      workoutKcal: workoutBy.get(key) || 0,
-      cardio: cardioBy.get(key) || [],
-    }));
+    // Only the last day or two can be unfinished, and working out where a day
+    // begins in a time zone is slow enough to notice over a year of them.
+    const longOver = cursor.getTime() < nowMs - 3 * 86400000;
+    days.push({
+      ...composeBalance({
+        dateKey: key,
+        bmrPerDay,
+        elapsedSeconds: longOver ? 86400 : elapsedSecondsOfDay({ dayStartMs: dayStartMsFor(key, tz, startHour), nowMs }),
+        intakeKcal: intakeBy.get(key) || 0,
+        workoutKcal: workoutBy.get(key) || 0,
+        cardio: cardioBy.get(key) || [],
+      }),
+      foodLogged: foodOn.has(key),
+    });
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
 

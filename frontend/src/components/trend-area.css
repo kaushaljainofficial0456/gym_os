@@ -5,17 +5,26 @@
 .ta-y .ta-size { position: static; visibility: hidden; }
 .ta-plot { position: relative; cursor: crosshair; touch-action: pan-y; border-radius: 6px; outline-offset: 6px; }
 .ta-plot:focus-visible { outline: 2px solid var(--accent); }
-.ta-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transform-origin: 50% 100%; animation: taRise .5s var(--app-spring, var(--ws-spring, cubic-bezier(.2,.9,.25,1))) backwards; }
-@keyframes taRise { from { opacity: 0; transform: scaleY(.55); } }
+/* The line draws itself from left to right, once. The window slides in while
+   the drawing slides back by as much, so the drawing stands still and only
+   its edge moves: transforms, no repainted path. The window is a little
+   larger than the plot so a line on its edge keeps its full width. */
+.ta-wipe { position: absolute; inset: -6px; overflow: hidden; pointer-events: none; animation: taWipe .8s cubic-bezier(.3,.7,.2,1) backwards; }
+.ta-svg { position: absolute; left: 6px; top: 6px; width: calc(100% - 12px); height: calc(100% - 12px); overflow: visible; animation: taHold .8s cubic-bezier(.3,.7,.2,1) backwards; }
+@keyframes taWipe { from { transform: translateX(-100%); } }
+@keyframes taHold { from { transform: translateX(calc(100% + 12px)); } }
+.ta-mark { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--panel); border: 2px solid var(--ta); pointer-events: none; animation: taDot .3s .5s ease backwards; }
 .ta-grid { position: absolute; left: 0; right: 0; height: 1px; background: rgb(var(--tint-rgb) / .07); }
 .light .ta-grid { background: rgb(var(--ink-rgb) / .07); }
-.ta-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--ta); box-shadow: 0 0 0 3px var(--panel), 0 0 0 7px color-mix(in srgb, var(--ta) 22%, transparent); pointer-events: none; animation: taDot .3s .28s ease backwards; }
+.ta-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--ta); box-shadow: 0 0 0 3px var(--panel), 0 0 0 7px color-mix(in srgb, var(--ta) 22%, transparent); pointer-events: none; animation: taDot .3s .55s ease backwards; }
 @keyframes taDot { from { opacity: 0; } }
 .ta-cross { position: absolute; top: 0; bottom: 0; width: 1px; background: rgb(var(--tint-rgb) / .24); pointer-events: none; }
 .light .ta-cross { background: rgb(var(--ink-rgb) / .22); }
 .ta-tip { position: absolute; bottom: calc(100% - 26px); z-index: 2; padding: 7px 11px; border-radius: 11px; white-space: nowrap; pointer-events: none; background: var(--panel2); border: 1px solid var(--line); box-shadow: 0 14px 30px -14px rgba(0,0,0,.55); }
 .ta-tip strong { display: block; font-size: 14.5px; font-weight: 700; letter-spacing: -.02em; color: var(--ink); }
 .ta-tip span { display: block; margin-top: 1px; font-size: 12px; color: var(--mute); }
-.ta-x { grid-column: 2; position: relative; height: 26px; }
+.ta-x { grid-column: 2; position: relative; height: 26px; container-type: inline-size; }
+/* Five dates do not fit a small phone; three do. */
+@container (max-width: 250px) { .ta-x span:nth-last-child(even) { display: none; } }
 .ta-x span { position: absolute; top: 11px; line-height: 1; white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) { .ta-svg, .ta-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ta-wipe, .ta-svg, .ta-dot, .ta-mark { animation: none; } }

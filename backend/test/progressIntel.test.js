@@ -8,31 +8,15 @@
 // ============================================================
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
-  analyzeSeries, normalizeSeries, comparePeriods, streak, goalProgress, rollingAverage, linearSlopePerDay,
+  analyzeSeries, normalizeSeries, streak, goalProgress, linearSlopePerDay,
 } from '../src/services/progress/trendEngine.js';
-import { getProgressIntel } from '../src/services/progress/progressIntel.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
+import { getProgressIntel, exerciseHistory } from '../src/services/progress/progressIntel.js';
+// The milestones the screen draws, to hold them to the totals sent for them.
+import { ACHIEVEMENT_FAMILIES } from '../../frontend/src/achievements.js';
+import { memDb } from './helpers/progressDb.js';
 
 const dayKey = (offset) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
-
-async function memDb() {
-  const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(':memory:');
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec(schema);
-  const mk = () => ({
-    async q(sql, params = []) { const st = db.prepare(sql); return params.length ? st.all(...params) : st.all(); },
-    async q1(sql, params = []) { const rows = await mk().q(sql, params); return rows[0] || null; },
-    async run(sql, params = []) { const st = db.prepare(sql); const r = params.length ? st.run(...params) : st.run(); return { changes: Number(r.changes) }; },
-  });
-  return mk();
-}
 
 async function seedClient(db, { targetWeight = null } = {}) {
   const ts = '2026-01-01T00:00:00Z';
@@ -106,31 +90,6 @@ test('slope uses real calendar gaps, so missing days do not distort the trend', 
   assert.ok(gapped < even, 'the same rise spread over a month is a gentler slope, not the same one');
 });
 
-test('rollingAverage smooths without inventing points outside the series', () => {
-  const s = [
-    { date: '2026-03-01', value: 10 }, { date: '2026-03-02', value: 20 },
-    { date: '2026-03-03', value: 10 }, { date: '2026-03-04', value: 20 },
-  ];
-  const r = rollingAverage(s, 3);
-  assert.equal(r.length, s.length);
-  assert.deepEqual(r.map((p) => p.date), s.map((p) => p.date));
-  assert.ok(Math.max(...r.map((p) => p.value)) < 20, 'peaks are damped');
-});
-
-test('comparePeriods returns null when there is no previous window to compare against', () => {
-  const rows = [{ date: dayKey(2), value: 10 }, { date: dayKey(1), value: 12 }];
-  assert.equal(comparePeriods(rows, { days: 30, valueKey: 'value' }), null, 'nothing before the current window');
-});
-
-test('comparePeriods compares two NON-overlapping windows', () => {
-  const rows = [];
-  for (let i = 0; i < 20; i++) rows.push({ date: dayKey(i), value: i < 10 ? 150 : 100 });
-  const c = comparePeriods(rows, { days: 10, valueKey: 'value' });
-  assert.equal(c.current, 150);
-  assert.equal(c.previous, 100);
-  assert.equal(c.changePercent, 50);
-});
-
 test('a current streak only counts when it reaches today or yesterday', () => {
   const live = streak([dayKey(0), dayKey(1), dayKey(2)]);
   assert.equal(live.current, 3);
@@ -154,203 +113,351 @@ test('goal ETA is withheld when the trend moves AWAY from the target', () => {
   assert.equal(noTrend.remaining, -5);
 });
 
-/* ───────────────────── intelligence assembly ───────────────────── */
+/* ───────────────────── what the screen is given ───────────────────── */
 
-test('a brand-new client reports every capability false and fabricates nothing', async () => {
-  const db = await memDb();
-  const ids = await seedClient(db);
-  const intel = await getProgressIntel(db, { userId: ids.userId, clientId: ids.clientId, days: 90 });
+// Friday 25 December 2026, 6 pm in India.
+const NOW = new Date('2026-12-25T12:30:00Z');
+const TODAY = '2026-12-25';
+const back = (n, from = TODAY) => new Date(Date.parse(from) - n * 86400000).toISOString().slice(0, 10);
+const load = (db, days = 30, now = NOW) => getProgressIntel(db, { userId: 'u1', clientId: 'c1', days, now });
 
-  for (const key of ['weight', 'workouts', 'nutrition', 'prs', 'measurements', 'progressPhotos']) {
-    assert.equal(intel.capabilities[key].available, false, `${key} must not claim to be available`);
+let seq = 0;
+const nid = (p) => `${p}${++seq}`;
+
+async function addExercise(db, id, { name = id, muscle = 'CHEST', tracking = 'weight_reps' } = {}) {
+  await db.run(`INSERT INTO exercise_library (id, org_id, name, primary_muscle, equipment, movement, ex_type, tracking_type, is_global)
+                VALUES (?,NULL,?,?,'barbell','horizontal_push','compound',?,1)`, [id, name, muscle, tracking]);
+}
+
+/** One exercise in one session, stored the way routes/workouts.js stores it:
+ *  the heaviest weight and the most reps on the summary row, each set below. */
+async function addSets(db, date, exerciseId, sets, { minutes = 45, completedAt = `${date}T12:00:00Z`, kcal = null } = {}) {
+  const w = nid('w'); const l = nid('l');
+  await db.run(`INSERT INTO workouts (id, client_id, org_id, name, status, scheduled_date, started_at, completed_at, duration_min, estimated_active_kcal, created_at)
+                VALUES (?,'c1','o1','Session','completed',?,?,?,?,?,?)`, [w, date, completedAt, completedAt, minutes, kcal, completedAt]);
+  await db.run(`INSERT INTO workout_logs (id, client_id, workout_id, exercise_id, date, sets_done, reps, weight, created_at) VALUES (?,'c1',?,?,?,?,?,?,?)`,
+    [l, w, exerciseId, date, sets.length, Math.max(...sets.map((s) => s[1])), Math.max(...sets.map((s) => s[0])), completedAt]);
+  for (const [i, [weight, reps, done = 1]] of sets.entries()) {
+    await db.run(`INSERT INTO exercise_set_logs (id, workout_log_id, client_id, exercise_id, set_number, actual_weight, actual_reps, completed)
+                  VALUES (?,?,'c1',?,?,?,?,?)`, [nid('s'), l, exerciseId, i + 1, weight, reps, done]);
   }
-  // The wearable-dependent ones are the important half of this assertion:
-  // a user with no wearable must never be told they have sleep/recovery.
-  for (const key of ['sleep', 'recovery', 'readiness']) {
-    assert.equal(intel.capabilities[key].available, false, `${key} must be false without a health source`);
-    assert.equal(intel.capabilities[key].source, null, `${key} must not name a source it does not have`);
-  }
-  assert.equal(intel.weight.analysis.insufficient, true);
-  assert.equal(intel.insights.length, 0, 'no data means no insights, not filler');
-  assert.equal(intel.prs.total, 0);
+}
+const addMeal = (db, date, calories, protein = 100) => db.run(
+  "INSERT INTO meal_logs (id, client_id, date, name, calories, protein, carbs, fat, eaten) VALUES (?,'c1',?,'Meal',?,?,0,0,1)", [nid('m'), date, calories, protein]);
+const weigh = (db, date, kg) => db.run(
+  "INSERT INTO weight_logs (id, client_id, date, weight, source, created_at) VALUES (?,'c1',?,?,'manual',?)", [nid('k'), date, kg, date]);
+const targets = (db, calories, protein) => db.run(
+  `INSERT INTO nutrition_plans (id, org_id, trainer_id, client_id, name, calories, protein, carbs, fat, created_at)
+   VALUES (?,'o1','u1','c1','Plan',?,?,200,60,'2026-01-01')`, [nid('p'), calories, protein]);
+
+test('a brand-new member gets nothing made up', async () => {
+  const db = await memDb();
+  await seedClient(db);
+  const p = await load(db);
+  for (const key of Object.keys(p.capabilities)) assert.equal(p.capabilities[key].available, false, `${key} must not claim to be there`);
+  assert.equal(p.weight.current, null);
+  assert.equal(p.training.before, null, 'nothing before, so nothing to compare with');
+  assert.equal(p.food.now.calories, null, 'an average of no days is not zero');
+  assert.equal(p.food.balance.average, null);
+  assert.deepEqual(p.strength.lifts, []);
+  assert.ok(Object.values(p.lifetime).every((v) => v === 0));
 });
 
-test('wearable capabilities are per-METRIC, not one hasWearable flag', async () => {
+test('health figures are offered one by one, only where values exist', async () => {
   const db = await memDb();
   const ids = await seedClient(db);
-  const ts = new Date().toISOString();
-  // A source that provides sleep but no recovery score -- exactly the
-  // Apple-Health-style case the UI must handle without inventing recovery.
-  await db.run(
-    `INSERT INTO health_daily_summaries (id, user_id, org_id, date, sleep_duration_seconds, steps, computed_at, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?)`,
-    ['hds1', ids.userId, ids.orgId, dayKey(1), 27000, 8000, ts, ts, ts]);
-
-  const intel = await getProgressIntel(db, { userId: ids.userId, clientId: ids.clientId, days: 90 });
-  assert.equal(intel.capabilities.sleep.available, true, 'sleep has real values');
-  assert.equal(intel.capabilities.steps.available, true);
-  assert.equal(intel.capabilities.recovery.available, false, 'no recovery score was ever recorded');
-  assert.equal(intel.capabilities.readiness.available, false);
+  await db.run(`INSERT INTO health_daily_summaries (id, user_id, org_id, date, sleep_duration_seconds, steps, computed_at, created_at, updated_at)
+                VALUES ('h1',?,?,?,27000,8000,'x','x','x')`, [ids.userId, ids.orgId, back(1)]);
+  const { capabilities } = await load(db);
+  assert.equal(capabilities.sleep.available, true);
+  assert.equal(capabilities.steps.available, true);
+  assert.equal(capabilities.recovery.available, false, 'no recovery score was ever recorded');
 });
 
-test('weight trend, goal progress and insights are derived from real logged rows', async () => {
+test('volume and the best set come from the sets that were done, not from the summary row', async () => {
   const db = await memDb();
-  const ids = await seedClient(db, { targetWeight: 85 });
-  // A clean four-week downward trend.
-  for (let i = 28; i >= 0; i -= 4) await addWeight(db, i, 92 - (28 - i) * 0.15);
+  await seedClient(db);
+  await addExercise(db, 'bench', { name: 'Bench Press' });
+  // 720 + 640 + 400 = 1,760 kg. Heaviest x most reps x sets would say 3,600.
+  await addSets(db, back(2), 'bench', [[60, 12], [80, 8], [100, 4]]);
+  const p = await load(db);
+  assert.equal(p.training.now.volume, 1760);
+  assert.equal(p.training.now.sets, 3);
+  // 100x4 is worth 113.3; "100x12" would be worth 140 and never happened.
+  assert.deepEqual(p.strength.lifts[0].best, { date: back(2), weight: 100, reps: 4, value: 113.3 });
 
-  const intel = await getProgressIntel(db, { userId: ids.userId, clientId: ids.clientId, days: 90 });
-  const a = intel.weight.analysis;
-  assert.equal(a.insufficient, false);
-  assert.ok(a.change < 0, 'weight went down');
-  assert.ok(a.ratePerWeek < 0, 'and the weekly rate reflects it');
-  assert.ok(intel.weight.goal, 'a target weight produces goal progress');
-  assert.ok(intel.weight.goal.weeksToTarget > 0, 'trending toward the target gives an ETA');
-
-  const titles = intel.insights.map((i) => i.title);
-  assert.ok(titles.some((t) => /trending down/i.test(t)), `expected a trend insight, got: ${titles.join(' | ')}`);
-  // Every insight must carry its own supporting numbers.
-  for (const i of intel.insights) {
-    assert.ok(i.description && i.description.length > 0, 'an insight without evidence is a slogan');
-    assert.ok(i.confidence, 'insights state their confidence');
-  }
+  const [h] = await exerciseHistory(db, { clientId: 'c1', exerciseId: 'bench' });
+  assert.equal(h.est1rm, 113.3);
+  assert.equal(h.volume, 1760);
 });
 
-test('a flat month is reported as a plateau rather than as a tiny fake trend', async () => {
+test('a set left unticked is not work done', async () => {
   const db = await memDb();
-  const ids = await seedClient(db);
-  for (let i = 28; i >= 0; i -= 4) await addWeight(db, i, 90);
-
-  const intel = await getProgressIntel(db, { userId: ids.userId, clientId: ids.clientId, days: 90 });
-  const titles = intel.insights.map((i) => i.title);
-  assert.ok(titles.some((t) => /plateau/i.test(t)), `expected a plateau insight, got: ${titles.join(' | ')}`);
-  assert.ok(intel.insights.some((i) => i.type === 'warning'));
+  await seedClient(db);
+  await addExercise(db, 'bench');
+  await addSets(db, back(1), 'bench', [[60, 10], [60, 10], [60, 10], [200, 10, 0]]);
+  const p = await load(db);
+  assert.equal(p.training.now.volume, 1800);
+  assert.equal(p.training.now.sets, 3);
+  assert.equal(p.strength.lifts[0].best.weight, 60);
 });
 
-test('PRs come from the existing engine tables, with current bests and a dated timeline kept separate', async () => {
+test('old logs that never had sets recorded still count', async () => {
   const db = await memDb();
-  const ids = await seedClient(db);
-  const ts = new Date().toISOString();
-  await db.run('INSERT INTO exercise_library (id, org_id, name, primary_muscle, equipment, movement, ex_type, is_global) VALUES (?,NULL,?,?,?,?,?,1)',
-    ['ex1', 'Bench Press', 'chest', 'barbell', 'horizontal_push', 'compound']);
-  await db.run('INSERT INTO personal_records (id, client_id, exercise_id, type, value, weight, reps, date, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-    ['pr1', 'c1', 'ex1', 'heaviest_weight', 75, 75, 5, dayKey(3), ts]);
-  await db.run('INSERT INTO personal_records (id, client_id, exercise_id, type, value, weight, reps, date, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-    ['pr2', 'c1', 'ex1', 'est_1rm', 87.5, 75, 5, dayKey(3), ts]);
-  // The dated record of WHEN it was set lives on the log, because
-  // personal_records only ever holds the current best per exercise/type.
-  await db.run('INSERT INTO workout_logs (id, client_id, exercise_id, date, sets_done, reps, weight, is_pr, created_at) VALUES (?,?,?,?,?,?,?,1,?)',
-    ['wl1', 'c1', 'ex1', dayKey(3), 3, 5, 75, ts]);
-
-  const intel = await getProgressIntel(db, { userId: ids.userId, clientId: ids.clientId, days: 90 });
-  assert.equal(intel.capabilities.prs.available, true);
-  assert.equal(intel.prs.byExercise.length, 1);
-  assert.equal(intel.prs.byExercise[0].exercise, 'Bench Press');
-  assert.deepEqual(Object.keys(intel.prs.byExercise[0].records).sort(), ['est_1rm', 'heaviest_weight']);
-  assert.equal(intel.prs.timeline.length, 1, 'the timeline answers WHEN, from the logs');
-  assert.equal(intel.prs.recentCount, 1);
-  assert.ok(intel.insights.some((i) => i.metric === 'prs'), 'PR data feeds the insight engine');
+  await seedClient(db);
+  await addExercise(db, 'bench');
+  await db.run("INSERT INTO workout_logs (id, client_id, exercise_id, date, sets_done, reps, weight, created_at) VALUES ('old','c1','bench',?,4,8,50,'x')", [back(3)]);
+  const p = await load(db);
+  assert.equal(p.training.now.volume, 1600);
+  assert.equal(p.training.now.trained, 1);
 });
 
-test('out-of-order and duplicate rows do not corrupt the series', async () => {
+test('totals are numbers even when the driver hands them back as text (PostgreSQL)', async () => {
+  // node-pg returns SUM()/COUNT() as strings; adding those once joined them
+  // into 1,71,71,71,73...
   const db = await memDb();
-  const ids = await seedClient(db);
-  await addWeight(db, 2, 90);
-  await addWeight(db, 10, 92);      // inserted out of order
-  await addWeight(db, 6, 91);
-  await db.run('INSERT INTO weight_logs (id, client_id, date, weight, source, created_at) VALUES (?,?,?,?,?,?)',
-    ['dup', 'c1', dayKey(2), 90, 'manual', new Date().toISOString()]);   // duplicate day
-
-  const intel = await getProgressIntel(db, { userId: ids.userId, clientId: ids.clientId, days: 90 });
-  const dates = intel.weight.series.map((p) => p.date);
-  assert.deepEqual([...dates].sort(), dates, 'series is chronological regardless of insert order');
-  assert.equal(new Set(dates).size, dates.length, 'one point per day');
-  assert.equal(dates.length, 3);
+  await seedClient(db);
+  await addExercise(db, 'bench');
+  for (let i = 1; i <= 3; i++) await addSets(db, back(i), 'bench', [[60, 10], [60, 10], [60, 10], [60, 10]]);
+  const { q } = db;
+  db.q = async (sql, params) => (await q.call(db, sql, params)).map((r) => Object.fromEntries(Object.entries(r)
+    .map(([k, v]) => [k, typeof v === 'number' && /SUM\(|COUNT\(/.test(sql) ? String(v) : v])));
+  const p = await load(db);
+  assert.equal(p.training.now.sets, 12);
+  assert.equal(p.training.now.volume, 7200);
+  assert.deepEqual(p.training.muscles, [{ muscle: 'CHEST', sets: 12 }]);
 });
 
-test('aggregates are NUMBERS even when the driver returns bigint as a string (PG behaviour)', async () => {
-  // PostgreSQL returns SUM()/COUNT() over integers as BIGINT, and node-pg
-  // hands BIGINT back as a STRING. SQLite returns a JS number for the same
-  // query, so this class of bug passes every local test and only breaks in
-  // production -- which is exactly what happened: `sets` arrived as "17",
-  // the UI added it with `total + row.sets`, and a sets total rendered as
-  // 1,71,71,71,73,13,13,...
+test('a period of 7 days is 7 days, compared with the 7 before it', async () => {
   const db = await memDb();
-  const ids = await seedClient(db);
-  const realQ = db.q.bind(db);
-  // Wrap the driver so every aggregate column comes back as a string,
-  // reproducing node-pg's bigint handling against the real code path.
-  db.q = async (sql, params) => {
-    const rows = await realQ(sql, params);
-    return rows.map((r) => {
-      const out = { ...r };
-      for (const k of ['sets', 'reps', 'exercises', 'entries', 'n', 'volume']) {
-        if (out[k] != null && typeof out[k] === 'number') out[k] = String(out[k]);
-      }
-      return out;
-    });
-  };
-  const ts = new Date().toISOString();
-  await db.run('INSERT INTO exercise_library (id, org_id, name, primary_muscle, equipment, movement, ex_type, is_global) VALUES (?,NULL,?,?,?,?,?,1)',
-    ['ex1', 'Bench Press', 'chest', 'barbell', 'horizontal_push', 'compound']);
-  for (let i = 0; i < 3; i++) {
-    await db.run('INSERT INTO workout_logs (id, client_id, exercise_id, date, sets_done, reps, weight, created_at) VALUES (?,?,?,?,?,?,?,?)',
-      [`wl${i}`, 'c1', 'ex1', dayKey(i + 1), 4, 10, 60, ts]);
-  }
-
-  const intel = await getProgressIntel(db, { userId: ids.userId, clientId: ids.clientId, days: 90 });
-  for (const session of intel.training.sessions) {
-    assert.equal(typeof session.sets, 'number', 'sets must be a number, never a string');
-    assert.equal(typeof session.reps, 'number');
-    assert.equal(typeof session.exercises, 'number');
-  }
-  // The actual regression: summing must ADD, not concatenate.
-  const total = intel.training.sessions.reduce((acc, x) => acc + x.sets, 0);
-  assert.equal(total, 12, `three sessions of 4 sets must total 12, got ${total}`);
-  for (const m of intel.training.byMuscle) assert.equal(typeof m.sets, 'number');
-  assert.equal(typeof intel.capabilities.workouts.count, 'number');
+  await seedClient(db);
+  await addExercise(db, 'bench');
+  for (let i = 0; i < 14; i++) await addSets(db, back(i), 'bench', [[60, 10], [60, 10], [60, 10]]);
+  const p = await load(db, 7);
+  assert.equal(p.period.since, back(6));
+  assert.equal(p.training.days.length, 7);
+  assert.equal(p.training.now.trained, 7);
+  assert.equal(p.training.before.trained, 7);
 });
 
-test('a YEAR of data stays correct and fast, and long windows do not blow up', async () => {
+test('streak, calendar and milestones do not change with the period', async () => {
   const db = await memDb();
-  const ids = await seedClient(db, { targetWeight: 80 });
-  await db.run('INSERT INTO exercise_library (id, org_id, name, primary_muscle, equipment, movement, ex_type, is_global) VALUES (?,NULL,?,?,?,?,?,1)',
-    ['ex1', 'Bench Press', 'chest', 'barbell', 'horizontal_push', 'compound']);
+  await seedClient(db);
+  for (let i = 0; i < 40; i++) await addMeal(db, back(i), 2000);
+  const [week, year] = [await load(db, 7), await load(db, 365)];
+  assert.deepEqual(week.consistency.streak, { current: 40, best: 40 });
+  assert.deepEqual(week.consistency, year.consistency);
+  assert.deepEqual(week.lifetime, year.lifetime);
+  assert.equal(week.lifetime.foodDays, 40);
+});
 
-  // 365 days: a weigh-in every other day, training every third day.
-  const ts = new Date().toISOString();
+test('nothing is compared with a time before the member had started', async () => {
+  const db = await memDb();
+  await seedClient(db);
+  await addExercise(db, 'bench');
+  await addSets(db, back(3), 'bench', [[60, 10], [60, 10], [60, 10]]);
+  const p = await load(db, 30);
+  assert.equal(p.training.before, null, '"0 last month" would read as a jump from nothing');
+  assert.equal(p.strength.newBestsBefore, null);
+});
+
+test('one light day is not lost strength', async () => {
+  const db = await memDb();
+  await seedClient(db);
+  await addExercise(db, 'squat', { name: 'Squat', muscle: 'QUADS' });
+  await addSets(db, back(40), 'squat', [[80, 5]]);
+  await addSets(db, back(12), 'squat', [[95, 5]]);
+  await addSets(db, back(6), 'squat', [[100, 5]]);
+  await addSets(db, back(1), 'squat', [[60, 5]]);      // planned light day
+  const [lift] = (await load(db, 30)).strength.lifts;
+  assert.equal(lift.now.weight, 100);
+  assert.equal(lift.from.weight, 80, 'against the best before the period, not inside it');
+  assert.equal(lift.change, 25);
+  assert.equal(lift.newBest, true);
+  assert.equal(lift.lastDate, back(1));
+});
+
+test('a lift done for the first time has no change to report and is not a new best', async () => {
+  const db = await memDb();
+  await seedClient(db);
+  await addExercise(db, 'row');
+  await addSets(db, back(2), 'row', [[50, 10]]);
+  const { strength } = await load(db);
+  assert.equal(strength.lifts[0].change, null);
+  assert.equal(strength.newBestCount, 0);
+});
+
+test('exercises without weight are followed by reps, and holds are left out', async () => {
+  const db = await memDb();
+  await seedClient(db);
+  await addExercise(db, 'pushup', { name: 'Push-up', tracking: 'bodyweight_reps' });
+  await addExercise(db, 'plank', { name: 'Plank', tracking: 'time' });
+  await addSets(db, back(9), 'pushup', [[0, 20]]);
+  await addSets(db, back(2), 'pushup', [[0, 26]]);
+  await addSets(db, back(2), 'plank', [[0, 45]]);
+  const { lifts } = (await load(db)).strength;
+  assert.deepEqual(lifts.map((l) => [l.exercise, l.kind, l.now.reps, l.change]), [['Push-up', 'reps', 26, 30]]);
+});
+
+test('weight is compared with what it was when the period began', async () => {
+  const db = await memDb();
+  await seedClient(db);
+  await weigh(db, back(60), 84);
+  await weigh(db, back(35), 82);
+  await weigh(db, back(10), 80.5);
+  await weigh(db, back(1), 80);
+  const { weight } = await load(db, 30);
+  assert.deepEqual(weight.from, { date: back(35), value: 82 });
+  assert.equal(weight.change, -2);
+  // Nothing weighed this week: say when it was, do not claim "no change".
+  const db2 = await memDb();
+  await seedClient(db2);
+  await weigh(db2, back(20), 90);
+  const old = (await load(db2, 7)).weight;
+  assert.equal(old.current, 90);
+  assert.equal(old.currentDate, back(20));
+  assert.equal(old.change, null);
+});
+
+test('a goal without a declared start begins at the first weigh-in, not at 0 kg', async () => {
+  const db = await memDb();
+  await seedClient(db, { targetWeight: 80 });
+  await weigh(db, back(20), 90);
+  await weigh(db, back(1), 85);
+  const { goal, direction } = (await load(db)).weight;
+  assert.equal(goal.start, 90);
+  assert.equal(goal.percent, 50);
+  assert.equal(direction, 'down');
+});
+
+test('the goal estimate is the same on every period, and stops when the goal is reached', async () => {
+  const db = await memDb();
+  await seedClient(db, { targetWeight: 85 });
+  for (let i = 40; i >= 0; i -= 4) await weigh(db, back(i), 90 - (40 - i) * 0.05);
+  const [week, year] = [(await load(db, 7)).weight, (await load(db, 365)).weight];
+  assert.ok(week.goal.weeksToTarget > 0);
+  assert.equal(week.goal.weeksToTarget, year.goal.weeksToTarget);
+  assert.equal(week.trend.ratePerWeek, -0.35);
+
+  await weigh(db, TODAY, 80);  // averages with today's other reading: 84
+  const done = (await load(db, 7)).weight.goal;
+  assert.equal(done.reached, true);
+  assert.equal(done.percent, 100);
+  assert.equal(done.weeksToTarget, null);
+});
+
+test('a month without change is called flat, and an old trend is not carried on', async () => {
+  const db = await memDb();
+  await seedClient(db, { targetWeight: 85 });
+  for (let i = 28; i >= 0; i -= 4) await weigh(db, back(i), 90);
+  assert.equal((await load(db)).weight.trend.flat, true);
+  const db2 = await memDb();
+  await seedClient(db2, { targetWeight: 85 });
+  for (let i = 90; i >= 60; i -= 5) await weigh(db2, back(i), 90 - (90 - i) * 0.05);
+  const { weight } = await load(db2, 365);
+  assert.equal(weight.trend, null, 'the last weigh-in was two months ago');
+  assert.equal(weight.goal.weeksToTarget, null);
+});
+
+test('today is not over, so it is left out of the food averages', async () => {
+  const db = await memDb();
+  await seedClient(db);
+  await targets(db, 2000, 150);
+  await addMeal(db, back(2), 2100, 150);
+  await addMeal(db, back(1), 1900, 100);
+  await addMeal(db, TODAY, 300, 20);
+  const { food } = await load(db, 7);
+  assert.equal(food.days.length, 3, 'still drawn');
+  assert.deepEqual([food.now.loggedDays, food.now.calories, food.now.protein], [2, 2000, 125]);
+  assert.deepEqual([food.now.caloriesOnTarget, food.now.proteinOnTarget], [2, 1]);
+});
+
+test('a workout on a day without food logged is not a huge deficit', async () => {
+  const db = await memDb();
+  await seedClient(db);
+  await addExercise(db, 'bench');
+  await addSets(db, back(3), 'bench', [[60, 10]], { kcal: 400 });
+  await addMeal(db, back(2), 2500);
+  const { balance } = (await load(db, 7)).food;
+  assert.deepEqual(balance.days.map((d) => d.date), [back(2)]);
+  assert.equal(balance.loggedDays, 1);
+  assert.equal(balance.average, balance.days[0].net);
+});
+
+test('a 6 am workout in India is burned that day, not the day before', async () => {
+  const db = await memDb();
+  await seedClient(db);
+  await addExercise(db, 'bench');
+  const d = back(2);
+  await addSets(db, d, 'bench', [[60, 10]], { kcal: 400, completedAt: `${back(3)}T00:30:00Z` }); // 06:00 IST on back(3)
+  await addMeal(db, back(3), 2000);
+  await addMeal(db, back(4), 2000);
+  const { days } = (await load(db, 7)).food.balance;
+  const burned = Object.fromEntries(days.map((x) => [x.date, x.burned]));
+  assert.equal(burned[back(3)] - burned[back(4)], 400);
+});
+
+test('a session after midnight counts on the day that is still running', async () => {
+  const db = await memDb();
+  await seedClient(db);
+  await addExercise(db, 'bench');
+  // 01:00 IST on the 26th: the member's day is still the 25th.
+  await addSets(db, back(-1), 'bench', [[60, 10], [60, 10], [60, 10]]);
+  const p = await load(db, 7, new Date('2026-12-25T19:30:00Z'));
+  assert.equal(p.today, TODAY);
+  assert.deepEqual(p.training.days.map((x) => x.date), [TODAY]);
+});
+
+test('a mis-tapped session is kept but is not a training day', async () => {
+  const db = await memDb();
+  await seedClient(db);
+  await addExercise(db, 'bench');
+  await addSets(db, back(1), 'bench', [[60, 10]], { minutes: 0.5 });
+  await addSets(db, back(2), 'bench', [[60, 10]], { minutes: 25 });
+  const { training, lifetime } = await load(db, 7);
+  assert.equal(training.days.length, 2);
+  assert.equal(training.now.trained, 1);
+  assert.equal(lifetime.trainedDays, 1);
+});
+
+test('every milestone reads a total that is really sent', async () => {
+  // "Hour-long sessions" read a field the server never sent, so nobody could
+  // ever earn it and nothing failed.
+  const db = await memDb();
+  await seedClient(db);
+  const { lifetime } = await load(db);
+  assert.deepEqual(ACHIEVEMENT_FAMILIES.map((f) => f.total).sort(), Object.keys(lifetime).sort());
+});
+
+test('milestones count hour-long sessions and the best month', async () => {
+  const db = await memDb();
+  await seedClient(db);
+  await addExercise(db, 'bench');
+  await addSets(db, back(100), 'bench', [[60, 10]], { minutes: 70 });
+  for (const [ago, kg] of [[98, 62], [96, 64], [94, 66], [10, 68]]) await addSets(db, back(ago), 'bench', [[kg, 10]]);
+  const { lifetime } = await load(db, 7);
+  assert.equal(lifetime.hourLong, 1);
+  assert.equal(lifetime.newBests, 4);
+  assert.equal(lifetime.newBestsInMonth, 3);
+  assert.equal(lifetime.liftsWithBest, 1);
+});
+
+test('a year of data stays correct and fast', async () => {
+  const db = await memDb();
+  await seedClient(db, { targetWeight: 80 });
+  await addExercise(db, 'bench');
   for (let d = 364; d >= 0; d--) {
-    if (d % 2 === 0) await addWeight(db, d, 95 - (364 - d) * 0.03);
-    if (d % 3 === 0) {
-      await db.run('INSERT INTO workout_logs (id, client_id, exercise_id, date, sets_done, reps, weight, created_at) VALUES (?,?,?,?,?,?,?,?)',
-        [`wl${d}`, 'c1', 'ex1', dayKey(d), 4, 8, 60 + Math.floor((364 - d) / 30), ts]);
-    }
+    if (d % 2 === 0) await weigh(db, back(d), 95 - (364 - d) * 0.03);
+    if (d % 3 === 0) await addSets(db, back(d), 'bench', [[60 + Math.floor((364 - d) / 30), 8], [60, 8], [60, 8]]);
+    await addMeal(db, back(d), 2000);
   }
-
   const started = Date.now();
-  const intel = await getProgressIntel(db, { userId: ids.userId, clientId: ids.clientId, days: 365 });
+  const p = await load(db, 365);
   const elapsed = Date.now() - started;
-
-  assert.ok(intel.weight.series.length > 150, `a year of weigh-ins should survive, got ${intel.weight.series.length}`);
-  assert.equal(intel.weight.analysis.insufficient, false);
-  assert.ok(intel.weight.analysis.ratePerWeek < 0, 'a year-long downward trend reads as downward');
-  assert.ok(intel.training.sessions.length > 100, 'a year of training days');
-  // Strength progression must still resolve one entry per exercise, not
-  // one per session -- an O(n) mistake here shows up as 120 duplicates.
-  assert.equal(intel.strengthProgress.length, 1);
-  assert.ok(intel.strengthProgress[0].gain > 0, 'the year of added weight reads as a gain');
-  // Not a benchmark, a smoke alarm: this is all indexed reads and linear
-  // passes, so a year should be well under a second even on CI.
+  assert.ok(p.weight.series.length > 150);
+  assert.ok(p.training.now.trained > 100);
+  assert.equal(p.strength.lifts.length, 1, 'one entry per exercise, not one per session');
+  assert.ok(p.strength.lifts[0].change > 0);
+  assert.ok(p.strength.lifts[0].spark.length <= 24);
   assert.ok(elapsed < 5000, `a year took ${elapsed}ms -- something is superlinear`);
-});
-
-test('one year of data still refuses to invent a trend for a metric with a single reading', async () => {
-  const db = await memDb();
-  const ids = await seedClient(db);
-  // A year of training, but the user weighed in exactly once.
-  await addWeight(db, 200, 90);
-  const intel = await getProgressIntel(db, { userId: ids.userId, clientId: ids.clientId, days: 365 });
-  assert.equal(intel.weight.analysis.insufficient, true);
-  assert.equal(intel.weight.analysis.reason, 'single_point');
-  assert.equal(intel.weight.analysis.ratePerWeek, null, 'a long window does not make one point a trend');
 });

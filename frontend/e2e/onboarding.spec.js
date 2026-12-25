@@ -14,7 +14,10 @@ import { markFirstRunSeen, signInAndLand } from './fixtures.js';
  */
 test('a new client sets up their profile once, and lands in the guided tour', async ({ page }) => {
   await page.addInitScript(markFirstRunSeen);
+  // What the gym already has on file for them.
+  const home = page.waitForResponse((r) => r.url().endsWith('/api/tracking/me/home') && r.ok());
   await signInAndLand(page, 'newClient');
+  const onFile = (await (await home).json()).client;
 
   const wizard = page.getByRole('dialog', { name: 'Set up your profile' });
   await expect(wizard).toBeVisible();
@@ -52,7 +55,11 @@ test('a new client sets up their profile once, and lands in the guided tour', as
   await next.click(); // experience, defaulted
 
   await expect(wizard).toContainText('Muscle Gain');
+  const saving = page.waitForRequest((q) => q.url().endsWith('/api/me/profile') && q.method() === 'PUT');
   await wizard.getByRole('button', { name: 'Looks right — finish' }).click();
+  // Tapping through the weight question keeps the weight on file. It used to
+  // save 70 kg for everyone, a false weigh-in at the start of their chart.
+  expect((await saving).postDataJSON().current_weight).toBe(onFile.currentWeight);
   await expect(wizard).toBeHidden();
 
   // A brand-new user is walked through the app next.

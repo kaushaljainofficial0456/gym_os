@@ -30,7 +30,7 @@ test.describe('client', () => {
     const matcher = (url) => url.pathname === '/api/me/metrics';
     await page.route(matcher, (route) => route.fulfill(FAILURE));
     await page.goto('/app/client/progress');
-    await expectErrorThenRecovery(page, matcher, /anything with a\s+number and a date/);
+    await expectErrorThenRecovery(page, matcher, /anything with a number/);
   });
 
   test('personal metrics on Profile that fail to load are not "No personal metrics yet"', async ({ page }) => {

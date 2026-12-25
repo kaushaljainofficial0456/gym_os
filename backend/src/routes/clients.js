@@ -13,6 +13,7 @@ import { rateLimit } from '../rateLimit.js';
 import { audit as gymAudit } from '../services/manager/audit.js';
 import { loadLedger, owesMoney } from '../services/manager/ledger.js';
 import { unclaimedMemberWithEmail } from '../services/onboarding/memberInvites.js';
+import { saveWeighIn, syncCurrentWeight } from '../services/weighIns.js';
 
 export default function clientRoutes(db) {
   const r = Router();
@@ -36,30 +37,54 @@ export default function clientRoutes(db) {
   // routes move -- the rest keep the exact trainer/admin-only gate they
   // had before.
   //
-  // 90-day window: this feeds WeightChart (a trend chart, not a
-  // full-history export), matching the same bound already used for weight
-  // history elsewhere (see /clients/:clientId/dashboard). Unbounded before
-  // this -- a client who's been logging daily for years would return their
-  // entire history on every chart render.
+  // Newest first, for the list where a member corrects one. The chart does
+  // not read this (it comes with /me/progress/intel), so the only bound
+  // needed is a sane one: about three years of weighing in every day.
   r.get('/:id/weights', requireAuth, async (req, res) => {
     const client = await resolveClient(db, req, res, req.params.id);
     if (!client) return;
     const rows = await db.q(
-      'SELECT date, weight, source FROM weight_logs WHERE client_id = ? AND date >= ? ORDER BY date',
-      [client.id, daysAgoIso(90)]);
+      'SELECT id, date, weight, source FROM weight_logs WHERE client_id = ? ORDER BY date DESC, created_at DESC LIMIT 1000',
+      [client.id]);
     res.json({ weights: rows });
   });
 
   r.post('/:id/weights', requireAuth, validate(schemas.weightLog), async (req, res) => {
     const client = await resolveClient(db, req, res, req.params.id);
     if (!client) return;
-    const d = req.body.date || dayKey();
-    await db.run('INSERT INTO weight_logs (id, client_id, date, weight, source, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [id('wlg'), client.id, d, req.body.weight, req.body.source, now()]);
-    await db.run('UPDATE clients SET current_weight = ?, last_checkin_at = ? WHERE id = ?',
-      [req.body.weight, now(), client.id]);
+    const d = req.body.date || todayKey(req.tz);
+    await saveWeighIn(db, client.id, d, req.body.weight, req.body.source);
+    await syncCurrentWeight(db, client.id);
+    await db.run('UPDATE clients SET last_checkin_at = ? WHERE id = ?', [now(), client.id]);
     await track(db, { orgId: client.org_id, userId: req.user.sub, type: 'checkin_completed', data: { clientId: client.id } });
     res.status(201).json({ ok: true });
+  });
+
+  // A weigh-in could be added and never corrected, so one slip bent the
+  // chart, the trend and the goal estimate for good. The row must belong to
+  // the client in the path: an id from anyone else's history is a 404.
+  const ownWeighIn = async (req, res) => {
+    const client = await resolveClient(db, req, res, req.params.id);
+    if (!client) return null;
+    const row = await db.q1('SELECT id FROM weight_logs WHERE id = ? AND client_id = ?', [req.params.weightId, client.id]);
+    if (!row) { res.status(404).json({ error: 'Weigh-in not found' }); return null; }
+    return { client, row };
+  };
+
+  r.patch('/:id/weights/:weightId', requireAuth, validate(schemas.weightPatch), async (req, res) => {
+    const own = await ownWeighIn(req, res);
+    if (!own) return;
+    await db.run('UPDATE weight_logs SET weight = ?, source = ? WHERE id = ?', [req.body.weight, 'manual', own.row.id]);
+    await syncCurrentWeight(db, own.client.id);
+    res.json({ ok: true });
+  });
+
+  r.delete('/:id/weights/:weightId', requireAuth, async (req, res) => {
+    const own = await ownWeighIn(req, res);
+    if (!own) return;
+    await db.run('DELETE FROM weight_logs WHERE id = ?', [own.row.id]);
+    await syncCurrentWeight(db, own.client.id);
+    res.json({ ok: true });
   });
 
   /* MEASUREMENTS LIVE ABOVE THE STAFF GATE, with /:id/weights, because
@@ -95,7 +120,7 @@ export default function clientRoutes(db) {
     if (b.weight) {
       await db.run('UPDATE clients SET current_weight = ?, last_checkin_at = ? WHERE id = ?', [b.weight, now(), client.id]);
       await db.run('INSERT INTO weight_logs (id, client_id, date, weight, source, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [id('wlg'), client.id, dayKey(), b.weight, 'manual', now()]);
+        [id('wlg'), client.id, String(b.taken_at || '').slice(0, 10) || todayKey(req.tz), b.weight, 'manual', now()]);
     }
     res.status(201).json({ ok: true });
   });

@@ -15,13 +15,9 @@
 // ============================================================
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { composeBalance, missingForBmr, balanceRange } from '../src/services/energyBalance.js';
+import { memDb } from './helpers/progressDb.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
 const ts = '2026-01-01T00:00:00Z';
 
 // A 70 kg / 175 cm / 30 y male: Mifflin-St Jeor = 10*70 + 6.25*175 - 5*30 + 5 = 1653.75
@@ -126,20 +122,6 @@ test('missingForBmr names the field to ask for', async () => {
 // ---------------------------------------------------------------
 // Against a real database, so the queries are exercised too.
 // ---------------------------------------------------------------
-async function memDb() {
-  const { DatabaseSync } = await import('node:sqlite');
-  const raw = new DatabaseSync(':memory:');
-  raw.exec('PRAGMA foreign_keys = ON;');
-  raw.exec(schema);
-  const mk = () => ({
-    driver: 'sqlite',
-    async q(sql, p = []) { const st = raw.prepare(sql); return p.length ? st.all(...p) : st.all(); },
-    async q1(sql, p = []) { const rows = await mk().q(sql, p); return rows[0] || null; },
-    async run(sql, p = []) { const st = raw.prepare(sql); const r = p.length ? st.run(...p) : st.run(); return { changes: Number(r.changes) }; },
-    raw,
-  });
-  return mk();
-}
 
 async function seed(db) {
   await db.run('INSERT INTO organizations (id, name, slug, created_at) VALUES (?,?,?,?)', ['o1', 'Gym', 'gym', ts]);
@@ -196,4 +178,26 @@ test('a client with no profile figures gets nulls, not numbers', async () => {
   assert.equal(days[0].netKcal, null, 'a 2,800 kcal "surplus" must not be invented here');
   assert.equal(days[0].intakeKcal, 2800);
   assert.deepEqual(missing.sort(), ['age', 'height', 'sex', 'weight']);
+});
+
+test('a workout is burned on the member\'s own day, not the UTC one', async () => {
+  // 06:00 on 2 March in India is 00:30 UTC; 02:00 is still 1 March for a
+  // member whose day begins at 4 am.
+  const db = await memDb();
+  const client = await seed(db);
+  const add = (id, at, kcal) => db.run(
+    "INSERT INTO workouts (id, client_id, org_id, name, status, completed_at, estimated_active_kcal, created_at) VALUES (?,'c1','o1','Push','completed',?,?,?)", [id, at, kcal, ts]);
+  await add('early', '2026-03-02T00:30:00Z', 400);
+  await add('late', '2026-03-01T20:30:00Z', 150);
+  await add('evening', '2026-03-02T19:30:00Z', 100);   // 01:00 on 3 March
+  const { days } = await balanceRange(db, client, { fromKey: '2026-03-01', toKey: '2026-03-02', now: new Date('2026-04-01T00:00:00Z') });
+  assert.deepEqual(days.map((d) => d.burn.workoutKcal), [150, 500]);
+});
+
+test('a day without food logged says so', async () => {
+  const db = await memDb();
+  const client = await seed(db);
+  await db.run("INSERT INTO meal_logs (id, client_id, date, name, calories, protein, carbs, fat, eaten) VALUES ('m1','c1','2026-03-02','Lunch',600,10,10,10,1)");
+  const { days } = await balanceRange(db, client, { fromKey: '2026-03-01', toKey: '2026-03-02', now: new Date('2026-04-01T00:00:00Z') });
+  assert.deepEqual(days.map((d) => d.foodLogged), [false, true]);
 });

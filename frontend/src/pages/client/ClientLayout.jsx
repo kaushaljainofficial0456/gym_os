@@ -15,6 +15,8 @@ import { warmTabs } from '../../warmTabs.js';
 import AppTour, { isTourDone } from '../../components/AppTour.jsx';
 import Icon from '../../components/Icon.jsx';
 import GlassTabBar from '../../components/GlassTabBar.jsx';
+import usePageFeel from '../../components/shell/pageFeel.js';
+import useCompactTitle from '../../components/trainer/useCompactTitle.js';
 import AnnouncementBanner from '../../components/AnnouncementBanner.jsx';
 import DemoBanner from '../../components/DemoBanner.jsx';
 import { Avatar } from '../../components/UI.jsx';
@@ -233,6 +235,11 @@ export default function ClientLayout() {
   // will scramble the same way.
   const WIDE_ROUTES = ['/app/client/progress', '/app/client/community'];
   const wide = WIDE_ROUTES.some((r) => loc.pathname.startsWith(r));
+  const feel = usePageFeel(NAV);
+  // The page's title, small in the bar once the large one has scrolled away.
+  const compactTitle = useCompactTitle(loc.pathname, { root: '.client-page', page: '#main' });
+  const lastTitle = useRef('');
+  if (compactTitle) lastTitle.current = compactTitle; // stays while it fades out
 
   return (
     <div className={`client-shell min-h-screen mx-auto px-4 pb-28 pt-0 ${wide ? 'max-w-lg xl:max-w-6xl' : 'max-w-lg'}`}>
@@ -309,16 +316,15 @@ export default function ClientLayout() {
           {/* CENTER: the gym's own name -- "<Gym> × Barbell" -- for anyone
               in a gym; plain Barbell for an independent member. min-w-0 so
               a long gym name truncates instead of pushing the bell off. */}
-          {brand ? (
-            <div className="flex items-center justify-center min-w-0 flex-1 px-1">
-              <GymLockup brand={brand} markSize={26} />
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <Logo alt="" aria-hidden="true" className="w-7 h-7 rounded-lg object-cover" />
-              <span className="font-brand text-[13px] font-bold leading-none" style={{ color: 'var(--ink)', letterSpacing: '.02em' }}>Barbell</span>
-            </div>
-          )}
+          <div className={`client-mid${compactTitle ? ' is-compact' : ''}`}>
+            {brand ? <GymLockup brand={brand} markSize={26} className="client-brand" /> : (
+              <span className="client-brand flex items-center gap-2">
+                <Logo alt="" aria-hidden="true" className="w-7 h-7 rounded-lg object-cover" />
+                <span className="font-brand text-[13px] font-bold leading-none" style={{ color: 'var(--ink)', letterSpacing: '.02em' }}>Barbell</span>
+              </span>
+            )}
+            <span className="client-title" aria-hidden="true">{lastTitle.current}</span>
+          </div>
 
           {/* RIGHT: ONE bell. It previously sat beside a second,
               identical-looking bell for the Coach brief -- the comment
@@ -350,6 +356,7 @@ export default function ClientLayout() {
         <OnboardingWizard
           open={true}
           initialName={user?.name || ''}
+          known={homeFetch.data?.client}
           onComplete={() => {
             setOnboardingDone(true);
             // Onboarding saves unit_system as part of its one profile PUT,
@@ -384,7 +391,7 @@ export default function ClientLayout() {
           recreate the div) -- it must not also tear down the banner, or
           every navigation refetches /me/announcements for no reason (same
           fix TrainerLayout already has; this file just didn't match it). */}
-      <div className="pt-4">
+      <div className="client-page pt-4">
         {/* Same placement and the same reason as AnnouncementBanner
             just below: outside the pathname-keyed div, so navigating
             does not remount the countdown. Renders nothing for an
@@ -409,7 +416,7 @@ export default function ClientLayout() {
         )}
         {/* The page itself, as the document's main landmark: VoiceOver's
             rotor and "skip to content" land here, past the header. */}
-        <main key={loc.pathname} id="main" className="anim-route">
+        <main key={loc.pathname} id="main" {...feel} className="anim-route">
           {showLock ? (
             <Suspense fallback={null}><Plan locked /></Suspense>
           ) : (

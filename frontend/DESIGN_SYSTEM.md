@@ -31,9 +31,22 @@ Read this first; where an older section below disagrees, this one wins.
   Use it for empty states and one hero per page at most. Live 3D stays for the
   body model, loads lazily and renders only when something changes.
 - **Charts.** `<TrendArea>` draws lines and areas; pass `value: null` for a day
-  with nothing logged. There is no chart library.
+  with nothing logged, `snap` to read the nearest reading, `mark: true` to ring a
+  point. Amounts per day or week are `<Columns>` (`pages/client/progress/parts.jsx`):
+  equal-size columns counted back from today, today never averaged in while it is
+  unfinished. One axis, a figure above every chart, text in ink colours. There is
+  no chart library.
 - **Motion.** One spring (`--app-spring`, `--ws-spring`), `transform` and
   `opacity` only, nothing that repeats forever, and reduced motion respected.
+- **How pages move** is one shared piece, `components/shell/pageFeel.js`, used by
+  all three layouts. Pages open at their top and slide in from the side their tab
+  is on; Back returns to where you were; the page title tucks into the top bar;
+  cards below the fold rise the first time they are reached. You get this for
+  free from `.card`, `.ws-group` or `.mp-card`. Add `data-rise` to anything else that
+  should arrive the same way, `data-fill` to the coloured part of a progress bar
+  (its track must clip), and `data-still` to opt out. Do not add a second
+  scroll-into-view animation to a card. `e2e/motion.spec.js` scrolls every main page
+  and fails if a card stays hidden.
 - **New CSS** goes in the lazy file of the portal that uses it. `theme.css` loads
   before the first screen and has a size limit (`npm run check:bundle`).
 

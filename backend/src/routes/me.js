@@ -46,6 +46,7 @@ import { submitFeedback } from '../services/intelligence/foodFeedback.js';
 import { listActiveAnnouncements } from '../services/platform/announcements.js';
 import { mifflinStJeorBmr } from '../services/intelligence/restingEnergy.js';
 import { isIndependentOrg } from '../services/orgKind.js';
+import { saveWeighIn } from '../services/weighIns.js';
 import { formFor, checkSubmission, recordDeclaration, latestDeclaration, declarationView } from '../services/manager/healthDeclaration.js';
 import {
   BALANCE_CONFIG, calculateFlexibleCaloriePlan, getBaseTargets, getActivePlan,
@@ -470,18 +471,7 @@ export default function meRoutes(db) {
      * 'manual' like any other self-reported figure.
      */
     if (current_weight !== undefined && current_weight !== null && num(current_weight) != null) {
-      const today = dayKey();
-      const existing = await db.q1(
-        'SELECT id FROM weight_logs WHERE client_id = ? AND date = ? ORDER BY created_at DESC LIMIT 1',
-        [c.id, today]);
-      if (existing) {
-        await db.run('UPDATE weight_logs SET weight = ?, source = ? WHERE id = ?',
-          [num(current_weight), 'manual', existing.id]);
-      } else {
-        await db.run(
-          'INSERT INTO weight_logs (id, client_id, date, weight, source, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-          [id('wlg'), c.id, today, num(current_weight), 'manual', now()]);
-      }
+      await saveWeighIn(db, c.id, dayKey(new Date(), req.tz), num(current_weight));
     }
     const psets = [];
     const pparams = [];

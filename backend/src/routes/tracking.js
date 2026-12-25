@@ -267,16 +267,14 @@ export default function trackingRoutes(db) {
   });
 
   // ---- Progress intelligence (Progress 2.0) ----
-  // ONE round trip for the whole Progress screen: capabilities, weight,
-  // training, nutrition, PRs, health summaries and ranked insights. The
-  // trend/insight maths lives in services/progress/* so it has a single
-  // implementation rather than being re-derived in the client.
+  // ONE round trip for the whole Progress screen. The maths lives in
+  // services/progress/* so it has a single implementation.
   r.get('/me/progress/intel', async (req, res) => {
     if (req.user.role !== 'CLIENT') return res.status(403).json({ error: 'Client portal only' });
     const client = await db.q1('SELECT * FROM clients WHERE user_id = ?', [req.user.sub]);
     if (!client) return res.status(404).json({ error: 'Client profile not found' });
-    const days = Math.min(Math.max(parseInt(req.query.days, 10) || 90, 7), 730);
-    const intel = await getProgressIntel(db, { userId: req.user.sub, clientId: client.id, days });
+    const days = Math.min(Math.max(parseInt(req.query.days, 10) || 30, 7), 730);
+    const intel = await getProgressIntel(db, { userId: req.user.sub, clientId: client.id, days, tz: req.tz });
     res.json(intel);
   });
 
