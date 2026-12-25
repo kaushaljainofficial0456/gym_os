@@ -408,6 +408,20 @@ test('a session after midnight counts on the day that is still running', async (
   assert.deepEqual(p.training.days.map((x) => x.date), [TODAY]);
 });
 
+test('a weight corrected after midnight replaces the day\'s earlier one, never averages with it', async () => {
+  const db = await memDb();
+  const { userId, clientId } = await seedClient(db);
+  const put = (date, kg) => db.run('INSERT INTO weight_logs (id, client_id, date, weight, source, created_at) VALUES (?,?,?,?,?,?)', [`w${date}`, clientId, date, kg, 'manual', date]);
+  await put('2026-03-01', 81); await put('2026-03-09', 80); await put('2026-03-10', 77.5);
+  const at = (now) => getProgressIntel(db, { userId, clientId, days: 30, now: new Date(now) }).then((r) => r.weight);
+  // 00:30 in India on the 10th: the member's day is still the 9th.
+  const late = await at('2026-03-09T19:00:00Z');
+  assert.equal(late.current, 77.5);
+  assert.deepEqual(late.series.map((p) => p.value), [81, 77.5]);
+  // By morning they are two days, each with its own weight.
+  assert.deepEqual((await at('2026-03-10T06:00:00Z')).series.map((p) => p.value), [81, 80, 77.5]);
+});
+
 test('a mis-tapped session is kept but is not a training day', async () => {
   const db = await memDb();
   await seedClient(db);

@@ -142,7 +142,10 @@ export async function getProgressIntel(db, { userId, clientId, days = 30, tz = D
   ]);
 
   // --- weight ---
-  const series = normalizeSeries(onDay(weightRows), { valueKey: 'weight' });
+  // One saved after midnight replaces the day's earlier one, as a second one
+  // before midnight does. Averaging the two drew a weight nobody ever had.
+  const corrected = clockToday !== today && weightRows.some((r) => r.date === clockToday);
+  const series = normalizeSeries(onDay(corrected ? weightRows.filter((r) => r.date !== today) : weightRows), { valueKey: 'weight' });
   const weight = buildWeight(series, client, { since, today });
 
   // --- training and strength ---
