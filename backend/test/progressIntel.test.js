@@ -408,6 +408,58 @@ test('a session after midnight counts on the day that is still running', async (
   assert.deepEqual(p.training.days.map((x) => x.date), [TODAY]);
 });
 
+// The night of the 25th to the 26th in India, with a weigh-in on each date.
+// The member's day changes at 4 am, the date at midnight.
+const NIGHT = [
+  ['00:05', '2026-12-25T18:35:00Z', TODAY],
+  ['03:00', '2026-12-25T21:30:00Z', TODAY],
+  ['06:00', '2026-12-26T00:30:00Z', back(-1)],
+  ['12:00', '2026-12-26T06:30:00Z', back(-1)],
+];
+
+test('a weigh-in after midnight is shown as it is, not averaged with the one before it', async () => {
+  const db = await memDb();
+  await seedClient(db);
+  await weigh(db, back(10), 82);
+  await weigh(db, TODAY, 80);
+  await weigh(db, back(-1), 77.5);
+  for (const [clock, at, today] of NIGHT) {
+    const p = await load(db, 30, new Date(at));
+    assert.equal(p.today, today, clock);
+    assert.equal(p.weight.current, 77.5, `${clock}: not 78.75, which nobody weighed`);
+    assert.equal(p.weight.currentDate, today, `${clock}: the screen draws nothing later than today`);
+    assert.equal(p.weight.change, -4.5, clock);
+    // One point a day: while the 25th is still running the newest one is its.
+    assert.deepEqual(p.weight.series, [
+      { date: back(10), value: 82 },
+      ...(today === TODAY ? [] : [{ date: TODAY, value: 80 }]),
+      { date: today, value: 77.5 },
+    ], clock);
+  }
+});
+
+test('a weigh-in after midnight takes nothing away from the milestones or the goal', async () => {
+  const db = await memDb();
+  await seedClient(db);
+  await weigh(db, back(10), 90);
+  await weigh(db, TODAY, 79);
+  await weigh(db, back(-1), 81);
+  // The first weigh-in ever was yesterday, and the goal starts from it.
+  const db2 = await memDb();
+  await seedClient(db2, { targetWeight: 78 });
+  await weigh(db2, TODAY, 80);
+  await weigh(db2, back(-1), 77.5);
+  for (const [clock, at] of NIGHT) {
+    const { lifetime } = await load(db, 30, new Date(at));
+    assert.equal(lifetime.weightDown, 11, `${clock}: 79 was really weighed`);
+    assert.equal(lifetime.weighIns, 3, clock);
+    const { goal, direction } = (await load(db2, 30, new Date(at))).weight;
+    assert.equal(goal.start, 80, clock);
+    assert.equal(goal.reached, true, clock);
+    assert.equal(direction, 'down', clock);
+  }
+});
+
 test('a mis-tapped session is kept but is not a training day', async () => {
   const db = await memDb();
   await seedClient(db);

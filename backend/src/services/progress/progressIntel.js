@@ -48,9 +48,8 @@ function wantedDirection(client, start) {
   return { FAT_LOSS: 'down', MUSCLE_GAIN: 'up' }[client?.goal] || null;
 }
 
-function buildWeight(series, client, { since, today }) {
-  const declared = num(client?.start_weight);
-  const start = declared || series[0]?.value || null;
+function buildWeight(series, client, { since, today, first }) {
+  const start = num(client?.start_weight) || first || null;
   const direction = wantedDirection(client, start);
   if (!series.length) return { series, current: null, direction, goal: null, trend: null };
 
@@ -142,8 +141,14 @@ export async function getProgressIntel(db, { userId, clientId, days = 30, tz = D
   ]);
 
   // --- weight ---
-  const series = normalizeSeries(onDay(weightRows), { valueKey: 'weight' });
-  const weight = buildWeight(series, client, { since, today });
+  // One a day, and the newest is the one that counts (services/weighIns.js).
+  // So a weigh-in after midnight takes the place of the one the running day
+  // already has: averaging the two shows a weight nobody had. Only on screen,
+  // though. Both were weighed, so the milestones and the start of the goal
+  // read them as they are stored.
+  const weighIns = normalizeSeries(weightRows, { valueKey: 'weight' });
+  const series = [...new Map(onDay(weighIns).map((p) => [p.date, p])).values()];
+  const weight = buildWeight(series, client, { since, today, first: weighIns[0]?.value });
 
   // --- training and strength ---
   const logs = onDay(rawLogs);
@@ -186,7 +191,7 @@ export async function getProgressIntel(db, { userId, clientId, days = 30, tz = D
 
   const has = (field) => healthDays.some((r) => r[field] != null);
   const source = connections.map((c) => c.provider).join(', ') || null;
-  const values = series.map((p) => p.value);
+  const values = weighIns.map((p) => p.value);
   const weighedFrom = num(client?.start_weight) || values[0] || 0;
 
   return {
@@ -255,7 +260,7 @@ export async function getProgressIntel(db, { userId, clientId, days = 30, tz = D
       calorieDays: food.filter((d) => caloriesOnTarget(d, targets)).length,
       weightDown: values.length ? round(Math.max(0, weighedFrom - Math.min(...values)), 1) : 0,
       weightUp: values.length ? round(Math.max(0, Math.max(...values) - weighedFrom), 1) : 0,
-      weighIns: series.length,
+      weighIns: weighIns.length,
       sitesMeasured: Object.values(measurements).filter((s) => s.length >= 2).length,
     },
     health: { days: healthDays.filter((d) => d.date >= since) },
