@@ -25,6 +25,7 @@ import { z } from 'zod';
 import { requireAuth, signToken, setAuthCookie, reissueToken, verifyPassword, tokenPredatesPasswordChange, invalidateUserActive } from '../auth.js';
 import { rateLimit } from '../rateLimit.js';
 import { validate } from '../validate.js';
+import { demoLock, DEMO_CLOSED } from '../demoLogin.js';
 import { securityEvent, SECURITY_EVENT } from '../services/securityEvents.js';
 import {
   isEnrolled, isEligible, mustEnrol, mfaConfigured, mfaRequiredRoles, signChallenge, verifyChallenge,
@@ -57,6 +58,9 @@ export async function issueSession(db, req, res, user, { method, status = 200, e
  * Otherwise: the session.
  */
 export async function finishSignIn(db, req, res, user, { method, status = 200 }) {
+  // A locked demo account opens with DEMO_PASSWORD only, never with a
+  // Google account that happens to own the address (demoLogin.js).
+  if (method !== 'password' && demoLock(user.email).mode !== 'normal') return res.status(403).json(DEMO_CLOSED);
   if (isEnrolled(user)) {
     if (!mfaConfigured()) {
       // Fail closed: the secret cannot be read, so the code cannot be
