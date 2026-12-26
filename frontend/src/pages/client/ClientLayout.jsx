@@ -232,7 +232,7 @@ export default function ClientLayout() {
   // collapsed to ~130px -- rank, streak and volume all overlapping. If a
   // page grows an xl side column, its route belongs in this list, or it
   // will scramble the same way.
-  const WIDE_ROUTES = ['/app/client/progress', '/app/client/community', '/app/client/nutrition', '/app/client/burn', '/app/client/workout'];
+  const WIDE_ROUTES = ['/app/client/progress', '/app/client/community', '/app/client/nutrition', '/app/client/tournaments', '/app/client/day', '/app/client/burn', '/app/client/workout'];
   const wide = loc.pathname.replace(/\/$/, '') === '/app/client' || WIDE_ROUTES.some((r) => loc.pathname.startsWith(r));
   const feel = usePageFeel(NAV);
   // The page's title, small in the bar once the large one has scrolled away.
@@ -241,7 +241,7 @@ export default function ClientLayout() {
   if (compactTitle) lastTitle.current = compactTitle; // stays while it fades out
 
   return (
-    <div className={`client-shell min-h-screen mx-auto px-4 pb-28 pt-0 ${wide ? 'max-w-lg xl:max-w-6xl' : 'max-w-lg'}`}>
+    <div className={`client-shell min-h-screen mx-auto px-4 pb-28 pt-0 ${wide ? 'max-w-lg md:max-w-3xl lg:max-w-5xl xl:max-w-6xl' : 'max-w-lg'}`}>
       {/* ── TOP HEADER ── */}
       <header className="app-header client-header px-1" ref={headerRef}>
         <div className="flex items-center justify-between gap-2">

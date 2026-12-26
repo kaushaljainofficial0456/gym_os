@@ -310,16 +310,19 @@ async function measure(db, { scope, clientId, metric, start, end }) {
 }
 
 /** One row per counted member with their value for the metric. Shared by
- *  the participant count and the standings so the two can never disagree
- *  about who is taking part. */
-async function perMemberValues(db, { scope, metric, start, end }) {
+ *  the participant count, the standings and the one-on-one duels
+ *  (clientIds narrows it to those people) so none of them can disagree
+ *  about who is taking part or what is being counted. */
+async function perMemberValues(db, { scope, metric, start, end, clientIds = null }) {
+  const only = (col) => (clientIds ? ` AND ${col} IN (${clientIds.map(() => '?').join(',')})` : '');
+  const ids = clientIds || [];
   if (metric === 'prs') {
     const m = scope.member('cm', 'pr.client_id');
     return db.q(
       `SELECT pr.client_id AS cid, COUNT(*) AS v FROM personal_records pr
          ${m.sql}
-        WHERE pr.date >= ? AND pr.date <= ? GROUP BY pr.client_id`,
-      [...m.params, start, end]);
+        WHERE pr.date >= ? AND pr.date <= ?${only('pr.client_id')} GROUP BY pr.client_id`,
+      [...m.params, start, end, ...ids]);
   }
   if (metric === 'workouts' || metric === 'active_days') {
     const m = scope.member('cm', 'w.client_id');
@@ -328,8 +331,8 @@ async function perMemberValues(db, { scope, metric, start, end }) {
       `SELECT w.client_id AS cid, ${count} AS v FROM workouts w
          ${m.sql}
         WHERE w.status = 'completed'
-          AND w.scheduled_date >= ? AND w.scheduled_date <= ? GROUP BY w.client_id`,
-      [...m.params, start, end]);
+          AND w.scheduled_date >= ? AND w.scheduled_date <= ?${only('w.client_id')} GROUP BY w.client_id`,
+      [...m.params, start, end, ...ids]);
   }
   const m = scope.member('cm', 'wl.client_id');
   return db.q(
@@ -339,10 +342,11 @@ async function perMemberValues(db, { scope, metric, start, end }) {
        FROM exercise_set_logs esl
        JOIN workout_logs wl ON wl.id = esl.workout_log_id
        ${m.sql}
-      WHERE wl.date >= ? AND wl.date <= ? AND esl.completed = 1
+      WHERE wl.date >= ? AND wl.date <= ? AND esl.completed = 1${only('wl.client_id')}
       GROUP BY wl.client_id`,
-    [...m.params, start, end]);
+    [...m.params, start, end, ...ids]);
 }
+export { perMemberValues as memberValues };
 
 /** How many members are taking part, and how many have finished. Drives
  *  the honest "42 / 60 members" line -- both halves counted, never

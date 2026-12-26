@@ -23,7 +23,7 @@ export default memo(function Hero({ eaten, after, target, past, note, onOpen, on
       <button type="button" className="nt-hero-open" onClick={onOpen} aria-label="See where it came from" />
       <div className="nt-hero-top">
         <div className="nt-hero-say">
-          <p className="nt-big"><Roll value={counting ? c.amount : eaten.calories} from={counting ? c.amount : eaten.calories} format={n0} /></p>
+          <p className="nt-big" style={{ '--len': n0(counting ? c.amount : eaten.calories).length }}><Roll value={counting ? c.amount : eaten.calories} from={counting ? c.amount : eaten.calories} format={n0} /></p>
           <p className="nt-unit">{unit}</p>
           {c.has
             ? <p className="nt-of">{past ? <>of {n0(target.calories)}</> : <><b>{n0(eaten.calories)}</b> of {n0(target.calories)} eaten</>}</p>

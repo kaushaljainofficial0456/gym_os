@@ -18,6 +18,8 @@ import Login from './pages/Login.jsx';
 // announcements, system health, audit log) up front for every login.
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const Gyms = lazy(() => import('./pages/Gyms.jsx'));
+const People = lazy(() => import('./pages/People.jsx'));
+const PersonDetail = lazy(() => import('./pages/PersonDetail.jsx'));
 const Demos = lazy(() => import('./pages/Demos.jsx'));
 const GymDetail = lazy(() => import('./pages/GymDetail.jsx'));
 const Payments = lazy(() => import('./pages/Payments.jsx'));
@@ -51,6 +53,8 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/" element={<Layout />}>
             <Route index element={page(Dashboard)} />
+            <Route path="people" element={page(People)} />
+            <Route path="people/:id" element={page(PersonDetail)} />
             <Route path="gyms" element={page(Gyms)} />
             <Route path="gyms/:id" element={page(GymDetail)} />
             <Route path="demos" element={page(Demos)} />

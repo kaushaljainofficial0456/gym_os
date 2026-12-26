@@ -5,7 +5,7 @@ const messages = () => import('./pages/trainer/Messages.jsx');
 const OWNER_TABS = [TAB['/app/trainer'], TAB['/app/trainer/clients'], () => import('./pages/trainer/Business.jsx'), messages,
   () => import('./pages/trainer/AttendanceHub.jsx'), () => import('./pages/jarvis/JarvisMode.jsx')];
 const TRAINER_TABS = [TAB['/app/trainer'], TAB['/app/trainer/clients'], messages];
-const CLIENT_TABS = [TAB['/app/client'], TAB['/app/client/nutrition'], TAB['/app/client/workout'], () => import('./pages/client/CommunityHub.jsx'), TAB['/app/client/progress'],
+const CLIENT_TABS = [TAB['/app/client'], TAB['/app/client/nutrition'], TAB['/app/client/workout'], () => import('./pages/client/Community.jsx'), TAB['/app/client/progress'],
   // What Home's own answer does not already fill, so those tabs open full.
   () => import('./warmReads.js').then((m) => m.warmReads(['/tracking/me/progress/intel?days=30', '/tracking/me/today', '/tracking/me/week', '/tracking/me/week-glance', '/tracking/me/workouts', '/me/permissions']))];
 

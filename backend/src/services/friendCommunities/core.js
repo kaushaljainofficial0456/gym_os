@@ -21,6 +21,7 @@
 // ============================================================
 import { id, now } from '../../ids.js';
 import { friendCountedPredicate } from '../communityScope.js';
+import { purgeTogether } from '../communityCleanup.js';
 import { periodRange, getCommunitySettings, getMembership as getGymMembership } from '../community.js';
 import { communityPulse } from '../communityIntel.js';
 import { isIndependentOrg } from '../orgKind.js';
@@ -69,7 +70,11 @@ export const THEMES = Object.freeze(['ember', 'violet', 'sage', 'ocean', 'champa
 /** The optional mark. A short curated list rather than free text: a
  *  community's identity is shown to every member and in notifications,
  *  and an allow-list is the only input that can never be abused. */
-export const MARKS = Object.freeze(['🔥', '⚡', '💪', '🏋️', '🏃', '🚴', '🥇', '🎯', '⛰️', '🌅']);
+export const MARKS = Object.freeze(['flame', 'bolt', 'bicep', 'strength', 'run', 'bike', 'medal', 'target', 'mountain', 'sunrise']);
+/** What the marks were stored as before they became drawn icons. Still
+ *  accepted, so an app opened before the change can save; a group that has
+ *  one shows its initials. */
+const OLD_MARKS = Object.freeze(['🔥', '⚡', '💪', '🏋️', '🏃', '🚴', '🥇', '🎯', '⛰️', '🌅']);
 
 /** Event kinds the feed understands. The table deliberately has no CHECK
  *  on type (see schema.sql), so this list is the allow-list. */
@@ -153,7 +158,7 @@ export function cleanTheme(raw) {
 
 export function cleanMark(raw) {
   if (raw == null || raw === '') return null;
-  if (!MARKS.includes(raw)) fail(422, 'bad_mark', 'Pick one of the available marks');
+  if (!MARKS.includes(raw) && !OLD_MARKS.includes(raw)) fail(422, 'bad_mark', 'Pick one of the available marks');
   return raw;
 }
 
@@ -562,6 +567,7 @@ async function purgeMemberContent(tx, communityId, clientId) {
       WHERE client_id = ? AND event_id IN (SELECT id FROM community_events WHERE community_id = ?)`,
     [clientId, communityId]);
   await tx.run('DELETE FROM community_events WHERE community_id = ? AND client_id = ?', [communityId, clientId]);
+  await purgeTogether(tx, { clientId, scopeKey: `friend:${communityId}` });
   // A departing admin's live codes must stop working with them: a code is a
   // key to the group, and whoever held the right to hand keys out is gone.
   await tx.run(

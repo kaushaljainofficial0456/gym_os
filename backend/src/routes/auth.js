@@ -9,6 +9,7 @@ import { isMfaRequiredForRole } from '../services/mfa/policy.js';
 import { rateLimit, getRateLimitStore, noteRateLimitStoreError } from '../rateLimit.js';
 import { accountLoginGate, recordAccountFailure, clearAccountThrottle, describeWait, ACCOUNT_THROTTLE } from '../loginThrottle.js';
 import { securityEvent, SECURITY_EVENT } from '../services/securityEvents.js';
+import { demoLock, DEMO_CLOSED, DEMO_PASSWORD_WRONG } from '../demoLogin.js';
 import mfaRoutes, { finishSignIn } from './mfa.js';
 import { validate } from '../validate.js';
 import { id, now } from '../ids.js';
@@ -199,10 +200,17 @@ export default function authRoutes(db) {
         retryAfter: gate.retryAfterSec,
       });
     }
+    // The seeded demo accounts' own passwords are public: on a deployed
+    // server only DEMO_PASSWORD opens them (demoLogin.js).
+    const demo = demoLock(email);
+    if (demo.mode === 'closed') return res.status(403).json(DEMO_CLOSED);
     const user = await db.q1('SELECT * FROM users WHERE email = ?', [email]);
     // verifyLoginPassword spends a full bcrypt comparison even when there is
     // no such account, so response time does not reveal which emails exist.
-    if (!(await verifyLoginPassword(user, req.body.password))) {
+    const passwordOk = demo.mode === 'locked'
+      ? !!user && demo.matches(req.body.password)
+      : await verifyLoginPassword(user, req.body.password);
+    if (!passwordOk) {
       await recordFailure(email, ip);
       await recordAccountFailure(email, gate.ticket);
       // Recorded for an unknown email too (without a user id), the same
@@ -216,6 +224,8 @@ export default function authRoutes(db) {
       if (Number.isFinite(gate.ticket?.count) && gate.ticket.count >= ACCOUNT_THROTTLE.threshold) {
         void securityEvent(db, SECURITY_EVENT.ACCOUNT_SLOWED, { req, userId: user?.id || null, orgId: user?.org_id || null });
       }
+      // 403, not 401: the app reads any 401 as an expired session.
+      if (demo.mode === 'locked') return res.status(403).json(DEMO_PASSWORD_WRONG);
       return res.status(401).json({ error: 'Invalid email or password' });
     }
     await clearLoginAttempts(email, ip);
@@ -229,7 +239,7 @@ export default function authRoutes(db) {
     // plaintext is available to re-hash at the current (higher) cost.
     // Best-effort: a failure here must never block a legitimate login
     // that already succeeded.
-    if (needsRehash(user.password_hash)) {
+    if (demo.mode === 'normal' && needsRehash(user.password_hash)) {
       await hashPassword(req.body.password)
         .then((rehashed) => db.run('UPDATE users SET password_hash = ? WHERE id = ?', [rehashed, user.id]))
         .catch((e) => console.error('[auth] password rehash-on-login failed (non-fatal):', e?.message || e));

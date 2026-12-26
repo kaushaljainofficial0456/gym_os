@@ -89,12 +89,8 @@ const Progress = lazy(TAB['/app/client/progress']);
 const Profile = lazy(() => import('./pages/client/Profile.jsx'));
 const Settings = lazy(() => import('./pages/client/Settings.jsx'));
 const Help = lazy(() => import('./pages/client/Help.jsx'));
-// Community is now three screens: the home that lists the member's
-// communities, the gym community (unchanged), and one private friend
-// community.
-const CommunityHub = lazy(() => import('./pages/client/CommunityHub.jsx'));
+// One page for the gym's community and every private group.
 const Community = lazy(() => import('./pages/client/Community.jsx'));
-const FriendCommunity = lazy(() => import('./pages/client/FriendCommunity.jsx'));
 const Membership = lazy(() => import('./pages/client/Membership.jsx'));
 const Plan = lazy(() => import('./pages/client/Plan.jsx'));
 const DailyHistory = lazy(() => import('./pages/client/DailyHistory.jsx'));
@@ -456,9 +452,9 @@ export default function App() {
         <Route path="membership" element={page(Membership)} />
         <Route path="plan" element={page(Plan)} />
         <Route path="settings" element={page(Settings)} />
-        <Route path="community" element={page(CommunityHub)} />
+        <Route path="community" element={page(Community)} />
         <Route path="community/gym" element={page(Community)} />
-        <Route path="community/c/:id" element={page(FriendCommunity)} />
+        <Route path="community/c/:id" element={page(Community)} />
         <Route path="help" element={page(Help)} />
         <Route path="day/:date" element={page(DailyHistory)} />
         <Route path="history" element={page(SessionHistory)} />

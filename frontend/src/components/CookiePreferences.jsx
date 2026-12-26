@@ -56,7 +56,7 @@ export default function CookiePreferencesModal({ onClose, onSave, current }) {
           />
           <CategoryCard
             title="Analytics"
-            description="Helps us improve Barbell. None are in use today."
+            description="Lets us count visits to our website. We do this without cookies."
             enabled={prefs.analytics}
             onToggle={() => toggle('analytics')}
           />

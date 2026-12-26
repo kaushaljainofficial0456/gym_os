@@ -639,3 +639,19 @@ textarea.input { font-family: var(--font-sans); resize: vertical; }
 @media (hover: none) and (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea { font-size: max(16px, 1em) !important; }
 }
+
+/* ---------- People: per-day bars and one person's active days ---------- */
+.daybars-readout { font-size: 13px; color: var(--mute); margin-bottom: 10px; }
+.daybars-readout strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.daybars { display: flex; height: 120px; border-bottom: 1px solid var(--line-strong); }
+.daybars button { flex: 1 1 0; min-width: 0; height: 100%; padding: 0 1px; display: flex; align-items: flex-end; justify-content: center; cursor: pointer; }
+.daybars button > span { display: block; width: 100%; max-width: 24px; background: var(--accent); border-radius: 4px 4px 0 0; }
+.daybars button.at { background: var(--accent-soft); }
+.day-axis { display: flex; justify-content: space-between; margin-top: 6px; }
+.daybars-table { margin-top: 10px; font-size: 12.5px; }
+.daybars-table summary { cursor: pointer; color: var(--mute); }
+.daybars-table > div { max-height: 220px; overflow-y: auto; margin-top: 8px; }
+.day-strip { display: flex; gap: 2px; margin-top: 18px; }
+.day-strip span { flex: 1 1 0; height: 18px; border-radius: 3px; background: var(--line); }
+.day-strip span.on { background: var(--accent); }
+.section-title { font-size: 17px; font-weight: 800; margin: 4px 0 12px; color: var(--ink); }

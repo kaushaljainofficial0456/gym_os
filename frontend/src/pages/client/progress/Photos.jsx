@@ -3,11 +3,14 @@
 import { useState } from 'react';
 import { Seg } from '../../../components/UI.jsx';
 import { daysBetween, fmtDay } from './model.js';
+import { Section } from './parts.jsx';
 
 const NAME = { front: 'Front', side: 'Side', back: 'Back' };
 const key = (p) => String(p.taken_at).slice(0, 10);
 
-export default function Photos({ photos, today }) {
+/** `apart`: on a wide screen the photos are a section of their own, in the
+ *  shorter column, instead of the last card of Body. */
+export default function Photos({ photos, today, apart: alone }) {
   const [pct, setPct] = useState(50);
   const [pick, setPick] = useState(null);
   if (!photos?.length) return null;
@@ -21,10 +24,10 @@ export default function Photos({ photos, today }) {
     const r = e.currentTarget.getBoundingClientRect();
     setPct(Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100)));
   };
-  return (
+  const card = (
     <div className="card pg-card">
-      <h3>Photos</h3>
-      {views.length > 1 && <div className="mt-3"><Seg label="Side" options={views.map((v) => ({ value: v, label: NAME[v] || v }))} value={view} onChange={setPick} /></div>}
+      {!alone && <h3>Photos</h3>}
+      {views.length > 1 && <div className={alone ? undefined : 'mt-3'}><Seg label="Side" options={views.map((v) => ({ value: v, label: NAME[v] || v }))} value={view} onChange={setPick} /></div>}
       {set.length > 1 ? (
         <>
           <div className="pg-photo" onPointerDown={drag} onPointerMove={drag}>
@@ -43,4 +46,5 @@ export default function Photos({ photos, today }) {
       )}
     </div>
   );
+  return alone ? <Section id="photos" title="Photos">{card}</Section> : card;
 }

@@ -14,7 +14,7 @@ export default function MilestonesSheet({ lifetime, onClose }) {
   const kinds = [...new Set(inGroup.map((a) => a.familyId))].map((id) => inGroup.filter((a) => a.familyId === id));
   return (
     <Modal open onClose={onClose} title="Milestones" sub={`${all.filter((a) => a.earned).length} of ${all.length} reached`}>
-      <Seg label="Kind of milestone" options={ACHIEVEMENT_GROUPS.map((g) => ({ value: g, label: g }))} value={group} onChange={setGroup} />
+      <div className="pg-kinds"><Seg label="Kind of milestone" options={ACHIEVEMENT_GROUPS.map((g) => ({ value: g, label: g }))} value={group} onChange={setGroup} /></div>
       <ul className="pg-steps" key={group}>
         {kinds.map((steps) => {
           const [a] = steps;

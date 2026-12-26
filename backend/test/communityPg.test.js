@@ -190,6 +190,39 @@ test('community PostgreSQL integration', { skip, concurrency: false }, async (t)
     });
   });
 
+  // Cheers, planned sessions and duels hang off a gym OR a friend group. A
+  // gym's are that gym's alone; a group's carry no org_id, because its
+  // members train at different gyms, and must reach all of them.
+  await t.test('cheers, plans and duels: a gym sees its own, a friend group reaches every gym', async () => {
+    const tables = ['community_cheers', 'community_plans', 'community_duels'];
+    const forced = await p.query(
+      'SELECT relname FROM pg_class WHERE relname = ANY($1::text[]) AND relrowsecurity AND relforcerowsecurity', [tables]);
+    assert.equal(forced.rowCount, 3, 'RLS enabled and forced on all three');
+
+    const now = new Date().toISOString();
+    const GROUP = `${TAG}_grp`;
+    await p.query('INSERT INTO communities (id,name,created_by,created_at,updated_at) VALUES ($1,$1,$2,$3,$3)', [GROUP, `${ORG_A}_c`, now]);
+    const plan = `INSERT INTO community_plans (id,scope_key,org_id,community_id,client_id,title,day,time,created_at)
+                  VALUES ($1,$2,$3,$4,$5,'Leg day','2026-01-01','07:00',$6)`;
+    for (const org of [ORG_A, ORG_B]) await p.query(plan, [`${org}_p`, `gym:${org}`, org, null, `${org}_c`, now]);
+    await p.query(plan, [`${GROUP}_p`, `friend:${GROUP}`, null, GROUP, `${ORG_A}_c`, now]);
+
+    for (const [mine, theirs] of [[ORG_A, ORG_B], [ORG_B, ORG_A]]) {
+      await asTenant(mine, async (c) => {
+        const seen = await c.query('SELECT id FROM community_plans WHERE id = ANY($1::text[]) ORDER BY id', [[`${mine}_p`, `${theirs}_p`, `${GROUP}_p`]]);
+        assert.deepEqual(seen.rows.map((r) => r.id).sort(), [`${mine}_p`, `${GROUP}_p`].sort());
+        assert.equal((await c.query('DELETE FROM community_plans WHERE id = $1', [`${theirs}_p`])).rowCount, 0);
+      });
+    }
+    await asTenant(ORG_A, async (c) => {
+      await assert.rejects(() => c.query(plan, [`${TAG}_evilp`, `gym:${ORG_B}`, ORG_B, null, `${ORG_B}_c`, now]), /row-level security/i);
+    });
+    // Exactly one parent, and it takes its rows with it.
+    await assert.rejects(() => p.query(plan, [`${TAG}_both`, 'x', ORG_A, GROUP, `${ORG_A}_c`, now]), /check constraint/i);
+    await p.query('DELETE FROM communities WHERE id = $1', [GROUP]);
+    assert.equal((await p.query('SELECT 1 FROM community_plans WHERE id = $1', [`${GROUP}_p`])).rowCount, 0);
+  });
+
   await t.test('INSERT: a tenant cannot write a row belonging to another org', async () => {
     await asTenant(ORG_A, async (c) => {
       await assert.rejects(

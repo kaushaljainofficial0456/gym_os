@@ -259,6 +259,14 @@ export async function memberPosition(db, scopeOrOrgId, clientId, period, tz) {
     return idx === -1 ? null : idx + 1;
   };
 
+  // The nearest person with MORE than you, and how many more. Someone level
+  // with you is not ahead of you, whatever the tiebreak says.
+  const personAhead = (rows, own) => {
+    const above = rows.filter((r) => r.clientId !== clientId && r.n > own)
+      .sort((a, b) => a.n - b.n || a.clientId.localeCompare(b.clientId))[0];
+    return above ? { clientId: above.clientId, value: above.n } : null;
+  };
+
   const [thisRows, prevRows, volumeRow, prRow, members] = await Promise.all([
     countsFor(range),
     countsFor(prev),
@@ -280,6 +288,12 @@ export async function memberPosition(db, scopeOrOrgId, clientId, period, tz) {
   const rank = rankIn(thisRows, clientId);
   const prevRank = rankIn(prevRows, clientId);
   const prevMine = prevRows.find((r) => r.clientId === clientId);
+  const ahead = personAhead(thisRows, mine?.n || 0);
+  if (ahead) {
+    const who = await db.q1(
+      'SELECT u.name FROM clients c JOIN users u ON u.id = c.user_id WHERE c.id = ?', [ahead.clientId]);
+    ahead.name = who?.name || 'Member';
+  }
 
   return {
     period: { type: period, ...range },
@@ -288,6 +302,7 @@ export async function memberPosition(db, scopeOrOrgId, clientId, period, tz) {
     // previous period simply has no movement to show.
     rankDelta: rank != null && prevRank != null ? prevRank - rank : null,
     members,
+    ahead,
     workouts: mine?.n || 0,
     previousWorkouts: prevMine?.n ?? null,
     volume: Math.round(num(volumeRow?.volume)),

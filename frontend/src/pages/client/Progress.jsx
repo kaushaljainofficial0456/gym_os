@@ -18,7 +18,7 @@ import { useLater } from '../../design/motion/later.js';
 import { useUnits } from '../../unitsContext.jsx';
 import { Empty, ErrorState, Seg } from '../../components/UI.jsx';
 import { shortNumber } from '../../components/workout/volume.js';
-import { Change, MiniBars, Roll, Spark, still } from './progress/parts.jsx';
+import { Change, MiniBars, Roll, Spark, still, useTwoUp } from './progress/parts.jsx';
 import { PERIODS, average, blocks, fill, fmtDay, periodName, sum } from './progress/model.js';
 import WeightSection from './progress/Weight.jsx';
 import TrainingSection from './progress/Training.jsx';
@@ -26,6 +26,7 @@ import StrengthSection from './progress/Strength.jsx';
 import FoodSection from './progress/Food.jsx';
 import ConsistencySection from './progress/Consistency.jsx';
 import BodySection from './progress/Body.jsx';
+import PhotosSection from './progress/Photos.jsx';
 import RecoverySection from './progress/Recovery.jsx';
 import './progress/progress.css';
 
@@ -36,6 +37,7 @@ const Strength = memo(StrengthSection);
 const Food = memo(FoodSection);
 const Consistency = memo(ConsistencySection);
 const Body = memo(BodySection);
+const Photos = memo(PhotosSection);
 const Recovery = memo(RecoverySection);
 
 const LiftSheet = lazy(() => import('./progress/LiftSheet.jsx'));
@@ -57,6 +59,7 @@ export default function Progress() {
   const clientId = home?.data?.client?.id;
   const strengthRef = useRef(null);
   const bodyRef = useRef(null);
+  const wide = useTwoUp();
 
   // "My PRs" and "Measurements" open on their section, once.
   const want = params.get('section');
@@ -112,13 +115,16 @@ export default function Progress() {
           {rest && <Weight intel={calm} clientId={clientId} onLogged={reload} />}
           {rest && <Training intel={calm} />}
           {rest && <Strength intel={calm} sectionRef={strengthRef} onOpen={setLift} />}
+          {/* The left column is the shorter one, so on a laptop these sit under it. */}
+          {rest && wide && <Photos photos={photos.data?.photos} today={calm.today} apart />}
+          {rest && wide && <Recovery intel={calm} />}
         </div>
         {rest && (
           <div>
             <Food intel={calm} />
             <Consistency intel={calm} onMilestones={openMilestones} />
-            <Body intel={calm} sectionRef={bodyRef} clientId={clientId} photos={photos.data?.photos} onLogged={reload} />
-            <Recovery intel={calm} />
+            <Body intel={calm} sectionRef={bodyRef} clientId={clientId} photos={photos.data?.photos} photosApart={wide} onLogged={reload} />
+            {!wide && <Recovery intel={calm} />}
           </div>
         )}
       </div>

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { markFirstRunSeen, storageFor } from './fixtures.js';
+import { browseAs, fillEverything } from './communityWorld.js';
 
 /**
  * Automated WCAG 2.2 AA scan (axe-core) of the screens people actually
@@ -84,3 +85,34 @@ for (const theme of ['dark', 'light']) {
     });
   }
 }
+
+/* The Community screens above are a member who has not joined. These are the
+   same page in full use: people, sessions, duels, posts, and its sheets. */
+test.describe('a community in full use', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' }, viewport: { width: 390, height: 844 } });
+  let group;
+  test.beforeAll(async ({}, info) => { group = await fillEverything(info.project.use.baseURL); }); // eslint-disable-line no-empty-pattern
+
+  const sheet = (name) => async (page) => { await page.getByRole('button', { name }).first().click(); await page.getByRole('dialog').last().waitFor(); };
+  const STATES = [
+    ['Today', ''], ['Feed', '?tab=feed'], ['Ranks', '?tab=ranks'], ['People', '?tab=people'],
+    ['Plan a session', '', sheet('Plan a session')], ['New duel', '', sheet('New duel')],
+    ['Community settings', '', sheet('Community settings')], ['Invite people', '', sheet('Invite people')],
+    ['Create or join a community', '', sheet('Create or join a community')],
+  ];
+  for (const theme of ['dark', 'light']) {
+    for (const [what, query, open] of STATES) {
+      test(`${what}, ${theme} theme`, async ({ page }) => {
+        await page.addInitScript((t) => { try { localStorage.setItem('sk-os-theme', t); } catch { /* */ } }, theme);
+        await browseAs(page, 'arjun');
+        await page.goto(`/app/client/community/c/${group}${query}`);
+        await expect(page.getByRole('tab', { name: 'Ranks' })).toBeVisible();
+        if (open) await open(page);
+        await settle(page, `${group}${query.replace('?', '[?]')}`);
+        await expect(page.locator('.skeleton:visible')).toHaveCount(0);
+        const { violations } = await new AxeBuilder({ page }).withTags(WCAG_22_AA).analyze();
+        expect(describe(violations)).toBe('');
+      });
+    }
+  }
+});

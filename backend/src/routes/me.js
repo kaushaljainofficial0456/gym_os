@@ -301,6 +301,13 @@ export default function meRoutes(db) {
         await wipe('DELETE FROM community_event_reactions WHERE event_id IN (SELECT id FROM community_events WHERE client_id = ?)', [client.id]);
         for (const t of CLIENT_DATA_TABLES) await wipe(`DELETE FROM ${t} WHERE client_id = ?`, [client.id]);
         await wipe('DELETE FROM community_events WHERE client_id = ?', [client.id]);
+        // Cheers, planned sessions and duels, from either side of them.
+        for (const [t, col] of [['community_cheers', 'client_id'], ['community_cheers', 'to_client_id'],
+          ['community_duels', 'client_id'], ['community_duels', 'opponent_id'],
+          ['community_plan_people', 'client_id'], ['community_plans', 'client_id'],
+          ['community_follows', 'follower_id'], ['community_follows', 'following_id']]) {
+          await wipe(`DELETE FROM ${t} WHERE ${col} = ?`, [client.id]);
+        }
         await wipe("DELETE FROM workouts WHERE client_id = ? AND status <> 'completed'", [client.id]);
         await wipe('UPDATE workouts SET name = ?, progress_json = NULL WHERE client_id = ?', ['Workout', client.id]);
         await wipe('DELETE FROM client_profiles WHERE client_id = ?', [client.id]);
@@ -309,6 +316,7 @@ export default function meRoutes(db) {
                   goal_date = NULL, height_cm = NULL, age = NULL, sex = NULL WHERE id = ?`, [client.id]);
       }
       for (const t of USER_DATA_TABLES) await wipe(`DELETE FROM ${t} WHERE user_id = ?`, [user.id]);
+      await wipe("DELETE FROM events WHERE user_id = ? AND type = 'app_active'", [user.id]); // when they used the app
       // Past leaderboards keep their shape, not the person: the place stays,
       // the name and body weight go. Hosting ends with the account.
       await wipe(`UPDATE tournament_entrants SET name = 'Deleted member', gym_label = NULL, body_weight = NULL, gender = NULL WHERE user_id = ?`, [user.id]);

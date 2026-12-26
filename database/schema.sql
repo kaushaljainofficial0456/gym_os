@@ -1479,6 +1479,77 @@ CREATE TABLE IF NOT EXISTS community_group_challenges (
 CREATE INDEX IF NOT EXISTS idx_cgchal_community ON community_group_challenges(community_id, end_date);
 
 -- ============================================================
+-- COMMUNITY TOGETHER — cheers, planned sessions, duels.
+--
+-- The same three things in a gym community and in a friend community, so
+-- they are ONE set of tables with exactly one parent: org_id for a gym,
+-- community_id for a friend group (the CHECK). scope_key ('gym:<org>' or
+-- 'friend:<community>') is what every query filters on, because a UNIQUE
+-- over two nullable columns is not unique. The parents are real foreign
+-- keys, so closing a gym or deleting a community takes its rows with it.
+--
+-- Nothing here stores a score or a total: who trained is read from
+-- workouts, and a duel stores only its terms (see challenges above).
+-- ============================================================
+
+-- One member, one cheer, per person per day.
+CREATE TABLE IF NOT EXISTS community_cheers (
+  id            TEXT PRIMARY KEY,
+  scope_key     TEXT NOT NULL,
+  org_id        TEXT REFERENCES organizations(id) ON DELETE CASCADE,
+  community_id  TEXT REFERENCES communities(id) ON DELETE CASCADE,
+  day           TEXT NOT NULL,
+  client_id     TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,  -- who cheers
+  to_client_id  TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  created_at    TEXT NOT NULL,
+  CHECK ((org_id IS NULL) <> (community_id IS NULL)),
+  UNIQUE (scope_key, day, to_client_id, client_id)
+);
+
+-- "Leg day, 7 pm, who is in?" day and time are the wall clock of the place
+-- it happens, never an instant: people read them off a gym wall.
+CREATE TABLE IF NOT EXISTS community_plans (
+  id            TEXT PRIMARY KEY,
+  scope_key     TEXT NOT NULL,
+  org_id        TEXT REFERENCES organizations(id) ON DELETE CASCADE,
+  community_id  TEXT REFERENCES communities(id) ON DELETE CASCADE,
+  client_id     TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,  -- who planned it
+  title         TEXT NOT NULL,
+  day           TEXT NOT NULL,
+  time          TEXT NOT NULL,
+  place         TEXT,
+  created_at    TEXT NOT NULL,
+  CHECK ((org_id IS NULL) <> (community_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_cplans_scope ON community_plans(scope_key, day, time);
+
+CREATE TABLE IF NOT EXISTS community_plan_people (
+  plan_id     TEXT NOT NULL REFERENCES community_plans(id) ON DELETE CASCADE,
+  client_id   TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  created_at  TEXT NOT NULL,
+  PRIMARY KEY (plan_id, client_id)
+);
+
+-- Two members, one measure, a few days. It starts the day it is accepted;
+-- until then start_date and end_date are empty.
+CREATE TABLE IF NOT EXISTS community_duels (
+  id            TEXT PRIMARY KEY,
+  scope_key     TEXT NOT NULL,
+  org_id        TEXT REFERENCES organizations(id) ON DELETE CASCADE,
+  community_id  TEXT REFERENCES communities(id) ON DELETE CASCADE,
+  client_id     TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,  -- who asked
+  opponent_id   TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  metric        TEXT NOT NULL CHECK (metric IN ('workouts','volume','prs','active_days')),
+  days          INTEGER NOT NULL,
+  start_date    TEXT,
+  end_date      TEXT,
+  created_at    TEXT NOT NULL,
+  CHECK ((org_id IS NULL) <> (community_id IS NULL)),
+  CHECK (client_id <> opponent_id)
+);
+CREATE INDEX IF NOT EXISTS idx_cduels_scope ON community_duels(scope_key, end_date);
+
+-- ============================================================
 -- TRAINER ATTENDANCE — a staff work record, NOT a client check-in.
 --
 -- These are three different things and the product keeps them apart:

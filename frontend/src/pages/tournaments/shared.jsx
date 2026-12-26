@@ -197,8 +197,8 @@ export function PeopleSearch({ onPick, picked = [], placeholder = 'Search name o
           <button type="button" key={p.id} className="tr-option" aria-pressed={on} disabled={on} onClick={() => onPick(p)}>
             <TAvatar name={p.name} />
             <span className="tr-grow">
-              <b className="tr-ellipsis">{p.name}</b>
-              <small className="tr-ellipsis"><Icon size={11} style={{ display: 'inline', marginRight: 4, verticalAlign: '-1px' }} />{p.relation_label}{p.username ? ` · @${p.username}` : ''}</small>
+              <b className="tr-wrap">{p.name}</b>
+              <small className="tr-wrap"><Icon size={11} style={{ display: 'inline', marginRight: 4, verticalAlign: '-1px' }} />{p.relation_label}{p.username ? ` · @${p.username}` : ''}</small>
             </span>
             {on && <Check size={16} />}
           </button>

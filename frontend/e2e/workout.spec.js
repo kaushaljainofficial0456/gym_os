@@ -16,8 +16,14 @@ test.use({ storageState: storageFor('client'), viewport: { width: 390, height: 8
 const KCAL = { estimated_active_kcal: 312, lower_kcal: 270, upper_kcal: 354, note: 'Estimated from your sets, time and body weight.', model_version: 'test' };
 /** Answers the session's calls. `finish` can be changed by the test. */
 async function answers(page) {
-  const seen = { start: 0, finish: [], progress: [], cardio: [], fail: false, lost: 0 };
-  await page.route('**/api/workouts/*/start', (r) => { seen.start += 1; if (seen.start <= seen.lost) return r.abort(); return r.fulfill({ json: { ok: true, started_at: new Date().toISOString() } }); });
+  const seen = { start: 0, finish: [], progress: [], cardio: [], fail: false, lost: 0, at: null };
+  await page.route('**/api/workouts/*/start', (r) => { seen.start += 1; if (seen.start <= seen.lost) return r.abort(); seen.at = new Date().toISOString(); return r.fulfill({ json: { ok: true, started_at: seen.at } }); });
+  // Like the real server, it remembers that the session has begun.
+  await page.route('**/api/tracking/me/today', async (r) => {
+    const res = await r.fetch(); const json = await res.json();
+    if (seen.at && json.workout) json.workout.started_at = seen.at;
+    return r.fulfill({ response: res, json });
+  });
   await page.route('**/api/workouts/*/progress', (r) => { seen.progress.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }); });
   await page.route('**/api/workouts/*/complete', (r) => {
     seen.finish.push(r.request().postDataJSON());

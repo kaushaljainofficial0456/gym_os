@@ -25,7 +25,9 @@ export function auditLayout() {
     const s = css(el);
     const r = el.getBoundingClientRect();
     const tiny = r.width <= 1.5 && r.height <= 1.5 && s.overflow !== 'visible'; // text for screen readers
-    const ok = s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) > 0.04 && !tiny && shown(el.parentElement);
+    // The month before and after wait beside the one shown, for a swipe.
+    const waiting = el.matches('.pk-month[aria-hidden="true"]');
+    const ok = !waiting && s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) > 0.04 && !tiny && shown(el.parentElement);
     seen.set(el, ok);
     return ok;
   };
@@ -199,7 +201,9 @@ export function auditLayout() {
     const panel = dialog.querySelector('.sheet-panel, .sheet') || (dialog.matches('.sheet-panel, .sheet') ? dialog : [...dialog.children].find((c) => c.getBoundingClientRect().height > 60) || dialog);
     const p = panel.getBoundingClientRect();
     if (p.top < -1 || p.bottom > vh + 1.5) out.add(`the sheet is taller than the screen (${Math.round(p.top)} to ${Math.round(p.bottom)} of ${vh})`);
-    if (Math.abs((p.left + p.right) / 2 - vw / 2) > 2) out.add(`the sheet is off-centre (${Math.round(p.left)} to ${Math.round(p.right)} of ${vw})`);
+    // A picker on a laptop hangs from its field; it only has to stay on screen.
+    if (dialog.matches('.pk-panel')) { if (p.left < -1 || p.right > vw + 1.5) out.add(`the picker leaves the screen (${Math.round(p.left)} to ${Math.round(p.right)} of ${vw})`); }
+    else if (Math.abs((p.left + p.right) / 2 - vw / 2) > 2) out.add(`the sheet is off-centre (${Math.round(p.left)} to ${Math.round(p.right)} of ${vw})`);
     if (vw >= 768 && p.height < vh - 40 && Math.abs(p.bottom - vh) < 2) out.add('the sheet is stuck to the bottom edge of a wide screen');
     const was = [...dialog.querySelectorAll('*')].filter((el) => el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth).map((el) => [el, el.scrollTop, el.scrollLeft]);
     for (const c of dialog.querySelectorAll(CONTROL)) if (shown(c) && !c.disabled && c.getBoundingClientRect().width > 4 && !reach(c)) out.add(`cannot be reached: ${label(c)}`);

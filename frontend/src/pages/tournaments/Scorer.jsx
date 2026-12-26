@@ -201,7 +201,7 @@ const Tile = memo(function Tile({ row, value, live, state, locked, sub, minus, o
     <div className="tr-athlete" data-state={locked ? 'locked' : state}>
       <button type="button" className="tr-athlete-main" disabled={locked} onClick={() => on.tap(row)} aria-label={`${row.name}, ${live ? 'running' : value}`}>
         <span className="tr-athlete-name">{row.name}</span>
-        {sub && <span className="tr-faint tr-ellipsis">{sub}</span>}
+        {sub && <span className="tr-faint tr-wrap">{sub}</span>}
         {live ? <span className="tr-athlete-value" data-live-time="" /> : <span className="tr-athlete-value">{value}</span>}
       </button>
       {locked ? <span className="tr-athlete-corner" title="Another host scores you"><Lock size={15} /></span>
@@ -528,7 +528,7 @@ export default function Scorer() {
       {!scoring && event.status === 'upcoming' && (
         <section className="tr-panel tr-section">
           <div className="tr-muted">{board.rows.length} in. {isHost ? 'Start when they are ready.' : 'Not started yet.'}</div>
-          {board.rows.map((r) => <div key={r.id} className="tr-row" style={{ color: 'var(--ink)', fontSize: 14 }}><UserRound size={14} />{r.name}{r.is_me ? ' (you)' : ''}</div>)}
+          {board.rows.map((r) => <div key={r.id} className="tr-row" style={{ color: 'var(--ink)', fontSize: 14 }}><UserRound size={14} style={{ flex: 'none' }} /><span className="tr-wrap">{r.name}{r.is_me ? ' (you)' : ''}</span></div>)}
           {isHost && !finished && <button type="button" className="tr-cta" disabled={busy} onClick={start}><Play size={16} />Start competition</button>}
         </section>
       )}
@@ -546,7 +546,7 @@ export default function Scorer() {
 
       {undo && scoring ? (
         <div className="tr-undo" role="status">
-          <span className="tr-ellipsis">{undo.label}</span>
+          <span className="tr-wrap">{undo.label}</span>
           <button type="button" className="tr-cta tr-cta-small" onClick={doUndo}><Undo2 size={15} />Undo</button>
         </div>
       ) : null}

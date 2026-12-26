@@ -36,7 +36,10 @@ const open = [];
 async function postgres() {
   const { default: pg } = await import('pg');
   const name = `prog_t${process.pid}_${open.length + 1}`;
-  const pool = new pg.Pool({ connectionString: PG_URL, max: 4, options: `-c search_path=${name}` });
+  // Every test in a file opens its own pool, so an idle connection is given
+  // back at once. Kept for pg's default 10 seconds, a fast run piled them up
+  // past the server's limit ("too many clients already").
+  const pool = new pg.Pool({ connectionString: PG_URL, max: 4, idleTimeoutMillis: 100, options: `-c search_path=${name}` });
   open.push({ pool, name });
   await pool.query(`DROP SCHEMA IF EXISTS ${name} CASCADE; CREATE SCHEMA ${name}`);
   await pool.query(schema);
