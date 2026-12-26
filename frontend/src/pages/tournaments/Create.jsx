@@ -311,7 +311,7 @@ export default function Create() {
             <div className="tr-faint">Optional. They can add people and record scores, and they get a request first.</div>
             {cohosts.map((c) => (
               <div key={c.id} className="tr-row">
-                <TAvatar name={c.name} /><span className="tr-grow tr-ellipsis" style={{ color: 'var(--ink)', fontWeight: 700, fontSize: '.875rem' }}>{c.name}</span>
+                <TAvatar name={c.name} /><span className="tr-grow tr-wrap" style={{ color: 'var(--ink)', fontWeight: 700, fontSize: '.875rem' }}>{c.name}</span>
                 <span className="tr-chip">{c.relation_label}</span>
                 <button type="button" className="tr-icon-btn" aria-label={`Remove ${c.name}`} onClick={() => setCohosts((l) => l.filter((x) => x.id !== c.id))}><X size={15} /></button>
               </div>

@@ -16,7 +16,7 @@ import { useFetch } from '../../utils.js';
 import { useUnits } from '../../unitsContext.jsx';
 import { Empty, ErrorState, Seg } from '../../components/UI.jsx';
 import { shortNumber } from '../../components/workout/volume.js';
-import { Change, MiniBars, Roll, Spark, still } from './progress/parts.jsx';
+import { Change, MiniBars, Roll, Spark, still, useTwoUp } from './progress/parts.jsx';
 import { PERIODS, average, blocks, fill, fmtDay, periodName, sum } from './progress/model.js';
 import Weight from './progress/Weight.jsx';
 import Training from './progress/Training.jsx';
@@ -24,6 +24,7 @@ import Strength from './progress/Strength.jsx';
 import Food from './progress/Food.jsx';
 import Consistency from './progress/Consistency.jsx';
 import Body from './progress/Body.jsx';
+import Photos from './progress/Photos.jsx';
 import Recovery from './progress/Recovery.jsx';
 import './progress/progress.css';
 
@@ -45,6 +46,7 @@ export default function Progress() {
   const clientId = home?.data?.client?.id;
   const strengthRef = useRef(null);
   const bodyRef = useRef(null);
+  const wide = useTwoUp();
 
   // "My PRs" and "Measurements" open on their section, once.
   const want = params.get('section');
@@ -84,12 +86,15 @@ export default function Progress() {
           <Weight intel={intel} clientId={clientId} onLogged={reload} />
           <Training intel={intel} />
           <Strength intel={intel} sectionRef={strengthRef} onOpen={setLift} />
+          {/* The left column is the shorter one, so on a laptop these sit under it. */}
+          {wide && <Photos photos={photos.data?.photos} today={intel.today} apart />}
+          {wide && <Recovery intel={intel} />}
         </div>
         <div>
           <Food intel={intel} />
           <Consistency intel={intel} onMilestones={() => setMilestones(true)} />
-          <Body intel={intel} sectionRef={bodyRef} clientId={clientId} photos={photos.data?.photos} onLogged={reload} />
-          <Recovery intel={intel} />
+          <Body intel={intel} sectionRef={bodyRef} clientId={clientId} photos={photos.data?.photos} photosApart={wide} onLogged={reload} />
+          {!wide && <Recovery intel={intel} />}
         </div>
       </div>
       <Suspense fallback={null}>

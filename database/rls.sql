@@ -152,6 +152,18 @@ ALTER TABLE community_challenges FORCE ROW LEVEL SECURITY;
 -- social map of who pays attention to whom.
 ALTER TABLE community_follows ENABLE ROW LEVEL SECURITY;
 ALTER TABLE community_follows FORCE ROW LEVEL SECURITY;
+-- Cheers, planned sessions and duels live in a gym community OR a friend
+-- community. A gym's rows carry its org_id and are that gym's alone; a
+-- friend group's have none (its members train at different gyms), so they
+-- take the policy that lets NULL-org rows through, and access to them is
+-- the active-membership check in services/communityTogether.js.
+-- community_plan_people has no org_id: it is only read through its plan.
+ALTER TABLE community_cheers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE community_cheers FORCE ROW LEVEL SECURITY;
+ALTER TABLE community_plans ENABLE ROW LEVEL SECURITY;
+ALTER TABLE community_plans FORCE ROW LEVEL SECURITY;
+ALTER TABLE community_duels ENABLE ROW LEVEL SECURITY;
+ALTER TABLE community_duels FORCE ROW LEVEL SECURITY;
 -- Trainer attendance is staff data: hours worked, lateness, corrections.
 -- It carries a NOT NULL org_id and must never be readable across gyms --
 -- a trainer working two gyms has two independent records and neither
@@ -331,7 +343,8 @@ END $$;
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['exercise_library','exercise_aliases','foods','food_aliases'] LOOP
+  FOREACH t IN ARRAY ARRAY['exercise_library','exercise_aliases','foods','food_aliases',
+    'community_cheers','community_plans','community_duels'] LOOP
     EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
     EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (
       NULLIF(current_setting(''app.org_id'', true), '''') IS NULL

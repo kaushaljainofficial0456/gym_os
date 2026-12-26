@@ -18,6 +18,7 @@
  * notices in development because the tab is never open for long.
  */
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from '../api.js';
 import { Pressable } from '../design/index.js';
 import { XIcon, useDialog } from './UI.jsx';
@@ -117,17 +118,19 @@ export default function BarcodeScanner({ open, onClose, onScanned }) {
 
   if (!open) return null;
 
-  return (
+  // On <body>, like Sheet and Modal: opened from inside a sheet, it has to
+  // land after that sheet, not behind it in a page that is still moving.
+  return createPortal((
     // stopPropagation: this can be rendered inside another modal's own
     // backdrop, which closes itself on any click that reaches its outer div. Without this, tapping anything in here --
     // "Find", the video frame, even the close button -- bubbled straight
     // up and closed the parent sheet too, since nothing between here and
     // there stops it.
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+    <div className="fixed inset-0 z-[60] flex overflow-y-auto p-4"
          style={{ background: 'rgb(var(--bg-rgb) / .92)' }}
          onClick={(e) => e.stopPropagation()}
          role="dialog" aria-modal="true" aria-label="Scan barcode">
-      <div ref={panelRef} className="card w-full max-w-sm p-4">
+      <div ref={panelRef} className="card w-full max-w-sm p-4 m-auto">
         <div className="flex items-center justify-between mb-3">
           <div className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Scan barcode</div>
           <button onClick={() => { stop(); onClose(); }} aria-label="Close scanner" style={{ color: 'var(--mute)' }}><XIcon /></button>
@@ -156,7 +159,7 @@ export default function BarcodeScanner({ open, onClose, onScanned }) {
             <input value={manual} onChange={(e) => setManual(e.target.value.replace(/\D/g, ''))}
                    inputMode="numeric" placeholder="8901234567895"
                    aria-label="Barcode number"
-                   className="input flex-1 !py-2 tabular-nums" />
+                   className="input flex-1 !py-2 !text-[16px] tabular-nums" />
             <Pressable onClick={() => manual.length >= 8 && lookup(manual)}
                        disabled={manual.length < 8 || busy}
                        className="btn-primary btn-sm text-[12px]">
@@ -166,5 +169,5 @@ export default function BarcodeScanner({ open, onClose, onScanned }) {
         </label>
       </div>
     </div>
-  );
+  ), document.body);
 }

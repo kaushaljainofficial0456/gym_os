@@ -105,7 +105,7 @@ export default function ShareMealsSheet({ open, onClose }) {
         <PeoplePicker selected={people} onChange={setPeople} />
         <label className="grid gap-1.5">
           <span className="text-[12.5px] font-semibold" style={{ color: 'var(--mute)' }}>Add a note (optional)</span>
-          <input className="input" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="e.g. High protein and quick to make" />
+          <input className="input !text-[16px]" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="e.g. High protein and quick to make" />
         </label>
         {err && <p className="text-[13px]" role="alert" style={{ color: 'var(--bad)' }}>{err}</p>}
       </div>

@@ -71,7 +71,7 @@ export default function PeoplePicker({ selected, onChange, max = 20 }) {
     <div className="grid gap-3">
       <label className="sh-search">
         <Search size={16} strokeWidth={2} aria-hidden="true" />
-        <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name" aria-label="Search people" />
+        <input className="input !text-[16px]" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name" aria-label="Search people" />
       </label>
 
       {selected.size > 0 && (

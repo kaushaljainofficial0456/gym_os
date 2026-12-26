@@ -383,15 +383,15 @@ export function Modal({ open, onClose, title, children, wide, sub, footer, onBac
             </button>
           )}
           <div className="min-w-0 flex-1">
-            <h3 className="t-card truncate">{title}</h3>
-            {sub && <p className="t-sub truncate" style={{ fontSize: '.75rem' }}>{sub}</p>}
+            <h3 className="t-card line-clamp-2 break-words">{title}</h3>
+            {sub && <p className="t-sub line-clamp-2 break-words" style={{ fontSize: '.75rem' }}>{sub}</p>}
           </div>
           <button className="btn-icon btn-ghost shrink-0 -mr-2" onClick={onClose} aria-label="Close">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
           </button>
         </div>
         <div className="overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="px-5 py-4 shrink-0" style={{ borderTop: '1px solid var(--line)' }}>{footer}</div>}
+        {footer && <div className="px-5 py-4 shrink-0" style={{ borderTop: '1px solid var(--line)', paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }}>{footer}</div>}
       </div>
     </div>
   ), document.body);
@@ -528,8 +528,8 @@ export function Sheet({
                  style={{ borderBottom: '1px solid var(--line)' }}>
               {onBack && <button type="button" className="chrome-btn btn-icon justify-center shrink-0" onClick={onBack} aria-label="Back"><GlyphSvg style={{ fontSize: 17 }}><path d="m15 18-6-6 6-6" /></GlyphSvg></button>}
               <div className="min-w-0 flex-1">
-                {title && <div className="font-grotesk font-bold text-[15px] truncate" style={{ color: 'var(--ink)' }}>{title}</div>}
-                {sub && <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>{sub}</div>}
+                {title && <div className="font-grotesk font-bold text-[15px] leading-snug line-clamp-2 break-words" style={{ color: 'var(--ink)' }}>{title}</div>}
+                {sub && <div className="text-[12px] mt-0.5 break-words" style={{ color: 'var(--mute)' }}>{sub}</div>}
               </div>
               {onClose && (
                 <button className="chrome-btn btn-icon justify-center shrink-0" onClick={onClose} aria-label={closeLabel}>

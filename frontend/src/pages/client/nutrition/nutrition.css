@@ -41,19 +41,24 @@
 .nt-hero > :not(.nt-hero-open) { position: relative; pointer-events: none; }
 .nt-hero .nt-set { pointer-events: auto; }
 .nt-hero-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.nt-hero-say { flex: 1 1 0; min-width: 0; }
-.nt-big { font-size: clamp(46px, 14.4vw, 60px); font-weight: 770; letter-spacing: -.06em; line-height: .96; white-space: nowrap; }
+.nt-hero-say { flex: 1 1 0; min-width: 0; container-type: inline-size; }
+/* As large as its own digits allow: 13,850 is as whole as 850. */
+.nt-big { font-size: clamp(30px, 100cqi / (var(--len, 5) * .53), 60px); font-weight: 770; letter-spacing: -.06em; line-height: .96; white-space: nowrap; }
 .nt-unit { margin-top: 5px; font-size: 16.5px; font-weight: 600; letter-spacing: -.02em; }
 .nt-of { margin-top: 8px; font-size: 14px; line-height: 1.35; color: var(--mute); font-variant-numeric: tabular-nums; }
 .nt-of b { font-weight: 600; color: var(--ink); }
 .nt-note { margin-top: 4px; font-size: 13px; line-height: 1.35; color: var(--mute); }
 .nt-set { margin-top: 12px; }
 .nt-pct { font-size: 21px; font-weight: 720; letter-spacing: -.045em; } .nt-pct small { margin-left: 1px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--mute); }
-.nt-macros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+.nt-macros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 14px; margin-top: 18px; }
+/* The rows are shared: when one "g over" has to drop under its number, all
+   three bars still start on one line. */
+.nt-macros > div { display: grid; grid-row: span 4; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); align-items: start; }
 .nt-macros dt { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 560; letter-spacing: -.01em; color: var(--mute); }
 .nt-macros dt i { width: 8px; height: 8px; border-radius: 3px; flex: none; background: var(--c); }
-.nt-macros dd { margin-top: 3px; font-size: clamp(20px, 6vw, 23px); font-weight: 720; letter-spacing: -.04em; line-height: 1.15; white-space: nowrap; }
-.nt-macros dd small { font-size: 13px; font-weight: 550; letter-spacing: -.01em; color: var(--mute); }
+.nt-macros dd { margin-top: 3px; font-size: clamp(20px, 6vw, 23px); font-weight: 720; letter-spacing: -.04em; line-height: 1.15; }
+.nt-macros dd > span { white-space: nowrap; }
+.nt-macros dd small { display: inline-block; white-space: pre; font-size: 13px; font-weight: 550; letter-spacing: -.01em; color: var(--mute); }
 .nt-macros .nt-macro-of { margin-top: 6px; font-size: 12.5px; font-weight: 450; letter-spacing: -.005em; color: var(--mute); font-variant-numeric: tabular-nums; }
 .nt-bar { position: relative; display: block; height: 7px; margin-top: 8px; border-radius: 7px; overflow: hidden; background: rgb(var(--tint-rgb) / .11); }
 .light .nt-bar { background: rgb(var(--ink-rgb) / .08); }
@@ -75,13 +80,13 @@
 .nt-add-go button { min-height: 48px; } .nt-add-go .btn-primary { flex: 1 1 0; max-width: 260px; font-size: 16px; font-variant-numeric: tabular-nums; }
 .nt-quick > div { display: flex; gap: 8px; margin: 0 -16px; padding: 12px 16px 2px; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 16px; }
 .nt-quick > div::-webkit-scrollbar { display: none; }
-.nt-quick button { flex: none; display: grid; grid-template-columns: auto auto; column-gap: 9px; align-items: center; max-width: 230px; padding: 9px 14px 9px 9px; border-radius: 16px; text-align: left; background: rgb(var(--tint-rgb) / .07); transition: transform .5s var(--app-spring); }
+.nt-quick button { flex: none; display: grid; grid-template-columns: auto auto; column-gap: 9px; align-items: center; max-width: 248px; padding: 9px 14px 9px 9px; border-radius: 16px; text-align: left; background: rgb(var(--tint-rgb) / .07); transition: transform .5s var(--app-spring); }
 .light .nt-quick button { background: rgb(var(--ink-rgb) / .05); }
 .nt-quick button:active { transform: scale(.95); transition-duration: .08s; }
 .nt-quick button > span { grid-row: 1 / 3; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: rgb(var(--tint-rgb) / .1); }
 .light .nt-quick button > span { background: var(--panel); }
-.nt-quick :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nt-quick b { font-size: 14px; font-weight: 600; letter-spacing: -.014em; line-height: 1.25; } .nt-quick small { font-size: 12.5px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.nt-quick small { white-space: nowrap; }
+.nt-quick b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 14px; font-weight: 600; letter-spacing: -.014em; line-height: 1.25; } .nt-quick small { font-size: 12.5px; color: var(--mute); font-variant-numeric: tabular-nums; }
 
 /* ── the day's food ── */
 .nt-meals { overflow: hidden; padding: 4px 0 6px; }
@@ -154,7 +159,7 @@
 /* ── what just happened ── */
 .nt-toast { position: fixed; z-index: 70; left: 16px; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); display: grid; justify-items: center; pointer-events: none; }
 .nt-toast > div { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 48px; padding: 5px 6px 5px 18px; border-radius: 24px; font-size: 14.5px; font-weight: 570; letter-spacing: -.012em; color: var(--bg); background: var(--ink); box-shadow: 0 18px 44px -12px rgba(0,0,0,.55); pointer-events: auto; }
-.nt-toast span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 12px; }
+.nt-toast span { flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.3; padding-right: 12px; }
 .nt-toast button { flex: none; min-height: 38px; padding: 0 15px; border-radius: 19px; font-weight: 680; background: color-mix(in srgb, var(--bg) 14%, transparent); }
 
 @media (max-width: 359px) {
@@ -162,11 +167,13 @@
   .nt-form-3 .nt-field-in:has(i) .input { padding: 11px 24px 11px 11px; } .nt-form-3 .nt-field-in i { right: 10px; }
   :is(.nt-month, .nt-sheet) .pg-switch button { padding: 9px 2px 9px 7px; } :is(.nt-month, .nt-sheet) .pg-switch-l { font-size: 12px; letter-spacing: -.02em; } :is(.nt-month, .nt-sheet) .pg-switch-v { font-size: 16px; }
 }
-@media (min-width: 1280px) {
+@media (min-width: 1024px) {
   .nt-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); grid-template-rows: auto 1fr; gap: 18px 20px; margin-top: 6px; }
   .nt-main { grid-area: 1 / 2 / 3 / 3; } .nt-side { grid-area: 2 / 1; } .nt-main, .nt-side { gap: 18px; }
   .nt-side.nt-main { grid-area: auto; }
-  .nt-hero { padding: 26px 24px 24px; } .nt-strip { max-width: 620px; }
+  .nt-hero { padding: 26px 24px 24px; }
+  /* Wide enough for all three weeks at once: nothing to swipe. */
+  .nt-strip { margin-inline: -4px; } .nt-strip-in { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .nt *, .nt-sheet * { transition: none !important; } }
 
@@ -185,7 +192,7 @@
 .nt-month-days a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } @media (hover: hover) { .nt-month-days a:hover { background: rgb(var(--tint-rgb) / .07); } }
 .nt-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 16px 18px; gap: 16px; } .nt-facts dt { font-size: 13.5px; font-weight: 560; color: var(--mute); } .nt-facts dd { margin-top: 3px; font-size: 27px; font-weight: 730; letter-spacing: -.045em; line-height: 1.1; } .nt-facts dd small { font-size: 14px; font-weight: 550; letter-spacing: -.01em; color: var(--mute); } .nt-facts dd + dd { margin-top: 5px; font-size: 13px; font-weight: 450; letter-spacing: 0; line-height: 1.35; color: var(--mute); }
 .nt-most { padding: 16px 18px 6px; } .nt-most li { display: flex; align-items: center; gap: 12px; min-height: 58px; } .nt-most li + li { border-top: 1px solid var(--line); } .nt-most ol { margin-top: 4px; }
-.nt-most li > span { flex: 1 1 0; min-width: 0; } .nt-most b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 590; letter-spacing: -.014em; } .nt-most small { display: block; margin-top: 2px; font-size: 13px; color: var(--mute); } .nt-most strong { flex: none; font-size: 15px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.nt-most li > span { flex: 1 1 0; min-width: 0; } .nt-most b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.3; font-size: 15px; font-weight: 590; letter-spacing: -.014em; } .nt-most small { display: block; margin-top: 2px; font-size: 13px; color: var(--mute); } .nt-most strong { flex: none; font-size: 15px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 
 /* ── the sheets ── */
 .nt-sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-bottom: 6px; color: var(--ink); }
@@ -205,7 +212,8 @@
 :is(.nt-list, .nt-saved) li > :first-child { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 9px 14px 9px 12px; text-align: left; }
 :is(.nt-list, .nt-saved) li > button:active { background: rgb(var(--tint-rgb) / .06); }
 :is(.nt-list, .nt-saved) li i { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: rgb(var(--tint-rgb) / .1); } .light :is(.nt-list, .nt-saved) li i { background: rgb(var(--ink-rgb) / .06); }
-:is(.nt-list, .nt-saved) li span { flex: 1 1 0; min-width: 0; } :is(.nt-list, .nt-saved) li :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.nt-list, .nt-saved) li span { flex: 1 1 0; min-width: 0; } :is(.nt-list, .nt-saved) li small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.nt-list, .nt-saved) li b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.3; }
 :is(.nt-list, .nt-saved) li b { font-size: 15px; font-weight: 590; letter-spacing: -.014em; } :is(.nt-list, .nt-saved) li small { margin-top: 2px; font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; }
 .nt-list li strong { flex: none; font-size: 15px; font-weight: 650; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
 .nt-pen { flex: none; display: grid; place-items: center; width: 48px; height: 48px; margin-right: 4px; border-radius: 14px; color: var(--mute); }
@@ -233,6 +241,6 @@
 .nt-break { gap: 12px; } .nt-break .pg-switch { margin: 0; } .nt-break > p { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 2px 0; font-size: 14.5px; color: var(--mute); }
 .nt-break li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; align-items: center; padding: 11px 2px; font-size: 15px; animation: pgCol .4s var(--app-glide) backwards; } .nt-break li + li { border-top: 1px solid var(--line); }
 .nt-break li:nth-child(2) { animation-delay: .03s; } .nt-break li:nth-child(3) { animation-delay: .06s; } .nt-break li:nth-child(n + 4) { animation-delay: .09s; }
-.nt-break li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 560; letter-spacing: -.014em; } .nt-break li b { text-align: right; font-weight: 660; letter-spacing: -.02em; font-variant-numeric: tabular-nums; } .nt-break li small { font-size: 13px; font-weight: 450; color: var(--mute); text-align: right; font-variant-numeric: tabular-nums; }
+.nt-break li > span:first-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.3; font-weight: 560; letter-spacing: -.014em; } .nt-break li b { text-align: right; font-weight: 660; letter-spacing: -.02em; font-variant-numeric: tabular-nums; } .nt-break li small { font-size: 13px; font-weight: 450; color: var(--mute); text-align: right; font-variant-numeric: tabular-nums; }
 .nt-break .pg-track { height: 7px; }
 @media (prefers-reduced-motion: reduce) { .nt-step, .nt-break li { animation: none; } }

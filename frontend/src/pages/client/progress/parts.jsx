@@ -31,6 +31,18 @@ export function useSeen(amount = 0.3) {
   return [ref, seen];
 }
 
+/** Wide enough for two columns: the same width progress.css splits at. */
+const twoUp = typeof window === 'undefined' || !window.matchMedia ? null : window.matchMedia('(min-width: 1024px)');
+export function useTwoUp() {
+  const [wide, setWide] = useState(() => !!twoUp?.matches);
+  useEffect(() => {
+    const on = () => setWide(!!twoUp?.matches);
+    twoUp?.addEventListener?.('change', on);
+    return () => twoUp?.removeEventListener?.('change', on);
+  }, []);
+  return wide;
+}
+
 export function Section({ id, title, aside, children, innerRef }) {
   return (
     <section className="pg-sec" id={`pg-${id}`} ref={innerRef} aria-labelledby={`pg-${id}-h`}>
@@ -110,7 +122,7 @@ export function Switcher({ label, options, value, onChange }) {
       {options.map((o) => (
         <button key={o.key} type="button" role="tab" data-key={o.key} aria-selected={o.key === value} tabIndex={o.key === value ? 0 : -1} onClick={() => onChange(o.key)}>
           <span className="pg-switch-l">{o.label}</span>
-          <span className="pg-switch-v">{o.value}{o.unit && <small>{o.unit}</small>}</span>
+          <span className="pg-switch-v" style={{ '--len': String(o.value ?? '').length + (o.unit ? o.unit.length * 0.7 + 0.3 : 0) }}>{o.value}{o.unit && <small>{o.unit}</small>}</span>
           {o.note && <span className="pg-switch-n">{o.note}</span>}
         </button>
       ))}

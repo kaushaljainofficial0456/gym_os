@@ -15,7 +15,6 @@ import { api } from '../api.js';
 import Icon from './Icon.jsx';
 import { ChevronRightIcon } from './UI.jsx';
 
-const HUE = { ember: '#FF7A4D', neon: '#FF5FA8', ocean: '#4FB3FF', volt: '#3FD9A4', royal: '#B497FF' };
 const CACHE = 'tournament-pulse';
 const read = () => { try { return JSON.parse(sessionStorage.getItem(CACHE) || 'null'); } catch { return null; } };
 
@@ -59,14 +58,13 @@ export default function TournamentPulse({ home = false, className = '' }) {
     );
   }
   return (
-    <Link to={link} className={`flex items-center gap-3 rounded-2xl px-3.5 py-3 ${className}`}
-      style={{ background: `radial-gradient(90% 180% at 100% 0, ${HUE[next?.theme] || '#FFB800'}33, transparent 70%), var(--panel)`, border: '1px solid var(--line)' }}>
-      <span className="shrink-0 grid place-items-center rounded-xl" style={{ width: 38, height: 38, color: '#fff', background: `linear-gradient(145deg, ${HUE[next?.theme] || '#FFB800'}, #FF541E)` }}><Icon name="trophy" size={19} /></span>
+    <Link to={link} className={`cl-row ${className}`}>
+      <span className="cl-chip" style={{ '--t': 'var(--m-strength)' }}><Icon name="trophy" size={18} /></span>
       <span className="flex-1 min-w-0">
-        <span className="block text-[13.5px] font-bold truncate" style={{ color: 'var(--ink)' }}>{title}</span>
-        <span className="block text-[12px]" style={{ color: 'var(--mute)' }}>{sub}</span>
+        <span className="block text-[15px] font-semibold line-clamp-2 break-words" style={{ color: 'var(--ink)', letterSpacing: '-.014em' }}>{title}</span>
+        <span className="block text-[13px]" style={{ color: 'var(--mute)' }}>{sub}</span>
       </span>
-      <span className="shrink-0" style={{ color: 'var(--faint)' }}>›</span>
+      <span className="cl-chev"><ChevronRightIcon /></span>
     </Link>
   );
 }

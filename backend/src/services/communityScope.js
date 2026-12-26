@@ -88,6 +88,9 @@ export function friendScope(communityId) {
   });
 }
 
+/** How the tables shared by both kinds of community name one of them. */
+export const scopeKey = (scope) => `${scope.kind}:${scope.id}`;
+
 /**
  * Accepts either a scope or a bare orgId. Every existing caller passes an
  * orgId string, and those call sites (and their tests) keep working

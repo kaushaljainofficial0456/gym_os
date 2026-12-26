@@ -93,11 +93,14 @@ function EventRow({ e, index, t, base, nav, mine, onStart, onEdit, busy }) {
     <div className="tr-event-row" style={eventStyle(index)}>
       <span className="tr-event-icon"><Icon size={21} /></span>
       <button type="button" className="tr-grow" style={{ textAlign: 'left' }} onClick={open}>
-        <b className="tr-name"><span className="tr-ellipsis">{e.name}</span>{mine && <Check size={15} strokeWidth={3} aria-label="You are in" />}</b>
-        <span className="tr-faint tr-num tr-ellipsis" style={{ display: 'block' }}>{METRIC_WORD[e.metric]} · {e.entrants}{e.capacity ? `/${e.capacity}` : ''} in</span>
+        <b className="tr-name"><span className="tr-wrap">{e.name}</span>{mine && <Check size={15} strokeWidth={3} aria-label="You are in" />}</b>
+        <span className="tr-faint tr-num tr-sub">
+          {e.status === 'live' && <PhaseChip phase="live" />}
+          {e.status === 'completed' && <span className="tr-chip"><Check size={12} />Done</span>}
+          <span>{METRIC_WORD[e.metric]} · {e.entrants}{e.capacity ? `/${e.capacity}` : ''} in</span>
+        </span>
       </button>
-      {e.status === 'live' && <PhaseChip phase="live" />}
-      {e.status === 'completed' && <span className="tr-chip"><Check size={12} />Done</span>}
+      <span className="tr-acts">
       {isHost && t.status !== 'completed' && (
         <button type="button" className="tr-icon-btn" aria-label={`Edit ${e.name}`} onClick={() => onEdit(e)}><Settings2 size={15} /></button>
       )}
@@ -106,6 +109,7 @@ function EventRow({ e, index, t, base, nav, mine, onStart, onEdit, busy }) {
       ) : e.status !== 'completed' && (
         <button type="button" className="tr-icon-btn" aria-label={`Open ${e.name}`} onClick={open}><ChevronRight size={17} /></button>
       )}
+      </span>
     </div>
   );
 }
@@ -263,8 +267,8 @@ export default function Detail() {
           <div className="tr-event-row" data-mine="true">
             <span className="tr-event-icon"><Crown size={18} /></span>
             <div className="tr-grow"><b>Co-host this?</b><span className="tr-faint">{t.host_name} asked you</span></div>
-            <button type="button" className="tr-icon-btn" aria-label="Decline" disabled={busy} onClick={() => act(() => post('/hosts/respond', { accept: false }), 'Declined')}><X size={17} /></button>
-            <button type="button" className="tr-cta tr-cta-small" disabled={busy} onClick={() => act(() => post('/hosts/respond', { accept: true }), 'You are a co-host')}><Check size={15} />Accept</button>
+            <span className="tr-acts"><button type="button" className="tr-icon-btn" aria-label="Decline" disabled={busy} onClick={() => act(() => post('/hosts/respond', { accept: false }), 'Declined')}><X size={17} /></button>
+            <button type="button" className="tr-cta tr-cta-small" disabled={busy} onClick={() => act(() => post('/hosts/respond', { accept: true }), 'You are a co-host')}><Check size={15} />Accept</button></span>
           </div>
         </div>
       )}
@@ -302,7 +306,7 @@ export default function Detail() {
               {t.requests.map((p) => (
                 <div key={p.id} className="tr-row">
                   <TAvatar name={p.name} />
-                  <div className="tr-grow"><div className="tr-ellipsis" style={{ color: 'var(--ink)', fontWeight: 700, fontSize: '.875rem' }}>{p.name}</div><div className="tr-faint tr-ellipsis">{p.gym_label}</div></div>
+                  <div className="tr-grow"><div className="tr-wrap" style={{ color: 'var(--ink)', fontWeight: 700, fontSize: '.875rem' }}>{p.name}</div><div className="tr-faint tr-wrap">{p.gym_label}</div></div>
                   <button type="button" className="tr-icon-btn" aria-label={`Decline ${p.name}`} disabled={busy} onClick={() => act(() => post(`/entrants/${p.id}/decision`, { accept: false }), 'Declined')}><X size={16} /></button>
                   <button type="button" className="tr-icon-btn" data-go="true" aria-label={`Accept ${p.name}`} disabled={busy} onClick={() => act(() => post(`/entrants/${p.id}/decision`, { accept: true }), `${p.name} is in`)}><Check size={16} /></button>
                 </div>
@@ -325,7 +329,7 @@ export default function Detail() {
               {people.map((p) => (
                 <button type="button" key={p.id} className="tr-event-row" data-mine={p.is_me || undefined} disabled={!isHost} onClick={() => setSheet({ entrant: p })}>
                   <TAvatar name={p.name} />
-                  <span className="tr-grow"><b className="tr-ellipsis">{p.name}{p.is_me ? ' (you)' : ''}</b><span className="tr-faint tr-ellipsis" style={{ display: 'block' }}>{[p.gym_label, `${p.event_ids.length} ${p.event_ids.length === 1 ? 'competition' : 'competitions'}`].filter(Boolean).join(' · ')}</span></span>
+                  <span className="tr-grow"><b className="tr-wrap">{p.name}{p.is_me ? ' (you)' : ''}</b><span className="tr-faint tr-wrap" style={{ display: 'block' }}>{[p.gym_label, `${p.event_ids.length} ${p.event_ids.length === 1 ? 'competition' : 'competitions'}`].filter(Boolean).join(' · ')}</span></span>
                   {isHost && <Pencil size={15} style={{ color: 'var(--faint)' }} />}
                 </button>
               ))}
@@ -354,9 +358,9 @@ export default function Detail() {
             {t.hosts.map((h) => (
               <div key={h.user_id} className="tr-event-row">
                 <TAvatar name={h.name} />
-                <div className="tr-grow"><b className="tr-ellipsis">{h.name}</b><span className="tr-faint tr-ellipsis" style={{ display: 'block' }}>{h.username ? `@${h.username}` : ''}</span></div>
-                <span className={`tr-chip ${h.role === 'prime' ? 'tr-chip-host' : ''}`}>{h.role === 'prime' ? <><Crown size={11} />Main host</> : h.status === 'pending' ? 'Invited' : 'Co-host'}</span>
-                {h.role !== 'prime' && you.is_prime && <button type="button" className="tr-icon-btn" aria-label={`Remove ${h.name}`} disabled={busy} onClick={() => removeHost(h)}><Trash2 size={15} /></button>}
+                <div className="tr-grow"><b className="tr-wrap">{h.name}</b><span className="tr-faint tr-wrap" style={{ display: 'block' }}>{h.username ? `@${h.username}` : ''}</span></div>
+                <span className="tr-acts"><span className={`tr-chip ${h.role === 'prime' ? 'tr-chip-host' : ''}`}>{h.role === 'prime' ? <><Crown size={11} />Main host</> : h.status === 'pending' ? 'Invited' : 'Co-host'}</span>
+                {h.role !== 'prime' && you.is_prime && <button type="button" className="tr-icon-btn" aria-label={`Remove ${h.name}`} disabled={busy} onClick={() => removeHost(h)}><Trash2 size={15} /></button>}</span>
               </div>
             ))}
           </div>

@@ -17,7 +17,7 @@ const one = (v) => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
  *  neither is. */
 export const wanted = (direction, site) => (direction === 'down' ? 'down' : direction === 'up' && site !== 'waist' ? 'up' : null);
 
-export default function Body({ intel, sectionRef, clientId, photos, onLogged }) {
+export default function Body({ intel, sectionRef, clientId, photos, photosApart, onLogged }) {
   const u = useUnits();
   const [pick, setPick] = useState(null);
   const [sheet, setSheet] = useState(null); // 'add' | 'history'
@@ -64,7 +64,7 @@ export default function Body({ intel, sectionRef, clientId, photos, onLogged }) 
         {clientId && <button type="button" className="btn btn-sm w-full mt-4" onClick={() => setSheet('add')}>Add measurements</button>}
       </div>
       {clientId && <CustomMetrics today={today} />}
-      <Photos photos={photos} today={today} />
+      {!photosApart && <Photos photos={photos} today={today} />}
       {sheet && (
         <Suspense fallback={null}>
           <MeasureSheet mode={sheet} clientId={clientId} intel={intel} onClose={() => setSheet(null)} onChanged={onLogged} />

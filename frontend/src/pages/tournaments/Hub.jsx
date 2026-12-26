@@ -38,7 +38,7 @@ function Ticket({ t, onOpen }) {
           {t.audience === 'staff' && <span className="tr-chip">Staff only</span>}
         </span>
         <span className="tr-ticket-name">{t.name}</span>
-        {(t.gym_name || t.venue) && <span className="tr-ticket-sub tr-ellipsis">{[t.gym_name, t.venue].filter(Boolean).join(' · ')}</span>}
+        {(t.gym_name || t.venue) && <span className="tr-ticket-sub tr-wrap">{[t.gym_name, t.venue].filter(Boolean).join(' · ')}</span>}
         <span className="tr-ticket-foot">
           <span className="tr-ticket-events" aria-label={t.events.map((e) => e.name).join(', ')}>
             {t.events.slice(0, 5).map((e, i) => {
@@ -145,11 +145,11 @@ export default function Hub() {
             <div key={t.id} className={`tr-event-row ${themeClass(t.theme)}`}>
               <span className="tr-event-icon"><Crown size={20} /></span>
               <div className="tr-grow">
-                <b className="tr-ellipsis">{t.name}</b>
+                <b className="tr-wrap">{t.name}</b>
                 <span className="tr-faint">{t.host_name} asked you to co-host</span>
               </div>
-              <button type="button" className="tr-icon-btn" aria-label={`Decline co-hosting ${t.name}`} disabled={busy === t.id} onClick={() => answer(t, false)}><X size={17} /></button>
-              <button type="button" className="tr-cta tr-cta-small" disabled={busy === t.id} onClick={() => answer(t, true)}><Check size={15} />Accept</button>
+              <span className="tr-acts"><button type="button" className="tr-icon-btn" aria-label={`Decline co-hosting ${t.name}`} disabled={busy === t.id} onClick={() => answer(t, false)}><X size={17} /></button>
+              <button type="button" className="tr-cta tr-cta-small" disabled={busy === t.id} onClick={() => answer(t, true)}><Check size={15} />Accept</button></span>
             </div>
           ))}
         </div>

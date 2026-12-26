@@ -17,11 +17,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
+import { after } from 'node:test';
 import jwt from 'jsonwebtoken';
 import express from 'express';
 import { config } from '../../src/config.js';
 import { evaluatePRs } from '../../src/services/personalRecords.js';
 import { todayKey } from '../../src/utils/time.js';
+import { translateSql } from '../../src/db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..', '..', '..');
@@ -66,24 +68,66 @@ export const dayShift = (key, days) => {
 };
 export const daysAgo = (n) => dayShift(today(), -n);
 
-export async function memDb() {
+// The gym community sits behind a platform feature flag that init-db seeds at
+// 100%; without it the gym half of these tests would assert against a
+// switched-off feature.
+const FLAG = 'INSERT INTO feature_flags (id, key, name, enabled, rollout_percentage, enabled_org_ids_json, created_at, updated_at) '
+  + `VALUES ('flag_community', 'community', 'Gym Community', 1, 100, '[]', '${TS}', '${TS}')`;
+
+// Columns scripts/init-db.js adds through its guarded MIGRATIONS list, which
+// these fresh databases do not run. notify() writes both, and reaction
+// de-duplication reads data_json. data_json has since moved into schema.sql
+// itself, so each is added only where it is missing.
+const LATE = ['data_json TEXT', `channel TEXT NOT NULL DEFAULT 'in_app'`];
+
+// With TEST_DATABASE_URL the same tests run on a new schema of a real
+// PostgreSQL server, dropped when the file is done. Production is PostgreSQL,
+// where a COUNT comes back as text and some SQL SQLite accepts is refused.
+const PG_URL = process.env.TEST_DATABASE_URL || '';
+const opened = [];
+async function postgres() {
+  const { default: pg } = await import('pg');
+  const name = `comm_t${process.pid}_${opened.length + 1}`;
+  const pool = new pg.Pool({ connectionString: PG_URL, max: 4, idleTimeoutMillis: 100, options: `-c search_path=${name}` });
+  opened.push({ pool, name });
+  await pool.query(`DROP SCHEMA IF EXISTS ${name} CASCADE; CREATE SCHEMA ${name}`);
+  await pool.query(schema);
+  for (const ddl of LATE) await pool.query(`ALTER TABLE notifications ADD COLUMN IF NOT EXISTS ${ddl}`);
+  await pool.query(FLAG);
+  const over = (on) => ({
+    driver: 'postgres',
+    async q(sql, p = []) { return (await on.query(translateSql(sql), p)).rows; },
+    async q1(sql, p = []) { return (await on.query(translateSql(sql), p)).rows[0] || null; },
+    async run(sql, p = []) { return { changes: (await on.query(translateSql(sql), p)).rowCount ?? 0 }; },
+  });
+  return {
+    ...over(pool),
+    async tx(fn) {
+      const c = await pool.connect();
+      const inside = over(c);
+      inside.tx = (f) => f(inside);
+      try { await c.query('BEGIN'); const out = await fn(inside); await c.query('COMMIT'); return out; } catch (e) {
+        await c.query('ROLLBACK').catch(() => { /* already rolled back */ });
+        throw e;
+      } finally { c.release(); }
+    },
+  };
+}
+after(async () => {
+  for (const { pool, name } of opened) { await pool.query(`DROP SCHEMA IF EXISTS ${name} CASCADE`).catch(() => { /* the server is gone */ }); await pool.end(); }
+});
+
+export const memDb = () => (PG_URL ? postgres() : sqlite());
+
+async function sqlite() {
   const { DatabaseSync } = await import('node:sqlite');
   const raw = new DatabaseSync(':memory:');
   raw.exec('PRAGMA foreign_keys = ON;');
   raw.exec(schema);
-  // Columns scripts/init-db.js adds through its guarded MIGRATIONS list,
-  // which this lightweight in-memory database does not run. notify() writes
-  // both, and reaction de-duplication reads data_json. Guarded like the other
-  // memDb() helpers: data_json has since moved into schema.sql itself.
-  for (const ddl of ['data_json TEXT', `channel TEXT NOT NULL DEFAULT 'in_app'`]) {
+  for (const ddl of LATE) {
     try { raw.exec(`ALTER TABLE notifications ADD COLUMN ${ddl}`); } catch {}
   }
-  // The gym community sits behind a platform feature flag that init-db seeds
-  // at 100%; without it the gym half of these tests would assert against a
-  // switched-off feature.
-  raw.exec(
-    'INSERT INTO feature_flags (id, key, name, enabled, rollout_percentage, enabled_org_ids_json, created_at, updated_at) '
-    + `VALUES ('flag_community', 'community', 'Gym Community', 1, 100, '[]', '${TS}', '${TS}')`);
+  raw.exec(FLAG);
 
   const mk = () => ({
     driver: 'sqlite',

@@ -194,7 +194,7 @@ export function GymWar({ gyms }) {
         {gyms.map((g) => (
           <div key={g.gym} className="tr-legend-row">
             <span className="tr-legend-swatch" style={{ background: colors[g.gym][0] }} />
-            <span className="tr-grow tr-ellipsis" style={{ fontWeight: 700 }}>{g.gym}</span>
+            <span className="tr-grow tr-wrap" style={{ fontWeight: 700 }}>{g.gym}</span>
             <span className="tr-medal-counts">
               <span><i data-place="1" />{g.gold}</span><span><i data-place="2" />{g.silver}</span><span><i data-place="3" />{g.bronze}</span>
             </span>
@@ -260,7 +260,7 @@ export function CompetitionRings({ items, colorOf = (i) => EVENT_COLORS[i] || OT
         {shown.length <= 4 && (
           <div className="tr-rings-center">
             <b>{focus ? focus.value : average}%</b>
-            <span className="tr-ellipsis" style={{ maxWidth: '100%' }}>{focus ? focus.name : 'beaten'}</span>
+            <span className="tr-wrap line-clamp-2" style={{ maxWidth: '100%' }}>{focus ? focus.name : 'beaten'}</span>
           </div>
         )}
       </div>
@@ -268,7 +268,7 @@ export function CompetitionRings({ items, colorOf = (i) => EVENT_COLORS[i] || OT
         {items.map((item, i) => (
           <button type="button" key={item.name} className="tr-legend-row" data-dim={active != null && active !== i} onClick={() => setActive(active === i ? null : i)}>
             <span className="tr-legend-swatch" style={{ background: `linear-gradient(135deg, ${colorOf(i)[0]}, ${colorOf(i)[1]})` }} />
-            <span className="tr-grow tr-ellipsis" style={{ textAlign: 'left', fontWeight: 600 }}>{item.name}</span>
+            <span className="tr-grow tr-wrap" style={{ textAlign: 'left', fontWeight: 600 }}>{item.name}</span>
             <b className="tr-num">{item.value}%</b>
           </button>
         ))}
