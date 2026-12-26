@@ -4,6 +4,7 @@ import { useFetch, formatDateTime } from '../utils.js';
 import { useToast } from '../components/Toast.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import { SkeletonRows } from '../components/Skeleton.jsx';
+import { SelectField } from '../components/pick/index.js';
 
 const STATUS_TONE = { OPEN: 'warn', REVIEWING: 'warn', RESOLVED: 'good', DISMISSED: 'mute' };
 const REASON_LABEL = {
@@ -52,13 +53,13 @@ export default function Risk() {
       </div>
 
       <div className="search-row">
-        <select className="input" style={{ maxWidth: 220 }} value={status} onChange={(e) => setStatus(e.target.value)}>
+        <SelectField style={{ maxWidth: 220 }} value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="OPEN">Open</option>
           <option value="REVIEWING">Reviewing</option>
           <option value="RESOLVED">Resolved</option>
           <option value="DISMISSED">Dismissed</option>
           <option value="">All</option>
-        </select>
+        </SelectField>
       </div>
 
       {loading && <div className="card"><SkeletonRows rows={4} cols={6} /></div>}

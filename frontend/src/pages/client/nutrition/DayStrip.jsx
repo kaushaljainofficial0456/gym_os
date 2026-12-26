@@ -5,7 +5,7 @@
  */
 import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import { fmtDay } from '../progress/model.js';
-import { still } from '../progress/parts.jsx';
+import { still } from '../../../design/motion/roll.jsx';
 import { dayName, left, n0, weeksOf } from './day.js';
 
 const R = 15.5;

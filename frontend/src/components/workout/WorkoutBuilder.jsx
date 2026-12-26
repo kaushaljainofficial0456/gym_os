@@ -16,16 +16,18 @@
  * the repeat days.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Bookmark, CalendarClock, ChevronLeft, Info, Minus, Play, Plus, Repeat } from 'lucide-react';
 import { api } from '../../api.js';
 import { exerciseLabel } from '../../utils.js';
+import { useGlide } from '../../design/motion/glide.js';
 import { Sheet } from '../UI.jsx';
-import ExerciseAnim from '../exerciseSVG.jsx';
+import Icon from '../Icon.jsx';
+import Glyph from './glyphs.jsx';
 import ExerciseSearchList from './ExerciseSearchList.jsx';
+import { ExerciseDetail } from './Sheets.jsx';
 import { SortableExercises, Grip } from './SessionView.jsx';
 import { moveItem } from './useDragSort.js';
 import { groupsAfterMove, normalizeGroups, toggleLink } from './supersets.js';
-import { DAY_SHORT, DAY_LONG, plannerToday, dayList, DayPicker } from './days.jsx';
+import { DAY_SHORT, DAY_LONG, plannerToday, dayList, DayNotes, DayPicker } from './days.jsx';
 
 export { DAY_SHORT, DAY_LONG, plannerToday, dayList, DayPicker };
 
@@ -47,19 +49,17 @@ export function suggestName(exs) {
 function BuilderRow({ ex, onChange, onRemove, cardRef, style, grip, dragging, groupPos }) {
   const name = exerciseLabel(ex.name);
   const field = (k, label, type = 'text', mode) => (
-    <label className="wk-bex__f">
-      <span>{label}</span>
-      <input className="input" type={type} inputMode={mode} value={ex[k] ?? ''} aria-label={`${name} ${label.toLowerCase()}`}
+    <label>
+      <input type={type} inputMode={mode} min={type === 'number' ? 1 : undefined} value={ex[k] ?? ''} aria-label={`${name} ${label.toLowerCase()}`} onFocus={(e) => e.target.select()}
         onChange={(e) => onChange({ [k]: e.target.value })} />
+      <span>{label}</span>
     </label>
   );
   return (
-    <div ref={cardRef} style={style} className={`wk-bex${dragging ? ' is-dragging' : ''}${groupPos ? ' is-ss' : ''}`}>
-      <button type="button" className="wk-bex__remove" onClick={onRemove} aria-label={`Remove ${name}`} title="Remove">
-        <Minus size={16} strokeWidth={2.6} aria-hidden="true" />
-      </button>
+    <div ref={cardRef} style={style} className={`card wk-bex${dragging ? ' is-dragging' : ''}`} data-glide data-ss={groupPos || undefined}>
+      <button type="button" className="wk-bex__remove" onClick={onRemove} aria-label={`Remove ${name}`} title="Remove"><Glyph name="minus" size={17} w={2.4} /></button>
       <div className="wk-bex__body">
-        <div className="wk-bex__name">{name}</div>
+        <b>{name}</b>
         <div className="wk-bex__fields">
           {field('sets', 'Sets', 'number', 'numeric')}
           {field('reps', 'Reps')}
@@ -71,18 +71,15 @@ function BuilderRow({ ex, onChange, onRemove, cardRef, style, grip, dragging, gr
   );
 }
 
-function WhenCard({ id, on, icon: I, title, sub, onPick, children }) {
+function When({ id, on, icon, tint, title, sub, onPick, children }) {
   return (
-    <div className={`wk-when${on ? ' is-on' : ''}`}>
-      <button type="button" role="radio" aria-checked={on} id={id} className="wk-when__pick" onClick={onPick}>
-        <span className="wk-when__icon"><I size={18} strokeWidth={1.9} aria-hidden="true" /></span>
-        <span className="flex-1 min-w-0">
-          <span className="wk-when__title">{title}</span>
-          <span className="wk-when__sub">{sub}</span>
-        </span>
-        <span className="wk-when__dot" aria-hidden="true" />
+    <div className="wk-for" data-on={on || undefined} data-glide>
+      <button type="button" role="radio" aria-checked={on} id={id} onClick={onPick}>
+        <span className="cl-chip" style={{ '--t': `var(--m-${tint})`, '--tb': `var(--m-${tint}-bg)`, '--s': '42px' }}><Icon name={icon} size={19} /></span>
+        <span className="wk-pickrow__say"><b>{title}</b><small>{sub}</small></span>
+        <i aria-hidden="true" />
       </button>
-      {on && children && <div className="wk-when__more">{children}</div>}
+      {on && children && <div className="wk-for__more" data-glide="in">{children}</div>}
     </div>
   );
 }
@@ -101,6 +98,7 @@ export default function WorkoutBuilder({
   const [days, setDays] = useState(new Set());
   const [keepCopy, setKeepCopy] = useState(false);
   const [saving, setSaving] = useState(false);
+  const glide = useGlide(360);
 
   // Fresh state every time it opens, from `initial` when editing.
   useEffect(() => {
@@ -190,153 +188,85 @@ export default function WorkoutBuilder({
     }
   };
 
-  const whenLabel = mode === 'edit'
-    ? (saving ? 'Saving…' : 'Save changes')
-    : saving ? 'Saving…'
-      : when === 'today' ? (keepCopy ? 'Save for today and keep it' : 'Save for today')
-        : when === 'weekly' ? (days.size ? `Save · every ${dayList(days)}` : 'Pick at least one day')
-          : 'Save workout';
+  const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+  const summary = `${many(exs.length, 'exercise')}, ${many(totalSets, 'set')}${supersets ? `, ${many(supersets, 'superset')}` : ''}`;
+  const whenLabel = mode === 'edit' ? 'Save changes'
+    : when === 'today' ? (keepCopy ? 'Do it today and keep it' : 'Do it today')
+      : when === 'weekly' ? (days.size ? `Repeat every ${dayList(days)}` : 'Pick at least one day')
+        : 'Save workout';
 
-  const footer = step === 'what' ? (
-    picking ? (
-      <button type="button" className="btn-primary btn-block" disabled={!exs.length} onClick={() => { setDetail(null); setPicking(false); }}>
-        {exs.length ? `Done adding · ${exs.length} ${exs.length === 1 ? 'exercise' : 'exercises'}` : 'Tap + to add exercises'}
-      </button>
-    ) : (
-      <button type="button" className="btn-primary btn-block" disabled={!exs.length} onClick={() => setStep('when')}>
-        Next: when is it for?
-      </button>
-    )
-  ) : (
-    <div className="flex gap-2">
-      <button type="button" className="btn" onClick={() => setStep('what')} aria-label="Back to exercises">
-        <ChevronLeft size={16} strokeWidth={2.2} aria-hidden="true" />Back
-      </button>
-      <button type="button" className="btn-primary flex-1" onClick={save}
-        disabled={saving || (mode !== 'edit' && when === 'weekly' && !days.size)}>
-        {whenLabel}
-      </button>
-    </div>
-  );
+  // Where Back goes: out of an exercise, back to the list, back to the first step.
+  const back = step === 'when' ? () => setStep('what')
+    : detail ? () => setDetail(null)
+      : picking && exs.length ? () => setPicking(false) : undefined;
+  const title = detail ? exerciseLabel(detail.name) : mode === 'edit' ? 'Edit workout' : 'Build a workout';
+  const sub = step === 'when' ? (mode === 'edit' ? 'Its name and days' : 'Name it, and say when')
+    : detail ? 'Starts as 3 sets of 10'
+      : picking ? 'Add the exercises' : summary;
 
-  const title = mode === 'edit' ? 'Edit workout' : 'Build a workout';
-  const sub = step === 'what'
-    ? (picking ? 'Step 1 of 2 · Add exercises' : 'Step 1 of 2 · Order, sets and supersets')
-    : (mode === 'edit' ? 'Step 2 of 2 · Name and days' : 'Step 2 of 2 · Name it, and when');
-
-  const picker = detail ? (
-    <div className="grid gap-3 anim-slideUp">
-      <button type="button" onClick={() => setDetail(null)} className="btn btn-sm justify-self-start">
-        <ChevronLeft size={14} strokeWidth={2} aria-hidden="true" />Back to search
-      </button>
-      <ExerciseAnim anim={detail.animation_key || 'fallback'} muscle={detail.primary_muscle} label="" />
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex-1 min-w-0">
-          <div className="font-bold text-lg leading-tight" style={{ color: 'var(--ink)' }}>{exerciseLabel(detail.name)}</div>
-          <div className="wk-chips mt-1.5">
-            {[detail.primary_muscle, detail.secondary_muscles, detail.equipment].filter(Boolean).map((t) => (
-              <span key={t} className="wk-chip">{String(t).replace(/_/g, ' ').toLowerCase()}</span>
-            ))}
-          </div>
-        </div>
-        <button type="button" className="btn-primary btn-sm shrink-0" disabled={addedIds.has(detail.id)}
-          onClick={() => { add(detail); setDetail(null); }}>
-          {addedIds.has(detail.id) ? 'Added' : 'Add'}
-        </button>
-      </div>
-      {detail.cues && <div className="wk-hint"><Info size={15} strokeWidth={2} aria-hidden="true" /><span><b>Form cue</b> · {detail.cues}</span></div>}
-    </div>
-  ) : (
-    <ExerciseSearchList fallback={libList} addedIds={addedIds} onPick={setDetail} onQuickAdd={add} />
+  const footer = step === 'when' ? (
+    <button type="button" className="btn-primary btn-lg btn-block" onClick={save} data-loading={saving ? 'true' : undefined}
+      disabled={saving || (mode !== 'edit' && when === 'weekly' && !days.size)}>{whenLabel}</button>
+  ) : detail ? (
+    <button type="button" className="btn-primary btn-lg btn-block" disabled={addedIds.has(detail.id)} onClick={() => { add(detail); setDetail(null); }}>
+      {addedIds.has(detail.id) ? 'In your workout' : 'Add to the workout'}
+    </button>
+  ) : picking ? (exs.length > 0 && (
+    <button type="button" className="btn-primary btn-lg btn-block wk-added" onClick={() => setPicking(false)}>
+      Continue with {many(exs.length, 'exercise')}
+    </button>
+  )) : (
+    <button type="button" className="btn-primary btn-lg btn-block" disabled={!exs.length} onClick={() => setStep('when')}>Next</button>
   );
 
   return (
-    <Sheet open={open} onClose={onClose} title={title} sub={sub} footer={footer}>
+    <Sheet open={open} onClose={onClose} onBack={back} title={title} sub={sub} footer={footer || null}>
       {step === 'what' ? (
-        picking ? (
-          /* grid-cols-1 = one column of minmax(0, 1fr): a long row (the
-             added-exercises summary, the muscle chips) truncates or
-             scrolls inside itself instead of widening the whole sheet. */
-          <div className="grid grid-cols-1 gap-3">
-            {exs.length > 0 && (
-              <button type="button" className="wk-added" onClick={() => { setDetail(null); setPicking(false); }}>
-                <span className="wk-added__n">{exs.length}</span>
-                <span className="flex-1 min-w-0 truncate text-left">{exs.map((e) => exerciseLabel(e.name)).join(' · ')}</span>
-                <span className="wk-added__go">Review</span>
-              </button>
-            )}
-            {picker}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="wk-label">Your workout · {exs.length}</span>
-              <span className="text-[12px]" style={{ color: 'var(--faint)' }}>{totalSets} sets{supersets ? ` · ${supersets} superset${supersets > 1 ? 's' : ''}` : ''}</span>
-            </div>
-            <SortableExercises
-              items={exs}
-              groups={groups}
-              onMove={move}
-              onToggleLink={link}
-              edges={{ top: 0, bottom: 0 }}
-              renderItem={(ex, sortProps) => (
-                <BuilderRow ex={ex} {...sortProps} onRemove={() => remove(ex.key)}
-                  onChange={(patch) => setExs((list) => list.map((y) => (y.key === ex.key ? { ...y, ...patch } : y)))} />
-              )}
-            />
-            <button type="button" className="wk-ghost wk-add" onClick={() => setPicking(true)}>
-              <Plus size={16} strokeWidth={2.2} aria-hidden="true" />Add exercises
-            </button>
-            <p className="wk-tip">
-              <Info size={14} strokeWidth={2} aria-hidden="true" />
-              <span>Drag <b>≡</b> to change the order. Tap <b>Superset</b> between two exercises to do them back to back.</span>
-            </p>
-          </div>
-        )
+        detail ? <ExerciseDetail ex={detail} />
+          : picking ? <ExerciseSearchList fallback={libList} addedIds={addedIds} onPick={setDetail} onQuickAdd={add} />
+            : (
+              <div className="wk-sheet">
+                <SortableExercises
+                  items={exs}
+                  groups={groups}
+                  onMove={move}
+                  onToggleLink={link}
+                  edges={{ top: 0, bottom: 0 }}
+                  renderItem={(ex, sortProps) => (
+                    <BuilderRow ex={ex} {...sortProps} onRemove={() => remove(ex.key)}
+                      onChange={(patch) => setExs((list) => list.map((y) => (y.key === ex.key ? { ...y, ...patch } : y)))} />
+                  )}
+                />
+                {!exs.length && <p className="wk-none">No exercises yet.</p>}
+                <button type="button" className="wk-add" onClick={() => setPicking(true)}><Icon name="plus" size={18} strokeWidth={2.2} />Add exercises</button>
+              </div>
+            )
       ) : (
-        <div className="grid gap-4">
-          <label className="grid gap-1.5">
-            <span className="wk-label">Name</span>
-            <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80}
-              placeholder={suggestName(exs)} aria-label="Workout name" />
-            <span className="text-[12px]" style={{ color: 'var(--faint)' }}>
-              {exs.length} {exs.length === 1 ? 'exercise' : 'exercises'} · {totalSets} sets{supersets ? ` · ${supersets} superset${supersets > 1 ? 's' : ''}` : ''}
-            </span>
+        <div className="wk-sheet" ref={glide}>
+          <label className="wk-field"><span className="wk-label">Name</span>
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={suggestName(exs)} aria-label="Workout name" />
           </label>
-
           {mode === 'edit' ? (
-            <div className="grid gap-2">
-              <span className="wk-label">Repeat every week on</span>
+            <div>
+              <p className="wk-label">Repeat every week</p>
               <DayPicker value={days} onToggle={toggleDay} taken={taken} locked={coachDays} />
-              <p className="text-[12.5px]" style={{ color: 'var(--mute)' }}>
-                {days.size ? `It is your workout every ${dayList(days)}.` : 'No days picked. It stays in Saved workouts for whenever you want it.'}
-              </p>
+              <DayNotes value={days} taken={taken} locked={coachDays} />
             </div>
           ) : (
-            <div className="grid gap-2" role="radiogroup" aria-label="When is this workout for?">
-              <span className="wk-label">When is it for?</span>
-              <WhenCard id="when-today" on={when === 'today'} icon={Play} title="Today" sub="It becomes today's workout" onPick={() => setWhen('today')}>
-                <label className="wk-check-line">
-                  <input type="checkbox" checked={keepCopy} onChange={(e) => setKeepCopy(e.target.checked)} />
-                  <span>Also keep it in Saved workouts</span>
-                </label>
-              </WhenCard>
-              <WhenCard id="when-weekly" on={when === 'weekly'} icon={Repeat} title="Every week" sub="On the days you pick" onPick={() => setWhen('weekly')}>
-                <DayPicker value={days} onToggle={toggleDay} taken={taken} locked={coachDays} />
-                <p className="text-[12px] mt-2" style={{ color: 'var(--mute)' }}>
-                  {!days.size ? 'Pick one or more days. It is ready and waiting on each one.'
-                    : days.has(plannerToday()) ? `Every ${dayList(days)}, starting today.`
-                      : `Every ${dayList(days)}, starting this week.`}
-                  {coachDays.size > 0 && ' Greyed-out days follow your coach’s plan.'}
-                </p>
-              </WhenCard>
-              <WhenCard id="when-later" on={when === 'later'} icon={Bookmark} title="Just save it" sub="Keep it in Saved workouts for any day" onPick={() => setWhen('later')} />
+            <div>
+              <p className="wk-label">When is it for?</p>
+              <div className="card cl-list" role="radiogroup" aria-label="When is this workout for?">
+                <When id="when-today" on={when === 'today'} icon="play" tint="body" title="Today" sub="It becomes today’s workout" onPick={() => setWhen('today')}>
+                  <label className="wk-checkline"><input type="checkbox" checked={keepCopy} onChange={(e) => setKeepCopy(e.target.checked)} /><span>Keep it in Saved workouts too</span></label>
+                </When>
+                <When id="when-weekly" on={when === 'weekly'} icon="calendar" tint="training" title="Every week" sub={days.size ? `Every ${dayList(days)}` : 'On the days you pick'} onPick={() => setWhen('weekly')}>
+                  <DayPicker value={days} onToggle={toggleDay} taken={taken} locked={coachDays} />
+                  <DayNotes value={days} taken={taken} locked={coachDays} />
+                </When>
+                <When id="when-later" on={when === 'later'} icon="clipboard" tint="strength" title="Just save it" sub="Do it any day you like" onPick={() => setWhen('later')} />
+              </div>
             </div>
           )}
-          <p className="wk-tip">
-            <CalendarClock size={14} strokeWidth={2} aria-hidden="true" />
-            <span>Change the days any time in Saved workouts.</span>
-          </p>
         </div>
       )}
     </Sheet>

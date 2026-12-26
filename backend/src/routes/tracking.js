@@ -6,10 +6,11 @@ import { dayKey, getOrgTzCached } from '../utils/time.js';
 import { clientLogDay } from '../services/logDay.js';
 import { computeAdherence } from '../services/adherence.js';
 import { generateCoachMessage } from '../services/aiCoach.js';
-import { todaySession, nextSession, getActiveProgram, getProgramDays } from '../services/trainingProgram.js';
+import { todaySession, nextSession, weekGlance, getActiveProgram, getProgramDays } from '../services/trainingProgram.js';
 import { track } from '../services/events.js';
 import { getProgressIntel, exerciseHistory } from '../services/progress/progressIntel.js';
 import { dayMeals, eatenTotals, planTarget } from '../services/nutrition/day.js';
+import { evenedTarget } from '../services/nutrition/flexibleBalance.js';
 
 export default function trackingRoutes(db) {
   const r = Router();
@@ -305,13 +306,14 @@ export default function trackingRoutes(db) {
     // stored against yesterday and then missing from yesterday too.
     const d = await clientLogDay(db, client.id, req.tz);
 
-    const [plan, logs, water, sleep, adherence, profile] = await Promise.all([
+    const [plan, logs, water, sleep, adherence, profile, evened] = await Promise.all([
       db.q1('SELECT * FROM nutrition_plans WHERE client_id = ? ORDER BY created_at DESC LIMIT 1', [client.id]),
       db.q('SELECT * FROM meal_logs WHERE client_id = ? AND date = ?', [client.id, d]),
       db.q1('SELECT litres FROM water_logs WHERE client_id = ? AND date = ?', [client.id, d]),
       db.q1('SELECT * FROM sleep_logs WHERE client_id = ? AND date = ?', [client.id, d]),
       computeAdherence(db, client.id),
-      db.q1('SELECT * FROM client_profiles WHERE client_id = ?', [client.id])
+      db.q1('SELECT * FROM client_profiles WHERE client_id = ?', [client.id]),
+      evenedTarget(db, client.id, d)
     ]);
     // Performance pass: this used to ALSO fetch every meal across every
     // nutrition plan the client has ever had (`meals`, via a plan_id IN
@@ -349,6 +351,9 @@ export default function trackingRoutes(db) {
       nextWorkout,
       nutrition: {
         plan: planTarget(plan),
+        // The target in force today: lower than the plan's while a day that
+        // went over is being evened out. Home and Nutrition must agree.
+        target: plan ? evened || planTarget(plan) : null,
         meals,
         eaten: eatenTotals(meals), customLogs: logs.filter(l => !l.meal_id)
       },
@@ -366,6 +371,15 @@ export default function trackingRoutes(db) {
     const tz = await getOrgTzCached(db, client.org_id);
     const session = await todaySession(db, client.id, tz);
     res.json(session ? { ...session, clientId: client.id } : { workout: null });
+  });
+
+  // ---- this calendar week at a glance (client portal): done, planned, rest ----
+  // Its own request, so Home's bundle above stays as small as it is.
+  r.get('/me/week-glance', async (req, res) => {
+    if (req.user.role !== 'CLIENT') return res.status(403).json({ error: 'Client portal only' });
+    const client = await db.q1('SELECT id, org_id FROM clients WHERE user_id = ?', [req.user.sub]);
+    if (!client) return res.status(404).json({ error: 'Client profile not found' });
+    res.json(await weekGlance(db, client, await getOrgTzCached(db, client.org_id)));
   });
 
   // ---- this week's plan (client portal): every day + its workout preview ----

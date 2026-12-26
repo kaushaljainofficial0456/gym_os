@@ -11,6 +11,7 @@ import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { PageHeader, Spinner, ErrorState, Empty, Modal, Button, Toast, Avatar } from '../../components/UI.jsx';
 import { usePortal, Field, Notice, fmtDate, fmtDateTime, errText, Forbidden, ContactButtons, messages, LeadStatus, LEAD_SOURCE_LABEL, addDays } from './portal.jsx';
+import { DateField, SelectField } from '../../components/pick/index.js';
 
 const TABS = [['DUE', 'Call today'], ['OPEN', 'All open'], ['NEW', 'New'], ['CONTACTED', 'Contacted'], ['TRIAL', 'Trial'], ['CONVERTED', 'Joined'], ['LOST', 'Lost']];
 
@@ -135,14 +136,14 @@ function LeadModal({ lead, sources, today, onClose, onDone, onRegister, canRegis
           <Field label="Phone"><input className="input" type="tel" value={f.phone} onChange={on('phone')} /></Field>
           <Field label="Email" optional><input className="input" type="email" value={f.email} onChange={on('email')} /></Field>
           <Field label="Source">
-            <select className="input" value={f.source} onChange={on('source')}>{sources.map((s) => <option key={s} value={s}>{LEAD_SOURCE_LABEL[s] || s}</option>)}</select>
+            <SelectField value={f.source} onChange={on('source')}>{sources.map((s) => <option key={s} value={s}>{LEAD_SOURCE_LABEL[s] || s}</option>)}</SelectField>
           </Field>
           <Field label="Interested in" optional hint="e.g. weight loss, personal training, quarterly plan"><input className="input" maxLength={120} value={f.interest} onChange={on('interest')} /></Field>
           {lead && (
             <Field label="Stage">
-              <select className="input" value={f.status} onChange={on('status')}>
+              <SelectField value={f.status} onChange={on('status')}>
                 <option value="NEW">New</option><option value="CONTACTED">Contacted</option><option value="TRIAL">Trial booked / done</option><option value="LOST">Lost</option>
-              </select>
+              </SelectField>
             </Field>
           )}
           {f.status === 'LOST' ? (
@@ -151,7 +152,7 @@ function LeadModal({ lead, sources, today, onClose, onDone, onRegister, canRegis
             <div className="mp-span">
               <Field label="Next follow-up">
                 <div className="flex gap-2 flex-wrap items-center">
-                  <input className="input" style={{ maxWidth: 200 }} type="date" value={f.nextFollowUp || ''} onChange={on('nextFollowUp')} />
+                  <DateField style={{ maxWidth: 200 }} value={f.nextFollowUp || ''} onChange={on('nextFollowUp')} />
                   {quick.map(([l, d]) => <button type="button" key={l} className="btn-ghost btn-sm" onClick={() => setF({ ...f, nextFollowUp: addDays(today, d) })}>{l}</button>)}
                 </div>
               </Field>

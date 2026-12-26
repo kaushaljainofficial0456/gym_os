@@ -68,11 +68,10 @@
 /* ── adding food ── */
 .nt-add { padding: 16px; }
 .nt-add-h { display: flex; align-items: center; gap: 5px; margin: 0 2px 11px; font-size: 18px !important; font-weight: 680 !important; letter-spacing: -.025em !important; }
-.nt-slot { position: relative; display: inline-flex; border-radius: 9px; color: var(--accent); }
-.nt-slot > span { display: inline-flex; align-items: center; gap: 2px; }
-.nt-slot select { position: absolute; inset: -10px -8px; opacity: 0; font-size: 16px; cursor: pointer; }
-.nt-slot select option { color: #15151a; background: #fff; }
-.nt-slot:focus-within { outline: 2px solid var(--accent); outline-offset: 4px; }
+.pk-field.nt-slot { position: relative; display: inline-flex; gap: 2px; width: auto; min-height: 0; padding: 0; border: 0; border-radius: 9px; background: none; font: inherit; letter-spacing: inherit; box-shadow: none; }
+.nt-slot::before { content: ''; position: absolute; inset: -12px -8px; }
+.nt-slot:is(*, :hover) > :is(span, svg) { color: var(--accent); }
+.nt-slot:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .nt-slot svg { margin-top: 2px; }
 .nt-add-plate, .nt-quick { overflow: hidden; }
 .nt-add-plate .nl-plate { margin-top: 6px; }

@@ -1,0 +1,11 @@
+/* The day's rings (FuelRings.jsx). A change starts on the frame it is made
+   and most of it is over in a fifth of a second. */
+.fr { position: relative; flex: none; }
+.fr svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
+.fr circle { fill: none; stroke: currentColor; stroke-linecap: round; }
+.fr .fr-track { stroke-opacity: .15; }
+.light .fr .fr-track { stroke-opacity: .2; }
+.fr :is(.fr-now, .fr-then) { transition: stroke-dashoffset .5s var(--app-glide, ease-out), opacity .15s; }
+.fr .fr-then { transition-duration: .32s, .15s; }
+.fr-in { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .fr :is(.fr-now, .fr-then) { transition: none; } }

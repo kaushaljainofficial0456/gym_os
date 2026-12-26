@@ -28,6 +28,7 @@ import StatCard from '../components/StatCard.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import { SkeletonRows, SkeletonCards, SkeletonBlock } from '../components/Skeleton.jsx';
+import { SelectField } from '../components/pick/index.js';
 
 const TABS = [
   { id: 'gyms', label: 'Gyms' },
@@ -210,9 +211,9 @@ function GymsTab() {
       <div className="filter-bar">
         <div className="field">
           <label htmlFor="comm-window">Period</label>
-          <select id="comm-window" className="input" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          <SelectField id="comm-window" value={days} onChange={(e) => setDays(Number(e.target.value))}>
             {WINDOWS.map((w) => <option key={w.days} value={w.days}>{w.label}</option>)}
-          </select>
+          </SelectField>
         </div>
         <FindGym onPick={(g) => nav(`/communication/gyms/${g.id}`)} />
       </div>
@@ -539,11 +540,11 @@ function PriceBookTab() {
                       <td><input className="input" aria-label="Tier name" style={{ width: 110 }} maxLength={24} value={t.name} onChange={(e) => set((d) => { d.tiers[product][i].name = e.target.value; })} /></td>
                       <td><input className="input" aria-label="Tagline" style={{ minWidth: 220 }} maxLength={120} value={t.tagline} onChange={(e) => set((d) => { d.tiers[product][i].tagline = e.target.value; })} /></td>
                       <td>
-                        <select className="input" aria-label="Provider" value={t.provider} onChange={(e) => set((d) => { d.tiers[product][i].provider = e.target.value; })}>
+                        <SelectField aria-label="Provider" value={t.provider} onChange={(e) => set((d) => { d.tiers[product][i].provider = e.target.value; })}>
                           <option value="elevenlabs">ElevenLabs</option>
                           {product === 'voice' && <option value="sarvam">Sarvam</option>}
                           <option value="http">Your own model (HTTP)</option>
-                        </select>
+                        </SelectField>
                       </td>
                       <td className="num"><input className="input" aria-label="Engine cost" type="number" min="0" step="any" style={{ width: 90 }} value={t[costKey]} onChange={(e) => set((d) => { d.tiers[product][i][costKey] = e.target.value === '' ? '' : Number(e.target.value); })} /></td>
                       <td className="num">{t.id ? moneyExact(costs[`${product}:${t.id}`]) : '—'}</td>
@@ -607,7 +608,7 @@ function PriceBookTab() {
                         <div className="inline-row" style={{ minWidth: 320 }}>
                           <input className="input" aria-label="Units" type="number" min="1" style={{ width: 90 }} value={count}
                             onChange={(ev) => set((d) => { d.packs[i].units[unit] = ev.target.value === '' ? '' : Number(ev.target.value); })} />
-                          <select className="input" aria-label="Product" value={unit}
+                          <SelectField aria-label="Product" value={unit}
                             onChange={(ev) => set((d) => {
                               const next = ev.target.value;
                               const n = d.packs[i].units[unit];
@@ -617,7 +618,7 @@ function PriceBookTab() {
                               if (next.includes(':')) d.packs[i].tier = next.split(':')[1]; else delete d.packs[i].tier;
                             })}>
                             {unitOptions(draft).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-                          </select>
+                          </SelectField>
                           {extra > 0 && <span className="faint">+{extra} more</span>}
                         </div>
                       )}

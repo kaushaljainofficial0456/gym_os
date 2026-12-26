@@ -53,6 +53,28 @@ Read this first; where an older section below disagrees, this one wins.
   and fails if a card stays hidden.
 - **New CSS** goes in the lazy file of the portal that uses it. `theme.css` loads
   before the first screen and has a size limit (`npm run check:bundle`).
+- **Choosing a date, a time or one of a list.** Never the browser's own
+  control (`<input type="date">`, `<select>`): use `components/pick/`
+  (`DateField`, `TimeField`, `DateTimeField`, `SelectField`, `Select`). They
+  take the same props and answer with the same strings. The folder is copied
+  as it is into `admin/`; a test fails if the two differ or a browser control
+  comes back. A choice of two to five short words is `workout/Choice.jsx`.
+- **Things that change place.** When a row opens, or a card is added, taken
+  away or dragged, its neighbours travel to their new place: `useGlide()`
+  (`design/motion/glide.js`) on the box, `data-glide` on each part,
+  `data-glide="in"` on one that also fades in. It measures once per change
+  and moves with `translate` only, so it stays smooth on a cheap phone. It
+  does nothing when the window is resized or the phone is turned.
+- **Numbers that change** roll to their new value with `Roll`
+  (`design/motion/roll.jsx`), from the value on screen, never from zero.
+  What a member just did shows at once and is saved behind it;
+  if saving fails it goes back and says so.
+- **Work that can wait** (a chart, a sheet's code, a second list) starts after
+  the page has moved: `useLater()` and `warmAll()`.
+- **Inner screens count.** Every sheet, tab and opened row is measured at 320,
+  390 and 1440 px by `e2e/layoutAudit.js` (see `e2e/workout.spec.js`): nothing
+  cut, nothing lying on something else, every control reachable. A new view
+  gets a line in that list.
 
 ---
 

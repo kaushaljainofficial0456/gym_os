@@ -10,9 +10,9 @@
  *                 button: the platform decides what is available.
  */
 import { useEffect, useState } from 'react';
-import { Check, ChevronLeft, Copy, Link2, Send } from 'lucide-react';
 import { api } from '../../api.js';
 import { Sheet } from '../UI.jsx';
+import Glyph from '../workout/glyphs.jsx';
 import PeoplePicker from '../share/PeoplePicker.jsx';
 import { shareLink } from '../share/shareLink.js';
 import '../share/share.css';
@@ -20,11 +20,8 @@ import '../share/share.css';
 function PickRow({ on, name, meta, onClick }) {
   return (
     <button type="button" className="sh-pickrow" aria-pressed={on} onClick={onClick}>
-      <span className="sh-box" aria-hidden="true">{on && <Check size={13} strokeWidth={3} />}</span>
-      <span className="flex-1 min-w-0">
-        <span className="sh-pickrow__name truncate">{name}</span>
-        <span className="sh-pickrow__meta">{meta}</span>
-      </span>
+      <span className="sh-box" aria-hidden="true">{on && <Glyph name="tick" size={16} w={3} />}</span>
+      <span className="sh-say"><b>{name}</b><small>{meta}</small></span>
     </button>
   );
 }
@@ -81,94 +78,80 @@ export default function ShareMealsSheet({ open, onClose }) {
     try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* still visible */ }
   };
 
-  const back = (
-    <button type="button" className="btn btn-sm justify-self-start" onClick={() => { setView('pick'); setErr(''); }}>
-      <ChevronLeft size={14} strokeWidth={2} aria-hidden="true" />Back
-    </button>
-  );
-
   let content;
   let footer = null;
   if (sent) {
     content = (
       <div className="sh-done">
-        <span className="sh-done__icon"><Check size={26} strokeWidth={2.6} aria-hidden="true" /></span>
+        <span className="sh-done__icon"><Glyph name="tick" size={30} w={2.4} /></span>
         <div className="sh-done__title">Sent</div>
         <p className="sh-done__body">{sent.length === 1 ? sent[0].name : `${sent.length} people`} can add {count === 1 ? 'it' : 'them'} to their meals in one tap.</p>
       </div>
     );
-    footer = <button type="button" className="btn-primary btn-block" onClick={onClose}>Done</button>;
+    footer = <button type="button" className="btn-primary btn-lg btn-block" onClick={onClose}>Done</button>;
   } else if (view === 'people') {
     content = (
-      <div className="grid gap-3">
-        {back}
+      <div className="sh-body">
         <PeoplePicker selected={people} onChange={setPeople} />
-        <label className="grid gap-1.5">
-          <span className="text-[12.5px] font-semibold" style={{ color: 'var(--mute)' }}>Add a note (optional)</span>
-          <input className="input !text-[16px]" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="e.g. High protein and quick to make" />
+        <label className="sh-field"><span>Note (optional)</span>
+          <input className="input" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="Say something about it" />
         </label>
-        {err && <p className="text-[13px]" role="alert" style={{ color: 'var(--bad)' }}>{err}</p>}
+        {err && <p className="sh-err" role="alert">{err}</p>}
       </div>
     );
     footer = (
-      <button type="button" className="btn-primary btn-block" disabled={!people.size || busy} onClick={send}>
-        <Send size={15} strokeWidth={2.2} aria-hidden="true" />
-        {busy ? 'Sending…' : people.size ? `Send to ${people.size === 1 ? [...people.values()][0].name.split(' ')[0] : `${people.size} people`}` : 'Pick someone'}
+      <button type="button" className="btn-primary btn-lg btn-block" disabled={!people.size || busy} data-loading={busy ? 'true' : undefined} onClick={send}>
+        {people.size ? `Send to ${people.size === 1 ? [...people.values()][0].name.split(' ')[0] : `${people.size} people`}` : 'Pick someone'}
       </button>
     );
   } else if (view === 'link') {
     content = (
-      <div className="grid gap-3">
-        {back}
-        <p className="text-[13.5px]" style={{ color: 'var(--mute)' }}>Anyone with this link can see {count === 1 ? 'it' : 'them'} and save {count === 1 ? 'it' : 'them'} in Barbell. It works for 30 days.</p>
+      <div className="sh-body">
+        <p className="sh-hint">Anyone with this link can see {count === 1 ? 'it' : 'them'} and save {count === 1 ? 'it' : 'them'} in Barbell. It works for 30 days.</p>
         <div className="sh-link">
           <input readOnly value={url} aria-label="Share link" onFocus={(e) => e.target.select()} />
-          <button type="button" className="btn btn-sm" onClick={copy}><Copy size={14} strokeWidth={2} aria-hidden="true" />{copied ? 'Copied' : 'Copy'}</button>
+          <button type="button" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
         </div>
       </div>
     );
-    footer = <button type="button" className="btn-primary btn-block" onClick={() => shareLink(url, 'My meal on Barbell', 'Try this on Barbell')}>Share link…</button>;
+    footer = <button type="button" className="btn-primary btn-lg btn-block" onClick={() => shareLink(url, 'My meal on Barbell', 'Try this on Barbell')}>Share link</button>;
   } else {
     content = meals === null || foods === null ? (
       <div className="grid gap-2 py-2">{[0, 1, 2].map((i) => <div key={i} className="sh-person sh-person--skeleton" />)}</div>
     ) : (
-      <div className="grid gap-4">
+      <div className="sh-body">
         {meals.length > 0 && (
-          <section className="grid gap-1.5">
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--mute)' }}>Saved meals</span>
-            <div className="sh-pick">
+          <section>
+            <h3 className="sh-h">Saved meals</h3>
+            <div className="card cl-list">
               {meals.map((m) => <PickRow key={m.id} on={selMeals.has(m.id)} name={m.name} meta={`${Math.round(m.calories || 0)} kcal`} onClick={() => flip(selMeals, setSelMeals, m.id)} />)}
             </div>
           </section>
         )}
         {foods.length > 0 && (
-          <section className="grid gap-1.5">
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--mute)' }}>Saved foods</span>
-            <div className="sh-pick">
-              {foods.map((f) => <PickRow key={f.id} on={selFoods.has(f.id)} name={f.name} meta={`${f.serving || '100 g'} · ${Math.round(f.calories || 0)} kcal`} onClick={() => flip(selFoods, setSelFoods, f.id)} />)}
+          <section>
+            <h3 className="sh-h">Saved foods</h3>
+            <div className="card cl-list">
+              {foods.map((f) => <PickRow key={f.id} on={selFoods.has(f.id)} name={f.name} meta={`${f.serving || '100 g'}, ${Math.round(f.calories || 0)} kcal`} onClick={() => flip(selFoods, setSelFoods, f.id)} />)}
             </div>
           </section>
         )}
         {meals.length === 0 && foods.length === 0 && <div className="sh-empty">Save a meal or food first, then you can share it.</div>}
-        {err && <p className="text-[13px]" role="alert" style={{ color: 'var(--bad)' }}>{err}</p>}
+        {err && <p className="sh-err" role="alert">{err}</p>}
       </div>
     );
     if (meals && foods && (meals.length || foods.length)) {
       footer = (
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" className="btn" disabled={!count || busy} onClick={makeLink}>
-            <Link2 size={15} strokeWidth={2} aria-hidden="true" />{busy ? 'Making…' : 'Share link'}
-          </button>
-          <button type="button" className="btn-primary" disabled={!count} onClick={() => setView('people')}>
-            <Send size={15} strokeWidth={2.2} aria-hidden="true" />Send in app{count ? ` · ${count}` : ''}
-          </button>
+        <div className="sh-secondary">
+          <button type="button" className="btn btn-lg" disabled={!count || busy} data-loading={busy ? 'true' : undefined} onClick={makeLink}>Share link</button>
+          <button type="button" className="btn-primary btn-lg" disabled={!count} onClick={() => setView('people')}>{count ? `Send ${count}` : 'Send'}</button>
         </div>
       );
     }
   }
 
   return (
-    <Sheet open={open} onClose={busy ? undefined : onClose} title="Share meals"
+    <Sheet open={open} onClose={busy ? undefined : onClose} onBack={!sent && view !== 'pick' ? () => { setView('pick'); setErr(''); } : undefined} title="Share meals"
       sub={view === 'people' ? 'Pick who gets it' : view === 'pick' ? 'Pick what to share' : undefined} footer={footer}>
       {content}
     </Sheet>

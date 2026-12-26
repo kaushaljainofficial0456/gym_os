@@ -150,7 +150,11 @@ test('measurements: only what was filled in is saved, on the day it was measured
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet.getByRole('alert')).toHaveText('Enter at least one measurement');
   await sheet.getByLabel('Waist in centimetres').fill('79');
-  const day = await sheet.getByLabel('Measured on').inputValue();
+  // The day is said in words and saved as a date.
+  await sheet.getByLabel('Measured on').click();
+  await page.getByRole('dialog', { name: 'Measured on' }).getByRole('button', { name: 'Yesterday' }).click();
+  await expect(sheet.getByLabel('Measured on')).toContainText('Yesterday');
+  const day = await page.evaluate(() => { const d = new Date(); d.setDate(d.getDate() - 1); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-'); });
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toHaveCount(0);
   expect(sent).toHaveLength(1);

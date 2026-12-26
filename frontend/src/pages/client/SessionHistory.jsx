@@ -21,6 +21,9 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../../api.js';
 import { ErrorState, PageSkeleton, useConfirm } from '../../components/UI.jsx';
 import { useUnits } from '../../unitsContext.jsx';
+import Choice from '../../components/workout/Choice.jsx';
+import Glyph from '../../components/workout/glyphs.jsx';
+import './history.css';
 
 const PAGE = 25;
 
@@ -125,83 +128,37 @@ export default function SessionHistory() {
   if (err && !rows.length) return <ErrorState error={{ message: err }} onRetry={() => window.location.reload()} />;
 
   return (
-    <div className="pb-24">
-      <header className="mb-4">
-        <button
-          type="button"
-          onClick={() => nav('/app/client/workout')}
-          className="ws-back"
-        >
+    <div className="hs">
+      <header>
+        <button type="button" onClick={() => nav('/app/client/workout')} className="ws-back">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
           Workout
         </button>
-        <h1 className="t-title">
-          Training history
-        </h1>
-        <div className="t-sub mt-1">
+        <h1>Training history</h1>
+        <p>
           {completedCount} completed{hasMore ? ' so far' : ''}
-          {rows.length !== completedCount && ` · ${rows.length - completedCount} not done`}
-        </div>
+          {rows.length !== completedCount && `, ${rows.length - completedCount} not done`}
+        </p>
       </header>
 
-      <div className="segmented mb-5" role="tablist" aria-label="Filter sessions">
-        {FILTERS.map(([key, label]) => {
-          const on = filter === key;
-          return (
-            <button
-              key={key}
-              role="tab"
-              aria-selected={on}
-              onClick={() => setFilter(key)}
-              className="segmented-item flex-1"
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
+      <Choice label="Which sessions" options={FILTERS} value={filter} onChange={setFilter} />
 
       {shown.length === 0 ? (
-        <div className="rounded-2xl p-6 text-center" style={{ background: 'var(--panel)', border: '1px solid var(--line)' }}>
-          <div className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>
-            {filter === 'all' ? 'No sessions yet' : 'Nothing matches that filter'}
+        <p className="card hs-none">{filter === 'all' ? 'No sessions yet. The first one you finish shows here.' : filter === 'missed' ? 'Nothing missed.' : 'No completed sessions yet.'}</p>
+      ) : grouped.map((g) => (
+        <section key={g.month}>
+          <h2>{g.month}<small>{g.items.filter((w) => w.status === 'completed').length} done</small></h2>
+          <div className="card cl-list">
+            {g.items.map((w) => (
+              <SessionRow key={w.id} w={w} onOpen={() => nav(`/app/client/day/${w.scheduled_date}`)}
+                onDeleted={(id) => setRows((rs) => (rs || []).filter((x) => x.id !== id))} />
+            ))}
           </div>
-        </div>
-      ) : (
-        <div className="space-y-6">
-          {grouped.map((g) => (
-            <section key={g.month}>
-              <h2 className="cl-list-title">
-                {g.month}
-              </h2>
-              <div className="card cl-list">
-                {g.items.map((w) => (
-                  <SessionRow
-                    key={w.id} w={w} grouped
-                    onOpen={() => nav(`/app/client/day/${w.scheduled_date}`)}
-                    onDeleted={(id) => setRows((rs) => (rs || []).filter((x) => x.id !== id))}
-                  />
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
-      )}
+        </section>
+      ))}
 
-      {hasMore && (
-        <button
-          type="button"
-          onClick={loadMore}
-          disabled={loadingMore}
-          className="w-full mt-4 rounded-xl text-[12.5px] font-semibold"
-          style={{ minHeight: 46, border: '1px solid var(--line)', color: 'var(--mute)' }}
-        >
-          {loadingMore ? 'Loading…' : 'Load older sessions'}
-        </button>
-      )}
-      {err && rows.length > 0 && (
-        <div className="text-[12px] mt-3 text-center" style={{ color: 'var(--bad)' }}>{err}</div>
-      )}
+      {hasMore && <button type="button" onClick={loadMore} disabled={loadingMore} data-loading={loadingMore ? 'true' : undefined} className="btn btn-lg btn-block">Show older sessions</button>}
+      {err && rows.length > 0 && <p role="alert" className="hs-err">{err}</p>}
     </div>
   );
 }
@@ -210,7 +167,7 @@ export default function SessionHistory() {
  *  identically-named sessions apart. Only figures the session actually
  *  has are rendered -- a "0 kg" on a bodyweight day would be a false
  *  statement about the session rather than a missing value. */
-export function SessionRow({ w, onOpen, compact = false, grouped = false, onDeleted }) {
+export function SessionRow({ w, onOpen, onDeleted }) {
   const u = useUnits();
   const [busy, setBusy] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
@@ -221,8 +178,7 @@ export function SessionRow({ w, onOpen, compact = false, grouped = false, onDele
      be a button that 404s. `source` comes straight off the row. */
   const mine = w.source === 'client_custom' || w.source === 'manual_retroactive';
 
-  const remove = async (e) => {
-    e.stopPropagation();          // the whole row is a button
+  const remove = async () => {
     const when = dayLabel(w.scheduled_date);
     if (!(await confirm({
       title: 'Delete this workout?',
@@ -249,68 +205,23 @@ export function SessionRow({ w, onOpen, compact = false, grouped = false, onDele
       ? `${w.exercises.length} ${w.exercises.length === 1 ? 'exercise' : 'exercises'}` : null,
   ].filter(Boolean);
 
+  const d = new Date(`${w.scheduled_date}T12:00:00Z`);
+  const known = !Number.isNaN(d.getTime());
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      /* `grouped` rows share one card with hairlines between them; a box
-         around every session made a month of training read as twenty
-         separate things. */
-      className={grouped ? 'cl-row cl-row--flush' : 'w-full flex items-center gap-3 rounded-xl px-3 text-left transition-transform active:scale-[.99]'}
-      style={grouped ? { minHeight: compact ? 54 : 62 } : { minHeight: compact ? 52 : 58, background: 'var(--panel)', border: '1px solid var(--line)' }}
-    >
-      {/* A status rail rather than a chip in the flow: it colours the row
-          without competing with the name for horizontal space, which is
-          what pushed the old layout's date into a different position on
-          every row. */}
-      <span
-        aria-hidden="true"
-        className="shrink-0 rounded-full"
-        style={{ width: 3, height: compact ? 26 : 30, background: done ? 'var(--good)' : 'var(--line)' }}
-      />
-      <span className="min-w-0 flex-1">
-        <span className="block text-[14.5px] font-semibold truncate" style={{ color: 'var(--ink)' }}>
-          {w.name}
+    <div className="hs-row" data-done={done || undefined}>
+      <button type="button" className="hs-row__main" onClick={onOpen}>
+        <span className="hs-row__date"><small>{known ? DAYS[d.getUTCDay()] : ''}</small><b>{known ? d.getUTCDate() : '–'}</b></span>
+        <span className="hs-row__say">
+          <b>{w.name}</b>
+          <small>{metrics.length ? `${done ? '' : 'Not done, '}${metrics.join(', ')}` : (done ? 'Completed' : 'Not done')}</small>
         </span>
-        <span className="block text-[12.5px] mt-0.5 truncate" style={{ color: 'var(--mute)' }}>
-          {metrics.length ? metrics.join(' · ') : (done ? 'Completed' : 'Not completed')}
-        </span>
-      </span>
-      {/* Fixed-width, right-aligned, tabular: the dates line up as a
-          column instead of floating wherever the name ended. */}
-      <span
-        className="shrink-0 text-[12.5px] tabular-nums text-right"
-        style={{ color: done ? 'var(--mute)' : 'var(--faint)', width: 82 }}
-      >
-        {dayLabel(w.scheduled_date)}
-      </span>
-
-      {/* Logged the wrong session, or logged one twice? Until now there
-          was no way back -- a completed workout could not be removed at
-          all, so a slip in the "log a past workout" form was permanent.
-          Rendered as a span so it is not a button inside a button. */}
+        {!(mine && onDeleted) && <svg className="cl-chev" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>}
+      </button>
+      {/* Logged the wrong session, or logged one twice: the way back. */}
       {mine && onDeleted && (
-        <span
-          role="button"
-          tabIndex={0}
-          aria-label={`Delete ${w.name} from ${dayLabel(w.scheduled_date)}`}
-          onClick={remove}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); remove(e); } }}
-          className="shrink-0 grid place-items-center rounded-lg transition-colors"
-          style={{ width: 30, height: 30, color: busy ? 'var(--faint)' : 'var(--mute)', cursor: 'pointer' }}
-        >
-          {busy ? (
-            <span className="text-[12px]">…</span>
-          ) : (
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-            </svg>
-          )}
-        </span>
+        <button type="button" className="hs-row__del" disabled={busy} onClick={remove} aria-label={`Delete ${w.name} from ${dayLabel(w.scheduled_date)}`}><Glyph name="bin" size={18} w={1.8} /></button>
       )}
-      {/* Portalled to <body>, and Modal stops its clicks bubbling back into this row. */}
       {confirmDialog}
-    </button>
+    </div>
   );
 }

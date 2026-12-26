@@ -23,6 +23,7 @@ import ShiftEditor from '../../components/trainer/ShiftEditor.jsx';
 import { api } from '../../api.js';
 import { ErrorState, PageSkeleton, Avatar, Toast, useConfirm, useDialog } from '../../components/UI.jsx';
 import { formatDuration, clockTime, STATUS_TONE } from '../../components/trainer/AttendanceCard.jsx';
+import { DateField } from '../../components/pick/index.js';
 
 /** Statuses the roster can return that have no attendance row behind them.
  *  Named so the UI can say the true thing rather than "absent". */
@@ -204,13 +205,12 @@ export default function GymAttendance({ embedded = false } = {}) {
             wrap now; shrink-0 stays off each BUTTON instead, so the labels
             themselves never squash. */}
         <div className="flex items-center gap-2 flex-wrap">
-          <input
-            type="date"
+          <DateField required
             value={date}
             max={todayKey()}
             onChange={(e) => setDate(e.target.value)}
             aria-label="Attendance date"
-            className="input !py-1.5 !px-2 text-[12px]"
+            className="!w-auto !py-1.5"
             style={{ minHeight: 40 }}
           />
           <button

@@ -9,28 +9,41 @@
  *
  * Deep links: ?section=prs (Workout's "My PRs") and ?section=measurements.
  */
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
+import { warmReads } from '../../warmReads.js';
+import { useLater } from '../../design/motion/later.js';
 import { useUnits } from '../../unitsContext.jsx';
 import { Empty, ErrorState, Seg } from '../../components/UI.jsx';
 import { shortNumber } from '../../components/workout/volume.js';
 import { Change, MiniBars, Roll, Spark, still, useTwoUp } from './progress/parts.jsx';
 import { PERIODS, average, blocks, fill, fmtDay, periodName, sum } from './progress/model.js';
-import Weight from './progress/Weight.jsx';
-import Training from './progress/Training.jsx';
-import Strength from './progress/Strength.jsx';
-import Food from './progress/Food.jsx';
-import Consistency from './progress/Consistency.jsx';
-import Body from './progress/Body.jsx';
-import Photos from './progress/Photos.jsx';
-import Recovery from './progress/Recovery.jsx';
+import WeightSection from './progress/Weight.jsx';
+import TrainingSection from './progress/Training.jsx';
+import StrengthSection from './progress/Strength.jsx';
+import FoodSection from './progress/Food.jsx';
+import ConsistencySection from './progress/Consistency.jsx';
+import BodySection from './progress/Body.jsx';
+import PhotosSection from './progress/Photos.jsx';
+import RecoverySection from './progress/Recovery.jsx';
 import './progress/progress.css';
+
+// Each section draws again when its own figures change, not when a sheet opens.
+const Weight = memo(WeightSection);
+const Training = memo(TrainingSection);
+const Strength = memo(StrengthSection);
+const Food = memo(FoodSection);
+const Consistency = memo(ConsistencySection);
+const Body = memo(BodySection);
+const Photos = memo(PhotosSection);
+const Recovery = memo(RecoverySection);
 
 const LiftSheet = lazy(() => import('./progress/LiftSheet.jsx'));
 const MilestonesSheet = lazy(() => import('./progress/MilestonesSheet.jsx'));
 
+const intelAt = (days) => `/tracking/me/progress/intel?days=${days}`;
 const scrollTo = (el) => el?.scrollIntoView({ behavior: still() ? 'auto' : 'smooth', block: 'start' });
 
 export default function Progress() {
@@ -39,7 +52,7 @@ export default function Progress() {
   const [period, setPeriod] = useState(30);
   const [lift, setLift] = useState(null);
   const [milestones, setMilestones] = useState(false);
-  const url = `/tracking/me/progress/intel?days=${period}`;
+  const url = intelAt(period);
   const fetched = useFetch(() => api(url), [period], { keep: url });
   const photos = useFetch(() => api('/tracking/me/progress'), [], { keep: '/tracking/me/progress' });
   const intel = fetched.data;
@@ -50,7 +63,8 @@ export default function Progress() {
 
   // "My PRs" and "Measurements" open on their section, once.
   const want = params.get('section');
-  const ready = !!intel;
+  const rest = useLater();
+  const ready = !!intel && rest;
   useEffect(() => {
     const ref = { prs: strengthRef, measurements: bodyRef }[want];
     if (!ref || !ready) return undefined;
@@ -58,7 +72,22 @@ export default function Progress() {
     return () => clearTimeout(t);
   }, [want, ready]);
 
-  const reload = () => { fetched.reload({ silent: true }); home?.reload?.({ silent: true }); };
+  const { reload: again } = fetched;
+  const homeAgain = home?.reload;
+  const reload = useCallback(() => { again({ silent: true }); homeAgain?.({ silent: true }); }, [again, homeAgain]);
+  const openMilestones = useCallback(() => setMilestones(true), []);
+
+  // The other periods are read while nothing is going on, so choosing one
+  // changes the page on that frame and not after a round trip.
+  useEffect(() => {
+    if (!intel) return undefined;
+    const t = setTimeout(() => warmReads(PERIODS.map((p) => intelAt(p.value))), 1200);
+    return () => clearTimeout(t);
+  }, [intel]);
+
+  // The figures at the top answer first; the charts follow in the same
+  // breath, without holding up a finger that is already scrolling.
+  const calm = useDeferredValue(intel) || intel;
 
   if (fetched.error && intel?.period.days !== period) return <div className="pg"><Head /><ErrorState error={fetched.error} onRetry={fetched.reload} /></div>;
   if (!intel) return <Loading />;
@@ -83,19 +112,21 @@ export default function Progress() {
       <Glance intel={intel} />
       <div className="pg-cols">
         <div>
-          <Weight intel={intel} clientId={clientId} onLogged={reload} />
-          <Training intel={intel} />
-          <Strength intel={intel} sectionRef={strengthRef} onOpen={setLift} />
+          {rest && <Weight intel={calm} clientId={clientId} onLogged={reload} />}
+          {rest && <Training intel={calm} />}
+          {rest && <Strength intel={calm} sectionRef={strengthRef} onOpen={setLift} />}
           {/* The left column is the shorter one, so on a laptop these sit under it. */}
-          {wide && <Photos photos={photos.data?.photos} today={intel.today} apart />}
-          {wide && <Recovery intel={intel} />}
+          {rest && wide && <Photos photos={photos.data?.photos} today={calm.today} apart />}
+          {rest && wide && <Recovery intel={calm} />}
         </div>
-        <div>
-          <Food intel={intel} />
-          <Consistency intel={intel} onMilestones={() => setMilestones(true)} />
-          <Body intel={intel} sectionRef={bodyRef} clientId={clientId} photos={photos.data?.photos} photosApart={wide} onLogged={reload} />
-          {!wide && <Recovery intel={intel} />}
-        </div>
+        {rest && (
+          <div>
+            <Food intel={calm} />
+            <Consistency intel={calm} onMilestones={openMilestones} />
+            <Body intel={calm} sectionRef={bodyRef} clientId={clientId} photos={photos.data?.photos} photosApart={wide} onLogged={reload} />
+            {!wide && <Recovery intel={calm} />}
+          </div>
+        )}
       </div>
       <Suspense fallback={null}>
         {lift && <LiftSheet lift={lift} today={intel.today} onClose={() => setLift(null)} />}

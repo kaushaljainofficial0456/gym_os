@@ -57,6 +57,9 @@ async function memDb() {
 // day when the two are on different dates. Deriving it from the route's own
 // helper makes the assertion track the route's real contract on any runner,
 // which is what the test is actually for.
+//
+// The route's day is the member's food day, which runs to 4 am: with the plain
+// calendar date this failed between midnight and four.
 function todayKey() {
   return logDayKey(new Date(), 'Asia/Kolkata');
 }

@@ -9,6 +9,7 @@ import { api, downloadFile } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { PageHeader, Spinner, ErrorState, Empty } from '../../components/UI.jsx';
 import { usePortal, inr, fmtDate, METHOD_OPTIONS, METHOD_LABEL, Table, Pager, Notice, errText, Forbidden } from './portal.jsx';
+import { DateField, SelectField } from '../../components/pick/index.js';
 
 export default function Payments() {
   const portal = usePortal();
@@ -34,12 +35,12 @@ export default function Payments() {
         {showFilters && (
           <div className="card p-4 grid gap-3 grid-cols-2 md:grid-cols-3 items-end">
             <label className="field col-span-2 md:col-span-1"><span className="field-label">Paid by</span>
-              <select className="input" value={f.method} onChange={set('method')}>
+              <SelectField value={f.method} onChange={set('method')}>
                 <option value="">Any way</option>
                 {METHOD_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select></label>
-            <label className="field"><span className="field-label">From</span><input className="input" type="date" value={f.from} onChange={set('from')} /></label>
-            <label className="field"><span className="field-label">To</span><input className="input" type="date" value={f.to} onChange={set('to')} /></label>
+              </SelectField></label>
+            <label className="field"><span className="field-label">From</span><DateField value={f.from} onChange={set('from')} /></label>
+            <label className="field"><span className="field-label">To</span><DateField value={f.to} onChange={set('to')} /></label>
           </div>
         )}
       </div>

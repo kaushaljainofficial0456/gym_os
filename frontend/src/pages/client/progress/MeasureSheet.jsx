@@ -7,6 +7,7 @@ import { Modal, useConfirm } from '../../../components/UI.jsx';
 import { SITES, wanted } from './Body.jsx';
 import { Change } from './parts.jsx';
 import { fmtDay } from './model.js';
+import { DateField } from '../../../components/pick/index.js';
 
 /* The usual adult range in centimetres. Not a limit (the server owns that):
    outside it a hint asks for a second look, which is what catches an inch
@@ -71,7 +72,7 @@ function Form({ clientId, editing, last, direction, onSaved }) {
   return (
     <form onSubmit={submit} className="pg-form" noValidate>
       <label><span>Measured on</span>
-        <input type="date" value={on} max={localDateKey()} onChange={(e) => setOn(e.target.value)} className="input" />
+        <DateField required value={on} max={localDateKey()} onChange={(e) => setOn(e.target.value)} />
       </label>
       <div>
         {FIELDS.map(({ key }) => {

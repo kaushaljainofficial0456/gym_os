@@ -5,92 +5,61 @@
  * A plate that is being put together shows as a paler length ahead of each
  * ring, so you see what it would do before it is logged.
  *
- * On a device that can afford it the rings are real 3D (tilted, lit, at rest
- * once filled); everywhere else -- reduced motion, no WebGL, the three.js
- * chunk still downloading -- they are the same rings in SVG, so the screen
- * is finished either way.
+ * THEY ARE THERE AT ONCE. The rings are drawn at their value on the page's
+ * first frame, and start moving in the same frame as the tap that changed
+ * them. They used to be 3D: downloading and starting that engine took up to
+ * a second and a half of a phone's time on every visit, and the rings then
+ * filled from empty. Four strokes need none of it.
  *
  * The number they mean is written beside them, large. The middle of the
  * dial only says how far round it is.
- *
- * THIS FILE MUST NOT IMPORT three.js. The scene is behind React.lazy, for
- * the reason design/three/AmbientBackdrop.jsx documents: importing it here
- * statically would put the whole renderer into the Nutrition page chunk.
  */
-import { Suspense, useEffect, useState } from 'react';
-import { lazyWithReload as lazy } from '../../lazyWithReload.js';
-import { useReducedMotion } from 'framer-motion';
-import { hasWebGL } from '../../design/three/webgl.js';
+import { memo, useId } from 'react';
+import './fuelRings.css';
 
-const Scene = lazy(() => import('./FuelRingsScene.jsx'));
+const RINGS = [
+  { key: 'calories', color: 'var(--m-nutrition)', r: 65.5, w: 13 },
+  { key: 'protein', color: 'var(--mac-p)', r: 51.5, w: 8 },
+  { key: 'carbs', color: 'var(--mac-c)', r: 41, w: 8 },
+  { key: 'fat', color: 'var(--mac-f)', r: 30.5, w: 8 },
+];
 
-const VARS = { calories: '--m-nutrition', protein: '--mac-p', carbs: '--mac-c', fat: '--mac-f' };
-export const RING_KEYS = Object.keys(VARS);
-
-/** The rings' colours as values WebGL can use, read again when the theme
- *  flips (the <html> class changes). */
-export function useRingColors() {
-  const read = () => {
-    const root = getComputedStyle(document.documentElement);
-    const out = { track: document.documentElement.classList.contains('light') ? 'rgb(0,0,0)' : 'rgb(255,255,255)' };
-    for (const k of RING_KEYS) out[k] = root.getPropertyValue(VARS[k]).trim() || '#999999';
-    return out;
-  };
-  const [colors, setColors] = useState(read);
-  useEffect(() => {
-    if (typeof MutationObserver === 'undefined') return undefined;
-    const obs = new MutationObserver(() => setColors(read()));
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
-    return () => obs.disconnect();
-  }, []);
-  return colors;
-}
-
-// A missing number (a macro never logged: undefined, null) is 0, never NaN.
-// NaN reached the 3D rings as a target they could never reach, and they
-// asked for a new frame forever: Nutrition redrew ~60 times a second while
-// nobody touched it.
+/** How much of a ring is filled. A missing number (a macro never logged) is
+ *  0, never NaN. */
 export const frac = (v, max) => {
   const n = Number(v); const m = Number(max);
   return Number.isFinite(n) && m > 0 ? Math.max(0, Math.min(n / m, 1)) : 0;
 };
-const parts = (values, target) => Object.fromEntries(RING_KEYS.map((k) => [k, frac(values?.[k], target?.[k])]));
-
-/** The flat version: the fallback, and the whole thing without WebGL. */
-const FLAT = [['calories', 0.445, 0.085], ['protein', 0.352, 0.05], ['carbs', 0.288, 0.05], ['fat', 0.224, 0.05]];
-export function SvgRings({ size, progress, ghost }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 1 1" className="-rotate-90" aria-hidden="true">
-      {FLAT.map(([key, r, w]) => {
-        const C = 2 * Math.PI * r;
-        const arc = { cx: '.5', cy: '.5', r, fill: 'none', strokeWidth: w, stroke: `var(${VARS[key]})`, strokeLinecap: 'round', strokeDasharray: C, style: { transition: 'stroke-dashoffset .9s cubic-bezier(.22,.8,.3,1), opacity .2s' } };
-        return (
-          <g key={key}>
-            <circle cx=".5" cy=".5" r={r} fill="none" stroke="currentColor" strokeOpacity=".08" strokeWidth={w} />
-            <circle {...arc} strokeDashoffset={C * (1 - ghost[key])} opacity={ghost[key] > progress[key] ? 0.34 : 0} />
-            <circle {...arc} strokeDashoffset={C * (1 - progress[key])} opacity={progress[key] ? 1 : 0} />
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
 
 /** @param after what the day would come to with the plate being prepared */
-export default function FuelRings({ eaten, after = eaten, target, size = 148, children }) {
-  const reduced = useReducedMotion();
-  const [webgl] = useState(() => hasWebGL());
-  const progress = parts(eaten, target);
-  const ghost = parts(after, target);
-  const flat = <SvgRings size={size} progress={progress} ghost={ghost} />;
+export default memo(function FuelRings({ eaten, after = eaten, target, size = 148, children }) {
+  const id = useId().replace(/:/g, '');
   return (
-    <div className="relative shrink-0" style={{ width: size, height: size, color: 'var(--ink)' }}>
-      {reduced || !webgl ? flat : (
-        <Suspense fallback={flat}>
-          <Scene size={size} progress={progress} ghost={ghost} fallback={flat} />
-        </Suspense>
-      )}
-      <div className="absolute inset-0 grid place-items-center pointer-events-none">{children}</div>
+    <div className="fr" style={{ width: size, height: size }}>
+      <svg viewBox="0 0 148 148" aria-hidden="true">
+        <defs>
+          {RINGS.map((g) => (
+            <linearGradient key={g.key} id={`${id}${g.key}`} x1="1" y1="0" x2="0" y2="1" style={{ color: g.color }}>
+              <stop offset="0" stopColor="currentColor" />
+              <stop offset="1" stopColor="currentColor" stopOpacity=".74" />
+            </linearGradient>
+          ))}
+        </defs>
+        {RINGS.map((g) => {
+          const full = 2 * Math.PI * g.r;
+          const now = frac(eaten?.[g.key], target?.[g.key]);
+          const then = frac(after?.[g.key], target?.[g.key]);
+          const arc = { cx: 74, cy: 74, r: g.r, strokeWidth: g.w, strokeDasharray: `${full} ${full}` };
+          return (
+            <g key={g.key} style={{ color: g.color }}>
+              <circle className="fr-track" cx="74" cy="74" r={g.r} strokeWidth={g.w} />
+              <circle className="fr-then" {...arc} style={{ strokeDashoffset: full * (1 - then), opacity: then > now ? 0.36 : 0 }} />
+              <circle className="fr-now" {...arc} stroke={`url(#${id}${g.key})`} style={{ strokeDashoffset: full * (1 - now), opacity: now ? 1 : 0 }} />
+            </g>
+          );
+        })}
+      </svg>
+      <div className="fr-in">{children}</div>
     </div>
   );
-}
+});

@@ -5,6 +5,7 @@ import { useToast } from '../components/Toast.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import { SkeletonRows } from '../components/Skeleton.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
+import { DateTimeField, SelectField } from '../components/pick/index.js';
 
 const AUDIENCE_LABEL = { ALL: 'Everyone', OWNERS: 'Gym owners', TRAINERS: 'Trainers', CLIENTS: 'Clients' };
 const PRIORITY_TONE = { LOW: 'mute', NORMAL: 'mute', HIGH: 'warn', URGENT: 'bad' };
@@ -99,23 +100,23 @@ export default function Announcements() {
           <div className="form-grid-4">
             <div className="field" style={{ marginBottom: 0 }}>
               <label>Audience</label>
-              <select className="input" value={form.audience} onChange={(e) => setForm((f) => ({ ...f, audience: e.target.value }))}>
+              <SelectField value={form.audience} onChange={(e) => setForm((f) => ({ ...f, audience: e.target.value }))}>
                 {Object.entries(AUDIENCE_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
+              </SelectField>
             </div>
             <div className="field" style={{ marginBottom: 0 }}>
               <label>Priority</label>
-              <select className="input" value={form.priority} onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value }))}>
+              <SelectField value={form.priority} onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value }))}>
                 {['LOW', 'NORMAL', 'HIGH', 'URGENT'].map((p) => <option key={p} value={p}>{p}</option>)}
-              </select>
+              </SelectField>
             </div>
             <div className="field" style={{ marginBottom: 0 }}>
               <label>Starts (optional)</label>
-              <input className="input" type="datetime-local" value={form.startsAt} onChange={(e) => setForm((f) => ({ ...f, startsAt: e.target.value }))} />
+              <DateTimeField value={form.startsAt} onChange={(e) => setForm((f) => ({ ...f, startsAt: e.target.value }))} />
             </div>
             <div className="field" style={{ marginBottom: 0 }}>
               <label>Ends (optional)</label>
-              <input className="input" type="datetime-local" value={form.endsAt} onChange={(e) => setForm((f) => ({ ...f, endsAt: e.target.value }))} />
+              <DateTimeField value={form.endsAt} onChange={(e) => setForm((f) => ({ ...f, endsAt: e.target.value }))} />
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 14 }}>

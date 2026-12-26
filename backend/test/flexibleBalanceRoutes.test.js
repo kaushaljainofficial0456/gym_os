@@ -98,6 +98,7 @@ async function startApp() {
   const app = express();
   app.use(express.json());
   app.use('/api/me', meRoutes(db));
+  app.use('/api/tracking', (await import('../src/routes/tracking.js')).default(db));
   const server = app.listen(0);
   await new Promise((r) => server.on('listening', r));
   const port = server.address().port;
@@ -159,6 +160,24 @@ test('POST /nutrition/balance/apply creates an ACTIVE plan; a repeat GET keeps s
   assert.ok(after.json.activePlan);
   assert.equal(after.json.activePlan.id, applied.json.plan.id);
   assert.equal(after.json.promptEligible, null);
+});
+
+test('Home shows the same lowered target as Nutrition while a surplus is evened out, and leaves settling it alone', async (t) => {
+  const { db, call, close } = await startApp(); t.after(() => close());
+  const target = async () => (await call('GET', '/api/tracking/me/home')).json.nutrition.target;
+  assert.deepEqual(await target(), { calories: 2000, protein: 150, carbs: 200, fat: 65 });
+  await logMeal(db, 'c1', yesterday(), 2350);
+  await call('POST', '/api/me/nutrition/balance/apply', { strategy: 'MODERATE' });
+  const { activePlan } = (await call('GET', '/api/me/nutrition/balance')).json;
+  assert.ok(activePlan.adjustedCalorieTarget < 2000);
+  assert.equal((await target()).calories, activePlan.adjustedCalorieTarget);
+  assert.equal((await target()).protein, activePlan.adjustedProteinTarget);
+
+  // A day behind: Home reads the plain target, and the plan is untouched.
+  await db.run('UPDATE nutrition_balance_adjustments SET last_reconciled_date = ?', [dayKey(addDays(new Date(), -3), TZ)]);
+  const before = await db.q1('SELECT * FROM nutrition_balance_adjustments');
+  assert.equal((await target()).calories, 2000);
+  assert.deepEqual(await db.q1('SELECT * FROM nutrition_balance_adjustments'), before);
 });
 
 test('POST /nutrition/balance/decline is idempotent, marks the surplus declined, but never erases it entirely', async (t) => {

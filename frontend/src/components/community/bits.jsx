@@ -46,12 +46,13 @@ export function Choice({ label, options, value, onChange, cards = false, hideLab
   );
 }
 
-export function Field({ label, hint, value, onChange, max, type = 'text', ...rest }) {
+/** A label and its field. `as` takes one of the pickers (components/pick). */
+export function Field({ label, hint, value, onChange, max, as: Input = 'input', type = Input === 'input' ? 'text' : undefined, ...rest }) {
   const id = useId();
   return (
     <div className="cm-field">
       <label className="cm-label" htmlFor={id}>{label}{hint && <small>{hint}</small>}</label>
-      <input id={id} className="input cm-input" type={type} value={value} maxLength={max} onChange={(e) => onChange(e.target.value)} {...rest} />
+      <Input id={id} className="input cm-input" type={type} value={value} maxLength={max} onChange={(e) => onChange(e.target.value)} {...rest} />
     </div>
   );
 }

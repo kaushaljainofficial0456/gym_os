@@ -592,6 +592,21 @@ body {
    two places the old brown palette was still written by hand. */
 ::selection { background: rgb(var(--accent-rgb) / .28); color: var(--ink); }
 
+/* ── Ticks, dots and numbers ──
+   Drawn here instead of by the browser, whose own are a different blue on
+   every phone. Zero specificity, so any page may size its own. */
+:where(input[type="checkbox"], input[type="radio"]) { appearance: none; -webkit-appearance: none; flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0; border: 1.5px solid var(--field-edge); border-radius: 7px; background: var(--bg2); cursor: pointer; transition: background-color .16s ease, border-color .16s ease; }
+:where(input[type="radio"]) { border-radius: 50%; }
+:where(input[type="checkbox"], input[type="radio"])::after { content: ''; width: 12px; height: 7px; border: solid var(--cta-ink, #fff); border-width: 0 0 2.4px 2.4px; transform: translateY(-1.5px) rotate(-45deg) scale(0); transition: transform .3s cubic-bezier(.3, 1.6, .5, 1); }
+:where(input[type="radio"])::after { width: 10px; height: 10px; border: 0; border-radius: 50%; background: var(--cta-ink, #fff); transform: scale(0); }
+:where(input[type="checkbox"], input[type="radio"]):where(:checked) { background: var(--cta-solid, var(--accent)); border-color: transparent; }
+:where(input[type="checkbox"]:checked)::after { transform: translateY(-1.5px) rotate(-45deg) scale(1); }
+:where(input[type="radio"]:checked)::after { transform: scale(1); }
+:where(input[type="checkbox"], input[type="radio"]):where(:disabled) { opacity: .5; cursor: not-allowed; }
+input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { appearance: none; -webkit-appearance: none; margin: 0; }
+input[type="range"] { accent-color: var(--accent); }
+
 /* ── Focus states ──
    Accessibility-critical, so this is never removed for aesthetics: it is
    the only thing telling a keyboard user where they are. */
@@ -1418,7 +1433,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
    cut off, which is what members kept reporting as a "broken layout". Any
    field, on any touch screen, is at least 16px. */
 @media (hover: none) and (pointer: coarse) {
-  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea, .input { font-size: max(16px, 1em) !important; }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea, .input:not(button) { font-size: max(16px, 1em) !important; }
 }
 
 /* ── Scrollbars ──

@@ -23,6 +23,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { useConfirm, useDialog } from '../UI.jsx';
+import { TimeField } from '../pick/index.js';
 
 const DAYS = [
   [1, 'Monday'], [2, 'Tuesday'], [3, 'Wednesday'], [4, 'Thursday'],
@@ -183,13 +184,13 @@ function DayRow({ label, shift, busy, onSave, onRemove }) {
           </span>
         ) : has || editing ? (
           <div className="flex items-center gap-1.5 flex-1 min-w-0">
-            <input type="time" value={start} onChange={(e) => setStart(e.target.value)}
+            <TimeField required value={start} onChange={(e) => setStart(e.target.value)}
               aria-label={`${label} start time`}
-              className="input text-[12px] tabular-nums" style={{ minHeight: 34, maxWidth: 104 }} />
+              bare className="!px-2.5 !text-[14px]" style={{ minHeight: 40, maxWidth: 104 }} />
             <span className="text-[12px]" style={{ color: 'var(--faint)' }}>to</span>
-            <input type="time" value={end} onChange={(e) => setEnd(e.target.value)}
+            <TimeField required value={end} onChange={(e) => setEnd(e.target.value)}
               aria-label={`${label} end time`}
-              className="input text-[12px] tabular-nums" style={{ minHeight: 34, maxWidth: 104 }} />
+              bare className="!px-2.5 !text-[14px]" style={{ minHeight: 40, maxWidth: 104 }} />
           </div>
         ) : (
           <span className="text-[12px] flex-1" style={{ color: 'var(--faint)' }}>Not expected in</span>

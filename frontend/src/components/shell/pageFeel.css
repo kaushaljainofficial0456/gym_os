@@ -26,9 +26,17 @@
   .light [data-lit] { background-image: radial-gradient(360px circle at var(--lx) var(--ly), rgb(var(--tint-rgb) / .035), transparent 70%); }
 
   @supports (animation-timeline: scroll()) {
-    /* ── the bar has no edge until something is under it ── */
-    @keyframes barEdge { from { border-bottom-color: transparent; background-color: transparent; } }
-    :is(.client-header, .ws-top) { animation: barEdge linear both; animation-timeline: scroll(root); animation-range: 0 44px; }
+    /* ── the bar has no edge until something is under it ── the bar's
+       ground is a layer of its own that fades in: opacity needs no
+       repainting, where changing the bar's colour redrew it on every frame
+       of a scroll. */
+    @keyframes barEdge { to { opacity: 1; } }
+    :is(.client-header, .ws-top).app-header.app-header { background-color: transparent; border-bottom-color: transparent; }
+    :is(.client-header, .ws-top)::before {
+      content: ''; position: absolute; inset: 0 0 -1px; z-index: -1; pointer-events: none; opacity: 0;
+      background: color-mix(in srgb, rgb(var(--bg-rgb)) 94%, transparent); border-bottom: 1px solid var(--line);
+      animation: barEdge linear both; animation-timeline: scroll(root); animation-range: 0 44px;
+    }
 
     /* ── the picture at the top of a page ── drifts slower than the page,
        turns, and goes. translate/rotate/scale, so it adds to the arrival

@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { useFetch, formatDateTime } from '../utils.js';
 import EmptyState from '../components/EmptyState.jsx';
 import { SkeletonRows } from '../components/Skeleton.jsx';
+import { DateField, SelectField } from '../components/pick/index.js';
 
 const PAGE_SIZE = 50;
 
@@ -39,16 +40,16 @@ export default function AuditLog() {
           </div>
           <div className="field" style={{ marginBottom: 0 }}>
             <label>Entity type</label>
-            <select className="input" value={entityType} onChange={(e) => { setEntityType(e.target.value); setPage(0); }}>
+            <SelectField value={entityType} onChange={(e) => { setEntityType(e.target.value); setPage(0); }}>
               <option value="">All</option>
               {['organization', 'payment_order', 'support_ticket', 'reconciliation_issue', 'risk_event', 'export'].map((t) => (
                 <option key={t} value={t}>{t}</option>
               ))}
-            </select>
+            </SelectField>
           </div>
           <div className="field" style={{ marginBottom: 0 }}>
             <label>Since</label>
-            <input className="input" type="date" value={since} onChange={(e) => { setSince(e.target.value); setPage(0); }} />
+            <DateField value={since} onChange={(e) => { setSince(e.target.value); setPage(0); }} />
           </div>
           <button className="btn ghost" onClick={resetFilters}>Clear</button>
         </div>

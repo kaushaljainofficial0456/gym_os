@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useOutletContext, useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { api } from '../../api.js';
-import { useFetch, GOAL_LABEL } from '../../utils.js';
+import { useFetch, localDateKey, GOAL_LABEL } from '../../utils.js';
 import { useTheme } from '../../themeContext.jsx';
 import { useUnits } from '../../unitsContext.jsx';
 import { DASH_CARDS, DEFAULT_ORDER, resolveDashboard, parseDashboardPrefs } from '../../dashboardCards.js';
@@ -18,6 +18,7 @@ import Icon from '../../components/Icon.jsx';
 import MyConcerns from '../../components/concerns/MyConcerns.jsx';
 import { useAuth } from '../../auth.jsx';
 import InfoDot from '../../components/InfoDot.jsx';
+import { DateField, SelectField } from '../../components/pick/index.js';
 
 const EQUIPMENT = [
   { id: 'barbell', label: 'Barbell' }, { id: 'dumbbells', label: 'Dumbbells' }, { id: 'cable', label: 'Cable machine' },
@@ -854,7 +855,7 @@ export default function Profile() {
                     </label>
                     <label className="block">
                       <span className="text-[12px] font-grotesk" style={{ color: 'var(--faint)' }}>Target date</span>
-                      <input type="date" className="input mt-1" value={gForm.goalDate || ''}
+                      <DateField className="mt-1" min={localDateKey()} value={gForm.goalDate || ''}
                         aria-label="Target date"
                         onChange={(e) => setGForm((f) => ({ ...f, goalDate: e.target.value }))} />
                     </label>
@@ -921,13 +922,13 @@ export default function Profile() {
                     </label>
                     <label className="block">
                       <span className="text-[12px] font-grotesk" style={{ color: 'var(--faint)' }}>SEX</span>
-                      <select className="input mt-1" value={gForm.sex || ''} aria-label="Sex"
+                      <SelectField className="mt-1" value={gForm.sex || ''} aria-label="Sex"
                         onChange={(e) => setGForm((f) => ({ ...f, sex: e.target.value }))}>
                         <option value="">Select…</option>
                         <option value="MALE">Male</option>
                         <option value="FEMALE">Female</option>
                         <option value="OTHER">Other</option>
-                      </select>
+                      </SelectField>
                     </label>
                   </div>
                 </div>
@@ -990,12 +991,12 @@ export default function Profile() {
                   <input className="input" placeholder="Unit (cm, kg, steps…)" value={mForm.unit} onChange={(e) => setMForm((f) => ({ ...f, unit: e.target.value }))} />
                 </div>
                 <div className="grid grid-cols-3 gap-2">
-                  <select className="input" value={mForm.type} onChange={(e) => setMForm((f) => ({ ...f, type: e.target.value }))}>
+                  <SelectField value={mForm.type} onChange={(e) => setMForm((f) => ({ ...f, type: e.target.value }))}>
                     <option value="number">Number</option><option value="count">Count</option><option value="duration">Duration (h)</option><option value="boolean">Yes / No</option>
-                  </select>
-                  <select className="input" value={mForm.frequency} onChange={(e) => setMForm((f) => ({ ...f, frequency: e.target.value }))}>
+                  </SelectField>
+                  <SelectField value={mForm.frequency} onChange={(e) => setMForm((f) => ({ ...f, frequency: e.target.value }))}>
                     <option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
-                  </select>
+                  </SelectField>
                   <input className="input" placeholder="Target (optional)" type="number" value={mForm.target} onChange={(e) => setMForm((f) => ({ ...f, target: e.target.value }))} />
                 </div>
                 <button className="btn-primary w-full" onClick={createMetric} disabled={savingM || !mForm.name.trim()}>Add tracking metric</button>
@@ -1009,12 +1010,12 @@ export default function Profile() {
                     <input className="input" placeholder="Unit" value={editingM.unit || ''} onChange={(e) => setEditingM((f) => ({ ...f, unit: e.target.value }))} />
                   </div>
                   <div className="grid grid-cols-3 gap-2">
-                    <select className="input" value={editingM.type} onChange={(e) => setEditingM((f) => ({ ...f, type: e.target.value }))}>
+                    <SelectField value={editingM.type} onChange={(e) => setEditingM((f) => ({ ...f, type: e.target.value }))}>
                       <option value="number">Number</option><option value="count">Count</option><option value="duration">Duration (h)</option><option value="boolean">Yes / No</option>
-                    </select>
-                    <select className="input" value={editingM.frequency} onChange={(e) => setEditingM((f) => ({ ...f, frequency: e.target.value }))}>
+                    </SelectField>
+                    <SelectField value={editingM.frequency} onChange={(e) => setEditingM((f) => ({ ...f, frequency: e.target.value }))}>
                       <option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
-                    </select>
+                    </SelectField>
                     <input className="input" placeholder="Target" type="number" value={editingM.target ?? ''} onChange={(e) => setEditingM((f) => ({ ...f, target: e.target.value }))} />
                   </div>
                   <div className="flex gap-2">
@@ -1069,7 +1070,7 @@ export default function Profile() {
                         <div className="flex gap-2 mt-1.5">
                           <input type="number" step="any" className="input !py-1.5 !text-xs flex-1" placeholder={`Value (${m.unit || '…'})`}
                             value={mLog[m.id]?.value ?? ''} onChange={(e) => setMLog((x) => ({ ...x, [m.id]: { ...x[m.id], value: e.target.value } }))} />
-                          <input type="date" className="input !py-1.5 !text-xs" value={mLog[m.id]?.date || ''}
+                          <DateField bare placeholder="Today" max={localDateKey()} className="!py-1.5 !text-xs !w-auto shrink-0" value={mLog[m.id]?.date || ''}
                             onChange={(e) => setMLog((x) => ({ ...x, [m.id]: { ...x[m.id], date: e.target.value } }))} />
                           <button className="btn btn-sm shrink-0" onClick={() => logEntry(m.id)} disabled={savingM}>Log</button>
                         </div>

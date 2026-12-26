@@ -55,8 +55,13 @@ test('planning a session puts it on everyone’s page, and people can say they a
   const save = dialog(page).getByRole('button', { name: 'Plan session' });
   await expect(save).toBeDisabled();
   await dialog(page).getByLabel('What are you training?').fill('Leg day');
-  await dialog(page).getByLabel('Day').fill(dayAt(2));
-  await dialog(page).getByLabel('Time').fill('06:30');
+  await dialog(page).getByLabel('Day').click();
+  await page.getByRole('dialog', { name: 'Which day?' }).locator(`[data-day="${dayAt(2)}"]`).click();
+  await dialog(page).getByLabel('Time').click();
+  const clock = page.getByRole('dialog', { name: 'What time?' });
+  for (const [drum, keys] of [['Hour', '6'], ['Minute', '30'], ['AM or PM', 'a']]) await clock.getByRole('listbox', { name: drum }).pressSequentially(keys);
+  await clock.getByRole('button', { name: 'Done' }).click();
+  await expect(dialog(page).getByLabel('Time')).toContainText('6:30 AM');
   await save.click();
   await expect(dialog(page)).toBeHidden();
   const plans = region(page, 'Train together');

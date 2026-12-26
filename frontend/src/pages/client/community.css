@@ -299,9 +299,6 @@ li[data-you] .cm-lane u, li:first-child .cm-lane u { opacity: 1; }
 .cm-label small { font-size: 13px; font-weight: 500; color: var(--mute); }
 .cm-field { min-width: 0; }
 .cm-input { font-size: 16px; min-height: 48px; min-width: 0; }
-/* iPhone draws date and time fields wider than the box they are given. */
-.cm-input:is([type="date"], [type="time"]) { -webkit-appearance: none; appearance: none; display: block; width: 100%; padding-inline: 12px; }
-.cm-input::-webkit-date-and-time-value { text-align: left; }
 .cm-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 12px; }
 .cm-choice { display: flex; flex-wrap: wrap; gap: 8px; }
 .cm-choice button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 46px; min-height: 46px; padding: 0 15px; border-radius: 14px; border: 1px solid var(--line); background: rgb(var(--tint-rgb) / .03); font-size: 14.5px; font-weight: 580; letter-spacing: -.012em; color: var(--mute); transition: color .2s ease, border-color .2s ease, background-color .2s ease; }

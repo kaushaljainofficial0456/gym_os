@@ -9,6 +9,7 @@ import ExerciseAnim from '../../components/exerciseSVG.jsx';
 import Logo from '../../components/Logo.jsx';
 import MembershipTab from '../../components/trainer/MembershipTab.jsx';
 import Select from '../../components/Select.jsx';
+import { DateField } from '../../components/pick/index.js';
 
 // Map trainer client-detail response to the shape the existing components expect.
 // Owner/admin uses the existing /clients/:id/overview endpoint (returns all org data).
@@ -556,7 +557,7 @@ function AssignWorkout({ clientId, templates, onClose, onDone }) {
         )}
         <Select aria-label="Workout template" value={templateId} onChange={setTemplateId}
           options={templates.map((x) => ({ value: x.id, label: x.name, hint: `${x.exercises.length} exercises` }))} />
-        <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <DateField required value={date} onChange={(e) => setDate(e.target.value)} />
         {t && (
           <div className="rounded-xl border border-line bg-tint/[.02] p-3 text-xs text-mute font-grotesk space-y-1">
             {t.exercises.map((e, i) => (

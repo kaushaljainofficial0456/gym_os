@@ -15,6 +15,7 @@ import { api } from '../api.js';
 import { useFetch, moneyExact } from '../utils.js';
 import { useToast } from '../components/Toast.jsx';
 import { SkeletonBlock } from '../components/Skeleton.jsx';
+import { DateField, SelectField, TimeField } from '../components/pick/index.js';
 
 const CODE_RE = /^[A-Z0-9][A-Z0-9_-]{2,31}$/;
 const twoDp = (s) => /^\d+(\.\d{1,2})?$/.test(String(s).trim());
@@ -425,23 +426,23 @@ export default function CouponForm() {
               <p className="form-section-hint">The coupon switches itself on at the start and off at the expiry — no action needed. The expiry minute is included (11:59 PM means until 11:59:59 PM).</p>
               <div className="form-grid-4">
                 <Field id="cpn-sd" label="Start date" error={errors.starts}>
-                  <input {...aria('cpn-sd', errors.starts)} type="date" className="input" value={form.startsDate} onChange={(e) => set({ startsDate: e.target.value })} />
+                  <DateField {...aria('cpn-sd', errors.starts)} value={form.startsDate} onChange={(e) => set({ startsDate: e.target.value })} />
                 </Field>
                 <Field id="cpn-st" label="Start time">
-                  <input id="cpn-st" type="time" className="input" value={form.startsTime} onChange={(e) => set({ startsTime: e.target.value })} />
+                  <TimeField id="cpn-st" value={form.startsTime} onChange={(e) => set({ startsTime: e.target.value })} />
                 </Field>
                 <Field id="cpn-ed" label="Expiry date" error={errors.expires}>
-                  <input {...aria('cpn-ed', errors.expires)} type="date" className="input" value={form.expiresDate} min={form.startsDate || undefined} onChange={(e) => set({ expiresDate: e.target.value })} />
+                  <DateField {...aria('cpn-ed', errors.expires)} value={form.expiresDate} min={form.startsDate || undefined} onChange={(e) => set({ expiresDate: e.target.value })} />
                 </Field>
                 <Field id="cpn-et" label="Expiry time">
-                  <input id="cpn-et" type="time" className="input" value={form.expiresTime} onChange={(e) => set({ expiresTime: e.target.value })} />
+                  <TimeField id="cpn-et" value={form.expiresTime} onChange={(e) => set({ expiresTime: e.target.value })} />
                 </Field>
               </div>
               <div className="form-grid-2">
                 <Field id="cpn-tz" label="Timezone">
-                  <select id="cpn-tz" className="input" value={form.timezone} onChange={(e) => set({ timezone: e.target.value })}>
+                  <SelectField id="cpn-tz" value={form.timezone} onChange={(e) => set({ timezone: e.target.value })}>
                     {[...new Set([form.timezone, ...o.timezones])].map((tz) => <option key={tz} value={tz}>{tz === 'Asia/Kolkata' ? 'India (IST) — Asia/Kolkata' : tz}</option>)}
-                  </select>
+                  </SelectField>
                 </Field>
                 <div />
               </div>
@@ -512,7 +513,7 @@ export default function CouponForm() {
                 <>
                   <div className="field" style={{ marginTop: 14, marginBottom: 0 }}>
                     <label htmlFor="cpn-prev-tier">Example purchase</label>
-                    <select id="cpn-prev-tier" className="input" value={previewTier} onChange={(e) => setPreviewTier(e.target.value)}>
+                    <SelectField id="cpn-prev-tier" value={previewTier} onChange={(e) => setPreviewTier(e.target.value)}>
                       {o.tiers.length > 0 && (
                         <optgroup label="Gym packages">
                           {o.tiers.map((t) => <option key={t.value} value={t.value}>{t.label} — {moneyExact(t.price)}</option>)}
@@ -523,7 +524,7 @@ export default function CouponForm() {
                           {o.plans.map((p) => <option key={p.value} value={`plan:${p.value}`}>{p.label} — {moneyExact(p.price)}</option>)}
                         </optgroup>
                       )}
-                    </select>
+                    </SelectField>
                   </div>
                   {planNotEligible ? (
                     <p className="faint" style={{ marginTop: 12 }}>{planNotEligible}</p>

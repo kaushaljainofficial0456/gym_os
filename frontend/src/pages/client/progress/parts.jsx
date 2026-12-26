@@ -8,28 +8,12 @@
  * their rounded ends. Nothing here runs again on its own, and with Reduce
  * Motion everything is simply there.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../../components/Icon.jsx';
+import { Roll, still, useSeen } from '../../../design/motion/roll.jsx';
 import { niceTicks, monotonePath } from '../../../components/TrendArea.jsx';
 
-export const still = () => {
-  try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
-};
-
-/** True from the moment the element is first on screen. */
-export function useSeen(amount = 0.3) {
-  const ref = useRef(null);
-  const [seen, setSeen] = useState(() => still() || typeof IntersectionObserver === 'undefined');
-  useEffect(() => {
-    if (seen || !ref.current) return undefined;
-    const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) { setSeen(true); io.disconnect(); }
-    }, { threshold: amount });
-    io.observe(ref.current);
-    return () => io.disconnect();
-  }, [seen, amount]);
-  return [ref, seen];
-}
+export { Roll, still, useSeen };
 
 /** Wide enough for two columns: the same width progress.css splits at. */
 const twoUp = typeof window === 'undefined' || !window.matchMedia ? null : window.matchMedia('(min-width: 1024px)');
@@ -53,32 +37,6 @@ export function Section({ id, title, aside, children, innerRef }) {
       {children}
     </section>
   );
-}
-
-/** A number that rolls from what it was to what it is. The text is written
- *  straight into the element, so sixty steps are not sixty renders. */
-export function Roll({ value, format = (v) => Math.round(v).toLocaleString('en-IN'), from = 0 }) {
-  const el = useRef(null);
-  const shown = useRef(null);
-  const print = useRef(format);
-  print.current = format;
-  useLayoutEffect(() => {
-    const to = Number(value) || 0;
-    const start = shown.current ?? from;
-    const put = (v) => { shown.current = v; if (el.current) el.current.textContent = print.current(v); };
-    if (still() || start === to) { put(to); return undefined; }
-    let raf = 0; let t0 = 0;
-    const step = (t) => {
-      t0 ||= t;
-      const k = Math.min(1, (t - t0) / 650);
-      put(k === 1 ? to : start + (to - start) * (1 - 2 ** (-10 * k)));
-      if (k < 1) raf = requestAnimationFrame(step);
-    };
-    put(start);
-    raf = requestAnimationFrame(step);
-    return () => { cancelAnimationFrame(raf); shown.current = to; };
-  }, [value, from]);
-  return <span ref={el} className="tabular-nums" />;
 }
 
 /** The big figure of a section, its unit, and one line that puts it in

@@ -195,6 +195,97 @@ function muscleFocus(exercises) {
 const plannedSets = (exercises) => exercises.reduce((s, e) => s + (e.sets || 0), 0);
 const plannedMinutes = (exercises) => Math.max(15, Math.round(plannedSets(exercises) * (1.6 + (exercises[0]?.rest_sec || 90) / 60)));
 
+/** What is planned for a day, in ensureTodayWorkout's order: the coach's
+ *  program, then the member's own schedule. `from` is where its exercises
+ *  are: table, column, id. */
+function plannedOn(date, days, mine) {
+  const coach = days.find((d) => d.day_of_week === weekDay(date) && d.template_id);
+  if (coach) return { name: coach.name, from: ['workout_exercises', 'template_id', coach.template_id] };
+  const saved = mine.find((s) => Number(s.day_of_week) === plannerDay(date));
+  return saved ? { name: saved.name, from: ['client_workout_exercises', 'workout_id', saved.id] } : null;
+}
+const ownSchedule = (db, clientId) => db.q(
+  `SELECT s.day_of_week, w.id, w.name FROM client_workout_schedule s
+     JOIN client_workouts w ON w.id = s.workout_id
+    WHERE s.client_id = ?`, [clientId]);
+
+/**
+ * This calendar week, Monday to Sunday: what was done, what is planned and
+ * what each day trains. It only reads.
+ *
+ *   done     a finished session
+ *   missed   a session that was there and was not finished
+ *   today    today's session, not finished yet
+ *   planned  a day still to come
+ *   rest     nothing planned; on a day gone by, nothing recorded
+ *
+ * A past day without a session of its own is never called missed: the plan
+ * may be newer than the day.
+ */
+export async function weekGlance(db, client, tz) {
+  const today = dayKey(new Date(), tz || await getOrgTz(db, client.org_id));
+  const monday = shiftDayKey(today, -plannerDay(today));
+  const [rows, prog, mine] = await Promise.all([
+    db.q(
+      `SELECT id, name, status, scheduled_date, duration_min FROM workouts
+        WHERE client_id = ? AND status != 'draft' AND scheduled_date >= ? AND scheduled_date <= ?
+        ORDER BY created_at DESC, id DESC`,
+      [client.id, monday, shiftDayKey(monday, 6)]),
+    getActiveProgram(db, client.id),
+    ownSchedule(db, client.id)
+  ]);
+  const days = prog ? await getProgramDays(db, prog.id) : [];
+
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const date = shiftDayKey(monday, i);
+    const here = rows.filter((w) => String(w.scheduled_date).slice(0, 10) === date);
+    const done = here.find((w) => w.status === 'completed');
+    const open = here.find((w) => w.status === 'assigned');
+    // Today's unfinished session comes before one already done today.
+    const w = (date === today && open) || done || open || here[0];
+    if (w) {
+      const status = w.status === 'completed' ? 'done' : date < today ? 'missed' : date === today ? 'today' : 'planned';
+      return { date, status, name: w.name, minutes: w.duration_min, from: ['workout_exercises', 'workout_id', w.id] };
+    }
+    const plan = date < today ? null : plannedOn(date, days, mine);
+    return plan ? { date, status: date === today ? 'today' : 'planned', ...plan } : { date, status: 'rest', name: null };
+  });
+
+  // Every day's exercises in at most three reads, one for each place they live.
+  const sources = new Map();
+  for (const { from } of week) {
+    if (!from) continue;
+    const key = `${from[0]}.${from[1]}`;
+    if (!sources.has(key)) sources.set(key, { table: from[0], column: from[1], ids: new Set() });
+    sources.get(key).ids.add(from[2]);
+  }
+  const found = new Map();
+  await Promise.all([...sources.values()].map(async ({ table, column, ids }) => {
+    const list = await db.q(
+      `SELECT x.${column} AS owner, x.sets, x.rest_sec, el.primary_muscle
+         FROM ${table} x LEFT JOIN exercise_library el ON el.id = x.exercise_id
+        WHERE x.${column} IN (${[...ids].map(() => '?').join(',')}) ORDER BY x.position`, [...ids]);
+    for (const x of list) {
+      const key = `${table}.${column}.${x.owner}`;
+      if (!found.has(key)) found.set(key, []);
+      found.get(key).push(x);
+    }
+  }));
+
+  return {
+    today,
+    week: week.map(({ from, minutes, ...day }) => {
+      const exercises = from ? found.get(from.join('.')) || [] : [];
+      // A plan with nothing in it is not a session.
+      if (!exercises.length && day.status !== 'done' && day.status !== 'missed') return { date: day.date, status: 'rest', name: null };
+      return {
+        ...day, focus: muscleFocus(exercises), exerciseCount: exercises.length,
+        minutes: day.status === 'done' ? (minutes ? Math.round(minutes) : null) : exercises.length ? plannedMinutes(exercises) : null
+      };
+    })
+  };
+}
+
 /**
  * The next session after today, within a week: what a rest day shows.
  *
@@ -212,10 +303,7 @@ export async function nextSession(db, client, tz) {
         ORDER BY scheduled_date, created_at DESC, id DESC`,
       [client.id, today, shiftDayKey(today, 7)]),
     getActiveProgram(db, client.id),
-    db.q(
-      `SELECT s.day_of_week, w.id, w.name FROM client_workout_schedule s
-         JOIN client_workouts w ON w.id = s.workout_id
-        WHERE s.client_id = ?`, [client.id])
+    ownSchedule(db, client.id)
   ]);
   const days = prog ? await getProgramDays(db, prog.id) : [];
   const exercisesOf = (table, column, ownerId) => db.q(
@@ -226,12 +314,7 @@ export async function nextSession(db, client, tz) {
   for (let inDays = 1; inDays <= 7; inDays++) {
     const date = shiftDayKey(today, inDays);
     const own = dated.find((w) => String(w.scheduled_date).slice(0, 10) === date);
-    const coach = days.find((d) => d.day_of_week === weekDay(date) && d.template_id);
-    const saved = mine.find((s) => Number(s.day_of_week) === plannerDay(date));
-    const pick = own ? { name: own.name, from: ['workout_exercises', 'workout_id', own.id] }
-      : coach ? { name: coach.name, from: ['workout_exercises', 'template_id', coach.template_id] }
-        : saved ? { name: saved.name, from: ['client_workout_exercises', 'workout_id', saved.id] }
-          : null;
+    const pick = own ? { name: own.name, from: ['workout_exercises', 'workout_id', own.id] } : plannedOn(date, days, mine);
     const exercises = pick ? await exercisesOf(...pick.from) : [];
     if (!exercises.length) continue;
     return {

@@ -14,6 +14,7 @@ import EmptyState from '../components/EmptyState.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import Icon from '../components/Icon.jsx';
 import { SkeletonRows, SkeletonCards } from '../components/Skeleton.jsx';
+import { DateField, SelectField } from '../components/pick/index.js';
 
 export const COUPON_STATUS_TONE = { ACTIVE: 'good', SCHEDULED: 'warn', EXPIRED: 'mute', DISABLED: 'bad', EXHAUSTED: 'mute' };
 export const CUSTOMER_LABEL = { ENTERPRISE: 'Enterprise', INDEPENDENT: 'Independent', BOTH: 'Both' };
@@ -142,38 +143,38 @@ export default function Coupons() {
         </div>
         <div className="field">
           <label htmlFor="cpn-status">Status</label>
-          <select id="cpn-status" className="input" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <SelectField id="cpn-status" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All statuses</option>
             {['ACTIVE', 'SCHEDULED', 'EXPIRED', 'EXHAUSTED', 'DISABLED'].map((v) => <option key={v} value={v}>{v[0] + v.slice(1).toLowerCase()}</option>)}
-          </select>
+          </SelectField>
         </div>
         <div className="field">
           <label htmlFor="cpn-type">Customer type</label>
-          <select id="cpn-type" className="input" value={customerType} onChange={(e) => setCustomerType(e.target.value)}>
+          <SelectField id="cpn-type" value={customerType} onChange={(e) => setCustomerType(e.target.value)}>
             <option value="">All customers</option>
             <option value="ENTERPRISE">Enterprise</option>
             <option value="INDEPENDENT">Independent</option>
             <option value="BOTH">Both</option>
-          </select>
+          </SelectField>
         </div>
         <div className="field">
           <label htmlFor="cpn-from">Created from</label>
-          <input id="cpn-from" type="date" className="input" value={createdFrom} onChange={(e) => setCreatedFrom(e.target.value)} />
+          <DateField id="cpn-from" value={createdFrom} onChange={(e) => setCreatedFrom(e.target.value)} />
         </div>
         <div className="field">
           <label htmlFor="cpn-to">Created to</label>
-          <input id="cpn-to" type="date" className="input" value={createdTo} min={createdFrom || undefined} onChange={(e) => setCreatedTo(e.target.value)} />
+          <DateField id="cpn-to" value={createdTo} min={createdFrom || undefined} onChange={(e) => setCreatedTo(e.target.value)} />
         </div>
         <div className="field">
           <label htmlFor="cpn-sort">Sort by</label>
-          <select id="cpn-sort" className="input" value={sort} onChange={(e) => setSort(e.target.value)}>
+          <SelectField id="cpn-sort" value={sort} onChange={(e) => setSort(e.target.value)}>
             <option value="created_at:desc">Newest first</option>
             <option value="created_at:asc">Oldest first</option>
             <option value="expires_at:asc">Expiring soonest</option>
             <option value="starts_at:desc">Latest start</option>
             <option value="redemption_count:desc">Most redeemed</option>
             <option value="code:asc">Code A–Z</option>
-          </select>
+          </SelectField>
         </div>
       </div>
 

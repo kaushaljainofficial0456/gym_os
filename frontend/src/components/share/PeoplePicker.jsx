@@ -8,8 +8,9 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Search, Users, X } from 'lucide-react';
 import { api } from '../../api.js';
+import Icon from '../Icon.jsx';
+import Glyph from '../workout/glyphs.jsx';
 import './share.css';
 
 const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
@@ -31,7 +32,7 @@ const how = (p) => {
   if (p.following) bits.push('You follow');
   if (p.gym) bits.push('Your gym');
   if (p.communities?.length) bits.push(p.communities.slice(0, 2).join(', '));
-  return bits.join(' · ');
+  return bits.join(', ');
 };
 
 /**
@@ -68,19 +69,19 @@ export default function PeoplePicker({ selected, onChange, max = 20 }) {
 
   const people = data?.people || [];
   return (
-    <div className="grid gap-3">
+    <div className="sh-body">
       <label className="sh-search">
-        <Search size={16} strokeWidth={2} aria-hidden="true" />
-        <input className="input !text-[16px]" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name" aria-label="Search people" />
+        <Glyph name="search" size={19} />
+        <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name" aria-label="Search people" />
       </label>
 
       {selected.size > 0 && (
         <div className="sh-chips" aria-label="Picked">
           {[...selected.values()].map((p) => (
             <button key={p.client_id} type="button" className="sh-chip" onClick={() => toggle(p)} aria-label={`Remove ${p.name}`}>
-              <Avatar name={p.name} size={22} />
+              <Avatar name={p.name} size={26} />
               <span className="truncate">{p.name.split(' ')[0]}</span>
-              <X size={13} strokeWidth={2.4} aria-hidden="true" />
+              <Glyph name="close" size={15} w={2.3} />
             </button>
           ))}
         </div>
@@ -88,12 +89,12 @@ export default function PeoplePicker({ selected, onChange, max = 20 }) {
 
       {data && data.gym_community === false && !q && (
         <div className="sh-note">
-          <Users size={16} strokeWidth={2} aria-hidden="true" />
+          <Icon name="users" size={18} />
           <span>People from your gym show up here once you join your gym&rsquo;s community. <Link to="/app/client/community">Open Community</Link></span>
         </div>
       )}
 
-      <div className="sh-people" role="group" aria-label="People" aria-busy={loading || undefined}>
+      <div className={people.length ? 'sh-people card cl-list' : 'sh-people'} role="group" aria-label="People" aria-busy={loading || undefined}>
         {loading && !people.length && [0, 1, 2].map((i) => <div key={i} className="sh-person sh-person--skeleton" />)}
         {!loading && !people.length && (
           <div className="sh-empty">
@@ -105,11 +106,8 @@ export default function PeoplePicker({ selected, onChange, max = 20 }) {
           return (
             <button key={p.client_id} type="button" className={`sh-person${on ? ' is-on' : ''}`} aria-pressed={on} onClick={() => toggle(p)}>
               <Avatar name={p.name} />
-              <span className="flex-1 min-w-0 text-left">
-                <span className="sh-person__name truncate">{p.name}</span>
-                <span className="sh-person__how truncate">{how(p)}</span>
-              </span>
-              <span className="sh-tick" aria-hidden="true">{on && <Check size={14} strokeWidth={3} />}</span>
+              <span className="sh-say"><b>{p.name}</b><small>{how(p)}</small></span>
+              <span className="sh-box" aria-hidden="true">{on && <Glyph name="tick" size={16} w={3} />}</span>
             </button>
           );
         })}

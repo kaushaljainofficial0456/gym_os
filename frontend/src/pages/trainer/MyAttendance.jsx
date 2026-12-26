@@ -26,6 +26,7 @@ import { api } from '../../api.js';
 import AttendanceCard, { formatDuration, clockTime, STATUS_TONE } from '../../components/trainer/AttendanceCard.jsx';
 import { Card, Kicker, Sheet } from '../../components/UI.jsx';
 import { localDateKey } from '../../utils.js';
+import { TimeField } from '../../components/pick/index.js';
 
 const RANGES = [
   { key: 7, label: 'This week' },
@@ -281,12 +282,12 @@ export default function MyAttendance() {
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
               <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Check in</span>
-              <input type="time" className="input mt-1 w-full" value={form.check_in} aria-label="Corrected check-in time"
+              <TimeField className="mt-1 w-full" value={form.check_in} aria-label="Corrected check-in time"
                      onChange={(e) => setForm((f) => ({ ...f, check_in: e.target.value }))} style={{ minHeight: 44 }} />
             </label>
             <label className="block">
               <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Check out</span>
-              <input type="time" className="input mt-1 w-full" value={form.check_out} aria-label="Corrected check-out time"
+              <TimeField className="mt-1 w-full" value={form.check_out} aria-label="Corrected check-out time"
                      onChange={(e) => setForm((f) => ({ ...f, check_out: e.target.value }))} style={{ minHeight: 44 }} />
             </label>
           </div>

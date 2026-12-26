@@ -19,6 +19,7 @@ import { Modal, Empty, useConfirm } from '../UI.jsx';
 import { localDateKey } from '../../utils.js';
 import InfoDot from '../InfoDot.jsx';
 import { Pill, Label, Field, ErrorLine, Loading, When, PROVIDER_STATE } from './shared.jsx';
+import { DateField, SelectField } from '../pick/index.js';
 
 const STATUS = {
   ACTIVE: { tone: 'good', label: 'Active' },
@@ -144,10 +145,10 @@ function TerminalSetup({ provider, fresh, onClose, onSaved }) {
         )}
         <div className="space-y-3 pt-1" style={{ borderTop: '1px solid var(--line)' }}>
           <Field label="How members punch" help="In and out: each punch alternates — arriving, then leaving. Use it when members press no keys.">
-            <select className="input" value={mode} onChange={(e) => setMode(e.target.value)}>
+            <SelectField value={mode} onChange={(e) => setMode(e.target.value)}>
               <option value="toggle">One terminal, in and out</option>
               <option value="status">Members press In / Out keys</option>
-            </select>
+            </SelectField>
           </Field>
           <Field label="Gym public IP (optional)" help="Only accept punches from this address. Comma-separate several.">
             <input className="input" value={ips} onChange={(e) => setIps(e.target.value)} placeholder="e.g. 203.0.113.7" autoComplete="off" />
@@ -251,19 +252,19 @@ function ConnectSheet({ catalogue, branches, onClose, onConnected }) {
           </Field>
           {branches.length > 0 && (
             <Field label="Branch" help="Events from this connection count toward this branch unless a device says otherwise.">
-              <select className="input" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              <SelectField value={branchId} onChange={(e) => setBranchId(e.target.value)}>
                 <option value="">Whole gym</option>
                 {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
+              </SelectField>
             </Field>
           )}
           {(picked.requiredFields || []).filter((f) => !f.generated).map((f) => (
             <Field key={f.key} label={f.label} help={f.help}>
               {f.options ? (
-                <select className="input" value={fields[f.key] || f.options[0][0]}
+                <SelectField value={fields[f.key] || f.options[0][0]}
                         onChange={(e) => setFields((s) => ({ ...s, [f.key]: e.target.value }))}>
                   {f.options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
+                </SelectField>
               ) : (
                 <input className="input" type={f.secret ? 'password' : 'text'} autoComplete="off"
                        value={fields[f.key] || ''} onChange={(e) => setFields((s) => ({ ...s, [f.key]: e.target.value }))} />
@@ -468,8 +469,8 @@ function ImportSheet({ provider, onClose, onStarted }) {
     <Modal open onClose={onClose} title="Import history">
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-2">
-          <Field label="From"><input className="input" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></Field>
-          <Field label="To"><input className="input" type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></Field>
+          <Field label="From"><DateField required value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></Field>
+          <Field label="To"><DateField required value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></Field>
         </div>
         <p className="text-[12px]" style={{ color: 'var(--faint)' }}>
           Runs in the background in small pieces; follow it in Settings, Updates. Events already imported are recognised and skipped.

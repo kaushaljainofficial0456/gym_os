@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Icon from '../Icon.jsx';
 import { Avatar, Button, Sheet, Skeleton, Spinner } from '../UI.jsx';
+import { DateField, TimeField } from '../pick/index.js';
 import { Track } from '../../pages/client/progress/parts.jsx';
 import { useFetch } from '../../utils.js';
 import { useUnits } from '../../unitsContext.jsx';
@@ -51,8 +52,8 @@ function PlanSheet({ open, onClose }) {
       <form className="cm-form" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) save(); }}>
         <Field label="What are you training?" value={title} onChange={setTitle} max={60} placeholder="Leg day" autoComplete="off" />
         <div className="cm-pair">
-          <Field label="Day" type="date" value={day} min={t.today} max={shiftDay(t.today, 14)} onChange={setDay} />
-          <Field label="Time" type="time" value={time} onChange={setTime} />
+          <Field label="Day" title="Which day?" as={DateField} required value={day} min={t.today} max={shiftDay(t.today, 14)} onChange={setDay} />
+          <Field label="Time" title="What time?" as={TimeField} required value={time} onChange={setTime} />
         </div>
         <Field label="Place" hint="Optional" value={place} onChange={setPlace} max={60} placeholder="Main floor" autoComplete="off" />
         <p className="pg-hint">{room.kind === 'gym' ? 'Everyone in the gym community can join. Your followers get a notification.' : 'Everyone in the group gets a notification and can join.'}</p>

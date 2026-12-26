@@ -8,6 +8,7 @@ import { api } from '../../api.js';
 import { Modal, Button } from '../../components/UI.jsx';
 import SaleFields, { emptySale, saleTotals, saleErrors, salePayload } from './SaleFields.jsx';
 import { Field, Notice, inr, fmtDate, METHOD_OPTIONS, METHOD_LABEL, GENDER_LABEL, KIND_LABEL, paise, useRequestId, errText, usePortal } from './portal.jsx';
+import { DateField, SelectField } from '../../components/pick/index.js';
 
 function Footer({ onClose, busy, label, onSubmit, danger, disabled }) {
   return (
@@ -58,9 +59,9 @@ export function EditMemberModal({ member, onClose, onDone }) {
         </Field>
         <Field label="Phone"><input className="input" type="tel" value={f.phone} onChange={on('phone')} /></Field>
         <Field label="Gender">
-          <select className="input" value={f.gender} onChange={on('gender')}>{Object.entries(GENDER_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          <SelectField value={f.gender} onChange={on('gender')}>{Object.entries(GENDER_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</SelectField>
         </Field>
-        <Field label="Date of birth" optional><input className="input" type="date" value={f.dateOfBirth || ''} onChange={on('dateOfBirth')} /></Field>
+        <Field label="Date of birth" optional><DateField far max={portal.today} value={f.dateOfBirth || ''} onChange={on('dateOfBirth')} /></Field>
         <Field label="Referral source" optional><input className="input" value={f.referralSource} onChange={on('referralSource')} /></Field>
         <div className="mp-span"><Field label="Address" optional><input className="input" value={f.address} onChange={on('address')} /></Field></div>
         <Field label="Emergency contact name" optional><input className="input" value={f.emergencyContactName} onChange={on('emergencyContactName')} /></Field>
@@ -175,8 +176,8 @@ export function PayModal({ membership, onClose, onDone }) {
       footer={<Footer onClose={onClose} busy={s.busy} label="Record payment" onSubmit={submit} />}>
       <div className="grid gap-4">
         <Field label="Amount (₹)"><input className="input" type="number" min="0" step="0.01" inputMode="decimal" value={f.amount} onChange={on('amount')} /></Field>
-        <Field label="Method"><select className="input" value={f.method} onChange={on('method')}>{METHOD_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
-        <Field label="Paid on"><input className="input" type="date" max={portal.today} value={f.paidOn} onChange={on('paidOn')} /></Field>
+        <Field label="Method"><SelectField value={f.method} onChange={on('method')}>{METHOD_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</SelectField></Field>
+        <Field label="Paid on"><DateField required max={portal.today} value={f.paidOn} onChange={on('paidOn')} /></Field>
         <Field label="Reference" optional><input className="input" maxLength={80} value={f.reference} onChange={on('reference')} /></Field>
         <Field label="Notes" optional><input className="input" maxLength={500} value={f.notes} onChange={on('notes')} /></Field>
         <p className="t-sub" style={{ fontSize: '.78rem' }}>Recorded by you, not verified by a payment gateway. Payments can't be edited or deleted later — mistakes are fixed with an audited correction.</p>
@@ -206,21 +207,21 @@ export function AdjustModal({ payment, onClose, onDone }) {
       <div className="grid gap-4">
         <p className="t-sub text-sm">The original payment stays exactly as recorded. This adds a separate, signed adjustment with your name and reason.</p>
         <Field label="Type">
-          <select className="input" value={f.kind} onChange={on('kind')}>
+          <SelectField value={f.kind} onChange={on('kind')}>
             <option value="REFUND">Refund — money given back to the member</option>
             <option value="CORRECTION">Correction — the recorded amount was wrong</option>
-          </select>
+          </SelectField>
         </Field>
         {f.kind === 'CORRECTION' && (
           <Field label="Direction">
-            <select className="input" value={f.direction} onChange={on('direction')}>
+            <SelectField value={f.direction} onChange={on('direction')}>
               <option value="decrease">Less was actually received</option>
               <option value="increase">More was actually received</option>
-            </select>
+            </SelectField>
           </Field>
         )}
         <Field label="Amount (₹)"><input className="input" type="number" min="0" step="0.01" value={f.amount} onChange={on('amount')} /></Field>
-        <Field label="Method"><select className="input" value={f.method} onChange={on('method')}>{METHOD_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+        <Field label="Method"><SelectField value={f.method} onChange={on('method')}>{METHOD_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</SelectField></Field>
         <Field label="Reason"><textarea className="input" rows={3} maxLength={500} value={f.reason} onChange={on('reason')} /></Field>
       </div>
       {s.error && <div className="mt-3"><Notice tone="bad">{s.error}</Notice></div>}

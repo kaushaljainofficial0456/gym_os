@@ -5,7 +5,7 @@
  */
 import { memo } from 'react';
 import { Link } from 'react-router-dom';
-import { Roll } from '../progress/parts.jsx';
+import { Roll } from '../../../design/motion/roll.jsx';
 import { energy, n0 } from './day.js';
 
 const NAMES = { weight: 'weight', height: 'height', age: 'age', sex: 'sex', gender: 'sex' };

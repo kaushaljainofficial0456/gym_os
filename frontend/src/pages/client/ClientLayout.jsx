@@ -216,8 +216,7 @@ export default function ClientLayout() {
   // WIDTH IS PER-ROUTE, and only widens on a genuinely large screen.
   //
   // Most client pages are a single centred 512px column, which is right for
-  // a phone-first product and right for Home and Workout at any size.
-  // Progress is an analytics surface with charts that gain real information
+  // a phone-first product. Home sets its cards side by side; Progress is an analytics surface with charts that gain real information
   // density from width, and squeezing 11 sections into 512px on a 27"
   // monitor wastes the screen it is being read on. Nutrition puts the day's
   // figures beside the food they come from.
@@ -233,8 +232,8 @@ export default function ClientLayout() {
   // collapsed to ~130px -- rank, streak and volume all overlapping. If a
   // page grows an xl side column, its route belongs in this list, or it
   // will scramble the same way.
-  const WIDE_ROUTES = ['/app/client/progress', '/app/client/community', '/app/client/nutrition', '/app/client/tournaments', '/app/client/day', '/app/client/burn'];
-  const wide = WIDE_ROUTES.some((r) => loc.pathname.startsWith(r));
+  const WIDE_ROUTES = ['/app/client/progress', '/app/client/community', '/app/client/nutrition', '/app/client/tournaments', '/app/client/day', '/app/client/burn', '/app/client/workout'];
+  const wide = loc.pathname.replace(/\/$/, '') === '/app/client' || WIDE_ROUTES.some((r) => loc.pathname.startsWith(r));
   const feel = usePageFeel(NAV);
   // The page's title, small in the bar once the large one has scrolled away.
   const compactTitle = useCompactTitle(loc.pathname, { root: '.client-page', page: '#main' });

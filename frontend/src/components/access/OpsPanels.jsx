@@ -16,6 +16,7 @@ import { api } from '../../api.js';
 import { Empty } from '../UI.jsx';
 import InfoDot from '../InfoDot.jsx';
 import { Pill, Label, Field, ErrorLine, Loading, When, JOB_STATUS, PROVIDER_STATE } from './shared.jsx';
+import { SelectField, TimeField } from '../pick/index.js';
 
 /* ── events ───────────────────────────────────────────────────────── */
 
@@ -66,17 +67,17 @@ export function EventsPanel() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        <select className="input w-auto" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by outcome">
+        <SelectField className="w-auto" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by outcome">
           <option value="">All outcomes</option>
           {Object.entries(EVENT_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-        </select>
-        <select className="input w-auto" value={type} onChange={(e) => setType(e.target.value)} aria-label="Filter by type">
+        </SelectField>
+        <SelectField className="w-auto" value={type} onChange={(e) => setType(e.target.value)} aria-label="Filter by type">
           <option value="">All types</option>
           <option value="ENTRY">Entries</option>
           <option value="EXIT">Exits</option>
           <option value="DENIED">Denied</option>
           <option value="UNKNOWN">Unknown direction</option>
-        </select>
+        </SelectField>
       </div>
       <ErrorLine>{error}</ErrorLine>
       {!events ? <Loading /> : events.length === 0 ? (
@@ -377,8 +378,8 @@ export function SettingsPanel({ onToast, canEdit }) {
             <input className="input" type="number" min="1" value={s.crowd_capacity ?? ''} onChange={num('crowd_capacity')} disabled={!canEdit} />
           </Field>
           <div className="grid grid-cols-2 gap-2">
-            <Field label="Opens"><input className="input" type="time" value={s.crowd_open_time || ''} onChange={(e) => set('crowd_open_time', e.target.value)} disabled={!canEdit} /></Field>
-            <Field label="Closes"><input className="input" type="time" value={s.crowd_close_time || ''} onChange={(e) => set('crowd_close_time', e.target.value)} disabled={!canEdit} /></Field>
+            <Field label="Opens"><TimeField value={s.crowd_open_time || ''} onChange={(e) => set('crowd_open_time', e.target.value)} disabled={!canEdit} /></Field>
+            <Field label="Closes"><TimeField value={s.crowd_close_time || ''} onChange={(e) => set('crowd_close_time', e.target.value)} disabled={!canEdit} /></Field>
           </div>
         </div>
         <div className="text-[12px]" style={{ color: 'var(--faint)' }}>

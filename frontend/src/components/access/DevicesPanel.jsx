@@ -17,6 +17,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { Modal, Empty } from '../UI.jsx';
 import { Pill, Field, ErrorLine, Loading, When } from './shared.jsx';
+import { SelectField } from '../pick/index.js';
 
 const TYPES = [
   ['turnstile', 'Turnstile / gate'], ['rfid', 'RFID / card reader'], ['qr', 'QR scanner'],
@@ -67,38 +68,38 @@ function DeviceForm({ initial, providers, branches, onClose, onSaved }) {
         </Field>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <Field label="Type">
-            <select className="input" value={f.deviceType} onChange={set('deviceType')}>
+            <SelectField value={f.deviceType} onChange={set('deviceType')}>
               {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
+            </SelectField>
           </Field>
           <Field label="Direction" help="A one-way reader lets Barbell know what its events mean.">
-            <select className="input" value={f.direction} onChange={set('direction')}>
+            <SelectField value={f.direction} onChange={set('direction')}>
               {DIRECTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
+            </SelectField>
           </Field>
         </div>
         {branches.length > 0 && (
           <Field label="Branch" help="Every event from this device counts toward this branch.">
-            <select className="input" value={f.branchId} onChange={set('branchId')}>
+            <SelectField value={f.branchId} onChange={set('branchId')}>
               <option value="">Whole gym</option>
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            </SelectField>
           </Field>
         )}
         {!editing && providers.length > 0 && (
           <Field label="Connection">
-            <select className="input" value={f.providerId} onChange={set('providerId')}>
+            <SelectField value={f.providerId} onChange={set('providerId')}>
               <option value="">None</option>
               {providers.filter((p) => p.status !== 'DISABLED').map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            </SelectField>
           </Field>
         )}
         {editing && (
           <Field label="Status" help="A disabled device's events are still recorded; disable it while it is being serviced.">
-            <select className="input" value={f.status} onChange={set('status')}>
+            <SelectField value={f.status} onChange={set('status')}>
               <option value="ACTIVE">Active</option>
               <option value="DISABLED">Disabled</option>
-            </select>
+            </SelectField>
           </Field>
         )}
         <ErrorLine>{error}</ErrorLine>

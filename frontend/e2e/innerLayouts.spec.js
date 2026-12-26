@@ -96,6 +96,8 @@ test.describe('a community in full use', () => {
   const BOTH = [
     ['Today', ''], ['the feed', '?tab=feed'], ['ranks', '?tab=ranks'], ['people', '?tab=people'],
     ['planning a session', '', press('Plan a session')],
+    ['picking its day', '', async (page) => { await press('Plan a session')(page); await dialog(page).getByLabel('Day').click(); await page.getByRole('dialog', { name: 'Which day?' }).waitFor(); }],
+    ['picking its time', '', async (page) => { await press('Plan a session')(page); await dialog(page).getByLabel('Time').click(); await page.getByRole('dialog', { name: 'What time?' }).waitFor(); }],
     ['one planned session', '', press(/^Heavy squats/)],
     ['choosing who to duel', '', press('New duel')],
     ['asking for a duel', '', async (page) => { await press('New duel')(page); await inside(page, /Sneha/).click(); }],

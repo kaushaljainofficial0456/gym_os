@@ -13,6 +13,7 @@ import { Avatar, Card, Empty, Kpi, ErrorState, Modal, PageSkeleton, Seg, Toast, 
 import { MiniBars, monthAxis, money, moneyShort } from '../../components/trainer/GymPulse.jsx';
 import MembersTable, { endsLabel, membershipState, owesMoney } from '../../components/trainer/MembersTable.jsx';
 import Select from '../../components/Select.jsx';
+import { DateField } from '../../components/pick/index.js';
 
 const TABS = [['payments', 'Payments'], ['memberships', 'Memberships'], ['plans', 'Plans']];
 
@@ -339,7 +340,7 @@ export default function Business() {
           {/* A bare date field gave no hint what the date was for. */}
           <div className="field">
             <label htmlFor="sub-start-date" className="field-label">Start date</label>
-            <input id="sub-start-date" type="date" className="input mt-1.5" value={subForm.start_date} onChange={(e) => setSubForm((f) => ({ ...f, start_date: e.target.value }))} />
+            <DateField required id="sub-start-date" className="mt-1.5" value={subForm.start_date} onChange={(e) => setSubForm((f) => ({ ...f, start_date: e.target.value }))} />
           </div>
           {formError && <p className="field-error" role="alert">{formError}</p>}
           <button className="btn-primary w-full" disabled={!subForm.client_id || !subForm.package_id} onClick={addSub}>Save membership</button>
@@ -370,7 +371,7 @@ export default function Business() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="block">
               <span className="field-label block mb-1.5">Paid on</span>
-              <input className="input" type="date" aria-label="Date paid" max={localDateKey()} value={payForm.paid_on} onChange={(e) => setPayForm((f) => ({ ...f, paid_on: e.target.value }))} />
+              <DateField required aria-label="Date paid" max={localDateKey()} value={payForm.paid_on} onChange={(e) => setPayForm((f) => ({ ...f, paid_on: e.target.value }))} />
             </label>
             <label className="block">
               <span className="field-label block mb-1.5">Reference (optional)</span>

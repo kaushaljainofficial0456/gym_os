@@ -306,3 +306,76 @@ test('a training day asks for no next session', async (t) => {
   assert.equal(h.todayWorkout.name, 'Now');
   assert.equal(h.nextWorkout, null);
 });
+
+const glance = async (api) => (await api.call('GET', '/tracking/me/week-glance')).json;
+
+test('the week at a glance runs Monday to Sunday and creates nothing', async (t) => {
+  const db = await fixture();
+  const api = await startApi(db);
+  t.after(() => api.close());
+  const g = await glance(api);
+  assert.equal(g.today, today());
+  assert.equal(g.week.length, 7);
+  assert.equal(plannerDay(g.week[0].date), 0);
+  assert.equal(g.week[6].date, shiftDayKey(g.week[0].date, 6));
+  assert.ok(g.week.every((d) => d.status === 'rest' && d.name === null));
+
+  await api.call('POST', '/me/planner/workouts', { name: 'Every Day', exercises: PLAN, days: [0, 1, 2, 3, 4, 5, 6] });
+  // Saving a plan that includes today makes today's session at once; the week
+  // has to read the plan itself, so that row is taken away again.
+  await db.run('DELETE FROM workouts');
+  const { week } = await glance(api);
+  for (const d of week) {
+    // Days gone by with no session of their own are not turned into misses.
+    assert.equal(d.status, d.date < today() ? 'rest' : d.date === today() ? 'today' : 'planned', d.date);
+    if (d.status === 'rest') continue;
+    assert.equal(d.name, 'Every Day');
+    assert.equal(d.exerciseCount, 3);
+    assert.deepEqual(d.focus.map((f) => f.muscle).sort(), ['BACK', 'CHEST', 'QUADS']);
+    assert.ok(d.minutes >= 15);
+  }
+  assert.deepEqual(await db.q('SELECT id FROM workouts'), [], 'looking at the week must not put sessions in it');
+});
+
+test('the week says what happened: done, missed, and today\'s open session before a finished one', async (t) => {
+  const db = await fixture();
+  const monday = shiftDayKey(today(), -plannerDay(today()));
+  await insertWorkout(db, { id: 'w_done', date: today(), status: 'completed', name: 'Morning' });
+  const api = await startApi(db);
+  t.after(() => api.close());
+  const now = async () => (await glance(api)).week.find((d) => d.date === today());
+  assert.equal((await now()).status, 'done');
+  assert.equal((await now()).name, 'Morning');
+  await insertWorkout(db, { id: 'w_open', date: today(), name: 'Evening' });
+  assert.equal((await now()).status, 'today');
+  assert.equal((await now()).name, 'Evening', 'the same session Home and Workout show');
+
+  // Other weeks stay out of it, and a draft is nobody's session.
+  await insertWorkout(db, { id: 'w_before', date: shiftDayKey(monday, -1), status: 'completed', name: 'Last week' });
+  await insertWorkout(db, { id: 'w_after', date: shiftDayKey(monday, 7), name: 'Next week' });
+  await insertWorkout(db, { id: 'w_draft', date: shiftDayKey(monday, 6), status: 'draft', name: 'Draft' });
+  const names = (await glance(api)).week.map((d) => d.name).filter(Boolean);
+  assert.deepEqual(names, ['Evening']);
+
+  if (monday < today()) {
+    await insertWorkout(db, { id: 'w_missed', date: monday, name: 'Monday Push' });
+    const first = (await glance(api)).week[0];
+    assert.equal(first.status, 'missed', 'a session that was there and was not finished');
+    assert.equal(first.name, 'Monday Push');
+    await insertWorkout(db, { id: 'w_did', date: monday, status: 'completed', name: 'Monday Pull' });
+    assert.equal((await glance(api)).week[0].status, 'done', 'one finished session makes the day done');
+  }
+});
+
+test('the week reads a coach\'s program before the member\'s own schedule', async (t) => {
+  const db = await fixture();
+  await coachProgram(db, 0);
+  const api = await startApi(db);
+  t.after(() => api.close());
+  await api.call('POST', '/me/planner/workouts', { name: 'My Own', exercises: PLAN, days: [plannerDay(today())] });
+  await db.run('DELETE FROM workouts');
+  assert.equal((await glance(api)).week.find((d) => d.date === today()).name, 'Leg Day');
+  await db.run('DELETE FROM workout_exercises');
+  await db.run('DELETE FROM client_workout_schedule');
+  assert.equal((await glance(api)).week.find((d) => d.date === today()).status, 'rest', 'a day with no exercises is not a session');
+});

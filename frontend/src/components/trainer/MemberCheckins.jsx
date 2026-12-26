@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 import { api } from '../../api.js';
 import { useFetch, localDateKey } from '../../utils.js';
 import { Avatar, Card, ErrorState, Skeleton } from '../UI.jsx';
+import { DateField } from '../pick/index.js';
 
 export default function MemberCheckins() {
   const [date, setDate] = useState(localDateKey());
@@ -43,7 +44,7 @@ export default function MemberCheckins() {
         </div>
         <div className="flex items-center gap-2 w-full flex-wrap sm:w-auto sm:flex-nowrap">
           <input className="input min-w-0 !w-auto flex-[1_1_150px] sm:flex-none" type="search" placeholder="Find a member" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a member" />
-          <input className="input !w-auto max-[359px]:flex-1 shrink-0" type="date" max={localDateKey()} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="Day" />
+          <DateField required className="!w-auto max-[359px]:flex-1 shrink-0" max={localDateKey()} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="Day" />
         </div>
       </div>
 

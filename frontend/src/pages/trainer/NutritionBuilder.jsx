@@ -18,6 +18,7 @@ import { useFetch } from '../../utils.js';
 import { Card, ErrorState, Modal, Empty, PageSkeleton } from '../../components/UI.jsx';
 import Select from '../../components/Select.jsx';
 import Icon from '../../components/Icon.jsx';
+import { TimeField } from '../../components/pick/index.js';
 
 const SLOTS = ['Breakfast', 'Mid-morning', 'Lunch', 'Snack', 'Pre-workout', 'Post-workout', 'Dinner', 'Before bed'];
 let seq = 0;
@@ -379,7 +380,7 @@ export default function NutritionBuilder() {
                   <div className="w-[170px]">
                     <Select aria-label="Meal" value={m.slot} options={SLOTS.map((s) => ({ value: s, label: s }))} onChange={(v) => patchMeal(m.key, (x) => ({ ...x, slot: v }))} />
                   </div>
-                  <input type="time" className="input !w-[130px]" aria-label="Time (optional)" value={m.time || ''} onChange={(e) => patchMeal(m.key, (x) => ({ ...x, time: e.target.value }))} />
+                  <TimeField className="!w-[130px]" aria-label="Time (optional)" value={m.time || ''} onChange={(e) => patchMeal(m.key, (x) => ({ ...x, time: e.target.value }))} />
                   <button type="button" className="ws-icon-btn ml-auto" aria-label={`Remove ${m.name || m.slot}`} title="Remove meal"
                     onClick={() => setEditing((e) => ({ ...e, meals: e.meals.filter((x) => x.key !== m.key) }))}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>

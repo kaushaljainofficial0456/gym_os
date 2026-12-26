@@ -6,6 +6,7 @@ import { useToast } from '../components/Toast.jsx';
 import StatCard from '../components/StatCard.jsx';
 import DayBars from '../components/DayBars.jsx';
 import EmptyState from '../components/EmptyState.jsx';
+import { SelectField } from '../components/pick/index.js';
 import { SkeletonCards, SkeletonRows } from '../components/Skeleton.jsx';
 
 const PAGE_SIZE = 50;
@@ -143,16 +144,16 @@ export default function People() {
 
       <div className="search-row" style={{ flexWrap: 'wrap' }}>
         <input className="input" aria-label="Search people" placeholder="Name, email, phone or gym…" value={typed} onChange={(e) => setTyped(e.target.value)} />
-        <select className="input" style={{ width: 'auto' }} aria-label="Role" value={role} onChange={(e) => { setRole(e.target.value); setPage(0); }}>
+        <SelectField style={{ width: 'auto' }} aria-label="Role" value={role} onChange={(e) => { setRole(e.target.value); setPage(0); }}>
           <option value="">All roles</option>
           {Object.entries(ROLE_LABEL).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-        </select>
-        <select className="input" style={{ width: 'auto' }} aria-label="Activity" value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }}>
+        </SelectField>
+        <SelectField style={{ width: 'auto' }} aria-label="Activity" value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }}>
           <option value="">Any activity</option>
           <option value="active7">Active in 7 days</option>
           <option value="quiet">Used it, quiet for 7 days</option>
           <option value="never">No activity yet</option>
-        </select>
+        </SelectField>
         <button className="btn ghost" style={{ marginLeft: 'auto' }} onClick={exportCsv} disabled={exporting}>{exporting ? 'Preparing CSV…' : 'Export CSV'}</button>
       </div>
 
