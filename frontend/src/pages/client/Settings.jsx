@@ -10,6 +10,7 @@ import { Sheet, Toast } from '../../components/UI.jsx';
 import TournamentIdentity from '../../components/TournamentIdentity.jsx';
 import GymContactPrefs from '../../components/client/GymContactPrefs.jsx';
 import { PASSWORD_MIN_LENGTH } from '../../passwordPolicy.js';
+import { SelectField, TimeField } from '../../components/pick/index.js';
 
 const SETTINGS_SECTIONS = [
   {
@@ -698,9 +699,9 @@ function NotificationSettingsCard() {
                   {key === 'water_reminders' && prefs.water_reminders ? (
                     <div className="flex items-center justify-between pb-2.5 pl-1">
                       <span className="text-[12px]" style={{ color: 'var(--mute)' }}>Remind me every</span>
-                      <select
-                        className="input !py-1.5 !px-2 text-[12px]"
-                        style={{ width: 104, minHeight: 38 }}
+                      <SelectField
+                        className="!py-1.5"
+                        style={{ width: 132, minHeight: 42 }}
                         value={prefs.water_interval_h || 2}
                         onChange={(e) => update('water_interval_h', parseFloat(e.target.value))}
                         disabled={saving}
@@ -709,16 +710,15 @@ function NotificationSettingsCard() {
                         <option value={1}>1 hour</option>
                         <option value={2}>2 hours</option>
                         <option value={3}>3 hours</option>
-                      </select>
+                      </SelectField>
                     </div>
                   ) : null}
                   {key === 'daily_summary' && prefs.daily_summary ? (
                     <div className="flex items-center justify-between pb-2.5 pl-1">
                       <span className="text-[12px]" style={{ color: 'var(--mute)' }}>Send it at</span>
-                      <input
-                        type="time"
-                        className="input !py-1.5 !px-2 text-[12px]"
-                        style={{ width: 104, minHeight: 38 }}
+                      <TimeField required
+                        className="!py-1.5"
+                        style={{ width: 132, minHeight: 42 }}
                         value={prefs.daily_summary_time || '23:30'}
                         onChange={(e) => update('daily_summary_time', e.target.value)}
                         disabled={saving}
@@ -739,9 +739,8 @@ function NotificationSettingsCard() {
               Nothing is sent during these hours.
             </div>
             <div className="flex items-center gap-2">
-              <input
-                type="time"
-                className="input !py-1.5 !px-2 text-[12px] flex-1"
+              <TimeField required
+                className="!py-1.5 flex-1"
                 style={{ minHeight: 42 }}
                 value={prefs.quiet_hours_start || '23:45'}
                 onChange={(e) => update('quiet_hours_start', e.target.value)}
@@ -749,9 +748,8 @@ function NotificationSettingsCard() {
                 aria-label="Quiet hours start"
               />
               <span className="text-[12px] shrink-0" style={{ color: 'var(--faint)' }}>to</span>
-              <input
-                type="time"
-                className="input !py-1.5 !px-2 text-[12px] flex-1"
+              <TimeField required
+                className="!py-1.5 flex-1"
                 style={{ minHeight: 42 }}
                 value={prefs.quiet_hours_end || '07:00'}
                 onChange={(e) => update('quiet_hours_end', e.target.value)}

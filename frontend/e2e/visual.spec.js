@@ -96,7 +96,7 @@ for (const [name, who, path, project, open] of SHOTS) {
       // behind it covered the drawer's own items and the sheet's search field.
       const scope = open ? page.getByRole('dialog').last() : page;
       await expect(page).toHaveScreenshot(`${name}.png`, {
-        mask: [scope.getByText(MONTH_OR_DAY), scope.getByText(RELATIVE), scope.locator('time'), scope.locator('.nt-week')],
+        mask: [scope.getByText(MONTH_OR_DAY), scope.getByText(RELATIVE), scope.locator('time'), scope.locator('.nt-week, .hm-week, .wk-week, .hs-row__date')],
         maskColor: '#FF00FF',
       });
     });

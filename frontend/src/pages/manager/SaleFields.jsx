@@ -8,6 +8,7 @@
  * payable amount, so it cannot be mistyped.
  */
 import { Field, inr, paise, rupees, METHOD_OPTIONS, fmtDate } from './portal.jsx';
+import { DateField, SelectField } from '../../components/pick/index.js';
 
 export const emptySale = (today) => ({
   planId: '', startDate: today, discount: '', status: 'PAID', amount: '', method: 'cash', paidOn: today, reference: '', notes: '',
@@ -61,13 +62,13 @@ export default function SaleFields({ sale, set, plans, plan, totals, errors = {}
   return (
     <div className="mp-form">
       <Field label="Membership plan" error={errors.planId}>
-        <select className="input" value={sale.planId} onChange={on('planId')} aria-invalid={!!errors.planId}>
+        <SelectField value={sale.planId} onChange={on('planId')} aria-invalid={!!errors.planId}>
           <option value="">Choose a plan…</option>
           {plans.map((p) => <option key={p.id} value={p.id}>{p.name} — {inr(p.price)} · {p.durationLabel}</option>)}
-        </select>
+        </SelectField>
       </Field>
       <Field label="Start date" error={errors.startDate} hint={startHint || (endDate ? `Ends ${fmtDate(endDate)}` : null)}>
-        <input className="input" type="date" value={sale.startDate} onChange={on('startDate')} disabled={startLocked} aria-invalid={!!errors.startDate} />
+        <DateField required value={sale.startDate} onChange={on('startDate')} disabled={startLocked} aria-invalid={!!errors.startDate} />
       </Field>
       <Field label="Discount (₹)" optional error={errors.discount} hint={plan ? `Plan price ${inr(totals.list)}` : null}>
         <input className="input" inputMode="decimal" type="number" min="0" step="0.01" value={sale.discount} onChange={on('discount')} placeholder="0" aria-invalid={!!errors.discount} />
@@ -102,12 +103,12 @@ export default function SaleFields({ sale, set, plans, plan, totals, errors = {}
             </Field>
           )}
           <Field label="Method" error={errors.method}>
-            <select className="input" value={sale.method} onChange={on('method')}>
+            <SelectField value={sale.method} onChange={on('method')}>
               {METHOD_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
+            </SelectField>
           </Field>
           <Field label="Paid on" error={errors.paidOn}>
-            <input className="input" type="date" max={today} value={sale.paidOn} onChange={on('paidOn')} />
+            <DateField required max={today} value={sale.paidOn} onChange={on('paidOn')} />
           </Field>
           <Field label="Reference" optional hint="UPI / transaction id, cheque number…">
             <input className="input" maxLength={80} value={sale.reference} onChange={on('reference')} />

@@ -1,5 +1,5 @@
 /** Small parts the food sheets share. */
-import { Roll } from '../progress/parts.jsx';
+import { Roll } from '../../../design/motion/roll.jsx';
 import { MACROS, n0, r1, split } from './day.js';
 
 /** Calories large, then the macros, with where the calories come from as one

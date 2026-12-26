@@ -51,6 +51,41 @@ test('typed food is weighed up, logged, corrected and taken back', async ({ page
   await expect.poll(() => eaten(page)).toBe(before.eaten.calories);
 });
 
+test('logging does not wait for the server, and a failed save puts the food back', async ({ page }) => {
+  const before = await day(page);
+  await page.goto('/app/client/nutrition');
+  const hero = page.locator('.nt-hero');
+  const meals = page.locator('[data-tour="nutrition-meals"]');
+  const box = page.getByLabel('What did you eat?');
+  const put = async () => { await box.fill('1 banana'); await box.press('Enter'); await page.getByRole('button', { name: /^Log \d/ }).waitFor(); };
+
+  // The save is held back: the page has counted the food all the same.
+  let letGo; const held = new Promise((r) => { letGo = r; });
+  await page.route('**/api/me/nutrition/log-batch', async (route) => { await held; await route.continue(); });
+  await put();
+  await page.getByRole('button', { name: /^Log \d/ }).click();
+  const row = meals.getByRole('button', { name: /^Remove banana/i }).last();
+  await expect(row).toBeVisible();
+  await expect(hero).not.toContainText(`${n0(before.eaten.calories)} of`);
+  await expect(hero).not.toContainText('after this');
+  expect(await eaten(page)).toBe(before.eaten.calories);
+  // Taken off again before it was even saved: it does not come back.
+  await row.click();
+  await expect(hero).toContainText(`${n0(before.eaten.calories)} of`);
+  letGo();
+  await expect.poll(async () => (await day(page)).meals.filter((m) => /banana/i.test(m.name)).length).toBe(before.meals.filter((m) => /banana/i.test(m.name)).length);
+  await expect(hero).toContainText(`${n0(before.eaten.calories)} of`);
+
+  // It could not be saved: off the day, back on the plate, and said so.
+  await page.unroute('**/api/me/nutrition/log-batch');
+  await page.route('**/api/me/nutrition/log-batch', (route) => route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"That did not save."}' }));
+  await put();
+  await page.getByRole('button', { name: /^Log \d/ }).click();
+  await expect(page.getByRole('alert')).toHaveText('That did not save.');
+  await expect(page.getByRole('list', { name: 'Ready to log' })).toContainText(/banana/i);
+  await expect(hero).toContainText(`${n0(before.eaten.calories)} of`);
+});
+
 test('a food by its own numbers is kept, goes into a meal, and comes back', async ({ page }) => {
   const tag = Date.now();
   const before = await eaten(page);

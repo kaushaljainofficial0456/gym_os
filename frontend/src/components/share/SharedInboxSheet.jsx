@@ -9,10 +9,11 @@
  */
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bookmark, CalendarDays, Check, ChevronLeft, Clock, Play, Utensils } from 'lucide-react';
 import { api } from '../../api.js';
 import { exerciseLabel } from '../../utils.js';
 import { Sheet } from '../UI.jsx';
+import Icon from '../Icon.jsx';
+import Glyph from '../workout/glyphs.jsx';
 import { Avatar } from './PeoplePicker.jsx';
 import { DayPicker, dayList, plannerToday } from '../workout/days.jsx';
 import './share.css';
@@ -38,12 +39,12 @@ function WorkoutCard({ w }) {
     <div className="sh-card">
       <div className="sh-card__head">
         <div className="sh-card__name">{w.name}</div>
-        <div className="sh-card__meta">{exs.length} {exs.length === 1 ? 'exercise' : 'exercises'} · {sets} sets{supersets ? ` · ${supersets} superset${supersets > 1 ? 's' : ''}` : ''}</div>
+        <div className="sh-card__meta">{exs.length} {exs.length === 1 ? 'exercise' : 'exercises'}, {sets} sets{supersets ? `, ${supersets} superset${supersets > 1 ? 's' : ''}` : ''}</div>
       </div>
       <ol className="sh-card__list">
         {shown.map((e, i) => (
           <li key={i} className={e.superset_group ? 'is-ss' : undefined}>
-            <span className="truncate">{exerciseLabel(e.name)}</span>
+            <span>{exerciseLabel(e.name)}</span>
             <span>{e.sets} × {e.reps}</span>
           </li>
         ))}
@@ -60,7 +61,7 @@ function MealCard({ m }) {
     <div className="sh-card">
       <div className="sh-card__head">
         <div className="sh-card__name">{items.length === 1 ? items[0].name : `${items.length} meals and foods`}</div>
-        <div className="sh-card__meta">{items.length === 1 && items[0].components?.length ? items[0].components.slice(0, 4).join(' · ') : items.map((it) => it.name).slice(0, 4).join(' · ')}</div>
+        <div className="sh-card__meta">{items.length === 1 && items[0].components?.length ? items[0].components.slice(0, 4).join(', ') : items.map((it) => it.name).slice(0, 4).join(', ')}</div>
       </div>
       <div className="sh-macros" style={{ paddingTop: 10 }}>
         <span><b>{total.k}</b> kcal</span><span><b>{total.p}</b> g protein</span><span><b>{total.c}</b> g carbs</span><span><b>{total.f}</b> g fat</span>
@@ -130,22 +131,22 @@ export default function SharedInboxSheet({ share, canPlan, remaining = 0, onAnsw
   if (view === 'done' && done) {
     body = (
       <div className="sh-done">
-        <span className="sh-done__icon"><Check size={26} strokeWidth={2.6} aria-hidden="true" /></span>
+        <span className="sh-done__icon"><Glyph name="tick" size={30} w={2.4} /></span>
         <div className="sh-done__title">{done.title}</div>
         <p className="sh-done__body">{done.body}</p>
       </div>
     );
     footer = (
       <div className="sh-secondary">
-        <button type="button" className="btn" onClick={() => { onAnswered?.(share.id, true); nav(done.to); }}>{done.go}</button>
-        <button type="button" className="btn-primary" onClick={() => (remaining ? onNext?.() : onAnswered?.(share.id, true))}>
-          {remaining ? `Next · ${remaining} more` : 'Done'}
+        <button type="button" className="btn btn-lg" onClick={() => { onAnswered?.(share.id, true); nav(done.to); }}>{done.go}</button>
+        <button type="button" className="btn-primary btn-lg" onClick={() => (remaining ? onNext?.() : onAnswered?.(share.id, true))}>
+          {remaining ? `Next, ${remaining} more` : 'Done'}
         </button>
       </div>
     );
   } else {
     body = (
-      <div className="grid gap-3">
+      <div className="sh-body">
         <div className="sh-from">
           <Avatar name={share.from} size={44} />
           <div className="min-w-0">
@@ -155,60 +156,57 @@ export default function SharedInboxSheet({ share, canPlan, remaining = 0, onAnsw
         </div>
         {share.message && <p className="sh-msg">{share.message}</p>}
         {share.expired ? (
-          <div className="sh-note"><Clock size={16} strokeWidth={2} aria-hidden="true" /><span>This share has expired. Ask {share.from.split(' ')[0]} to send it again.</span></div>
+          <div className="sh-note"><Icon name="clock" size={18} /><span>This share has expired. Ask {share.from.split(' ')[0]} to send it again.</span></div>
         ) : isWorkout ? <WorkoutCard w={share.workout} /> : <MealCard m={share.meal} />}
         {view === 'days' && (
-          <div className="grid gap-2">
-            <span className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>Repeat it every week on</span>
+          <div>
+            <h3 className="sh-h">Repeat it every week on</h3>
             <DayPicker value={days} onToggle={(d) => setDays((s) => { const n = new Set(s); if (n.has(d)) n.delete(d); else n.add(d); return n; })} />
-            <p className="text-[12.5px]" style={{ color: 'var(--mute)' }}>
+            <p className="sh-hint is-under">
               {days.size ? (days.has(plannerToday()) ? `Every ${dayList(days)}, starting today.` : `Every ${dayList(days)}.`) : 'Pick one or more days.'}
             </p>
           </div>
         )}
         {answered && (
-          <div className="sh-note"><Check size={16} strokeWidth={2.4} aria-hidden="true" /><span>{share.status === 'accepted' ? 'You already added this.' : 'You dismissed this one.'}</span></div>
+          <div className="sh-note"><Icon name="check" size={18} strokeWidth={2.3} /><span>{share.status === 'accepted' ? 'You already added this.' : 'You dismissed this one.'}</span></div>
         )}
         {!isWorkout || canPlan || answered || share.expired ? null : (
-          <p className="text-[12.5px]" style={{ color: 'var(--mute)' }}>Your gym follows your coach&rsquo;s plan, so you can do it today but not save it.</p>
+          <p className="sh-hint">Your gym follows your coach&rsquo;s plan, so you can do it today but not save it.</p>
         )}
-        {err && <p className="text-[13px]" role="alert" style={{ color: 'var(--bad)' }}>{err}</p>}
+        {err && <p className="sh-err" role="alert">{err}</p>}
       </div>
     );
 
     if (answered || share.expired) {
-      footer = <button type="button" className="btn-primary btn-block" onClick={() => onAnswered?.(share.id, true)}>Close</button>;
+      footer = <button type="button" className="btn-primary btn-lg btn-block" onClick={() => onAnswered?.(share.id, true)}>Close</button>;
     } else if (view === 'days') {
       footer = (
-        <div className="flex gap-2">
-          <button type="button" className="btn" onClick={() => setView('main')}><ChevronLeft size={16} strokeWidth={2.2} aria-hidden="true" />Back</button>
-          <button type="button" className="btn-primary flex-1" disabled={!days.size || busy} onClick={() => accept('days')}>
-            {busy ? 'Saving…' : days.size ? `Save · every ${dayList(days)}` : 'Pick a day'}
-          </button>
-        </div>
+        <button type="button" className="btn-primary btn-lg btn-block" disabled={!days.size || busy} data-loading={busy ? 'true' : undefined} onClick={() => accept('days')}>
+          {days.size ? `Repeat every ${dayList(days)}` : 'Pick a day'}
+        </button>
       );
     } else {
       footer = (
         <div className="sh-actions">
           {isWorkout ? (
             <>
-              <button type="button" className="btn-primary btn-block" disabled={busy} onClick={() => accept('today')}>
-                <Play size={15} strokeWidth={2.4} fill="currentColor" aria-hidden="true" />{busy ? 'Adding…' : 'Do it today'}
+              <button type="button" className="btn-primary btn-lg btn-block" disabled={busy} onClick={() => accept('today')}>
+                <Icon name="play" size={18} className="sh-solid" />Do it today
               </button>
               {canPlan && (
                 <div className="sh-secondary">
-                  <button type="button" className="btn" disabled={busy} onClick={() => accept('planner')}>
-                    <Bookmark size={15} strokeWidth={2} aria-hidden="true" />Save it
+                  <button type="button" className="btn btn-lg" disabled={busy} onClick={() => accept('planner')}>
+                    Save it
                   </button>
-                  <button type="button" className="btn" disabled={busy} onClick={() => setView('days')}>
-                    <CalendarDays size={15} strokeWidth={2} aria-hidden="true" />Pick days
+                  <button type="button" className="btn btn-lg" disabled={busy} onClick={() => setView('days')}>
+                    Pick days
                   </button>
                 </div>
               )}
             </>
           ) : (
-            <button type="button" className="btn-primary btn-block" disabled={busy} onClick={() => accept('meal')}>
-              <Utensils size={15} strokeWidth={2.2} aria-hidden="true" />{busy ? 'Adding…' : 'Add to my meals'}
+            <button type="button" className="btn-primary btn-lg btn-block" disabled={busy} onClick={() => accept('meal')}>
+              Add to my meals
             </button>
           )}
           <div className="sh-later">
@@ -221,7 +219,7 @@ export default function SharedInboxSheet({ share, canPlan, remaining = 0, onAnsw
   }
 
   return (
-    <Sheet open onClose={busy ? undefined : close} title="Shared with you"
+    <Sheet open onClose={busy ? undefined : close} onBack={view === 'days' ? () => setView('main') : undefined} title="Shared with you"
       sub={isWorkout ? 'A workout' : 'Meals'} footer={footer}>
       {body}
     </Sheet>

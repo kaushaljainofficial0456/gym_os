@@ -24,7 +24,7 @@ const Impl = lazy(() => import('../anatomy/BodyPreview3DImpl.jsx'));
 // Bump when the model or its look changes, so old pictures are not reused.
 const VERSION = 'body-v2.1';
 const PREFIX = 'sk-body-snap:';
-const KEEP = 6;
+const KEEP = 8;
 const INDEX = `${PREFIX}index`;
 
 function snapKey(muscles, el) {

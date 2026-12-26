@@ -83,6 +83,10 @@
 /* The member app's header reaches the screen edges (it sat 16px in, and
    the page scrolled past visibly on both sides of it). */
 .client-header { margin-inline: -1rem; padding-inline: calc(1rem + .25rem); }
+/* Nearly solid, and without the blur behind it: at this strength a blur
+   cannot be seen, but the phone still has to work it out on every frame of
+   a scroll. The tab bar keeps its glass. */
+.client-header.app-header { background-color: color-mix(in srgb, rgb(var(--bg-rgb)) 98%, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 /* THE SAME RULE FOR EVERY UTILITY GRID IN THE MEMBER APP. A Tailwind
    `grid` with no `grid-cols-*` has one `auto` column that grows to its
@@ -127,7 +131,7 @@
 /* ONE LARGE TITLE. Every page wrote its own heading -- 20, 24, 26, 34 px,
    three weights -- so moving between tabs the title jumped about. */
 .client-shell h1.profile-name { font-size: 22px !important; letter-spacing: -.028em !important; line-height: 1.15; overflow-wrap: anywhere; }
-.client-shell h1:not(.home-title):not(:where(.tr-root *, .prose *)) {
+.client-shell h1:not(.home-title, .wk-name):not(:where(.tr-root *, .prose *)) {
   font-size: clamp(28px, 8vw, 34px); font-weight: 750; letter-spacing: -.034em; line-height: 1.08; text-wrap: balance;
 }
 .client-shell :is(.wk-subtitle, h1 + .t-sub, h1 + p, h1 + .text-xs) { margin-top: 6px; font-size: 14.5px; }

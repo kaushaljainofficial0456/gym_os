@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { useFetch, formatDateTime } from '../utils.js';
 import EmptyState from '../components/EmptyState.jsx';
 import { SkeletonCards, SkeletonRows } from '../components/Skeleton.jsx';
+import { SelectField } from '../components/pick/index.js';
 
 export default function SystemHealth() {
   const { data: health, loading: healthLoading, error: healthError } = useFetch(() => api('/console/system/health'));
@@ -117,11 +118,11 @@ export default function SystemHealth() {
       <div className="card">
         <h2>Error center</h2>
         <div className="search-row">
-          <select className="input" style={{ maxWidth: 220 }} value={type} onChange={(e) => setType(e.target.value)}>
+          <SelectField style={{ maxWidth: 220 }} value={type} onChange={(e) => setType(e.target.value)}>
             <option value="">All types</option>
             <option value="server_error">Server errors</option>
             <option value="client_error">Client errors</option>
-          </select>
+          </SelectField>
         </div>
         {errorsLoading && <SkeletonRows rows={4} cols={4} />}
         {errorsError && <div className="error-text">{errorsError.message}</div>}

@@ -17,6 +17,7 @@ import { useFetch } from '../../utils.js';
 import { Card, PageHeader, Button, Spinner, ErrorState, Empty } from '../../components/UI.jsx';
 import SaleFields, { emptySale, saleTotals, saleErrors, salePayload } from './SaleFields.jsx';
 import { usePortal, Field, Notice, inr, fmtDate, GENDER_LABEL, METHOD_LABEL, previewEndDate, useRequestId, errText, inviteNotice, Forbidden, LEAD_SOURCE_LABEL } from './portal.jsx';
+import { DateField, SelectField } from '../../components/pick/index.js';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^[+\d][\d\s-]{6,19}$/;
@@ -167,12 +168,12 @@ export default function MemberNew() {
             <Field label="Email" error={dErr.email} hint="Their account setup link goes here."><input className="input" type="email" autoComplete="off" value={d.email} onChange={edit(on('email'))} aria-invalid={!!dErr.email} /></Field>
             <Field label="Phone" error={dErr.phone}><input className="input" type="tel" value={d.phone} onChange={edit(on('phone'))} aria-invalid={!!dErr.phone} /></Field>
             <Field label="Gender" error={dErr.gender}>
-              <select className="input" value={d.gender} onChange={edit(on('gender'))} aria-invalid={!!dErr.gender}>
+              <SelectField value={d.gender} onChange={edit(on('gender'))} aria-invalid={!!dErr.gender}>
                 <option value="">Choose…</option>
                 {Object.entries(GENDER_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
+              </SelectField>
             </Field>
-            <Field label="Date of birth" optional error={dErr.dateOfBirth}><input className="input" type="date" max={today} value={d.dateOfBirth} onChange={edit(on('dateOfBirth'))} /></Field>
+            <Field label="Date of birth" optional error={dErr.dateOfBirth}><DateField far max={today} value={d.dateOfBirth} onChange={edit(on('dateOfBirth'))} /></Field>
             <Field label="How did they hear about the gym?" optional><input className="input" maxLength={80} value={d.referralSource} onChange={edit(on('referralSource'))} /></Field>
             <div className="mp-span"><Field label="Address" optional><input className="input" maxLength={300} value={d.address} onChange={edit(on('address'))} /></Field></div>
             <Field label="Emergency contact name" optional><input className="input" maxLength={80} value={d.emergencyContactName} onChange={edit(on('emergencyContactName'))} /></Field>

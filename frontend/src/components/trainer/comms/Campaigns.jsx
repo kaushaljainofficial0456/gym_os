@@ -12,6 +12,7 @@ import { Card, ErrorState, Modal, PageSkeleton, Toast } from '../../UI.jsx';
 import Select from '../../Select.jsx';
 import Icon from '../../Icon.jsx';
 import { CHANNEL, KIND, REASON, Field, SectionHead, Stepper, Tag, Tile, Pill, TierPicker, num, productName, productShort, useApi } from './shared.jsx';
+import { DateField } from '../../pick/index.js';
 
 const BEFORE_CHOICES = [14, 10, 7, 5, 4, 3, 2, 1, 0];
 const MISS_CHOICES = [2, 3, 5, 7, 10, 14, 21, 30];
@@ -247,7 +248,7 @@ function CampaignEditor({ initial, defaults, onClose, onSaved, go }) {
         <section className="space-y-4">
           <Step n={4} title="Limits" hint="Optional. Your gym-wide daily and weekly limits always apply too." />
           <div className="grid sm:grid-cols-2 gap-4">
-            <Field label="Stop after"><input type="date" className="input w-full" value={c.ends_on || ''} onChange={(e) => set({ ends_on: e.target.value || null })} /></Field>
+            <Field label="Stop after"><DateField className="w-full" value={c.ends_on || ''} onChange={(e) => set({ ends_on: e.target.value || null })} /></Field>
             {(numbers.data?.branches || []).length > 0 && (
               <Field label="Branch"><Select aria-label="Branch" value={c.branch_id || ''} onChange={(v) => set({ branch_id: v || null })}
                 options={[{ value: '', label: 'All branches' }, ...numbers.data.branches.map((b) => ({ value: b.id, label: b.name }))]} /></Field>

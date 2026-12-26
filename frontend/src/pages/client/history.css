@@ -1,0 +1,26 @@
+/* TRAINING HISTORY, and the session row the Workout page shares with it. */
+.hs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; padding-bottom: 32px; }
+.hs section > h2 { display: flex; align-items: baseline; justify-content: space-between; margin: 0 4px 10px; font-size: 20px; font-weight: 720; letter-spacing: -.03em; color: var(--ink); }
+.hs section > h2 small { font-size: 14.5px; font-weight: 500; letter-spacing: -.01em; color: var(--mute); font-variant-numeric: tabular-nums; }
+.hs-none { padding: 26px 18px; border-radius: 22px; text-align: center; font-size: 15px; color: var(--mute); }
+.hs-err { text-align: center; font-size: 14px; color: var(--bad); }
+.hs-row { position: relative; display: flex; align-items: center; }
+.hs-row + .hs-row::before { content: ''; position: absolute; top: 0; left: 72px; right: 0; height: 1px; background: var(--line); }
+.hs-row__main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 10px 14px; text-align: left; transition: background-color .15s; }
+.hs-row__main:active { background: rgb(var(--tint-rgb) / .06); }
+.hs-row__main:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 16px; }
+.hs-row__date { flex: none; display: grid; justify-items: center; align-content: center; gap: 1px; width: 44px; height: 46px; border-radius: 15px; color: var(--mute); background: rgb(var(--tint-rgb) / .07); }
+.light .hs-row__date { background: rgb(var(--ink-rgb) / .05); }
+.hs-row[data-done] .hs-row__date { color: var(--good); background: rgb(var(--good-rgb) / .13); }
+.hs-row__date small { font-size: 12px; font-weight: 550; line-height: 1.1; }
+.hs-row__date b { font-size: 17px; font-weight: 700; line-height: 1.1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.hs-row__say { flex: 1; min-width: 0; }
+.hs-row__say :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-row__say b { font-size: 16px; font-weight: 610; letter-spacing: -.018em; color: var(--ink); }
+.hs-row:not([data-done]) .hs-row__say b { color: var(--mute); }
+.hs-row__say small { margin-top: 2px; font-size: 14px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.hs-row__del { flex: none; display: grid; place-items: center; width: 46px; height: 48px; margin-right: 6px; border-radius: 14px; color: var(--faint); }
+.hs-row__del:active { color: var(--bad); }
+.hs-row__del:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+@media (hover: hover) { .hs-row__main:hover { background: rgb(var(--tint-rgb) / .04); } .hs-row__del:hover { color: var(--bad); } }
+@media (min-width: 1280px) { .hs { max-width: 760px; } }

@@ -4,6 +4,7 @@ import { useFetch, money, formatDateTime } from '../utils.js';
 import { useToast } from '../components/Toast.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import { SkeletonRows } from '../components/Skeleton.jsx';
+import { SelectField } from '../components/pick/index.js';
 
 const STATUS_TONE = { SUCCESS: 'good', PROCESSING: 'warn', REQUESTED: 'mute', FAILED: 'bad', CANCELLED: 'mute' };
 
@@ -28,10 +29,10 @@ export default function Refunds() {
       </div>
 
       <div className="search-row" style={{ justifyContent: 'space-between' }}>
-        <select className="input" style={{ maxWidth: 200 }} value={status} onChange={(e) => setStatus(e.target.value)}>
+        <SelectField style={{ maxWidth: 200 }} value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">All statuses</option>
           {['SUCCESS', 'PROCESSING', 'REQUESTED', 'FAILED', 'CANCELLED'].map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
+        </SelectField>
         <button className="btn ghost" onClick={exportCsv} disabled={exporting}>{exporting ? 'Preparing CSV…' : 'Export Refunds CSV'}</button>
       </div>
 

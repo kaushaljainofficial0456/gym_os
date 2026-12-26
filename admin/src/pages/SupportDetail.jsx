@@ -6,6 +6,7 @@ import { useToast } from '../components/Toast.jsx';
 import { SkeletonBlock } from '../components/Skeleton.jsx';
 import PriorityBadge from '../components/PriorityBadge.jsx';
 import { STATUS_TONE } from './Support.jsx';
+import { SelectField } from '../components/pick/index.js';
 
 export default function SupportDetail() {
   const { id } = useParams();
@@ -109,16 +110,16 @@ export default function SupportDetail() {
           <h2>Details</h2>
           <div className="field">
             <label>Priority</label>
-            <select className="input" value={ticket.priority} disabled={priorityBusy} onChange={(e) => setPriority(e.target.value)}>
+            <SelectField value={ticket.priority} disabled={priorityBusy} onChange={(e) => setPriority(e.target.value)}>
               {['LOW', 'MEDIUM', 'HIGH', 'URGENT'].map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
+            </SelectField>
           </div>
           <div className="field" style={{ marginBottom: 0 }}>
             <label>Assigned to</label>
-            <select className="input" value={ticket.assigned_admin_id || ''} disabled={assignBusy || admins.loading} onChange={(e) => setAssignee(e.target.value)}>
+            <SelectField value={ticket.assigned_admin_id || ''} disabled={assignBusy || admins.loading} onChange={(e) => setAssignee(e.target.value)}>
               <option value="">Unassigned</option>
               {(admins.data?.admins || []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </select>
+            </SelectField>
             {assignedAdmin && <div className="faint" style={{ marginTop: 6 }}>{assignedAdmin.email}</div>}
           </div>
           <dl className="kv" style={{ marginTop: 16, gridTemplateColumns: '90px 1fr' }}>

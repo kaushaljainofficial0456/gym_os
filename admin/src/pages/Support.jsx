@@ -5,6 +5,7 @@ import { useFetch, formatDateTime } from '../utils.js';
 import EmptyState from '../components/EmptyState.jsx';
 import { SkeletonRows } from '../components/Skeleton.jsx';
 import PriorityBadge from '../components/PriorityBadge.jsx';
+import { SelectField } from '../components/pick/index.js';
 
 const STATUS_TONE = { OPEN: 'warn', IN_PROGRESS: 'warn', WAITING_FOR_GYM: 'mute', RESOLVED: 'good', CLOSED: 'mute' };
 const PRIORITY_TONE = { LOW: 'mute', MEDIUM: 'mute', HIGH: 'warn', URGENT: 'bad' };
@@ -31,14 +32,14 @@ export default function Support() {
 
       <div className="search-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
         <input className="input" style={{ maxWidth: 260 }} placeholder="Search subject or gym…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select className="input" style={{ maxWidth: 220 }} value={status} onChange={(e) => setStatus(e.target.value)}>
+        <SelectField style={{ maxWidth: 220 }} value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">All statuses</option>
           <option value="OPEN">Open</option>
           <option value="IN_PROGRESS">In progress</option>
           <option value="WAITING_FOR_GYM">Waiting for gym</option>
           <option value="RESOLVED">Resolved</option>
           <option value="CLOSED">Closed</option>
-        </select>
+        </SelectField>
       </div>
 
       {loading && <div className="card"><SkeletonRows rows={6} cols={7} /></div>}

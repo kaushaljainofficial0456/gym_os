@@ -19,6 +19,7 @@ import { api, downloadFile } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { PageHeader, Button, Spinner, ErrorState, Modal } from '../../components/UI.jsx';
 import { usePortal, Table, Pager, Notice, Forbidden, Chip, errText, fmtDate, inr } from './portal.jsx';
+import { SelectField } from '../../components/pick/index.js';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const MANUAL_COLS = [['name', 'Full name'], ['phone', 'Phone'], ['email', 'Email'], ['plan', 'Plan'], ['startDate', 'Start date'], ['endDate', 'Expiry date'], ['amountPaid', 'Amount paid']];
@@ -219,10 +220,10 @@ function MapColumns({ upload, setErr, onChecked, onBack }) {
         {fields.data.fields.map((f) => (
           <label key={f.key} className="grid gap-1 text-sm">
             <span className="font-semibold">{f.label}{['name', 'phone', 'endDate'].includes(f.key) && <span style={{ color: 'rgb(var(--bad-rgb))' }}> *</span>}</span>
-            <select className="input" value={mapping[f.key] || ''} onChange={(e) => setMapping((m) => ({ ...m, [f.key]: e.target.value }))}>
+            <SelectField value={mapping[f.key] || ''} onChange={(e) => setMapping((m) => ({ ...m, [f.key]: e.target.value }))}>
               <option value="">— Not in my file —</option>
               {upload.headers.map((h) => <option key={h} value={h} disabled={used.has(h) && mapping[f.key] !== h}>{h}</option>)}
-            </select>
+            </SelectField>
             {mapping[f.key] && sampleOf(mapping[f.key]) && <span className="t-sub truncate" style={{ fontSize: '.75rem' }}>e.g. {sampleOf(mapping[f.key])}</span>}
           </label>
         ))}
@@ -230,18 +231,18 @@ function MapColumns({ upload, setErr, onChecked, onBack }) {
       <div className="grid gap-3" style={{ borderTop: '1px solid var(--line, rgba(0,0,0,.08))', paddingTop: 12 }}>
         <label className="grid gap-1 text-sm" style={{ maxWidth: 360 }}>
           <span className="font-semibold">Plan for rows with no plan</span>
-          <select className="input" value={opts.defaultPlanId} onChange={(e) => setOpts((o) => ({ ...o, defaultPlanId: e.target.value }))}>
+          <SelectField value={opts.defaultPlanId} onChange={(e) => setOpts((o) => ({ ...o, defaultPlanId: e.target.value }))}>
             <option value="">None — just the dates</option>
             {(plans.data?.plans || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
+          </SelectField>
         </label>
         <label className="grid gap-1 text-sm" style={{ maxWidth: 360 }}>
           <span className="font-semibold">Dates are written</span>
-          <select className="input" value={opts.dateOrder} onChange={(e) => setOpts((o) => ({ ...o, dateOrder: e.target.value }))}>
+          <SelectField value={opts.dateOrder} onChange={(e) => setOpts((o) => ({ ...o, dateOrder: e.target.value }))}>
             <option value="AUTO">Work it out from the file</option>
             <option value="DMY">Day first (31/01/2027)</option>
             <option value="MDY">Month first (01/31/2027)</option>
-          </select>
+          </SelectField>
         </label>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={opts.allowSharedPhones} onChange={(e) => setOpts((o) => ({ ...o, allowSharedPhones: e.target.checked }))} />

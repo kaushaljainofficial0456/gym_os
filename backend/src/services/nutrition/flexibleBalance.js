@@ -233,6 +233,18 @@ export async function getActivePlan(db, clientId) {
   return db.q1(`SELECT * FROM nutrition_balance_adjustments WHERE client_id = ? AND status = 'ACTIVE' ORDER BY created_at DESC LIMIT 1`, [clientId]);
 }
 
+/** Today's target while a surplus is being evened out, or null. It only
+ *  reads. A plan with a day still to settle is settled where the member is
+ *  told about it (GET /me/nutrition/balance); until then nothing is said. */
+export async function evenedTarget(db, clientId, today) {
+  const plan = await getActivePlan(db, clientId);
+  if (!plan || shiftDayKey(String(plan.last_reconciled_date).slice(0, 10), 1) < today) return null;
+  return {
+    calories: plan.adjusted_calorie_target, protein: plan.adjusted_protein_target,
+    carbs: plan.adjusted_carbs_target, fat: plan.adjusted_fat_target
+  };
+}
+
 // Does the plan's base-target snapshot still match the client's LIVE base
 // target? If not, the frontend must prompt to recalculate rather than
 // silently drift (Section 17).

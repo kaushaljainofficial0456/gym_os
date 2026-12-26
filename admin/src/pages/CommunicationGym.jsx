@@ -18,6 +18,7 @@ import { useToast } from '../components/Toast.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import { SkeletonBlock } from '../components/Skeleton.jsx';
 import { unitLabel } from './Communication.jsx';
+import { SelectField } from '../components/pick/index.js';
 
 const REASON_LABEL = { purchase: 'Purchase', trial: 'Free trial', adjustment: 'Adjustment', hold: 'Held for a call', release: 'Hold released', usage: 'Used', refund: 'Refunded' };
 const ORDER_TONE = { SUCCESS: 'good', PENDING: 'warn', CREATED: 'warn', FAILED: 'bad', CANCELLED: 'mute' };
@@ -115,10 +116,10 @@ export default function CommunicationGym() {
           <div className="form-grid-2" style={{ marginBottom: 12 }}>
             <div className="field">
               <label htmlFor="adj-unit">Product</label>
-              <select id="adj-unit" className="input" value={adj.unit} onChange={(e) => setAdj({ ...adj, unit: e.target.value })}>
+              <SelectField id="adj-unit" value={adj.unit} onChange={(e) => setAdj({ ...adj, unit: e.target.value })}>
                 <option value="">Choose…</option>
                 {units.map((u) => <option key={u} value={u}>{unitLabel(u, book)}</option>)}
-              </select>
+              </SelectField>
             </div>
             <div className="field">
               <label htmlFor="adj-delta">Units (negative to remove)</label>

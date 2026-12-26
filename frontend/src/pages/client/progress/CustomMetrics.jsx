@@ -6,6 +6,7 @@ import { useFetch } from '../../../utils.js';
 import { ErrorState, Modal, useConfirm } from '../../../components/UI.jsx';
 import { Spark } from './parts.jsx';
 import { midSentence, relDay } from './model.js';
+import { SelectField } from '../../../components/pick/index.js';
 
 const plain = (v) => Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const BLANK = { name: '', unit: '', frequency: 'weekly', target: '' };
@@ -92,7 +93,7 @@ export default function CustomMetrics({ today }) {
               <label><span>Target (optional)</span><input className="input tabular-nums" type="number" inputMode="decimal" step="any" value={form.target} onChange={set('target')} /></label>
             </div>
             <label><span>How often</span>
-              <select className="input" value={form.frequency} onChange={set('frequency')}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select>
+              <SelectField value={form.frequency} onChange={set('frequency')}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></SelectField>
             </label>
             {err && <p data-tone="bad" role="alert">{err}</p>}
             <button type="submit" className="btn-primary w-full" disabled={busy}>{busy ? 'Adding…' : 'Add'}</button>

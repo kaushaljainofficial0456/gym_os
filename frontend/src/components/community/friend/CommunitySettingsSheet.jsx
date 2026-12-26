@@ -14,6 +14,7 @@ import Icon from '../../Icon.jsx';
 import { api } from '../../../api.js';
 import { Modal } from '../../UI.jsx';
 import { IdentityMark, THEME_KEYS, themeOf } from '../identity.jsx';
+import { SelectField } from '../../pick/index.js';
 
 /* Emblems as ICONS, not emoji. An emoji is different artwork on every
    platform, ignores the palette entirely, and sits on its own baseline --
@@ -210,7 +211,7 @@ export default function CommunitySettingsSheet({ community, members = [], onClos
           confirm === 'transfer' ? (
             <div className="rounded-xl p-3 mb-2" style={{ background: 'var(--panel2)', border: '1px solid var(--line)' }}>
               <div className="text-[12px] mb-2" style={{ color: 'var(--ink)' }}>Who should own {community.name}?</div>
-              <select
+              <SelectField
                 value={transferTo}
                 onChange={(e) => setTransferTo(e.target.value)}
                 aria-label="New owner"
@@ -219,7 +220,7 @@ export default function CommunitySettingsSheet({ community, members = [], onClos
               >
                 <option value="">Choose a member…</option>
                 {others.map((m) => <option key={m.clientId} value={m.clientId}>{m.name}</option>)}
-              </select>
+              </SelectField>
               <div className="grid grid-cols-2 gap-2">
                 <GhostButton onClick={() => setConfirm(null)}>Cancel</GhostButton>
                 <DangerButton onClick={transfer} disabled={!transferTo}>Hand over</DangerButton>

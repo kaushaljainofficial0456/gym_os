@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import jwt from 'jsonwebtoken';
 import express from 'express';
 import { config } from '../src/config.js';
-import { dayKey } from '../src/utils/time.js';
+import { logDayKey } from '../src/utils/time.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schema = fs.readFileSync(path.resolve(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
@@ -55,8 +55,11 @@ async function memDb() {
 // day when the two are on different dates. Deriving it from the route's own
 // helper makes the assertion track the route's real contract on any runner,
 // which is what the test is actually for.
+//
+// The route's day is the member's food day, which runs to 4 am: with the plain
+// calendar date this failed between midnight and four.
 function todayKey() {
-  return dayKey(new Date(), 'Asia/Kolkata');
+  return logDayKey(new Date(), 'Asia/Kolkata');
 }
 
 let mealLogSeq = 0;

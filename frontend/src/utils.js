@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readMark, recall, remember } from './readCache.js';
 
 /** `d` as YYYY-MM-DD on the device's own calendar. Never
@@ -113,6 +113,26 @@ export function useCountUp(target, dur = 900, dec = 0) {
   return val;
 }
 
+/**
+ * The new answer, with every part that did not change being the very object
+ * that is already on screen. A screen that reads everything again after a
+ * change gets back mostly what it had; without this each card is told it
+ * changed, and draws itself again for nothing, in the middle of the
+ * animation the change started.
+ */
+export function sameParts(was, now) {
+  if (Object.is(was, now)) return was;
+  if (!was || !now || typeof was !== 'object' || typeof now !== 'object' || Array.isArray(was) !== Array.isArray(now)) return now;
+  const keys = Object.keys(now);
+  let same = keys.length === Object.keys(was).length;
+  const out = Array.isArray(now) ? [] : {};
+  for (const k of keys) {
+    out[k] = sameParts(was[k], now[k]);
+    if (out[k] !== was[k] || !(k in was)) same = false;
+  }
+  return same ? was : out;
+}
+
 /** `keep`: a key (the path read). The last answer for it is shown at once when
  *  the screen is opened again, while the fresh one is fetched -- see
  *  readCache.js for what keeps that honest and which screens must not. */
@@ -140,7 +160,7 @@ export function useFetch(fn, deps = [], { keep } = {}) {
     if (last !== undefined) { setData(last); setLoading(false); } else if (!silent) setLoading(true);
     const mark = readMark();
     fn()
-      .then((d) => { remember(keep, d, mark); if (alive && began === puts.current) { setData(d); setError(null); } })
+      .then((d) => { remember(keep, d, mark); if (alive && began === puts.current) { setData((was) => (keep ? sameParts(was, d) : d)); setError(null); } })
       .catch((e) => { if (alive) setError(e); })
       .finally(() => { if (alive && !silent) setLoading(false); });
     return () => { alive = false; };
@@ -173,7 +193,7 @@ export function useFetch(fn, deps = [], { keep } = {}) {
   // it. An answer already on its way was read before the change, so it is
   // dropped: it would undo the tap for a moment. Always reload() once saved.
   const put = useCallback((d) => { puts.current += 1; setData(d); setLoading(false); }, []);
-  return { data, loading, error, reload, put };
+  return useMemo(() => ({ data, loading, error, reload, put }), [data, loading, error, reload, put]);
 }
 
 // Tiny deterministic SVGs for empty/loading states are in UI.jsx.

@@ -10,7 +10,7 @@
  */
 import { memo } from 'react';
 import FuelRings from '../../../components/nutrition/FuelRings.jsx';
-import { Roll } from '../progress/parts.jsx';
+import { Roll } from '../../../design/motion/roll.jsx';
 import { MACROS, grams, left, n0 } from './day.js';
 
 export default memo(function Hero({ eaten, after, target, past, note, onOpen, onTarget }) {
@@ -31,7 +31,7 @@ export default memo(function Hero({ eaten, after, target, past, note, onOpen, on
           {note && <p className="nt-note">{note}</p>}
         </div>
         <FuelRings eaten={eaten} after={after} target={target} size={148}>
-          {c.has && <span className="nt-pct"><Roll value={left(target.calories, after.calories).share * 100} /><small>%</small></span>}
+          {c.has && <span className="nt-pct"><Roll value={left(target.calories, after.calories).share * 100} from={left(target.calories, after.calories).share * 100} /><small>%</small></span>}
         </FuelRings>
       </div>
       <dl className="nt-macros">

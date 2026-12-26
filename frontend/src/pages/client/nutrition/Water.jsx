@@ -7,7 +7,7 @@
  */
 import { memo, useEffect, useRef } from 'react';
 import { Glyph } from '../../../components/nutrition/logger/glyphs.jsx';
-import { Roll, still } from '../progress/parts.jsx';
+import { Roll, still } from '../../../design/motion/roll.jsx';
 import { nextWaterLitres } from './day.js';
 
 const litres = (v) => (Math.round(v * 100) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });

@@ -12,17 +12,19 @@
  *   side its tab is on. Deeper pages come from the right, and going back
  *   brings the last one in from the left.
  *
- *   CARDS RISE AS YOU REACH THEM. A card below the fold waits, then rises
- *   into place the first time it is scrolled to; cards side by side go one
- *   after another, and the bars inside fill. Each does this once per visit.
- *   What is on screen when the page opens is simply there: a tab must
- *   answer at once.
+ *   CARDS RISE AS YOU REACH THEM. A card below the fold rises into place
+ *   the first time it is scrolled to; cards side by side go one after
+ *   another, and the bars inside fill. Each does this once per visit. What
+ *   is on screen when the page opens is simply there: a tab must answer at
+ *   once. Cards still to come are never hidden while they wait: a page of
+ *   held-back cards is a page of layers for the phone to carry, and a fast
+ *   flick outran them and showed bare background.
  *
  *   LIGHT FOLLOWS THE MOUSE. On a computer, the card under the pointer
  *   catches a soft light where the pointer is.
  *
- * It uses the browser's own animations (translate, scale and opacity, which
- * need no layout), and leaves nothing behind on the element afterwards: no
+ * It uses the browser's own animations (translate and opacity, which need no
+ * layout), and leaves nothing behind on the element afterwards: no
  * style, no layer, no stacking order. When nothing is arriving, nothing
  * runs. With Reduce Motion, cards are never hidden or moved.
  */
@@ -35,8 +37,7 @@ import './pageFeel.css';
 const RISERS = '.card, .ws-group, .td-hero, .td-now, .td-kpi, .mp-card, .mp-stat, .mp-table-wrap, .mp-list, [data-rise]';
 // Already brought in by its own animation, or on its own schedule.
 const LEAVE = '.anim-fadeUp, .anim-slideUp, .anim-scaleIn, .opacity-0, [data-still], [role="menu"], [role="dialog"]';
-const HOLD_MAX = 40;   // more cards than this and the rest are simply there
-const STEP = 55;       // ms between cards that arrive together
+const STEP = 45;       // ms between cards that arrive together
 
 const calm = () => {
   try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return true; }
@@ -60,58 +61,55 @@ const fillBars = (el, delay) => {
 function watchPage(page) {
   if (typeof IntersectionObserver === 'undefined' || !page.animate) return () => {};
   const met = new WeakSet();
-  const waiting = new Map();     // element → its animation, held on its first frame
-
-  const show = (el, delay) => {
-    const held = waiting.get(el);
-    waiting.delete(el);
-    io.unobserve(el);
-    held.effect.updateTiming({ delay });
-    held.play();
-    fillBars(el, delay + 140);
-  };
-  // A card starts once it is properly in view, not at its first pixel.
+  const below = new WeakSet();   // was under the fold when first looked at
+  // Reports where every card is once, when it is met, then when it is
+  // reached: just before its top edge comes on screen. Nothing is hidden
+  // while it waits, so however fast the page is flicked it is never empty.
   const io = new IntersectionObserver((entries) => {
-    const here = entries.filter((e) => e.isIntersecting && waiting.has(e.target));
-    here.sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top || a.boundingClientRect.left - b.boundingClientRect.left);
-    here.forEach((e, i) => show(e.target, Math.min(i, 4) * STEP));
-  }, { rootMargin: '0px 0px -36px 0px' });
-
-  const meet = () => {
     const fold = window.innerHeight;
-    page.querySelectorAll(RISERS).forEach((el) => {
-      if (met.has(el)) return;
-      met.add(el);
-      const outer = el.parentElement?.closest(RISERS);
-      if ((outer && page.contains(outer)) || el.closest(LEAVE)) return;
-      const box = el.getBoundingClientRect();
-      if (!box.width) { met.delete(el); return; }     // not shown yet: look again later
-      if (box.top < fold - 24) { if (box.bottom > 0) fillBars(el, 160); return; }
-      if (waiting.size >= HOLD_MAX) waiting.forEach((_, w) => { if (!w.isConnected) waiting.delete(w); });
-      if (waiting.size >= HOLD_MAX) return;
-      const anim = el.animate(
-        { opacity: [0, 1], translate: ['0 30px', '0 0'], scale: ['.975', '1'] },
-        { duration: 620, easing: spring(), fill: 'backwards' },
-      );
-      anim.pause();
-      waiting.set(el, anim);
-      io.observe(el);
+    const rising = [];
+    for (const e of entries) {
+      const { target: el, boundingClientRect: box } = e;
+      if (!e.isIntersecting) { if (box.width && box.top >= fold) below.add(el); continue; }
+      io.unobserve(el);
+      // Reached by a jump or a flick, it is already well up the screen: there it is.
+      if (below.has(el) && box.top > fold - 90) rising.push(e); else if (!below.has(el)) fillBars(el, 120);
+    }
+    rising.sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top || a.boundingClientRect.left - b.boundingClientRect.left);
+    rising.forEach(({ target: el }, i) => {
+      const delay = Math.min(i, 4) * STEP;
+      el.animate({ opacity: [0.2, 1], translate: ['0 34px', '0 0'] }, { duration: 520, delay, easing: spring(), fill: 'backwards' });
+      fillBars(el, delay + 120);
     });
-  };
+  }, { rootMargin: '0px 0px 28px 0px' });
 
+  const meet = (el) => {
+    if (met.has(el)) return;
+    met.add(el);
+    const outer = el.parentElement?.closest(RISERS);
+    if ((outer && page.contains(outer)) || el.closest(LEAVE)) return;
+    io.observe(el);
+  };
+  // Only what is new is looked at, and only parts: a number that is counting
+  // changes sixty times a second, and is none of this one's business.
+  let fresh = [page];
   let queued = 0;
-  const later = () => { queued ||= requestAnimationFrame(() => { queued = 0; meet(); }); };
-  const mo = new MutationObserver(later);
-  mo.observe(page, { childList: true, subtree: true });
-  later();
-
-  // Paper has no scrolling: print everything.
-  const all = () => { waiting.forEach((a) => a.cancel()); waiting.clear(); };
-  window.addEventListener('beforeprint', all);
-  return () => {
-    mo.disconnect(); io.disconnect(); cancelAnimationFrame(queued); all();
-    window.removeEventListener('beforeprint', all);
+  const look = () => {
+    queued = 0;
+    const list = fresh; fresh = [];
+    for (const el of list) {
+      if (!el.isConnected) continue;
+      if (el !== page && el.matches(RISERS)) meet(el);
+      if (el.firstElementChild) el.querySelectorAll(RISERS).forEach(meet);
+    }
   };
+  const mo = new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) fresh.push(n);
+    if (fresh.length) queued ||= requestAnimationFrame(look);
+  });
+  mo.observe(page, { childList: true, subtree: true });
+  queued = requestAnimationFrame(look);
+  return () => { mo.disconnect(); io.disconnect(); cancelAnimationFrame(queued); };
 }
 
 /** One listener for the whole page; it writes two variables on one card, at

@@ -14,6 +14,7 @@ import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { PageHeader, ErrorState, Empty, Spinner, Avatar } from '../../components/UI.jsx';
 import { usePortal, inr, fmtDate, MemberStatus, PayStatus, Table, Pager, Forbidden } from './portal.jsx';
+import { DateField, SelectField } from '../../components/pick/index.js';
 
 // [key in the URL, label, key in counts]
 const TABS = [
@@ -82,9 +83,9 @@ export default function Members() {
         <div className="mp-toolbar">
           <input className="input" type="search" placeholder="Name, email or phone" aria-label="Search members"
             value={q} onChange={(e) => setQ(e.target.value)} />
-          <select className="input mp-sort" aria-label="Sort by" value={sort} onChange={(e) => update({ sort: e.target.value, dir: SORT_DIR[e.target.value], page: '' })}>
+          <SelectField className="mp-sort" aria-label="Sort by" value={sort} onChange={(e) => update({ sort: e.target.value, dir: SORT_DIR[e.target.value], page: '' })}>
             {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
+          </SelectField>
           <button className={showFilters || extra ? 'btn-secondary' : 'btn-ghost'} onClick={() => setShowFilters((s) => !s)} aria-expanded={showFilters}>
             Filters{extra ? ` · ${extra}` : ''}
           </button>
@@ -92,32 +93,32 @@ export default function Members() {
         {showFilters && (
           <div className="card p-4 mp-filter-row">
             <label className="field sm:hidden"><span className="field-label">Sort by</span>
-              <select className="input" value={sort} onChange={(e) => update({ sort: e.target.value, dir: SORT_DIR[e.target.value], page: '' })}>
+              <SelectField value={sort} onChange={(e) => update({ sort: e.target.value, dir: SORT_DIR[e.target.value], page: '' })}>
                 {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select></label>
+              </SelectField></label>
             <label className="field"><span className="field-label">Plan</span>
-              <select className="input" value={params.get('plan') || ''} onChange={(e) => update({ plan: e.target.value, page: '' })}>
+              <SelectField value={params.get('plan') || ''} onChange={(e) => update({ plan: e.target.value, page: '' })}>
                 <option value="">Any plan</option>
                 {(plans?.plans || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select></label>
+              </SelectField></label>
             <label className="field"><span className="field-label">Payment</span>
-              <select className="input" value={params.get('payment') || ''} onChange={(e) => update({ payment: e.target.value, page: '' })}>
+              <SelectField value={params.get('payment') || ''} onChange={(e) => update({ payment: e.target.value, page: '' })}>
                 {PAY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select></label>
+              </SelectField></label>
             <label className="field"><span className="field-label">Health & waiver</span>
-              <select className="input" value={params.get('waiver') || ''} onChange={(e) => update({ waiver: e.target.value, page: '' })}>
+              <SelectField value={params.get('waiver') || ''} onChange={(e) => update({ waiver: e.target.value, page: '' })}>
                 <option value="">Any</option>
                 <option value="missing">Training, not signed{data?.counts?.NO_WAIVER ? ` (${data.counts.NO_WAIVER})` : ''}</option>
-              </select></label>
+              </SelectField></label>
             <label className="field"><span className="field-label">Other status</span>
-              <select className="input" value={MORE_STATUSES.some(([v]) => v === tab) ? tab : ''} onChange={(e) => update({ status: e.target.value, owes: '', page: '' })}>
+              <SelectField value={MORE_STATUSES.some(([v]) => v === tab) ? tab : ''} onChange={(e) => update({ status: e.target.value, owes: '', page: '' })}>
                 <option value="">—</option>
                 {MORE_STATUSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select></label>
+              </SelectField></label>
             <label className="field"><span className="field-label">Joined from</span>
-              <input className="input" type="date" value={params.get('from') || ''} onChange={(e) => update({ from: e.target.value, page: '' })} /></label>
+              <DateField value={params.get('from') || ''} onChange={(e) => update({ from: e.target.value, page: '' })} /></label>
             <label className="field"><span className="field-label">Joined to</span>
-              <input className="input" type="date" value={params.get('to') || ''} onChange={(e) => update({ to: e.target.value, page: '' })} /></label>
+              <DateField value={params.get('to') || ''} onChange={(e) => update({ to: e.target.value, page: '' })} /></label>
           </div>
         )}
         {filtered && <button className="btn-ghost btn-sm justify-self-start" onClick={() => { setQ(''); setParams(new URLSearchParams(), { replace: true }); }}>Clear all</button>}

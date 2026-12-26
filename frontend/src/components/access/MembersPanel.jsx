@@ -20,6 +20,7 @@ import { api } from '../../api.js';
 import { Modal, Empty, useConfirm } from '../UI.jsx';
 import InfoDot from '../InfoDot.jsx';
 import { Pill, Label, Field, ErrorLine, Loading, When, ACCESS_STATUS } from './shared.jsx';
+import { SelectField } from '../pick/index.js';
 
 function MapForm({ unmapped, providers, onClose, onSaved }) {
   const [userId, setUserId] = useState(unmapped[0]?.id || '');
@@ -43,19 +44,19 @@ function MapForm({ unmapped, providers, onClose, onSaved }) {
     <Modal open onClose={onClose} title="Map a member">
       <div className="space-y-3">
         <Field label="Member">
-          <select className="input" value={userId} onChange={(e) => setUserId(e.target.value)}>
+          <SelectField value={userId} onChange={(e) => setUserId(e.target.value)}>
             {unmapped.map((u) => <option key={u.id} value={u.id}>{u.name}{u.role && u.role !== 'CLIENT' ? ` (${u.role.toLowerCase()})` : ''}</option>)}
-          </select>
+          </SelectField>
         </Field>
         <Field label="Access ID" help="The card number, badge ID or user ID your access system uses for this person. Not a fingerprint — Barbell never stores one.">
           <input className="input font-mono" value={externalUserId} onChange={(e) => setExt(e.target.value)} placeholder="GYM-0042" autoComplete="off" />
         </Field>
         {providers.length > 0 && (
           <Field label="Connection">
-            <select className="input" value={providerId} onChange={(e) => setProviderId(e.target.value)}>
+            <SelectField value={providerId} onChange={(e) => setProviderId(e.target.value)}>
               <option value="">Any connection</option>
               {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            </SelectField>
           </Field>
         )}
         <ErrorLine>{error}</ErrorLine>
@@ -90,10 +91,10 @@ function OverrideForm({ mapping, onClose, onSaved }) {
           An override beats the membership rule until you clear it. Who set it, when and why are recorded.
         </p>
         <Field label="Access">
-          <select className="input" value={access} onChange={(e) => setAccess(e.target.value)}>
+          <SelectField value={access} onChange={(e) => setAccess(e.target.value)}>
             <option value="ALLOWED">Allow, whatever the membership says</option>
             <option value="DENIED">Deny, whatever the membership says</option>
-          </select>
+          </SelectField>
         </Field>
         <Field label="Reason" help="Required. It is what someone reviewing this later will read.">
           <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Paid in cash at the desk" />

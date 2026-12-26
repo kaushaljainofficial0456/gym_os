@@ -8,6 +8,7 @@ import { api, downloadFile } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { Card, PageHeader, Spinner, ErrorState } from '../../components/UI.jsx';
 import { usePortal, inr, fmtDate, METHOD_LABEL, Notice, errText, Forbidden, Stat } from './portal.jsx';
+import { DateField } from '../../components/pick/index.js';
 
 const monthName = (k) => {
   const [y, m] = String(k).split('-').map(Number);
@@ -47,8 +48,8 @@ export default function Reports() {
         </div>
         {custom && (
           <div className="grid grid-cols-2 gap-3 max-w-md">
-            <label className="field"><span className="field-label">From</span><input className="input" type="date" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} /></label>
-            <label className="field"><span className="field-label">To</span><input className="input" type="date" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} /></label>
+            <label className="field"><span className="field-label">From</span><DateField required value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} /></label>
+            <label className="field"><span className="field-label">To</span><DateField required value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} /></label>
           </div>
         )}
       </div>

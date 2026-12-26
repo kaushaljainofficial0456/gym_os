@@ -9,6 +9,7 @@ import AssignPreview from '../../components/trainer/AssignPreview.jsx';
 import { useFetch } from '../../utils.js';
 import { Card, Kicker, Empty, ErrorState, Modal, PageSkeleton, CheckIcon, useConfirm } from '../../components/UI.jsx';
 import MuscleBody3D from '../../components/anatomy/MuscleBody3D.jsx';
+import { DateField } from '../../components/pick/index.js';
 
 const emptyEx = () => ({ exercise_id: null, name: '', sets: 3, reps: '10', weight: 'BW', rest_sec: 90, tempo: '', notes: '' });
 
@@ -799,7 +800,7 @@ export default function WorkoutBuilder() {
           </div>
           <div>
             <label className="field-label block mb-1.5">Schedule date (optional)</label>
-            <input type="date" className="input" value={assignDate} onChange={(e) => setAssignDate(e.target.value)} />
+            <DateField required value={assignDate} onChange={(e) => setAssignDate(e.target.value)} />
           </div>
           {/* Chosen client + this template's exercises = the one place
               previous performance is both knowable and useful. */}

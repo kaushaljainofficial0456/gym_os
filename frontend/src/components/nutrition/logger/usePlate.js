@@ -8,15 +8,22 @@
  *   log it            one call, one meal
  *
  * `slot` and `date` are where it will be filed; the caller owns them.
+ *
+ * LOGGING DOES NOT WAIT. The food is on the day the moment it is logged
+ * (onSend), under ids made up here, while it is being saved. The real ids
+ * follow (onSaved), or it is taken off again and put back on the plate
+ * (onLost).
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { api } from '../../../api.js';
 import { fromPlateItem, fromSearchFood, plateTotals, toLogItems, looksLikeMeal, unitOf } from './plate.js';
 import { useFoodSearch } from './FoodResults.jsx';
 import { aiEstimateItem } from './ai.js';
 import { useSpeech } from './useSpeech.js';
 
-export function usePlate({ slot, date, onLogged, enabled = true, initial }) {
+let made = 0;
+
+export function usePlate({ slot, date, onSend, onSaved, onLost, enabled = true, initial }) {
   const [text, setText] = useState('');
   const [items, setItems] = useState(() => initial || []);
   const [unresolved, setUnresolved] = useState([]);
@@ -84,13 +91,27 @@ export function usePlate({ slot, date, onLogged, enabled = true, initial }) {
     update(item.id, { ...kept, id: item.id, assumed: item.assumed });
   }, 'Could not switch that food.');
 
-  /** Logs `list` (the plate, or one usual food straight away). */
-  const log = (list = items, key = 'log') => (list.length ? run(key, async () => {
-    const rows = toLogItems(list);
-    const r = await api('/me/nutrition/log-batch', { method: 'POST', body: JSON.stringify({ slot, ...(date ? { date } : {}), items: rows }) });
-    // The rows as the day will list them, so they are there before it is read again.
-    onLogged?.({ ids: r.ids, calories: plateTotals(list).calories, rows: rows.map((x, i) => ({ ...x, id: r.ids[i], slot, eaten: true })) });
-  }, 'Could not log that. Try again.') : undefined);
+  /** Logs the plate, or `list` straight away (one usual food). */
+  const latest = useRef(items);
+  latest.current = items;
+  const log = (list) => {
+    const mine = !list;
+    const foods = list || items;
+    if (!foods.length) return false;
+    const sent = toLogItems(foods);
+    // The rows as the day will list them.
+    const rows = sent.map((x) => ({ ...x, id: `mlg_new_${made += 1}`, slot, eaten: true }));
+    const saving = api('/me/nutrition/log-batch', { method: 'POST', body: JSON.stringify({ slot, ...(date ? { date } : {}), items: sent }) }).then((r) => r.ids);
+    onSend?.({ rows, calories: plateTotals(foods).calories, saving });
+    if (mine) clear();
+    setError('');
+    saving.then((ids) => onSaved?.({ rows, ids }), (e) => {
+      onLost?.({ rows });
+      if (mine && !latest.current.length) setItems(foods);
+      setError(e.message || 'Could not log that. Try again.');
+    });
+    return true;
+  };
 
   return {
     text, type, items, setItems, add, update, remove, clear, unresolved, busy, run, error: error || speech.error || '',

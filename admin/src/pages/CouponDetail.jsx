@@ -14,6 +14,7 @@ import EmptyState from '../components/EmptyState.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import { SkeletonBlock, SkeletonCards, SkeletonRows } from '../components/Skeleton.jsx';
 import { CouponStatusBadge, CUSTOMER_LABEL, discountLabel } from './Coupons.jsx';
+import { SelectField } from '../components/pick/index.js';
 
 const PAGE = 25;
 const HOLD_TONE = { REDEEMED: 'good', RESERVED: 'warn', RELEASED: 'mute', EXPIRED: 'mute' };
@@ -42,13 +43,13 @@ function Redemptions({ coupon }) {
       <div className="page-header-row" style={{ marginBottom: 14 }}>
         <h2 style={{ margin: 0 }}>Redemption history</h2>
         <div className="actions">
-          <select className="input" aria-label="Show" value={status} onChange={(e) => { setStatus(e.target.value); setOffset(0); }} style={{ width: 'auto' }}>
+          <SelectField aria-label="Show" value={status} onChange={(e) => { setStatus(e.target.value); setOffset(0); }} style={{ width: 'auto' }}>
             <option value="REDEEMED">Verified redemptions</option>
             <option value="RESERVED">Checkouts in progress</option>
             <option value="RELEASED">Failed payments</option>
             <option value="EXPIRED">Abandoned checkouts</option>
             <option value="ALL">Everything</option>
-          </select>
+          </SelectField>
           <button className="btn ghost" onClick={exportCsv} disabled={exporting}>{exporting ? 'Preparing CSV…' : 'Export CSV'}</button>
         </div>
       </div>

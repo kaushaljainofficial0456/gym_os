@@ -5,7 +5,6 @@
  * × at its end). A planned meal has a circle to tick at the front.
  */
 import { memo, useRef } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from '../../../design/motion/index.jsx';
 import Art from '../../../components/Art.jsx';
 import { Glyph } from '../../../components/nutrition/logger/glyphs.jsx';
 import { amountOf, grams, isPlanMeal, mealsOfDay, n0, onDay } from './day.js';
@@ -54,14 +53,13 @@ function useSwipe(onGone) {
   };
 }
 
-function Food({ meal: m, onOpen, onTick, onRemove, canTick, reduced }) {
+const Food = memo(function Food({ meal: m, onOpen, onTick, onRemove, canTick }) {
   const plan = isPlanMeal(m);
   const swipe = useSwipe(() => onRemove(m));
   // Planned: what to eat. Eaten: what it brought.
   const line = (plan && !m.eaten && m.foods) || [plan ? '' : amountOf(m), `${grams(m.protein)} g protein`].filter(Boolean).join(' · ');
   return (
-    <motion.li initial={reduced ? false : { height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }}
-      exit={reduced ? { opacity: 0 } : { height: 0, opacity: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 40 }}>
+    <li data-glide="in">
       <div className="nt-food-wrap">
         {!plan && <span className="nt-gone" aria-hidden="true"><Glyph name="close" size={18} />Remove</span>}
         <div className="nt-food" data-waiting={(plan && !m.eaten) || undefined} {...(plan ? {} : swipe)}>
@@ -77,12 +75,11 @@ function Food({ meal: m, onOpen, onTick, onRemove, canTick, reduced }) {
           {!plan && <button type="button" className="nt-x" onClick={() => onRemove(m)} aria-label={`Remove ${m.name}`}><Glyph name="close" size={15} /></button>}
         </div>
       </div>
-    </motion.li>
+    </li>
   );
-}
+});
 
-export default memo(function Meals({ day, today, meals, loading, onOpen, onTick, onRemove }) {
-  const reduced = useReducedMotion();
+export default memo(function Meals({ day, today, meals, loading, keyOf, onOpen, onTick, onRemove }) {
   const groups = mealsOfDay(meals);
   if (!groups.length) {
     return (
@@ -93,18 +90,14 @@ export default memo(function Meals({ day, today, meals, loading, onOpen, onTick,
   }
   return (
     <section className="card nt-meals" data-tour="nutrition-meals" aria-label="Food logged">
-      <AnimatePresence initial={false}>
-        {groups.map((g) => (
-          <motion.div key={g.key} className="nt-meal" initial={reduced ? false : { height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={reduced ? { opacity: 0 } : { height: 0, opacity: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 40 }}>
-            <h2><span>{g.label}</span>{g.items.filter((m) => m.eaten).length > 1 && <span>{n0(g.calories)} kcal</span>}</h2>
-            <ul>
-              <AnimatePresence initial={false}>
-                {g.items.map((m) => <Food key={m.id} meal={m} canTick={day === today} onOpen={onOpen} onTick={onTick} onRemove={onRemove} reduced={reduced} />)}
-              </AnimatePresence>
-            </ul>
-          </motion.div>
-        ))}
-      </AnimatePresence>
+      {groups.map((g) => (
+        <div key={g.key} className="nt-meal" data-glide="in">
+          <h2><span>{g.label}</span>{g.items.filter((m) => m.eaten).length > 1 && <span>{n0(g.calories)} kcal</span>}</h2>
+          <ul>
+            {g.items.map((m) => <Food key={keyOf(m)} meal={m} canTick={day === today} onOpen={onOpen} onTick={onTick} onRemove={onRemove} />)}
+          </ul>
+        </div>
+      ))}
     </section>
   );
 });

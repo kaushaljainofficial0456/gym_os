@@ -13,9 +13,10 @@
  * and the list underneath is that muscle's exercises (MusclePicker).
  */
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Info, PersonStanding, Plus, Search } from 'lucide-react';
 import { api } from '../../api.js';
 import { exerciseLabel } from '../../utils.js';
+import Icon from '../Icon.jsx';
+import Glyph from './glyphs.jsx';
 
 const REGIONS = [['chest', 'Chest'], ['back', 'Back'], ['shoulders', 'Shoulders'], ['arms', 'Arms'], ['legs', 'Legs'], ['core', 'Core']];
 const EQUIP = [['barbell', 'Barbell'], ['dumbbell', 'Dumbbell'], ['machine', 'Machine'], ['cable', 'Cable'], ['bodyweight', 'Bodyweight'], ['kettlebell', 'Kettlebell'], ['bands', 'Bands']];
@@ -60,7 +61,7 @@ function ChipRow({ options, value, onChange, label }) {
  * member can pick several exercises in one go instead of re-opening the
  * search for each.
  */
-export default function ExerciseSearchList({ fallback, addedIds, onPick, onQuickAdd, selected, onToggle, placeholder = 'Search exercises — e.g. incline, DB curl' }) {
+export default function ExerciseSearchList({ fallback, addedIds, onPick, onQuickAdd, selected, onToggle, placeholder = 'Search exercises' }) {
   const [mode, setMode] = useState('search'); // search | body
   const [muscle, setMuscle] = useState(null);
   const [q, setQ] = useState('');
@@ -98,101 +99,76 @@ export default function ExerciseSearchList({ fallback, addedIds, onPick, onQuick
   }, [muscle, fallback]);
 
   const list = mode === 'body' ? byMuscle : (results ?? (fallback || []));
+  const say = (x) => [pretty(x.primary_muscle), pretty(x.equipment)].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase());
+  const none = mode === 'body'
+    ? muscle && fallback && 'No exercises for this muscle in your library yet.'
+    : !loading && (results != null || fallback != null) && (q.trim() ? `Nothing called “${q.trim()}” here.` : 'Nothing matches these filters.');
   return (
-    <div className="grid grid-cols-1 gap-2.5">
-      <div className="wk-modes" role="tablist" aria-label="Find exercises">
-        <button type="button" role="tab" aria-selected={mode === 'search'} onClick={() => setMode('search')}>
-          <Search size={15} strokeWidth={2} aria-hidden="true" />Search
-        </button>
-        <button type="button" role="tab" aria-selected={mode === 'body'} onClick={() => setMode('body')}>
-          <PersonStanding size={16} strokeWidth={2} aria-hidden="true" />By muscle
-        </button>
+    <div className="wk-sheet">
+      <div className="segmented wk-modes" role="tablist" aria-label="Find exercises">
+        <button type="button" role="tab" className="segmented-item flex-1" aria-selected={mode === 'search'} onClick={() => setMode('search')}>Search</button>
+        <button type="button" role="tab" className="segmented-item flex-1" aria-selected={mode === 'body'} onClick={() => setMode('body')}>By muscle</button>
       </div>
       {mode === 'search' ? (
         <>
-          <label className="wk-search">
-            <Search size={16} strokeWidth={2} aria-hidden="true" />
-            <input className="input" aria-label="Search exercises" placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} />
-          </label>
-          <ChipRow options={REGIONS} value={region} onChange={setRegion} label="Filter by muscle group" />
-          <ChipRow options={EQUIP} value={equip} onChange={setEquip} label="Filter by equipment" />
+          <label className="wk-search"><Glyph name="search" size={19} /><input className="input" type="search" aria-label="Search exercises" placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} /></label>
+          <div className="wk-filters">
+            <ChipRow options={REGIONS} value={region} onChange={setRegion} label="Filter by muscle group" />
+            <ChipRow options={EQUIP} value={equip} onChange={setEquip} label="Filter by equipment" />
+          </div>
         </>
       ) : (
         <>
           <Suspense fallback={<div className="wk-bodywait" aria-hidden="true" />}>
             <MusclePicker selected={muscle} onSelect={setMuscle} />
           </Suspense>
-          <div className="wk-musclehead" aria-live="polite">
+          <p className="wk-musclehead" aria-live="polite">
             {muscle
-              ? <><b>{GROUP_LABEL[muscle] || pretty(muscle)}</b> · {fallback ? `${byMuscle.length} ${byMuscle.length === 1 ? 'exercise' : 'exercises'}` : 'loading…'}</>
+              ? <><b>{GROUP_LABEL[muscle] || pretty(muscle)}</b> {fallback ? `${byMuscle.length} ${byMuscle.length === 1 ? 'exercise' : 'exercises'}` : 'loading'}</>
               : 'Tap a muscle to see its exercises'}
-          </div>
+          </p>
         </>
       )}
-      <div className="wk-pick" aria-busy={loading || undefined}>
-        {mode === 'search' && loading && <div className="text-[12px] px-1 py-1" style={{ color: 'var(--mute)' }}>Searching…</div>}
-        {!loading && fallback == null && (mode === 'body' || results == null) && <div className="text-[12px] px-1 py-3 text-center" style={{ color: 'var(--mute)' }}>Loading the library…</div>}
-        {mode === 'search' && !loading && (results != null || fallback != null) && !list.length && (
-          <div className="text-[12.5px] px-1 py-4 text-center" style={{ color: 'var(--mute)' }}>No exercises match — try fewer filters.</div>
-        )}
-        {mode === 'body' && muscle && fallback && !list.length && (
-          <div className="text-[12.5px] px-1 py-4 text-center" style={{ color: 'var(--mute)' }}>No exercises for this muscle in your library yet.</div>
-        )}
-        {list.slice(0, 40).map((x) => {
-          const added = addedIds?.has(x.id);
-          const meta = `${pretty(x.primary_muscle)}${x.equipment ? ` · ${pretty(x.equipment)}` : ''}`;
-          if (onToggle) {
-            const order = selected ? selected.indexOf(x.id) : -1;
-            const on = order >= 0;
-            const name = exerciseLabel(x.name);
-            return (
-              <div key={x.id} className={`wk-pick__row wk-pick__row--sel${on ? ' is-selected' : ''}`} aria-disabled={added || undefined}>
-                <button type="button" className="wk-pick__main" aria-pressed={on} disabled={added}
-                  aria-label={added ? `${name}, already in your workout` : on ? `${name}, selected ${order + 1}. Tap to remove` : `Select ${name}`}
-                  onClick={() => onToggle(x)}>
-                  <span className="wk-pick__tick" aria-hidden="true">
-                    {added ? <Check size={14} strokeWidth={3} /> : on ? <b key={order}>{order + 1}</b> : null}
-                  </span>
-                  <span className="flex-1 min-w-0">
-                    <span className="wk-pick__name truncate">{name}</span>
-                    <span className="wk-pick__meta">{added ? 'In your workout' : meta}</span>
-                  </span>
-                </button>
-                {onPick && (
-                  <button type="button" className="wk-iconbtn wk-iconbtn--sm" aria-label={`About ${name}`} onClick={() => onPick(x)}>
-                    <Info size={16} strokeWidth={2} aria-hidden="true" />
+      <div className="wk-found" aria-busy={loading || undefined} data-old={loading || undefined}>
+        {fallback == null && results == null && <div className="wk-waiting" aria-label="Loading the library">{[0, 1, 2, 3, 4].map((i) => <span key={i} className="skeleton" />)}</div>}
+        {!list.length && none && <p className="wk-none">{none}</p>}
+        {list.length > 0 && (
+          <ul className="card cl-list wk-picks">
+            {list.slice(0, 40).map((x) => {
+              const name = exerciseLabel(x.name);
+              const added = addedIds?.has(x.id);
+              const meta = added ? 'In your workout' : say(x);
+              const order = onToggle && selected ? selected.indexOf(x.id) : -1;
+              const on = order >= 0;
+              if (onToggle) {
+                return (
+                  <li key={x.id} className="wk-pickrow" data-on={on || undefined} data-has={added || undefined}>
+                    <button type="button" className="wk-pickrow__main" aria-pressed={on} disabled={added}
+                      aria-label={added ? `${name}, already in your workout` : on ? `${name}, selected ${order + 1}. Tap to remove` : `Select ${name}`}
+                      onClick={() => onToggle(x)}>
+                      <span className="wk-pickrow__tick" aria-hidden="true">{added ? <Glyph name="tick" size={16} w={2.8} /> : on ? <b key={order}>{order + 1}</b> : null}</span>
+                      <span className="wk-pickrow__say"><b>{name}</b><small>{meta}</small></span>
+                    </button>
+                    {onPick && <button type="button" className="wk-plus is-quiet" aria-label={`About ${name}`} onClick={() => onPick(x)}><Glyph name="info" size={20} w={1.8} /></button>}
+                  </li>
+                );
+              }
+              return (
+                <li key={x.id} className="wk-pickrow" data-has={added || undefined}>
+                  <button type="button" className="wk-pickrow__main" disabled={!onQuickAdd && added} onClick={() => onPick(x)}>
+                    <span className="wk-pickrow__say"><b>{name}</b><small>{meta}</small></span>
+                    {!onQuickAdd && added && <Icon name="check" size={17} strokeWidth={2.4} />}
                   </button>
-                )}
-              </div>
-            );
-          }
-          if (!onQuickAdd) {
-            return (
-              <button key={x.id} type="button" className="wk-pick__row" disabled={added} aria-disabled={added || undefined} onClick={() => onPick(x)}>
-                <span className="flex-1 min-w-0">
-                  <span className="wk-pick__name truncate">{exerciseLabel(x.name)}</span>
-                  <span className="wk-pick__meta">{meta}</span>
-                </span>
-                {added && <Check size={16} strokeWidth={2.4} aria-hidden="true" style={{ color: 'var(--good)' }} />}
-              </button>
-            );
-          }
-          return (
-            <div key={x.id} className="wk-pick__row" aria-disabled={added || undefined}>
-              <button type="button" className="flex-1 min-w-0 text-left" onClick={() => onPick(x)}>
-                <span className="wk-pick__name truncate">{exerciseLabel(x.name)}</span>
-                <span className="wk-pick__meta">{added ? 'In your workout' : meta}</span>
-              </button>
-              <button type="button" className={`wk-iconbtn wk-iconbtn--sm${added ? '' : ' wk-iconbtn--add'}`} disabled={added}
-                aria-label={added ? `${exerciseLabel(x.name)} added` : `Add ${exerciseLabel(x.name)}`}
-                onClick={(e) => { e.stopPropagation(); if (!added) onQuickAdd(x); }}>
-                {added
-                  ? <Check size={15} strokeWidth={2.4} aria-hidden="true" style={{ color: 'var(--good)' }} />
-                  : <Plus size={16} strokeWidth={2.4} aria-hidden="true" />}
-              </button>
-            </div>
-          );
-        })}
+                  {onQuickAdd && (
+                    <button type="button" className="wk-plus" disabled={added} aria-label={added ? `${name} added` : `Add ${name}`} onClick={() => onQuickAdd(x)}>
+                      <Glyph key={added} name={added ? 'tick' : 'plus'} size={19} w={2.4} />
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
     </div>
   );

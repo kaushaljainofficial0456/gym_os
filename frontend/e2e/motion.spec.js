@@ -101,17 +101,32 @@ test.describe('member: where a page opens', () => {
     await expect(page.locator('#main')).toHaveAttribute('data-from', 'prev');
   });
 
-  test('the 3D food rings stop drawing once they have settled', async ({ page }) => {
+  test('the food rings are at their value on the first frame they are drawn', async ({ page }) => {
+    // Read inside the frame the hero first appears in, before anything could
+    // have filled up, and again once everything has settled.
     await page.addInitScript(() => {
-      window.drawn = 0;
-      const { drawElements } = WebGL2RenderingContext.prototype;
-      WebGL2RenderingContext.prototype.drawElements = function count(...a) { window.drawn += 1; return drawElements.apply(this, a); };
+      window.engines = 0;
+      const { getContext } = HTMLCanvasElement.prototype;
+      HTMLCanvasElement.prototype.getContext = function count(kind, ...a) { if (/webgl/.test(kind)) window.engines += 1; return getContext.call(this, kind, ...a); };
+      window.rings = () => [...document.querySelectorAll('.nt-hero .fr-now')].map((c) => Math.round(parseFloat(getComputedStyle(c).strokeDashoffset)));
+      const look = () => {
+        if (document.querySelector('.nt-hero .fr-now')) window.first = { rings: window.rings(), said: document.querySelector('.nt-big').textContent };
+        else requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
     });
-    await page.goto('/app/client/nutrition');
-    const drawn = () => page.evaluate(() => window.drawn);
-    const inOneSecond = async () => { const was = await drawn(); await page.waitForTimeout(1000); return (await drawn()) - was; };
-    await expect.poll(drawn, { message: 'the rings are drawn' }).toBeGreaterThan(0);
-    await expect.poll(inOneSecond, { message: 'draws a second at rest', timeout: 12_000, intervals: [0] }).toBe(0);
+    await page.goto('/app/client');
+    await page.locator('#main h1').first().waitFor();
+    await page.waitForLoadState('networkidle');
+    const engines = await page.evaluate(() => window.engines);
+    await tab(page, 'Nutrition').click();
+    await page.locator('.nt-hero').waitFor();
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(700);
+    const now = await page.evaluate(() => ({ rings: window.rings(), said: document.querySelector('.nt-big').textContent }));
+    expect(await page.evaluate(() => window.first)).toEqual(now);
+    expect(now.rings).toHaveLength(4);
+    expect(await page.evaluate(() => window.engines), 'no 3D engine is started for them').toBe(engines);
   });
 
   test('with Reduce Motion nothing is hidden or held back', async ({ page }) => {

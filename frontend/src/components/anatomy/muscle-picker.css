@@ -34,22 +34,14 @@
   animation: softPulse 1.8s ease-in-out infinite;
 }
 
-.mp-chips { display: flex; gap: 6px; overflow-x: auto; margin: 0 -2px; padding: 0 2px 2px; scroll-padding-inline: 24px; }
+.mp-chips { display: flex; gap: 7px; overflow-x: auto; margin: 0 -2px; padding: 0 2px 2px; scroll-padding-inline: 24px; overscroll-behavior-x: contain; }
 .mp-chip {
-  flex: none;
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: 999px;
-  border: 1px solid rgb(var(--tint-rgb) / .12);
-  background: rgb(var(--tint-rgb) / .03);
-  font-size: 13px;
-  font-weight: 650;
-  color: var(--mute);
-  transition: color var(--dur-base) ease, background-color var(--dur-base) ease, border-color var(--dur-base) ease, transform var(--dur-fast) ease;
+  flex: none; min-height: 38px; padding: 0 14px; border-radius: 999px; font-size: 14.5px; font-weight: 560; letter-spacing: -.012em; color: var(--ink);
+  background: rgb(var(--tint-rgb) / .08); transition: transform .5s var(--app-spring, ease), background-color .2s, color .2s;
 }
-.mp-chip:hover { color: var(--ink); border-color: rgb(var(--tint-rgb) / .22); }
-.mp-chip:active { transform: scale(.96); }
-/* The same warm red the muscle glows, so chip and body read as one pick. */
-.mp-chip[aria-pressed="true"] { color: #fff; background: var(--m-energy); border-color: var(--m-energy); }
-.mp-chip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-@media (prefers-reduced-motion: reduce) { .mp-stage__wait span { animation: none; } }
+.light .mp-chip { background: rgb(var(--ink-rgb) / .06); }
+.mp-chip:active { transform: scale(.93); transition-duration: .08s, .2s, .2s; }
+/* the colour the muscle has on the body */
+.mp-chip[aria-pressed="true"] { color: #fff; background: var(--m-energy); }
+.mp-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .mp-stage__wait span { animation: none; } .mp-chip { transition: none; } }

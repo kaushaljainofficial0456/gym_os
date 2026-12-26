@@ -11,7 +11,7 @@
  * Whatever it came from, it lands on the plate, where its amount is set, and
  * is logged from there, the same way as everything else.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../../api.js';
 import { Sheet, useConfirm } from '../../../components/UI.jsx';
 import BarcodeScanner from '../../../components/BarcodeScanner.jsx';
@@ -21,7 +21,8 @@ import PlateInput from '../../../components/nutrition/logger/PlateInput.jsx';
 import PlateList from '../../../components/nutrition/logger/PlateList.jsx';
 import { Glyph, Wait } from '../../../components/nutrition/logger/glyphs.jsx';
 import { fromBarcode, fromUsual, parseServing, slotLabel, toLogItems } from '../../../components/nutrition/logger/plate.js';
-import { Roll } from '../progress/parts.jsx';
+import { useGlide } from '../../../design/motion/glide.js';
+import { Roll } from '../../../design/motion/roll.jsx';
 import FoodForm from './FoodForm.jsx';
 import Saved from './Saved.jsx';
 import SlotPick from './SlotPick.jsx';
@@ -38,6 +39,8 @@ export default function AddSheet({ open, start = 'plate', plate, slot, onSlot, u
   const [one, setOne] = useState(null);           // the saved food or meal being corrected
   const [confirm, confirmDialog] = useConfirm();
   const body = useRef(null);
+  const glide = useGlide();
+  const hold = useCallback((el) => { body.current = el; glide(el); }, [glide]);
   const { items, busy, totals } = plate;
 
   const go = (s) => { setStep(s); body.current?.parentElement?.scrollTo?.({ top: 0 }); };
@@ -45,7 +48,7 @@ export default function AddSheet({ open, start = 'plate', plate, slot, onSlot, u
   const past = recent.filter((m) => m.slot === slot && m.date !== day).slice(0, 2);
   const empty = !plate.open && !plate.text.trim();
 
-  const log = async () => { if (await plate.log()) { plate.clear(); onClose(); } };
+  const log = () => { if (plate.log()) onClose(); };
   const scanned = (item, number) => {
     setScanning(false);
     if (item) put([fromBarcode(item)]); else { setCode(number); go('pack'); }
@@ -58,7 +61,7 @@ export default function AddSheet({ open, start = 'plate', plate, slot, onSlot, u
   const footer = step === 'plate' && items.length > 0 ? (
     <div className="nt-log">
       <div><b><Roll value={totals.calories} from={totals.calories} format={n0} /> kcal</b><small>{MACROS.map((m) => `${grams(totals[m.key])} g ${m.label.toLowerCase()}`).join(', ')}</small></div>
-      <button type="button" className="btn-primary btn-lg" onClick={log} disabled={!!busy}>{busy === 'log' ? <Wait /> : 'Log'}</button>
+      <button type="button" className="btn-primary btn-lg" onClick={log} disabled={!!busy}>Log</button>
     </div>
   ) : null;
 
@@ -66,7 +69,7 @@ export default function AddSheet({ open, start = 'plate', plate, slot, onSlot, u
     <>
       <Sheet open={open} onClose={onClose} title={TITLES[step]} sub={step === 'plate' && day !== today ? dayName(day, today) : null} footer={footer} wide
         onBack={step === 'plate' ? null : () => go(step.startsWith('edit') ? 'saved' : 'plate')}>
-        <div className="nt-sheet nt-step" key={step} ref={body}>
+        <div className="nt-sheet nt-step" key={step} ref={hold} data-glides>
           {step === 'plate' && (
             <>
               <h3 className="nt-add-h">Add to <SlotPick value={slot} onChange={onSlot} /></h3>

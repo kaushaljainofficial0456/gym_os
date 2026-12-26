@@ -13,6 +13,7 @@ import { api } from '../../../api.js';
 import { Card, ErrorState, PageSkeleton, Toast } from '../../UI.jsx';
 import Select from '../../Select.jsx';
 import { Field, Pill, SectionHead, Stepper, Tag, useApi } from './shared.jsx';
+import { TimeField } from '../../pick/index.js';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const CHANNEL_LANGS = [['voice', 'AI calls'], ['agent', 'AI conversations'], ['sms', 'SMS'], ['whatsapp', 'WhatsApp']];
@@ -48,8 +49,8 @@ export default function Settings({ view }) {
       <div className="cm-form">
         <Card className="p-5 space-y-6">
           <div className="grid grid-cols-2 gap-4">
-            <Field label="From"><input type="time" className="input w-full" value={f.window_start} min="09:00" max="21:00" onChange={(e) => set({ window_start: e.target.value })} /></Field>
-            <Field label="Until"><input type="time" className="input w-full" value={f.window_end} min="09:00" max="21:00" onChange={(e) => set({ window_end: e.target.value })} /></Field>
+            <Field label="From"><TimeField required className="w-full" value={f.window_start} min="09:00" max="21:00" onChange={(e) => set({ window_start: e.target.value })} /></Field>
+            <Field label="Until"><TimeField required className="w-full" value={f.window_end} min="09:00" max="21:00" onChange={(e) => set({ window_end: e.target.value })} /></Field>
           </div>
           <Field label="Days" hint="Never before 9 am or after 9 pm: that is the law.">
             <div className="flex flex-wrap gap-1.5">

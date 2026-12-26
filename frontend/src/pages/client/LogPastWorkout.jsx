@@ -19,6 +19,12 @@ import { api } from '../../api.js';
 import { useUnits } from '../../unitsContext.jsx';
 import WeightInput from '../../components/WeightInput.jsx';
 import { Sheet } from '../../components/UI.jsx';
+import { DateField, TimeField } from '../../components/pick/index.js';
+import Icon from '../../components/Icon.jsx';
+import Choice from '../../components/workout/Choice.jsx';
+import Glyph from '../../components/workout/glyphs.jsx';
+import { useGlide } from '../../design/motion/glide.js';
+import { exerciseLabel, localDateKey } from '../../utils.js';
 
 // Easy -> lots left in the tank; Very hard -> nothing left. These are the
 // RIR values the existing calorie model already reasons about.
@@ -30,7 +36,6 @@ const INTENSITY = [
 ];
 
 const pad = (n) => String(n).padStart(2, '0');
-const localDateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 /** A start time that has ALREADY happened: now minus the session length,
  *  rounded down to five minutes.
@@ -40,17 +45,17 @@ const localDateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d
  *  an error state as the opening impression, for a form they had not filled
  *  in yet. Defaulting to a plausible just-finished session also matches why
  *  people open this at all: they just left the gym. */
-const defaultStartTime = (durationMin) => {
-  const d = new Date(Date.now() - (Number(durationMin) || 60) * 60000);
+const justFinished = () => {
+  const d = new Date(Date.now() - 60 * 60000);
   d.setMinutes(Math.floor(d.getMinutes() / 5) * 5, 0, 0);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  // The day it STARTED: just after midnight that is yesterday, not today.
+  return { date: localDateKey(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
 };
 
-export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLib, toast }) {
+export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLib, toast, day = null, planFor = null }) {
   const u = useUnits();
-  const today = new Date();
-  const [date, setDate] = useState(localDateKey(today));
-  const [startTime, setStartTime] = useState(() => defaultStartTime(60));
+  const [date, setDate] = useState(() => justFinished().date);
+  const [startTime, setStartTime] = useState(() => justFinished().time);
   const [durationMin, setDurationMin] = useState(60);
   const [intensity, setIntensity] = useState('moderate');
   const [rows, setRows] = useState([]);          // { exercise_id, name, sets, reps, weight }
@@ -59,6 +64,7 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
   const [error, setError] = useState(null);
   const [overlaps, setOverlaps] = useState([]);
   const [confirmDupe, setConfirmDupe] = useState(false);
+  const glide = useGlide(360);
 
   useEffect(() => { if (open && !libList) loadLib?.(); }, [open, libList, loadLib]);
 
@@ -66,12 +72,13 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
   // reappearing is its own small bug.
   useEffect(() => {
     if (!open) return;
-    setDate(localDateKey(new Date()));
-    setStartTime(defaultStartTime(60));
+    const last = justFinished();
+    setDate(day && day < last.date ? day : last.date);
+    setStartTime(last.time);
     setDurationMin(60);
     setIntensity('moderate');
     setRows([]); setSearch(''); setError(null); setOverlaps([]); setConfirmDupe(false);
-  }, [open]);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const startedAtIso = useMemo(() => {
     const d = new Date(`${date}T${startTime}:00`);
@@ -104,9 +111,6 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
     if (mins <= 0) mins += 24 * 60;
     if (mins > 0 && mins <= 360) setDurationMin(mins);
   };
-
-  // Kept for the places that render the plain label.
-  const endLabel = endTime;
 
   const isFuture = startedAtIso ? Date.parse(startedAtIso) > Date.now() : false;
 
@@ -142,17 +146,24 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
    * common case (three identical sets) is still three taps. */
   const addExercise = (e) => {
     if (rows.some((r) => r.exercise_id === e.id)) return;
-    setRows((rs) => [...rs, {
-      exercise_id: e.id,
-      name: e.name,
-      sets: [
-        { reps: 8, weight: 20 },
-        { reps: 8, weight: 20 },
-        { reps: 8, weight: 20 },
-      ],
-    }]);
+    const weight = e.equipment === 'BODYWEIGHT' ? 0 : 20;
+    setRows((rs) => [...rs, { exercise_id: e.id, name: e.name, sets: [0, 1, 2].map(() => ({ reps: 8, weight })) }]);
     setSearch('');
   };
+
+  /* What was planned that day, ready to fill in: most missed logs are the
+     day's own workout, done as written. */
+  const plan = useMemo(() => {
+    const p = planFor?.(date);
+    if (!p?.exercises?.length || !libList) return null;
+    const byName = new Map(libList.map((e) => [e.name, e]));
+    const known = p.exercises.map((e) => ({ e, lib: byName.get(e.name) })).filter((x) => x.lib);
+    return known.length ? { name: p.name, known } : null;
+  }, [date, planFor, libList]);
+  const fillPlan = () => setRows(plan.known.map(({ e, lib }) => ({
+    exercise_id: lib.id, name: lib.name,
+    sets: Array.from({ length: Math.max(1, Number(e.sets) || 3) }, () => ({ reps: parseInt(e.reps, 10) || 8, weight: parseFloat(e.weight) || 0 })),
+  })));
   const removeRow = (i) => setRows((rs) => rs.filter((_, j) => j !== i));
 
   const patchSet = (i, si, patch) => setRows((rs) => rs.map((r, j) => (
@@ -229,8 +240,6 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
 
   if (!open) return null;
 
-  const field = { background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' };
-
   /* THIS SHEET USED TO BUILD ITS OWN OVERLAY, and that is why its blocks
      sat on top of each other on a phone. It positioned itself with
      `fixed inset-0` -- but `position: fixed` is resolved against the
@@ -246,209 +255,90 @@ export default function LogPastWorkout({ open, onClose, onSaved, libList, loadLi
      it is a bottom sheet rather than a centred modal, which is what the
      rest of the app already does. */
   return (
-    <Sheet
-      open={open}
-      onClose={onClose}
-      wide
-      title="Log a past workout"
-      sub="For a session you already did"
-      footer={(
-        <button className="btn-primary btn-block" disabled={!canSave || saving} onClick={save} style={{ minHeight: 48 }}>
-          {saving ? 'Saving…' : 'Save workout'}
-        </button>
-      )}
-    >
-        <div className="space-y-4">
-          {/* ── when ── */}
-          <div>
-            <div className="t-micro mb-2">When did you train?</div>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="block">
-                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Date</span>
-                <input type="date" value={date} max={localDateKey(new Date())}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="input mt-1 w-full" style={{ ...field, minHeight: 44 }} />
-              </label>
-              <label className="block">
-                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Start time</span>
-                <input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)}
-                  className="input mt-1 w-full" style={{ ...field, minHeight: 44 }} />
-              </label>
-            </div>
-
+    <Sheet open={open} onClose={onClose} wide title="Log a past workout" sub="Something you already did"
+      footer={<button type="button" className="btn-primary btn-lg btn-block" disabled={!canSave || saving} data-loading={saving ? 'true' : undefined} onClick={save}>Save workout</button>}>
+      <div className="wk-sheet" ref={glide}>
+        <section data-glide>
+          <h3 className="wk-h">When</h3>
+          <div className="wk-form">
+            <label className="wk-field is-wide"><span className="wk-label">Date</span>
+              <DateField required value={date} max={localDateKey(new Date())} onChange={(e) => setDate(e.target.value)} />
+            </label>
+            <label className="wk-field"><span className="wk-label">Started</span>
+              <TimeField required value={startTime} onChange={(e) => setStartTime(e.target.value)} aria-label="Start time" />
+            </label>
             {/* Either end of the session, whichever you remember. */}
-            <div className="grid grid-cols-2 gap-2 mt-2">
-              <label className="block">
-                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>End time</span>
-                <input type="time" value={endTime} onChange={(e) => onEndTimeChange(e.target.value)}
-                  aria-label="End time" className="input mt-1 w-full" style={{ ...field, minHeight: 44 }} />
-              </label>
-              <label className="block">
-                <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Minutes</span>
-                <input type="number" min="1" max="360" value={durationMin}
-                  onChange={(e) => setDurationMin(e.target.value)} aria-label="Duration in minutes"
-                  className="input mt-1 w-full text-right tabular-nums" style={{ ...field, minHeight: 44 }} />
-              </label>
-            </div>
-
-            <div className="flex gap-1.5 mt-2 flex-wrap">
-              {[30, 45, 60, 75, 90].map((m) => (
-                <button key={m} onClick={() => setDurationMin(m)} type="button"
-                  className="rounded-full px-3 text-[12px] font-semibold"
-                  style={{
-                    minHeight: 40,
-                    background: Number(durationMin) === m ? 'var(--cta-solid)' : 'transparent',
-                    color: Number(durationMin) === m ? 'var(--cta-ink)' : 'var(--mute)',
-                    border: `1px solid ${Number(durationMin) === m ? 'var(--cta-edge)' : 'var(--line)'}`,
-                  }}>{m}m</button>
-              ))}
-            </div>
-            {startedAtIso && !isFuture && (
-              <div className="text-[12px] mt-1.5" style={{ color: 'var(--faint)' }}>
-                {startTime} → {endLabel} · {durationMin} min
-              </div>
-            )}
-
-            {isFuture && (
-              <div role="alert" className="mt-2 text-[12px]" style={{ color: 'var(--bad)' }}>
-                That time is in the future — pick a session you've already done.
-              </div>
-            )}
+            <label className="wk-field"><span className="wk-label">Finished</span>
+              <TimeField value={endTime} onChange={(e) => onEndTimeChange(e.target.value)} aria-label="End time" />
+            </label>
           </div>
+          <Choice label="How long" value={Number(durationMin)} onChange={setDurationMin} options={[30, 45, 60, 75, 90].map((m) => [m, `${m} min`])} />
+          {![30, 45, 60, 75, 90].includes(Number(durationMin)) && <p className="wk-daynote">{durationMin} minutes in all.</p>}
+          {isFuture && <p role="alert" className="wk-alert">That time has not come yet. Pick a session you have already done.</p>}
+        </section>
 
-          {/* ── possible duplicate ── */}
-          {overlaps.length > 0 && !isFuture && (
-            <div className="rounded-xl p-3" style={{ border: '1px solid rgb(var(--warn-rgb) / .4)', background: 'rgb(var(--warn-rgb) / .08)' }}>
-              <div className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>
-                You already have a workout around this time
-              </div>
-              <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>
-                {overlaps.map((o) => o.name).join(', ')}
-              </div>
-              <label className="flex items-center gap-2 mt-2 text-[12px]" style={{ color: 'var(--mute)' }}>
-                <input type="checkbox" checked={confirmDupe} onChange={(e) => setConfirmDupe(e.target.checked)} />
-                Log it anyway — this was a separate session
-              </label>
-            </div>
+        {overlaps.length > 0 && !isFuture && (
+          <section className="wk-warn" data-glide="in">
+            <b>You already have a workout around this time</b>
+            <p>{overlaps.map((o) => o.name).join(', ')}</p>
+            <label className="wk-checkline"><input type="checkbox" checked={confirmDupe} onChange={(e) => setConfirmDupe(e.target.checked)} /><span>This was another session, log it too</span></label>
+          </section>
+        )}
+
+        <section data-glide>
+          <h3 className="wk-h">Exercises{rows.length > 0 && <small>{rows.length}</small>}</h3>
+          {plan && !rows.length && (
+            <button type="button" className="card wk-fill" onClick={fillPlan}>
+              <span className="cl-chip" style={{ '--t': 'var(--m-training)', '--tb': 'var(--m-training-bg)', '--s': '42px' }}><Icon name="clipboard" size={19} /></span>
+              <span className="wk-pickrow__say"><b>Fill in {plan.name}</b><small>{plan.known.length} exercises, as planned that day</small></span>
+              <Glyph name="right" size={17} w={2.2} className="cl-chev" />
+            </button>
           )}
-
-          {/* ── exercises ── */}
-          <div>
-            <div className="t-micro mb-2">What did you do?</div>
-            <input value={search} onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search exercises… (e.g. bench, squat)" aria-label="Search exercises"
-              className="input w-full" style={{ ...field, minHeight: 44 }} />
-            {search.trim() && (
-              <div className="mt-1.5 space-y-1">
-                {results.map((e) => (
-                  <button key={e.id} onClick={() => addExercise(e)}
-                    className="w-full text-left rounded-lg px-3 py-2 text-[12px]"
-                    style={{ ...field, minHeight: 44 }}>{e.name}</button>
-                ))}
-                {!results.length && <div className="text-[12px] py-2" style={{ color: 'var(--faint)' }}>No matches.</div>}
-              </div>
-            )}
-
-            <div className="space-y-2 mt-2">
-              {rows.map((r, i) => (
-                <div key={r.exercise_id} className="rounded-xl p-2.5" style={{ border: '1px solid var(--line)' }}>
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="font-grotesk text-[12px] font-semibold truncate">{r.name}</span>
-                    <button type="button" onClick={() => removeRow(i)} className="text-[12px] shrink-0 tap-target"
-                      style={{ color: 'var(--bad)', minHeight: 32 }}>Remove</button>
-                  </div>
-
-                  {/* One row per set, because that is how the session
-                      happened. The old form took a single reps/weight and
-                      multiplied it out, so 60/60/50 could only be logged
-                      as three sets at 60 — inflating volume and handing
-                      the PR engine a lift that never took place. */}
-                  <div className="grid grid-cols-[18px_1fr_1fr_28px] gap-1.5 items-center px-0.5 mb-1">
-                    <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>#</span>
-                    <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>Reps</span>
-                    <span className="text-[13px] font-medium" style={{ color: 'var(--mute)' }}>{u.weightUnit}</span>
-                    <span />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    {r.sets.map((st, si) => (
-                      <div key={si} className="grid grid-cols-[18px_1fr_1fr_28px] gap-1.5 items-center">
-                        <span className="text-[12px] tabular-nums" style={{ color: 'var(--mute)' }}>{si + 1}</span>
-                        <input
-                          type="number" min="0" inputMode="numeric" value={st.reps}
-                          aria-label={`${r.name} set ${si + 1} reps`}
-                          onChange={(e) => patchSet(i, si, { reps: e.target.value })}
-                          className="input w-full text-right tabular-nums" style={{ ...field, minHeight: 40 }}
-                        />
-                        {/* Weight is the one field whose stored value and
-                            typed value differ, so it uses the shared
-                            kg-canonical input rather than a raw box. */}
-                        <WeightInput
-                          valueKg={st.weight}
-                          onChangeKg={(kg) => patchSet(i, si, { weight: kg })}
-                          ariaLabel={`${r.name} set ${si + 1} weight in ${u.isImperial ? 'pounds' : 'kilograms'}`}
-                          className="input w-full text-right tabular-nums" style={{ ...field, minHeight: 40 }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => removeSet(i, si)}
-                          disabled={r.sets.length <= 1}
-                          aria-label={`Remove set ${si + 1} of ${r.name}`}
-                          className="grid place-items-center rounded-md disabled:opacity-25"
-                          style={{ width: 28, height: 34, color: 'var(--faint)' }}
-                        >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                               strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14" /></svg>
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => addSet(i)}
-                    className="mt-2 w-full rounded-lg text-[12px] font-semibold"
-                    style={{ minHeight: 36, border: '1px dashed var(--line)', color: 'var(--mute)' }}
-                  >
-                    + Add set
+          <label className="wk-search"><Glyph name="search" size={19} /><input className="input" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={rows.length ? 'Add another exercise' : 'Search exercises'} aria-label="Search exercises" /></label>
+          {search.trim() && (
+            <ul className="card cl-list wk-picks wk-gap">
+              {results.map((e) => (
+                <li key={e.id} className="wk-pickrow">
+                  <button type="button" className="wk-pickrow__main" onClick={() => addExercise(e)}>
+                    <span className="wk-pickrow__say"><b>{exerciseLabel(e.name)}</b><small>{String(e.primary_muscle || '').toLowerCase().replace(/^./, (c) => c.toUpperCase())}</small></span>
+                    <span className="wk-plus" aria-hidden="true"><Glyph name="plus" size={19} w={2.4} /></span>
                   </button>
-                </div>
+                </li>
               ))}
-              {!rows.length && (
-                <div className="text-[12px] py-3 text-center" style={{ color: 'var(--faint)' }}>
-                  Search above to add the exercises you did.
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* ── intensity ── */}
-          <div>
-            <div className="t-micro mb-2">How hard was it?</div>
-            <div className="flex gap-1.5 flex-wrap">
-              {INTENSITY.map((o) => (
-                <button key={o.key} onClick={() => setIntensity(o.key)}
-                  className="rounded-full px-3 text-[12px] font-semibold"
-                  style={{
-                    minHeight: 44,
-                    background: intensity === o.key ? 'var(--cta-solid)' : 'transparent',
-                    color: intensity === o.key ? 'var(--cta-ink)' : 'var(--mute)',
-                    border: `1px solid ${intensity === o.key ? 'var(--cta-edge)' : 'var(--line)'}`,
-                  }}>{o.label}</button>
-              ))}
-            </div>
-            <div className="text-[12px] mt-1.5" style={{ color: 'var(--faint)' }}>
-              Calories are estimated.
-            </div>
-          </div>
-
-          {error && (
-            <div role="alert" className="rounded-xl px-3 py-2 text-[12px]"
-              style={{ background: 'rgb(var(--bad-rgb) / .10)', border: '1px solid rgb(var(--bad-rgb) / .35)', color: 'var(--bad)' }}>
-              {error}
-            </div>
+              {!results.length && <li className="wk-none">Nothing called &ldquo;{search.trim()}&rdquo;.</li>}
+            </ul>
           )}
-        </div>
+
+          <div className="wk-logged">
+            {rows.map((r, i) => (
+              <article key={r.exercise_id} className="card" data-glide="in" aria-label={exerciseLabel(r.name)}>
+                <header><b>{exerciseLabel(r.name)}</b><button type="button" onClick={() => removeRow(i)} aria-label={`Remove ${exerciseLabel(r.name)}`}><Glyph name="bin" size={18} w={1.8} /></button></header>
+                {/* One row per set, because that is how the session happened:
+                    60, 60, then 50 must not be logged as three sets at 60. */}
+                {r.sets.map((st, si) => (
+                  <div key={si} className="wk-logset" data-glide="in">
+                    <span>{si + 1}</span>
+                    <label><input type="number" min="0" inputMode="numeric" value={st.reps} aria-label={`${r.name} set ${si + 1} reps`} onFocus={(e) => e.target.select()} onChange={(e) => patchSet(i, si, { reps: e.target.value })} /><small>reps</small></label>
+                    {/* Weight is the one field whose stored value and typed
+                        value differ, so it uses the kg-canonical input. */}
+                    <label><WeightInput valueKg={st.weight} onChangeKg={(kg) => patchSet(i, si, { weight: kg })} ariaLabel={`${r.name} set ${si + 1} weight in ${u.isImperial ? 'pounds' : 'kilograms'}`} /><small>{u.weightUnit}</small></label>
+                    <button type="button" onClick={() => removeSet(i, si)} disabled={r.sets.length <= 1} aria-label={`Remove set ${si + 1} of ${r.name}`}><Glyph name="minus" size={17} w={2.4} /></button>
+                  </div>
+                ))}
+                <button type="button" className="wk-logset__add" onClick={() => addSet(i)}><Icon name="plus" size={16} strokeWidth={2.2} />Add set</button>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section data-glide>
+          <h3 className="wk-h">How hard was it?</h3>
+          <Choice label="How hard was it?" value={intensity} onChange={setIntensity} options={INTENSITY.map((o) => [o.key, o.label])} />
+          <p className="wk-daynote">Used to estimate the calories you burned.</p>
+        </section>
+
+        {error && <p role="alert" className="wk-alert">{error}</p>}
+      </div>
     </Sheet>
   );
 }

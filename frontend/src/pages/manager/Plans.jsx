@@ -13,6 +13,7 @@ import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { PageHeader, Spinner, ErrorState, Empty, Modal, Button, Toast } from '../../components/UI.jsx';
 import { usePortal, Field, Notice, inr, Chip, errText, Forbidden } from './portal.jsx';
+import { SelectField } from '../../components/pick/index.js';
 
 const UNITS = [['day', 'Days'], ['week', 'Weeks'], ['month', 'Months'], ['year', 'Years']];
 
@@ -109,7 +110,7 @@ function PlanModal({ plan, onClose, onDone, onArchive }) {
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Duration"><input className="input" type="number" min="1" max="3650" value={f.durationCount} onChange={on('durationCount')} /></Field>
-          <Field label="Unit"><select className="input" value={f.durationUnit} onChange={on('durationUnit')}>{UNITS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+          <Field label="Unit"><SelectField value={f.durationUnit} onChange={on('durationUnit')}>{UNITS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</SelectField></Field>
         </div>
         <Field label="Description" optional><input className="input" maxLength={500} value={f.description} onChange={on('description')} /></Field>
         <Field label="Benefits" optional hint="One per line."><textarea className="input" rows={4} value={f.benefits} onChange={on('benefits')} /></Field>

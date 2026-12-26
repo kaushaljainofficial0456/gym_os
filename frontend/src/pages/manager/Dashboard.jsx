@@ -16,6 +16,7 @@ import { api } from '../../api.js';
 import { useFetch } from '../../utils.js';
 import { Card, PageSkeleton, ErrorState, Seg } from '../../components/UI.jsx';
 import { usePortal, inr, fmtDate, fmtDateTime, METHOD_LABEL, Forbidden, actionText, addDays, Stat } from './portal.jsx';
+import { DateField } from '../../components/pick/index.js';
 
 // Loaded only when there is a trend to draw.
 const TrendChart = lazy(() => import('../../components/charts.jsx').then((m) => ({ default: m.TrendChart })));
@@ -142,8 +143,8 @@ export default function ManagerDashboard() {
         <Seg options={PERIODS} value={period} onChange={setPeriod} />
         {period === 'custom' && (
         <div className="flex gap-2 flex-wrap items-end">
-          <label className="field"><span className="field-label">From</span><input className="input" type="date" value={custom.from} max={custom.to} onChange={(e) => e.target.value && setCustom({ ...custom, from: e.target.value })} /></label>
-          <label className="field"><span className="field-label">To</span><input className="input" type="date" value={custom.to} min={custom.from} max={today} onChange={(e) => e.target.value && setCustom({ ...custom, to: e.target.value })} /></label>
+          <label className="field"><span className="field-label">From</span><DateField required value={custom.from} max={custom.to} onChange={(e) => e.target.value && setCustom({ ...custom, from: e.target.value })} /></label>
+          <label className="field"><span className="field-label">To</span><DateField required value={custom.to} min={custom.from} max={today} onChange={(e) => e.target.value && setCustom({ ...custom, to: e.target.value })} /></label>
         </div>
         )}
       </div>

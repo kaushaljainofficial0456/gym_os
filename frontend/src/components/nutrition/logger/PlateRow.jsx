@@ -10,7 +10,6 @@
  * nobody said, or a weak match. The reason is in the opened row.
  */
 import { useState } from 'react';
-import { motion, AnimatePresence } from '../../../design/motion/index.jsx';
 import Icon from '../../Icon.jsx';
 import { Glyph } from './glyphs.jsx';
 import { priceItem, stepQty, switchUnit, unitOf, setOil, unitGramsHint } from './plate.js';
@@ -37,7 +36,7 @@ function Amount({ item, unit, onChange }) {
   );
 }
 
-export default function PlateRow({ item, onChange: change, onRemove, onSwap, onAskAI, swapping, aiBusy, reduced }) {
+export default function PlateRow({ item, onChange: change, onRemove, onSwap, onAskAI, swapping, aiBusy }) {
   const [open, setOpen] = useState(false);
   const p = priceItem(item);
   const unit = unitOf(item);
@@ -50,10 +49,7 @@ export default function PlateRow({ item, onChange: change, onRemove, onSwap, onA
   const amount = unit?.key === 'g' ? 'grams' : [unit?.label || 'serving', grams].filter((x, i, all) => x && all.indexOf(x) === i).join(' · ');
 
   return (
-    <motion.li layout={reduced ? false : 'position'}
-      initial={reduced ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-      exit={reduced ? { opacity: 0 } : { opacity: 0, x: -30, transition: { duration: 0.16 } }}
-      transition={{ type: 'spring', stiffness: 420, damping: 36 }}>
+    <li data-glide="in">
       <div className="nl-item">
         <button type="button" className="nl-item-main" onClick={() => setOpen((o) => !o)} aria-expanded={open}
           aria-label={`${item.name}, ${fmtQty(item.qty)} ${unit?.label || ''}. ${open ? 'Hide' : 'Show'} details`}>
@@ -72,10 +68,8 @@ export default function PlateRow({ item, onChange: change, onRemove, onSwap, onA
         <strong>{p.calories}</strong>
       </div>
 
-      <AnimatePresence initial={false}>
         {open && (
-          <motion.div className="nl-more" initial={reduced ? false : { height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }}
-            exit={reduced ? { opacity: 0 } : { height: 0, opacity: 0 }} transition={{ duration: 0.18 }}>
+          <div className="nl-more" data-glide="in">
             <div>
               {flag && (
                 <p data-tone="warn">
@@ -118,9 +112,8 @@ export default function PlateRow({ item, onChange: change, onRemove, onSwap, onA
                 <button type="button" onClick={onRemove}>Remove</button>
               </div>
             </div>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
-    </motion.li>
+    </li>
   );
 }

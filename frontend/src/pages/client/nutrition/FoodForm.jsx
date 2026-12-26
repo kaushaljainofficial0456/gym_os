@@ -12,6 +12,7 @@ import Icon from '../../../components/Icon.jsx';
 import { Wait } from '../../../components/nutrition/logger/glyphs.jsx';
 import { Field } from './bits.jsx';
 import { MACROS, UNITS, asSavedFood, calorieHint, readFood } from './day.js';
+import { SelectField } from '../../../components/pick/index.js';
 
 const send = (path, method, body) => api(path, { method, body: JSON.stringify(body) });
 const asText = (o) => Object.fromEntries(['name', 'amount', 'calories', 'protein', 'carbs', 'fat'].map((k) => [k, o?.[k] == null ? '' : String(o[k])]));
@@ -87,7 +88,7 @@ export default function FoodForm({ food, code, onDone, onDelete }) {
         <Field label={code ? 'One serving weighs' : 'For how much'} unit={code ? 'g' : null} value={f.amount} onChange={set('amount')} />
         {!code && (
           <label className="nt-field"><span>Unit</span>
-            <select className="input" value={f.unit} onChange={(e) => set('unit')(e.target.value)}>{[...new Set([...UNITS, f.unit])].map((u) => <option key={u}>{u}</option>)}</select>
+            <SelectField value={f.unit} onChange={(e) => set('unit')(e.target.value)}>{[...new Set([...UNITS, f.unit])].map((u) => <option key={u}>{u}</option>)}</SelectField>
           </label>
         )}
       </div>

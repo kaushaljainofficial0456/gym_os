@@ -20,6 +20,7 @@ import {
 } from '../design/index.js';
 import { Card, Kpi, Ring, Bar, StatusChip, Seg, Empty, Spinner, MacroPill } from '../components/UI.jsx';
 import PaymentResult from '../components/PaymentResult.jsx';
+import { DateField, DateTimeField, SelectField, TimeField } from '../components/pick/index.js';
 
 /**
  * Sample data for the showcase below. This is the ONE place in the
@@ -91,6 +92,24 @@ function PaymentResultDemo() {
         />
       </Card>
     </div>
+  );
+}
+
+/** Every picker, beside the plain field, so a change to one shows here. */
+const FOODS = ['Moderate oil', 'Low oil', 'No oil', 'Ghee'];
+const COUNTRIES = ['Australia', 'Bangladesh', 'Brazil', 'Canada', 'France', 'Germany', 'India', 'Indonesia', 'Italy', 'Japan', 'Kenya', 'Nepal', 'Singapore', 'Sri Lanka', 'United Kingdom', 'United States'];
+function PickerDemo() {
+  const [v, setV] = useState({ day: '', born: '', time: '07:30', when: '', oil: FOODS[0], land: 'India' });
+  const set = (k) => (e) => setV((s) => ({ ...s, [k]: e.target.value }));
+  return (
+    <>
+      <SelectField aria-label="Oil" value={v.oil} onChange={set('oil')}>{FOODS.map((f) => <option key={f}>{f}</option>)}</SelectField>
+      <SelectField aria-label="Country" value={v.land} onChange={set('land')}>{COUNTRIES.map((f) => <option key={f}>{f}</option>)}</SelectField>
+      <DateField aria-label="Date" value={v.day} onChange={set('day')} />
+      <DateField aria-label="Date of birth" far value={v.born} onChange={set('born')} max="2016-12-31" />
+      <TimeField aria-label="Time" value={v.time} onChange={set('time')} now />
+      <DateTimeField aria-label="Day and time" value={v.when} onChange={set('when')} />
+    </>
   );
 }
 
@@ -353,10 +372,7 @@ export default function DesignSystem() {
         <Section title="Inputs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl">
             <input className="input" placeholder="Search a food…" />
-            <select className="input">
-              <option>Moderate oil</option>
-              <option>Low oil</option>
-            </select>
+            <PickerDemo />
           </div>
         </Section>
 

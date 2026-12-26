@@ -13,6 +13,7 @@ import { useFetch } from '../../utils.js';
 import { Card, Empty, ErrorState, Modal, PageSkeleton, Seg, Toast, Avatar } from '../../components/UI.jsx';
 import Chips from '../../components/trainer/Chips.jsx';
 import { ConcernStatusChip, ConcernPhoto, concernDate, concernError, STATUS_OPTIONS } from '../../components/concerns/concernsShared.jsx';
+import { SelectField } from '../../components/pick/index.js';
 
 const STATUS_FILTERS = [{ value: '', label: 'All' }, ...STATUS_OPTIONS];
 const CATEGORY_FILTERS = [
@@ -66,9 +67,9 @@ export default function Concerns() {
         {(category || concerns.length > 8) && (
           <label>
             <span className="sr-only">Category</span>
-            <select value={category} onChange={(e) => { setCategory(e.target.value); setLimit(PAGE); }} className="input !w-auto">
+            <SelectField value={category} onChange={(e) => { setCategory(e.target.value); setLimit(PAGE); }} className="!w-auto">
               {CATEGORY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
+            </SelectField>
           </label>
         )}
       </div>

@@ -1398,7 +1398,7 @@ export default function meRoutes(db) {
       const k = `${row.date}|${mealGroup(row.slot)}`;
       if (!groups.has(k)) groups.set(k, { date: row.date, slot: mealGroup(row.slot), items: [], total: { calories: 0, protein: 0, carbs: 0, fat: 0 } });
       const g = groups.get(k);
-      g.items.push({ name: row.name, quantity: row.quantity, unit: row.unit, calories: row.calories });
+      g.items.push({ name: row.name, quantity: row.quantity, unit: row.unit, calories: row.calories, protein: row.protein, carbs: row.carbs, fat: row.fat });
       g.total.calories += row.calories; g.total.protein += row.protein;
       g.total.carbs += row.carbs; g.total.fat += row.fat;
     }

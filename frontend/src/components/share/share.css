@@ -1,187 +1,80 @@
-/* Sharing -- the share sheets (workout, meal), the people picker and the
-   "shared with you" popup. Loaded with those components only. */
+/* Sharing: the share sheets (workout, meal), the people picker and the
+   "shared with you" popup. Loaded with those components only. Every track is
+   minmax(0, 1fr), so a long name shortens and never widens the sheet. */
+.sh-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.sh-solid { fill: currentColor; }
+.sh-h { margin: 0 4px 9px; font-size: 15px; font-weight: 640; letter-spacing: -.016em; color: var(--ink); }
+.sh-hint { font-size: 15px; line-height: 1.45; letter-spacing: -.008em; color: var(--mute); }
+.sh-hint.is-under { margin-top: 9px; font-size: 14px; }
+.sh-err { font-size: 14.5px; line-height: 1.4; color: var(--bad); }
+.sh-empty { padding: 26px 14px; text-align: center; font-size: 15px; line-height: 1.45; color: var(--mute); text-wrap: balance; }
+.sh-field > span { display: block; margin: 0 2px 8px; font-size: 14.5px; font-weight: 580; letter-spacing: -.012em; color: var(--mute); }
+.sh-field .input { width: 100%; min-height: 50px; border-radius: 16px; font-size: 16px; }
 
-.sh-avatar {
-  display: grid;
-  place-items: center;
-  flex: none;
-  border-radius: 50%;
-  font-weight: 800;
-  letter-spacing: .02em;
-}
-
+.sh-avatar { display: grid; place-items: center; flex: none; border-radius: 50%; font-weight: 700; letter-spacing: 0; }
 .sh-search { position: relative; display: block; }
-.sh-search svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
-.sh-search .input { padding-left: 38px; }
-
-.sh-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.sh-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 160px;
-  min-height: 32px;
-  padding: 0 10px 0 4px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  border: 1px solid rgb(var(--accent-rgb) / .35);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.sh-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--bg2);
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--mute);
-}
+.sh-search svg { position: absolute; left: 15px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
+.sh-search .input { width: 100%; min-height: 50px; padding-left: 44px; border-radius: 16px; font-size: 16px; }
+.sh-chips { display: flex; gap: 7px; overflow-x: auto; margin: 0 -2px; padding: 0 2px; scrollbar-width: none; }
+.sh-chips::-webkit-scrollbar { display: none; }
+.sh-chip { flex: none; display: inline-flex; align-items: center; gap: 7px; max-width: 170px; min-height: 40px; padding: 0 11px 0 7px; border-radius: 999px; font-size: 14.5px; font-weight: 580; color: var(--ink); background: rgb(var(--accent-rgb) / .14); }
+.sh-chip svg { flex: none; color: var(--mute); }
+.sh-note { display: flex; align-items: flex-start; gap: 11px; padding: 14px 16px; border-radius: 18px; font-size: 14.5px; line-height: 1.45; color: var(--mute); background: rgb(var(--tint-rgb) / .06); }
+.light .sh-note { background: rgb(var(--ink-rgb) / .045); }
 .sh-note svg { flex: none; margin-top: 1px; color: var(--accent); }
-.sh-note a { color: var(--accent); font-weight: 600; }
+.sh-note a { font-weight: 600; color: var(--accent); }
 
-.sh-people { display: grid; gap: 4px; }
-.sh-person {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 60px;
-  padding: 8px 10px;
-  border-radius: 14px;
-  border: 1px solid transparent;
-  transition: background-color var(--dur-base) ease, border-color var(--dur-base) ease;
-}
-.sh-person:hover { background: rgb(var(--tint-rgb) / .04); }
-.sh-person.is-on { background: var(--accent-soft); border-color: rgb(var(--accent-rgb) / .35); }
-.sh-person:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.sh-person--skeleton { background: rgb(var(--tint-rgb) / .05); animation: shimmer 1.5s ease-in-out infinite; }
-.sh-person__name { display: block; font-size: 14.5px; font-weight: 650; color: var(--ink); }
-.sh-person__how { display: block; margin-top: 1px; font-size: 12px; color: var(--mute); }
-.sh-tick {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 24px; height: 24px;
-  border-radius: 50%;
-  border: 2px solid var(--line);
-  color: var(--accent-contrast, #fff);
-}
-.sh-person.is-on .sh-tick { background: var(--accent); border-color: var(--accent); }
-.sh-empty { padding: 22px 8px; text-align: center; font-size: 13px; line-height: 1.5; color: var(--mute); }
+/* a person, or an exercise or meal, to tick */
+.sh-people { display: grid; grid-template-columns: minmax(0, 1fr); }
+.sh-people:not(.card) { gap: 8px; }
+:is(.sh-person, .sh-pickrow) { position: relative; display: flex; align-items: center; gap: 13px; width: 100%; min-height: 64px; padding: 10px 16px; text-align: left; transition: background-color .15s; }
+:is(.sh-person + .sh-person, .sh-pickrow + .sh-pickrow)::before { content: ''; position: absolute; top: 0; left: 57px; right: 0; height: 1px; background: var(--line); }
+.sh-person + .sh-person::before { left: 69px; }
+:is(.sh-person, .sh-pickrow):active { background: rgb(var(--tint-rgb) / .06); }
+:is(.sh-person, .sh-pickrow, .sh-what):focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 16px; }
+.sh-person--skeleton { border-radius: 18px; background: rgb(var(--tint-rgb) / .05); }
+.sh-say { flex: 1; min-width: 0; }
+.sh-say b { display: block; font-size: 16px; font-weight: 600; line-height: 1.25; letter-spacing: -.017em; color: var(--ink); overflow-wrap: anywhere; }
+.sh-say small { display: block; margin-top: 2px; font-size: 14px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-box { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 99px; color: var(--cta-ink); box-shadow: inset 0 0 0 2px rgb(var(--tint-rgb) / .22); }
+.light .sh-box { box-shadow: inset 0 0 0 2px rgb(var(--ink-rgb) / .2); }
+[aria-pressed="true"] > .sh-box { background: var(--cta-solid); box-shadow: none; }
+.sh-what { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 56px; padding: 0 16px; border-radius: 20px; font-size: 16px; letter-spacing: -.016em; color: var(--ink); }
+.sh-what b { margin-left: auto; font-weight: 500; color: var(--mute); font-variant-numeric: tabular-nums; }
 
-/* The two ways to share. */
-.sh-ways { display: grid; gap: 8px; }
-.sh-way {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  min-height: 72px;
-  padding: 12px 14px;
-  border-radius: 16px;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  text-align: left;
-  transition: border-color var(--dur-base) ease, transform var(--dur-fast) ease;
-}
-.sh-way:hover { border-color: rgb(var(--accent-rgb) / .45); }
-.sh-way:active { transform: scale(.985); }
-.sh-way:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.sh-way__icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 14px; background: var(--accent-soft); color: var(--accent); }
-.sh-way__title { display: block; font-size: 15px; font-weight: 700; color: var(--ink); }
-.sh-way__sub { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.4; color: var(--mute); }
+.sh-link { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; border-radius: 18px; background: rgb(var(--tint-rgb) / .07); }
+.light .sh-link { background: rgb(var(--ink-rgb) / .05); }
+.sh-link input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-size: 16px; color: var(--mute); text-overflow: ellipsis; }
+.sh-link button { flex: none; min-height: 42px; padding: 0 16px; border-radius: 13px; font-size: 15px; font-weight: 620; color: var(--cta-ink); background: var(--cta-solid); }
 
-.sh-what { padding: 12px 14px; border-radius: 16px; background: var(--bg2); }
-.sh-what__name { font-size: 15px; font-weight: 700; color: var(--ink); }
-.sh-what__meta { margin-top: 2px; font-size: 12.5px; color: var(--mute); }
-.sh-what__change { margin-top: 6px; min-height: 32px; font-size: 12.5px; font-weight: 650; color: var(--accent); }
-
-.sh-pick { display: grid; gap: 4px; }
-.sh-pickrow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 52px;
-  padding: 8px 10px;
-  border-radius: 12px;
-  text-align: left;
-}
-.sh-pickrow:hover { background: rgb(var(--tint-rgb) / .04); }
-.sh-box {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 22px; height: 22px;
-  border-radius: 7px;
-  border: 2px solid var(--line);
-  color: var(--accent-contrast, #fff);
-}
-.sh-pickrow[aria-pressed="true"] .sh-box { background: var(--accent); border-color: var(--accent); }
-.sh-pickrow__name { display: block; font-size: 14px; font-weight: 600; color: var(--ink); }
-.sh-pickrow__meta { display: block; font-size: 12px; color: var(--mute); }
-
-.sh-link {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 6px 6px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: var(--bg2);
-}
-.sh-link input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; font-size: 12.5px; color: var(--mute); }
-
-/* ── the "shared with you" popup ───────────────────────────────────── */
-.sh-from { display: flex; align-items: center; gap: 12px; }
-.sh-from__line { font-size: 15px; font-weight: 700; color: var(--ink); line-height: 1.3; }
-.sh-from__when { font-size: 12px; color: var(--mute); }
-.sh-msg {
-  position: relative;
-  margin: 0;
-  padding: 10px 14px;
-  border-radius: 4px 16px 16px 16px;
-  background: var(--accent-soft);
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--ink);
-}
-.sh-card { border-radius: 16px; border: 1px solid var(--line); background: var(--panel); overflow: hidden; }
-.sh-card__head { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
-.sh-card__name { font-size: 17px; font-weight: 750; color: var(--ink); }
-.sh-card__meta { margin-top: 2px; font-size: 12.5px; color: var(--mute); }
-.sh-card__list { margin: 0; padding: 4px 0; list-style: none; }
-.sh-card__list li { display: flex; align-items: baseline; gap: 10px; padding: 7px 14px; font-size: 13.5px; color: var(--ink); }
-.sh-card__list li span:last-child { margin-left: auto; flex: none; font-size: 12.5px; color: var(--mute); font-variant-numeric: tabular-nums; }
-.sh-card__list li.is-ss { box-shadow: inset 3px 0 0 var(--accent); }
-.sh-card__more { padding: 0 14px 10px; font-size: 12.5px; color: var(--faint); }
-.sh-macros { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 0 14px 12px; font-size: 12.5px; color: var(--mute); font-variant-numeric: tabular-nums; }
-.sh-macros b { color: var(--ink); }
-.sh-actions { display: grid; gap: 8px; }
-.sh-secondary { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* ── "shared with you" ── */
+.sh-from { display: flex; align-items: center; gap: 13px; }
+.sh-from__line { font-size: 17px; font-weight: 640; line-height: 1.25; letter-spacing: -.022em; color: var(--ink); }
+.sh-from__when { margin-top: 2px; font-size: 14px; color: var(--mute); }
+.sh-msg { justify-self: start; max-width: 100%; margin: 0; padding: 11px 16px; border-radius: 6px 20px 20px 20px; font-size: 16px; line-height: 1.4; letter-spacing: -.012em; color: var(--ink); background: rgb(var(--accent-rgb) / .13); overflow-wrap: anywhere; }
+.sh-card { padding: 16px; border-radius: 22px; border: 1px solid var(--line); background: var(--panel); }
+.sh-card__name { font-size: 21px; font-weight: 720; letter-spacing: -.032em; color: var(--ink); overflow-wrap: anywhere; }
+.sh-card__meta { margin-top: 3px; font-size: 14.5px; line-height: 1.4; color: var(--mute); }
+.sh-card__list { margin-top: 10px; }
+.sh-card__list li { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 8px 0; font-size: 15px; letter-spacing: -.012em; color: var(--ink); }
+.sh-card__list li + li { border-top: 1px solid var(--line); }
+.sh-card__list li span:first-child { min-width: 0; font-weight: 560; }
+.sh-card__list li span:last-child { flex: none; font-size: 14px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.sh-card__list li.is-ss::before { content: ''; position: absolute; left: -16px; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+.sh-card__more { padding-top: 8px; font-size: 14px; color: var(--mute); }
+.sh-macros { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14.5px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.sh-macros b { font-weight: 680; color: var(--ink); }
+.sh-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.sh-secondary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .sh-later { display: flex; justify-content: space-between; gap: 8px; }
-.sh-textbtn { min-height: 40px; padding: 0 12px; border-radius: 10px; font-size: 13.5px; font-weight: 650; color: var(--mute); }
-.sh-textbtn:hover { color: var(--ink); background: rgb(var(--tint-rgb) / .05); }
-.sh-textbtn--bad:hover { color: var(--bad); background: rgb(var(--bad-rgb) / .07); }
-.sh-done { display: grid; justify-items: center; gap: 8px; padding: 18px 8px 6px; text-align: center; }
-.sh-done__icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: rgb(var(--good-rgb) / .14); color: var(--good); }
-.sh-done__title { font-size: 17px; font-weight: 750; color: var(--ink); }
-.sh-done__body { max-width: 300px; margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--mute); }
-
-/* ONE COLUMN THAT FITS THE SCREEN, NEVER ITS CONTENT. A grid with no
-   column template gets one `auto` column, which grows to the widest
-   child's minimum width -- on iPhone Safari the three workout tool tiles
-   added up wider than the screen, every card on the page stretched with
-   them and was cut off on the right. minmax(0, 1fr) cannot grow past its
-   container; a too-wide child now wraps, truncates or scrolls inside
-   itself instead. */
-.sh-people,
-.sh-ways,
-.sh-pick,
-.sh-actions,
-.sh-done { grid-template-columns: minmax(0, 1fr); }
+.sh-textbtn { min-height: 44px; padding: 0 14px; border-radius: 14px; font-size: 15px; font-weight: 560; color: var(--mute); }
+.sh-textbtn--bad:active { color: var(--bad); }
+.sh-done { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 6px; padding: 22px 8px 10px; text-align: center; }
+.sh-done__icon { display: grid; place-items: center; width: 68px; height: 68px; margin-bottom: 8px; border-radius: 50%; color: var(--good); background: rgb(var(--good-rgb) / .15); }
+.sh-done__title { font-size: 23px; font-weight: 720; letter-spacing: -.034em; color: var(--ink); }
+.sh-done__body { max-width: 320px; font-size: 15.5px; line-height: 1.45; color: var(--mute); text-wrap: balance; }
+@media (hover: hover) { :is(.sh-person, .sh-pickrow):hover { background: rgb(var(--tint-rgb) / .04); } .sh-textbtn:hover { color: var(--ink); } .sh-textbtn--bad:hover { color: var(--bad); } }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes shPop { from { transform: scale(.4); opacity: 0; } }
+  .sh-done__icon, .sh-box > svg { animation: shPop .45s var(--app-spring, ease) backwards; }
+}
