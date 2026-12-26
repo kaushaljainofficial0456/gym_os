@@ -12,6 +12,7 @@ import IntroSplash from './components/IntroSplash.jsx';
 import { reloadForNewVersion } from './lazyWithReload.js';
 import { warming } from './tabs.js';
 import { registerNotificationWorker } from './reminders.js';
+import { countVisit } from '../site/visit.js';
 // MONITORING (Grafana Faro) starts once the app has drawn and the browser
 // is idle. Imported first, it was 72 kB (gzipped) of the first download --
 // the app's own initial JavaScript is 94 kB -- parsed before anything could
@@ -43,6 +44,8 @@ document.documentElement.classList.add(stored === 'light' ? 'light' : 'dark');
 // Shows reminders as system notifications (public/sw.js). After load, so
 // it never competes with the first paint.
 window.addEventListener('load', registerNotificationWorker, { once: true });
+// The server leaves out anyone signed in.
+if (import.meta.env.PROD) window.addEventListener('load', countVisit, { once: true });
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

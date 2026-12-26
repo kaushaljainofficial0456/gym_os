@@ -9,6 +9,7 @@ import { Router } from 'express';
 import { rateLimit } from '../rateLimit.js';
 import { toCsv } from '../services/platform/csv.js';
 import { peopleSummary, listPeople, getPerson, PEOPLE_ROLES, PEOPLE_STATUS } from '../services/platform/people.js';
+import { visitSummary } from '../services/platform/visits.js';
 
 const EXPORT_MAX = 10_000;
 // People choose their own names: one starting with = + - @ must not run as
@@ -26,7 +27,8 @@ export default function consoleUserRoutes(db, { writeAuditLog }) {
 
   r.get('/summary', async (req, res) => {
     const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
-    res.json(await peopleSummary(db, { days }));
+    const [people, visits] = await Promise.all([peopleSummary(db, { days }), visitSummary(db, { days })]);
+    res.json({ ...people, visits });
   });
 
   r.get('/export.csv', rateLimit({ windowMs: 60_000, max: 5, keyFn: (req) => req.user?.sub || 'anon' }), async (req, res) => {

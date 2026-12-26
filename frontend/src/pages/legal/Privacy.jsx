@@ -118,8 +118,14 @@ export default function Privacy() {
         </ul>
         <p>
           You are shown a cookie consent banner on first use and can change your preferences at any
-          time via the cookie settings in the app. No analytics or marketing trackers are currently
+          time via the cookie settings in the app. No marketing trackers are currently
           loaded by the Service.
+        </p>
+        <p>
+          We count visits to our website ourselves, without cookies. For each visitor and day we keep
+          the page first opened, the site or app that linked to it, the kind of device, and a coded
+          value made from the network address and browser that cannot be matched from one day to the
+          next. We do not keep the address itself. Turning off Analytics in the cookie settings stops this.
         </p>
       </Section>
 

@@ -23,6 +23,9 @@ export function ago(iso) {
   return days < 30 ? `${days} day${days === 1 ? '' : 's'} ago` : formatInTz(iso, undefined, { time: false });
 }
 
+const SOURCE_LABEL = { direct: 'Direct or unknown', instagram: 'Instagram', facebook: 'Facebook', whatsapp: 'WhatsApp', youtube: 'YouTube', linkedin: 'LinkedIn', x: 'X (Twitter)', google: 'Google', bing: 'Bing', other: 'Other' };
+const PAGE_LABEL = { home: 'Home page', login: 'Sign in', signup: 'Sign up', independent: 'Train alone', 'setup-org': 'Gym sign-up', demo: 'Demo', other: 'Other' };
+
 const gymText = (p) => p.gym?.name || (p.independent ? 'Training alone' : 'No gym yet');
 const share = (map, labels) => Object.entries(map).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])
   .map(([k, n]) => `${labels[k] || k} ${n}`).join(' · ') || 'Nothing recorded yet';
@@ -62,17 +65,51 @@ export default function People() {
     finally { setExporting(false); }
   };
 
+  const period = (
+    <div className="search-row">
+      <div className="seg" role="radiogroup" aria-label="Period shown in the charts">
+        {[7, 30, 90].map((d) => (
+          <label key={d}><input type="radio" name="days" checked={days === d} onChange={() => setDays(d)} /><span>{d} days</span></label>
+        ))}
+      </div>
+    </div>
+  );
+
   return (
     <div>
       <div className="page-header">
         <h1>People</h1>
-        <p>Everyone with a Barbell account and how much they use it. Demo gym members, administrators and deleted accounts are not counted.</p>
+        <p>Who visits the website, who has a Barbell account, and how much they use it. Demo gym members, administrators and deleted accounts are not counted.</p>
       </div>
 
       {sumError && <div className="error-text">{sumError.message}</div>}
       {!sum && !sumError && <SkeletonCards count={6} />}
       {sum && (
         <>
+          <h2 className="section-title">Website visitors</h2>
+          <div className="kpi-grid">
+            <StatCard icon="users" label="Visitors today" value={sum.visits.today} />
+            <StatCard icon="trend" label="Visitors in 7 days" value={sum.visits.week} />
+            <StatCard icon="clock" label="Visitors in 30 days" value={sum.visits.month} />
+          </div>
+          {period}
+          <div className="two-col" style={{ marginBottom: 26 }}>
+            <div className="card"><h2>Visitors per day</h2><DayBars data={sum.visits.series} field="visits" unit="visitors" /></div>
+            <div className="card">
+              <h2>Where they came from</h2>
+              <dl className="kv" style={{ margin: 0 }}>
+                <dt>Source</dt><dd>{share(sum.visits.bySource, SOURCE_LABEL)}</dd>
+                <dt>First page</dt><dd>{share(sum.visits.byPage, PAGE_LABEL)}</dd>
+                <dt>Device</dt><dd>{share(sum.visits.byDevice, DEVICE_LABEL)}</dd>
+              </dl>
+              <p className="faint" style={{ margin: '14px 0 0' }}>
+                {sum.visits.since ? `Counted since ${formatInTz(sum.visits.since, undefined, { time: false })}. ` : 'Counting starts with the next visitor. '}
+                People who are not signed in, once per person per day, so someone who returns tomorrow counts again. Numbers are close, not exact.
+              </p>
+            </div>
+          </div>
+
+          <h2 className="section-title">Accounts</h2>
           <div className="kpi-grid">
             <StatCard icon="users" label="Total accounts" value={sum.total} />
             <StatCard icon="plus" label="Joined today" value={sum.signups.today} description={`${sum.signups.week} in 7 days · ${sum.signups.month} in 30 days`} />
@@ -82,13 +119,6 @@ export default function People() {
             <StatCard icon="user" label="No activity yet" value={sum.neverUsed} description="Has an account, never seen using it" />
           </div>
 
-          <div className="search-row">
-            <div className="seg" role="radiogroup" aria-label="Period shown in the charts">
-              {[7, 30, 90].map((d) => (
-                <label key={d}><input type="radio" name="days" checked={days === d} onChange={() => setDays(d)} /><span>{d} days</span></label>
-              ))}
-            </div>
-          </div>
           <div className="two-col" style={{ marginBottom: 18 }}>
             <div className="card"><h2>New accounts per day</h2><DayBars data={sum.series} field="signups" unit="new" /></div>
             <div className="card"><h2>People active per day</h2><DayBars data={sum.series} field="active" unit="active" /></div>
