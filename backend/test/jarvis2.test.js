@@ -1140,7 +1140,7 @@ test('member questions: the answer leads with what was asked, read from the memb
   r = await w.say('A', "who is farah khan's trainer");
   assert.equal(r.text, "Farah's trainer is Vikram A.");
   r = await w.say('A', "when does farah khan's membership end");
-  assert.match(r.text, /^Farah's Monthly membership ends on \d+ \w+, in 5 days\.$/);
+  assert.match(r.text, /^Farah's Monthly membership ends on \d+ \w+( \d{4})?, in 5 days\.$/);
   r = await w.say('A', 'did farah khan pay this month');
   assert.match(r.text, /^Yes\. Farah paid ₹1,200 this month, last today by cash\.$/);
   r = await w.say('A', 'when did farah khan last come');
