@@ -80,7 +80,10 @@ npm run dev
 
 ## Demo Login Credentials
 
-All passwords: **`demo1234`**
+All passwords: **`demo1234`** on your own machine only. On a deployed server
+(staging or production) that password does nothing: the demo accounts open
+only with `DEMO_PASSWORD`, set in the server's environment, and stay closed
+until it is set. Change the variable and redeploy to change the password.
 
 | Role | Email | What you'll see |
 |---|---|---|
@@ -88,7 +91,8 @@ All passwords: **`demo1234`**
 | Gym Owner | `owner@ironforge.in` | Everything above + **Business** tab (members, packages, revenue, subscriptions) |
 | Client | `client1@ironforge.in` | Mobile portal: today's session with animated exercises, meal logging, AI food estimates, water tracking, progress, coach messages |
 
-The login page also has one-tap demo buttons for all three roles.
+**Explore the demo** on the login page opens the selected role after asking for
+the demo password.
 
 ## Database
 
