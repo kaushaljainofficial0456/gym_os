@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requireAuth, requireRole, orgScope, resolveClient } from '../auth.js';
 import { validate, schemas } from '../validate.js';
 import { id, now } from '../ids.js';
-import { dayKey, addDays, daysBetween } from '../utils/time.js';
+import { shiftDayKey, daysBetween } from '../utils/time.js';
 import { clientLogDay } from '../services/logDay.js';
 import { estimateFood, estimateMeal } from '../services/food/index.js';
 import { estimateFoodAI, isFoodAIAvailable } from '../services/intelligence/foodAI.js';
@@ -198,7 +198,7 @@ export default function nutritionRoutes(db) {
     }
     await track(db, { orgId: client.org_id, userId: req.user.sub, type: eaten ? 'meal_logged' : 'meal_unlogged', data: { clientId: client.id, mealId: meal.id } });
     if (eaten) await trackOnce(db, { type: 'first_meal_logged', orgId: client.org_id, userId: client.user_id, data: { clientId: client.id, mealId: meal.id } });
-    // `d` is always TODAY here (dayKey() with no args) -- never a settled
+    // `d` is always the member's TODAY here -- never a settled
     // past date, so this call is always a fast no-op in practice, kept
     // only for consistency with every other mutation site in this file.
     recalculateForEditedDate(db, client, d).catch(() => {});
@@ -371,7 +371,7 @@ export default function nutritionRoutes(db) {
     // The member's logging day: at 1am the day in progress is still yesterday.
     const today = await clientLogDay(db, client.id, tz);
     const to = DATE_RE.test(req.query.to) ? req.query.to : today;
-    const from = DATE_RE.test(req.query.from) ? req.query.from : dayKey(addDays(new Date(), -29), tz);
+    const from = DATE_RE.test(req.query.from) ? req.query.from : shiftDayKey(today, -29);
     if (from > to) return res.status(400).json({ error: '"from" must not be after "to"' });
     // Generous cap (a little over a year) -- covers every range the UI
     // offers (7d/30d/3mo/6mo/custom) with headroom, while bounding the

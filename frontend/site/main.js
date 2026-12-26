@@ -9,9 +9,11 @@ import { followUp, screens, crowd, tiles, till, worth, rail } from './play.js';
 import { sampleCall } from './call.js';
 import { createDevice } from './device.js';
 import { bookForm } from './form.js';
+import { countVisit } from './visit.js';
 
 const html = document.documentElement;
 html.classList.add('js');
+if (import.meta.env.PROD) countVisit();
 
 const webgl = (() => {
   try { const c = document.createElement('canvas'); return !!(window.WebGL2RenderingContext && c.getContext('webgl2')); } catch { return false; }

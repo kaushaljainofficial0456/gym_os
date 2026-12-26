@@ -30,6 +30,7 @@ import adminRoutes from './routes/admin.js';
 import meRoutes from './routes/me.js';
 import shareRoutes from './routes/share.js';
 import clientErrorRoutes from './routes/clientError.js';
+import visitRoutes from './routes/visit.js';
 import enterpriseRoutes from './routes/enterprise.js';
 import enrollmentRoutes from './routes/enrollment.js';
 import paymentsDevRoutes, { paymentsInfoRoutes } from './routes/paymentsDev.js';
@@ -348,7 +349,8 @@ app.use('/api/trainer', trainerRoutes(db)); // trainer-specific: client detail d
 app.use('/api/me', meRoutes(db));      // client personalization: prefs, metrics, foods, meals, workouts, crowd
 app.use('/api/share', shareRoutes(db)); // PUBLIC: preview a shared meals/foods link (no auth) -- saving it requires auth, see POST /api/me/share/:id/save
 app.use('/api/workout-share', workoutShareRoutes(db)); // PUBLIC: preview a shared workout link (no auth) -- importing requires auth, see POST /api/me/workout-share/:id/import
-app.use('/api/client-error', clientErrorRoutes(db)); // PUBLIC: frontend ErrorBoundary crash reports -- see clientError.js
+app.use('/api/visit', visitRoutes(db)); // PUBLIC: website visit counter -- see visit.js
+  app.use('/api/client-error', clientErrorRoutes(db)); // PUBLIC: frontend ErrorBoundary crash reports -- see clientError.js
 app.use('/api/access', accessWebhookRoutes(db));   // PUBLIC: signed door events -- see access.js's own header
 app.use('/api/followups', followupPublicRoutes(db)); // PUBLIC: provider webhooks, signed audio, the scheduler tick -- see followups.js
 app.use('/api/followups', followupRoutes(db));        // AI Communication: owner API, a member's own preferences, trainers' callbacks

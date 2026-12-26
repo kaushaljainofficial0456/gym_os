@@ -80,6 +80,11 @@ export default function Login() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [googleErr, setGoogleErr] = useState('');
+  // The demo asks for its own password. The server checks it
+  // (backend/src/demoLogin.js); it is never written in this code.
+  const [demoOpen, setDemoOpen] = useState(false);
+  const [demoPassword, setDemoPassword] = useState('');
+  const [demoErr, setDemoErr] = useState('');
 
   const setRole = (r) => {
     setRoleState(r);
@@ -106,7 +111,11 @@ export default function Login() {
     try { go(await fn()); } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
   };
   const submit = (e) => { e.preventDefault(); setGoogleErr(''); run(() => login(email, password)); };
-  const demo = () => run(() => login(DEMO[role], 'demo1234'));
+  const demo = async (e) => {
+    e.preventDefault();
+    setBusy(true); setErr(''); setGoogleErr(''); setDemoErr('');
+    try { go(await login(DEMO[role], demoPassword.trim())); } catch (ex) { setDemoErr(ex.message); } finally { setBusy(false); }
+  };
   // An account made with Google has no password: this is its way back in.
   // Its error is its own (googleErr) -- shown under the button, never as
   // a red mark on an email and password that had nothing to do with it.
@@ -204,10 +213,24 @@ export default function Login() {
           )}
 
           <Divider />
-          <button type="button" className="auth-ghost" onClick={demo} disabled={busy}>
-            Explore the demo
-            <ArrowRightIcon strokeWidth={1.7} />
-          </button>
+          {demoOpen ? (
+            <form onSubmit={demo} className="auth-form">
+              <Field id="demo-password" label="Demo password">
+                <PasswordInput id="demo-password" className="auth-input" value={demoPassword}
+                  onChange={(e) => setDemoPassword(e.target.value)}
+                  autoComplete="off"
+                  aria-invalid={demoErr ? 'true' : undefined}
+                  placeholder="From the Barbell team" required autoFocus />
+              </Field>
+              <ErrorNote>{demoErr}</ErrorNote>
+              <Cta busy={busy}>Open the {ROLES.find((r) => r.id === role).label.toLowerCase()} demo</Cta>
+            </form>
+          ) : (
+            <button type="button" className="auth-ghost" onClick={() => setDemoOpen(true)} disabled={busy}>
+              Explore the demo
+              <ArrowRightIcon strokeWidth={1.7} />
+            </button>
+          )}
         </div>
       )}
     </>

@@ -316,6 +316,7 @@ export default function meRoutes(db) {
                   goal_date = NULL, height_cm = NULL, age = NULL, sex = NULL WHERE id = ?`, [client.id]);
       }
       for (const t of USER_DATA_TABLES) await wipe(`DELETE FROM ${t} WHERE user_id = ?`, [user.id]);
+      await wipe("DELETE FROM events WHERE user_id = ? AND type = 'app_active'", [user.id]); // when they used the app
       // Past leaderboards keep their shape, not the person: the place stays,
       // the name and body weight go. Hosting ends with the account.
       await wipe(`UPDATE tournament_entrants SET name = 'Deleted member', gym_label = NULL, body_weight = NULL, gender = NULL WHERE user_id = ?`, [user.id]);
