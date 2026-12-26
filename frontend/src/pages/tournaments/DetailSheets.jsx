@@ -161,7 +161,7 @@ export function AddPeopleSheet({ open, onClose, t, preselect, onDone }) {
         <>
           {people.map((p) => (
             <div key={p.id} className="tr-row">
-              <TAvatar name={p.name} /><span className="tr-grow tr-ellipsis" style={{ color: 'var(--ink)', fontWeight: 700, fontSize: '.875rem' }}>{p.name}</span>
+              <TAvatar name={p.name} /><span className="tr-grow tr-wrap" style={{ color: 'var(--ink)', fontWeight: 700, fontSize: '.875rem' }}>{p.name}</span>
               <button type="button" className="tr-icon-btn" aria-label={`Remove ${p.name}`} onClick={() => setPeople((l) => l.filter((x) => x.id !== p.id))}><X size={15} /></button>
             </div>
           ))}

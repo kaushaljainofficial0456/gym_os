@@ -7,6 +7,7 @@ import { dayKey, todayKey } from '../utils/time.js';
 import { track } from './events.js';
 import { isFeatureEnabled } from './platform/featureFlags.js';
 import { toScope, gymScope } from './communityScope.js';
+import { purgeTogether } from './communityCleanup.js';
 
 // A share's payload is written by shareWorkout() as JSON.stringify(exercises),
 // so it is well-formed for every row this codebase creates. It is still parsed
@@ -35,9 +36,10 @@ export async function setMembership(db, clientId, orgId, enabled) {
      VALUES (?, ?, ?, ?)
      ON CONFLICT(client_id) DO UPDATE SET enabled = excluded.enabled, updated_at = excluded.updated_at`,
     [clientId, orgId, enabled ? 1 : 0, ts]);
-  // When disabling community: remove all active workout shares
+  // When disabling community: remove their shares, planned sessions and duels
   if (!enabled) {
     await db.run('DELETE FROM community_workout_shares WHERE client_id = ?', [clientId]);
+    await purgeTogether(db, { clientId, scopeKey: `gym:${orgId}` });
   }
 }
 
@@ -447,6 +449,28 @@ export async function feed(db, orgId, { limit = 30, offset = 0, viewerClientId =
 }
 
 // ---- Share a completed workout ----
+
+/** The member's latest finished sessions, and which are already shared. */
+export async function shareableWorkouts(db, { clientId, limit = 30 }) {
+  const rows = await db.q(
+    `SELECT w.id, w.name, w.scheduled_date, w.duration_min,
+            (SELECT COUNT(*) FROM workout_exercises we WHERE we.workout_id = w.id) AS exercise_count,
+            EXISTS (SELECT 1 FROM community_workout_shares s WHERE s.client_id = w.client_id AND s.workout_id = w.id) AS shared_here
+       FROM workouts w
+      WHERE w.client_id = ? AND w.status = 'completed'
+      ORDER BY w.scheduled_date DESC, w.id DESC
+      LIMIT ?`,
+    [clientId, limit]);
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name || 'Workout',
+    date: r.scheduled_date,
+    durationMin: r.duration_min == null ? null : Math.round(Number(r.duration_min)),
+    exerciseCount: Number(r.exercise_count) || 0,
+    // EXISTS is a boolean on PostgreSQL and 0/1 on SQLite.
+    sharedHere: !!Number(r.shared_here),
+  }));
+}
 
 export async function shareWorkout(db, { clientId, orgId, workoutId, visibility = 'everyone' }) {
   // Fetch workout + exercises

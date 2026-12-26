@@ -35,8 +35,10 @@ import {
   listEventComments, addEventComment, deleteEventComment, FEED_FILTERS,
   friendOverview, friendLeaderboards, friendMembers, memberProfile, listGroupChallenges,
   challengeDetail, createGroupChallenge, deleteGroupChallenge, CHALLENGE_METRICS, cleanPeriod,
-  METRIC_DEFINITIONS,
+  METRIC_DEFINITIONS, can,
 } from '../services/friendCommunities/index.js';
+import { friendScope, scopeKey } from '../services/communityScope.js';
+import { mountTogether } from './communityTogether.js';
 
 const idParam = z.string().min(1).max(64);
 
@@ -360,6 +362,22 @@ export default function communitiesRoutes(db) {
     const { community, membership } = await context(req);
     res.json({ people: await inviteCandidates(db, { community, membership, orgId: req.orgId, q: req.query.q }) });
   }));
+
+  // ================= cheers, planned sessions, duels =================
+
+  mountTogether(r, db, {
+    base: '/:id',
+    writeLimit,
+    room: async (req) => {
+      const { community, membership } = await context(req);
+      const scope = friendScope(community.id);
+      return {
+        kind: 'friend', scope, key: scopeKey(scope), orgId: null, communityId: community.id,
+        name: community.name, link: `/app/client/community/c/${community.id}`,
+        clientId: membership.client_id, moderator: can(membership.role, 'moderate'),
+      };
+    },
+  });
 
   // ================= challenges =================
 

@@ -25,6 +25,7 @@
 import { id, now } from '../../ids.js';
 import { notify } from './notifications.js';
 import { track } from '../events.js';
+import { purgeTogether } from '../communityCleanup.js';
 
 export const INDEPENDENT_ORG_SLUG = 'independent';
 
@@ -78,6 +79,9 @@ export async function endGymMembership(db, { clientId, reason = 'revoked', ended
   // membership. Their own shared posts are left alone -- deleting what
   // someone wrote is a different act from ending their access.
   await db.run('DELETE FROM community_members WHERE client_id = ? AND org_id = ?', [clientId, gymId]);
+  // A session they planned there, or a duel, is not a post: it cannot happen
+  // without them. A database without these tables yet must not stop an exit.
+  try { await purgeTogether(db, { clientId, scopeKey: `gym:${gymId}` }); } catch { /* the member is already out of every query */ }
 
   /* Active subscriptions stop. The payment history does not: those
      charges happened, and the gym's revenue view must keep showing them.

@@ -67,7 +67,7 @@
 .pg-change svg { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .pg-change svg.down { transform: rotate(180deg); }
 
-.pg-none { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; font-size: 14.5px; line-height: 1.5; color: var(--mute); }
+.pg-none { overflow-wrap: anywhere; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; font-size: 14.5px; line-height: 1.5; color: var(--mute); }
 
 /* ── a row of figures that choose the chart ── */
 .pg-switch { position: relative; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); margin: 18px 0 8px; padding: 4px; border-radius: 16px; background: var(--bg2); border: 1px solid var(--line); }

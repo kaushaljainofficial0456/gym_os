@@ -1,625 +1,298 @@
 /**
- * SK OS COMMUNITY
+ * COMMUNITY -- the people you train with.
  *
- * Not a leaderboard page. This screen answers three questions in order:
- * what is happening here, where do I stand, and who am I training with.
- * Progress already answers "how am I doing" -- keeping those separate is
- * why this page leads with the gym and not with the member.
+ * One page for every community. A gym's and a group of friends' differ on
+ * the server (components/community/room.js is the only place that knows) and
+ * look and work the same here: a row of the ones you are in, then four parts.
  *
- * WHAT THIS PAGE WILL NOT DO
+ *   Today   who has trained, sessions to join, duels, the week against last
+ *   Feed    what people chose to share
+ *   Ranks   one measure at a time, and what passes the next person
+ *   People  everyone, and one person against you
  *
- *  - It will not invent activity. Every number and every row comes from
- *    the API; a quiet gym renders as a quiet gym with honest empty states.
- *  - It will not show a section it has no data for. Sections return null
- *    rather than rendering a card full of dashes, so the page is short
- *    when the community is small and grows as the community does.
- *  - It will not rank anyone publicly by how little they did. The board
- *    shows the top and then the viewer's own row; there is no descending
- *    tail of least-active members.
- *  - It will not expose anything a member did not opt into. Membership is
- *    enforced server-side; this file never assumes it.
+ * What is never here: health data, who has not trained, and anything a member
+ * did not agree to show (every number comes from people who share theirs).
  */
-import Art from '../../components/Art.jsx';
-import { useState, useMemo, useCallback, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../../api.js';
+import { useAuth } from '../../auth.jsx';
 import { useFetch } from '../../utils.js';
-import { ErrorState, Toast, PageSkeleton, Avatar, useConfirm } from '../../components/UI.jsx';
-import {
-  CommunityPulse, YourPosition, ConsistencyRing, ActivityChart,
-  ChallengeCard, StreakBoard, WeeklyRecap, YouVsYou, CommunityMoment,
-  SectionTitle, fmt,
-} from '../../components/community/CommunityPieces.jsx';
-import Leaderboard from '../../components/community/Leaderboard.jsx';
-import CommunityFeed, { mergeFeed, CommentsSheet } from '../../components/community/CommunityFeed.jsx';
-import ShareWorkoutSheet from '../../components/community/ShareWorkoutSheet.jsx';
-import CommunityMembers, { MemberSheet } from '../../components/community/CommunityMembers.jsx';
-import CommunitySwitcher from '../../components/community/friend/CommunitySwitcher.jsx';
+import Art from '../../components/Art.jsx';
+import Icon from '../../components/Icon.jsx';
+import { ErrorState, PageHeader, PageSkeleton, Seg, Toast, useConfirm } from '../../components/UI.jsx';
+import Strip from '../../components/community/Strip.jsx';
+import Trained from '../../components/community/Trained.jsx';
+import Plans from '../../components/community/Plans.jsx';
+import Duels from '../../components/community/Duels.jsx';
+import Week from '../../components/community/Week.jsx';
+import Challenges from '../../components/community/Challenges.jsx';
+import Feed from '../../components/community/Feed.jsx';
+import Ranks from '../../components/community/Ranks.jsx';
+import People from '../../components/community/People.jsx';
+import TournamentPulse from '../../components/TournamentPulse.jsx';
+import { IdentityMark } from '../../components/community/identity.jsx';
+import { Go, useBack } from '../../components/community/bits.jsx';
+import { RoomContext, roomApi } from '../../components/community/room.js';
+import { fmt, plural } from '../../components/community/format.js';
+import './progress/progress.css';
+import './community.css';
 
-const FEED_PAGE = 10;
-// The weekly target the consistency ring measures against. Stated as a
-// constant rather than implied: the ring must never suggest a member
-// "should" be training 7 days a week.
-const WEEKLY_TARGET = 4;
+const loadSheets = () => import('../../components/community/Sheets.jsx');
+const Sheets = lazy(loadSheets);
+const GroupSheet = lazy(() => import('../../components/community/GroupSheet.jsx'));
+const InviteSheet = lazy(() => import('../../components/community/InviteSheet.jsx'));
+const RaiseConcernSheet = lazy(() => import('../../components/concerns/RaiseConcernSheet.jsx'));
 
-/** One tap back to the list of every community this member belongs to. */
-function BackToCommunities({ nav }) {
+const HOME = '/app/client/community';
+const LAST = 'community:last';
+const TABS = [['today', 'Today'], ['feed', 'Feed'], ['ranks', 'Ranks'], ['people', 'People']];
+/** Links sent before the redesign still open the right part. */
+const OLD = { overview: 'today', community: 'today', leaderboard: 'ranks', activity: 'feed', members: 'people' };
+const tabOf = (v) => (TABS.some(([k]) => k === v) ? v : OLD[v] || 'today');
+const last = {
+  get: () => { try { return localStorage.getItem(LAST); } catch { return null; } },
+  set: (v) => { try { if (v) localStorage.setItem(LAST, v); else localStorage.removeItem(LAST); } catch { /* it opens on the gym instead */ } },
+};
+
+/** Which community the plain address opens: the last one, else the gym. */
+export function firstRoom(rooms, was) {
+  return (rooms.find((r) => r.key === was) || rooms.find((r) => r.joined) || rooms[0])?.key || null;
+}
+
+
+function Invitation({ invite, busy, onAnswer, marked }) {
+  const c = invite.community;
   return (
-    <button
-      type="button"
-      onClick={() => nav('/app/client/community')}
-      className="flex items-center gap-1.5 text-[12px] mb-3 -ml-1 px-1"
-      style={{ minHeight: 36, color: 'var(--mute)' }}
-    >
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
-        strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M15 18l-6-6 6-6" />
-      </svg>
-      Your communities
-    </button>
+    <section className="card cm-pad cm-invite" data-marked={marked || undefined} aria-label={`Invitation to ${c.name}`}>
+      <div><IdentityMark name={c.name} theme={c.theme} mark={c.mark} size={48} /><p><b>{c.name}</b><small>{invite.inviterName} invited you · {plural(c.memberCount, 'member')}</small></p></div>
+      <p className="pg-hint">Members see your workouts, streak and records in numbers. Health data is never shared.</p>
+      <div className="cm-two">
+        <button type="button" className="btn-secondary" disabled={busy} onClick={() => onAnswer(invite, false)}>Decline</button>
+        <button type="button" className="btn-primary" disabled={busy} onClick={() => onAnswer(invite, true)}>Join</button>
+      </div>
+    </section>
+  );
+}
+
+/** A gym member who has not joined their gym's community yet. */
+function Join({ gym, say, onJoined }) {
+  const [busy, setBusy] = useState(false);
+  const join = async () => {
+    setBusy(true);
+    try { await api('/community/membership', { method: 'PUT', body: JSON.stringify({ enabled: true }) }); onJoined(); } catch (e) { say(e.message || 'Could not join', 'error'); setBusy(false); }
+  };
+  return (
+    <section className="card cm-hello">
+      <Art name="people" size={148} eager />
+      <h2>{gym.name}</h2>
+      <p>{gym.memberCount > 1 ? `${fmt(gym.memberCount)} members are in. They` : 'Members'} see your name, workouts, streak and records in numbers. A workout is shown only if you share it, and health data never is.</p>
+      <button type="button" className="btn-primary btn-lg" disabled={busy} data-loading={busy || undefined} onClick={join}>Join the community</button>
+    </section>
+  );
+}
+
+/** The shape of the page while it is on its way. */
+const Waiting = () => (
+  <div aria-busy="true" aria-label="Loading">
+    <div className="skeleton cm-wait-tabs" />
+    <div className="cm-cols"><div><div className="skeleton" style={{ height: 236 }} /><div className="skeleton" style={{ height: 210, marginTop: 34 }} /></div><div><div className="skeleton" style={{ height: 330 }} /></div></div>
+  </div>
+);
+
+/** A group with only you in it. */
+function Alone({ onInvite }) {
+  return (
+    <section className="card cm-hello">
+      <Art name="people" size={132} eager />
+      <h2>Only you so far</h2>
+      <p>Once a friend joins you can cheer, duel and plan sessions together.</p>
+      <button type="button" className="btn-primary btn-lg" onClick={onInvite}>Invite people</button>
+    </section>
+  );
+}
+
+const InviteIcon = () => (
+  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM19 8v6M22 11h-6" /></svg>
+);
+
+function Room({ room, top, tab, setTab, me, say, ask, onRoom, reloadList, raise, startInvite, onStarted }) {
+  const overview = useFetch(room.overview, [room], { keep: `cm:${room.key}:overview` });
+  const together = useFetch(room.together, [room], { keep: `cm:${room.key}:together` });
+  const [sheet, setSheet] = useState(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const [inviting, setInviting] = useState(!!startInvite);
+  const turn = useRef(0);
+  // "Invite people" opens once, on the group that was just made, not again
+  // when the page is refreshed.
+  useEffect(() => { if (startInvite) onStarted(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const open = useCallback((kind, props = {}) => {
+    if (kind === 'invite') { setInviting(true); return; }
+    turn.current += 1;
+    setSheet({ kind, props, id: turn.current });
+    setIsOpen(true);
+  }, []);
+  const [need, setNeed] = useState(false);
+  const wants = tab === 'people' || (isOpen && ['member', 'duel', 'settings'].includes(sheet?.kind));
+  useEffect(() => { if (wants) setNeed(true); }, [wants]);
+  const members = useFetch(() => (need ? room.members() : Promise.resolve(null)), [room, need]);
+
+  const o = overview.data; const t = together.data;
+  const reloadOverview = useCallback(() => overview.reload({ silent: true }), [overview.reload]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reloadTogether = useCallback(async () => {
+    try { together.put(await room.together()); } catch { /* what is on screen stays */ }
+  }, [room, together.put]); // eslint-disable-line react-hooks/exhaustive-deps
+  useBack(() => { reloadTogether(); reloadOverview(); });
+
+  // The sheets are one tap away on every part, so they are fetched once the
+  // page has settled rather than on that tap.
+  useEffect(() => {
+    const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1200));
+    const h = idle(() => { loadSheets().catch(() => {}); });
+    return () => (window.cancelIdleCallback || clearTimeout)(h);
+  }, []);
+
+  const value = useMemo(() => ({
+    room, o, t, me, members, say, ask, open, goTab: setTab, reloadList,
+    putTogether: together.put, reloadTogether, reloadOverview,
+    goRoom: onRoom, gone: () => { last.set(null); onRoom(null); },
+  }), [room, o, t, me, members, say, ask, open, setTab, reloadList, together.put, reloadTogether, reloadOverview, onRoom]);
+
+  const right = o && (
+    <div className="cm-head-do">
+      {o.can?.invite && <button type="button" className="cm-round" aria-label="Invite people" onClick={() => open('invite')}><InviteIcon /></button>}
+      <button type="button" className="cm-round" aria-label="Community settings" onClick={() => open('settings')}><Icon name="settings" size={19} /></button>
+    </div>
+  );
+  const err = (!o && overview.error) || (!t && together.error);
+  if (err) {
+    if (err.status === 404) {
+      return (
+        <>
+          {top()}
+          <section className="card cm-hello">
+            <h2>This community is no longer available</h2>
+            <p>It was deleted, or you are not in it any more.</p>
+            <button type="button" className="btn-secondary" onClick={() => { last.set(null); onRoom(null); }}>Go to your communities</button>
+          </section>
+        </>
+      );
+    }
+    return <>{top()}<ErrorState error={err} onRetry={() => { overview.reload(); together.reload(); }} /></>;
+  }
+  if (!o || !t) return <>{top()}<Waiting /></>;
+
+  const alone = room.kind === 'friend' && o.memberCount < 2;
+  return (
+    <RoomContext.Provider value={value}>
+      {top(right)}
+      <div className="cm-tabs"><Seg label="Community" value={tab} onChange={setTab} options={TABS.map(([v, label]) => ({ value: v, label }))} /></div>
+      <div className="cm-part" key={tab} role="tabpanel" aria-label={TABS.find(([k]) => k === tab)[1]}>
+        {tab === 'today' && (
+          <div className="cm-cols">
+            <div>
+              {alone && <Alone onInvite={() => open('invite')} />}
+              {!alone && <><Trained /><Plans /><Duels /></>}
+            </div>
+            <div>
+              <Week />
+              <Challenges />
+              <div className="card cm-links">
+                <TournamentPulse />
+                {raise && <Go icon="lock" title="Raise a concern" onClick={raise}>Private, and never posted here.</Go>}
+              </div>
+            </div>
+          </div>
+        )}
+        {tab === 'feed' && <Feed />}
+        {tab === 'ranks' && <Ranks />}
+        {tab === 'people' && <>{o.description && <p className="cm-about">{o.description}</p>}<People /></>}
+      </div>
+      <Suspense fallback={null}>
+        {sheet && <Sheets key={sheet.id} sheet={sheet} open={isOpen} onClose={() => setIsOpen(false)} />}
+        {inviting !== false && room.kind === 'friend' && <InviteSheet key={room.key} open={inviting} onClose={() => setInviting(false)} />}
+      </Suspense>
+    </RoomContext.Provider>
   );
 }
 
 export default function Community() {
   const nav = useNavigate();
-  const [period, setPeriod] = useState('week');
-  const [metric, setMetric] = useState('completedWorkouts');
-  const [tab, setTab] = useState('community');
-  const [toast, setToast] = useState('');
-  const [filter, setFilter] = useState('all');
-  const [commentTarget, setCommentTarget] = useState(null);
-  const [shareOpen, setShareOpen] = useState(false);
-  const [memberSheet, setMemberSheet] = useState(null);
-  // Whose activity the viewer wants. Persisted server-side so the
-  // choice follows them between devices rather than resetting.
-  const [scope, setScope] = useState('all');
-  const [prVisibility, setPrVisibility] = useState('everyone');
-  const [followingCount, setFollowingCount] = useState(0);
+  const { id } = useParams();
+  const { pathname, search, state } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const { user, isClient, isIndependent } = useAuth();
+  const [toast, setToast] = useState(null);
+  const say = useCallback((message, tone) => setToast({ message, tone }), []);
+  const [ask, dialog] = useConfirm();
+  const [raising, setRaising] = useState(false);
+  const [busy, setBusy] = useState(null);
+  const [solo, setSoloState] = useState(null);
+  const setSolo = useCallback((next) => setSoloState((was) => (typeof next === 'function' ? next(was) : { way: next, open: true, id: (was?.id || 0) + 1 })), []);
+  const list = useFetch(() => api('/communities'), [], { keep: '/communities' });
 
-  const membershipFetch = useFetch(() => api('/community/membership'));
-  const joined = !!membershipFetch.data?.membership?.enabled;
-  const [confirm, confirmDialog] = useConfirm();
-  const available = membershipFetch.data?.available !== false;
+  const tab = tabOf(params.get('tab'));
+  const setTab = useCallback((next) => {
+    setParams((was) => {
+      const p = new URLSearchParams(was);
+      if (next === 'today') p.delete('tab'); else p.set('tab', next);
+      return p;
+    }, { replace: true });
+  }, [setParams]);
 
-  // Every community request is gated on membership, so a client who has
-  // not joined does not fire a burst of requests the server will
-  // correctly refuse.
-  const overviewFetch = useFetch(
-    () => (joined ? api(`/community/overview?period=${period}`) : Promise.resolve(null)),
-    [joined, period]);
-  const boardsFetch = useFetch(
-    () => (joined ? api(`/community/leaderboards?period=${period}`) : Promise.resolve(null)),
-    [joined, period]);
-  const challengesFetch = useFetch(
-    () => (joined ? api('/community/challenges') : Promise.resolve(null)),
-    [joined]);
+  const gym = list.data?.gym;
+  const rooms = useMemo(() => [
+    ...(gym?.available ? [{ key: 'gym', kind: 'gym', name: gym.name, theme: 'gym', joined: gym.joined }] : []),
+    ...(list.data?.communities || []).map((c) => ({ key: c.id, kind: 'friend', name: c.name, theme: c.theme, mark: c.mark, joined: true })),
+  ], [list.data, gym]);
+  const at = id || (pathname.endsWith('/gym') ? 'gym' : firstRoom(rooms, last.get()));
+  const here = rooms.find((r) => r.key === at);
+  const room = useMemo(() => (at ? roomApi(at === 'gym' ? 'gym' : 'friend', at) : null), [at]);
+  useEffect(() => { if (here) last.set(at); }, [here, at]);
 
-  const [shares, setShares] = useState([]);
-  const [feedOffset, setFeedOffset] = useState(0);
-  const [feedHasMore, setFeedHasMore] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [social, setSocial] = useState({});
+  const onRoom = useCallback((key, extra) => nav(!key ? HOME : key === 'gym' ? `${HOME}/gym` : `${HOME}/c/${key}`, { replace: true, state: extra }), [nav]);
+  const reloadList = useCallback(() => list.reload({ silent: true }), [list.reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const overview = overviewFetch.data;
+  const newGroup = useMemo(() => ({ goRoom: (key, extra) => { reloadList(); onRoom(key, extra); }, say }), [reloadList, onRoom, say]);
 
-  // The server is the source of truth for both preferences; the overview
-  // already carries them, so there is no extra round trip on load.
-  useEffect(() => {
-    const prefs = overview?.preferences;
-    if (!prefs) return;
-    setScope(prefs.feedScope || 'all');
-    setPrVisibility(prefs.prVisibility || 'everyone');
-  }, [overview?.preferences?.feedScope, overview?.preferences?.prVisibility]);
-
-  const loadFollows = useCallback(async () => {
+  const answer = async (invite, yes) => {
+    setBusy(invite.id);
     try {
-      const f = await api('/community/follows');
-      setFollowingCount(f.followingCount || 0);
-    } catch { /* the count is decoration; the feed still works without it */ }
-  }, []);
-  useEffect(() => { if (joined) loadFollows(); }, [joined, loadFollows]);
-  /* Who the viewer IS. This was gated on `overview.position` being
-     truthy, so until the overview resolved `you` was null -- and for that
-     window every card in the feed rendered as somebody else's: no "You"
-     label, and a Copy button offered on your own posts. Identity comes
-     from the membership record, which is loaded first and has nothing to
-     do with whether you happen to be ranked this week. */
-  const you = membershipFetch.data?.membership?.client_id || null;
-  // PRs come from the overview, which is computed against the SAVED
-  // scope. A local scope change refetches it so records and shares are
-  // filtered by the same rule at the same moment.
-  const prs = overview?.recentPRs || [];
-
-  /* ---------- feed ---------- */
-
-  const loadShares = useCallback(async (offset) => {
-    const res = await api(`/community/feed?limit=${FEED_PAGE}&offset=${offset}&scope=${scope}`);
-    return res;
-  }, [scope]);
-
-  useEffect(() => {
-    if (!joined) return;
-    let alive = true;
-    loadShares(0).then((res) => {
-      if (!alive) return;
-      setShares(res.shares || []);
-      setFeedHasMore(!!res.hasMore);
-      setFeedOffset(res.shares?.length || 0);
-    }).catch(() => { /* the feed section renders its own empty state */ });
-    return () => { alive = false; };
-  }, [joined, loadShares]);
-
-  const items = useMemo(() => {
-    const merged = mergeFeed(shares, prs);
-    if (filter === 'all') return merged;
-    return merged.filter((i) => i.kind === filter);
-  }, [shares, prs, filter]);
-
-  /* Reaction and comment counts for the WHOLE visible page in one
-     request -- one call per card would grow with the feed and only start
-     hurting once a gym is actually busy. */
-  const refreshSocial = useCallback(async (list) => {
-    const targets = list.map((i) => ({ type: i.targetType, id: i.id }));
-    if (!targets.length) { setSocial({}); return; }
-    try {
-      const res = await api('/community/social', {
-        method: 'POST',
-        body: JSON.stringify({ targets: targets.slice(0, 100) }),
-      });
-      setSocial(res.social || {});
-    } catch { /* counts are additive detail; the feed still reads without them */ }
-  }, []);
-
-  useEffect(() => {
-    if (!joined || !items.length) return;
-    refreshSocial(items);
-  }, [joined, items, refreshSocial]);
-
-  const loadMore = async () => {
-    setLoadingMore(true);
-    try {
-      const res = await loadShares(feedOffset);
-      // Guard against a duplicate arriving if something was inserted
-      // between pages -- offset pagination can otherwise repeat a row.
-      setShares((prev) => {
-        const seen = new Set(prev.map((s) => s.id));
-        return [...prev, ...(res.shares || []).filter((s) => !seen.has(s.id))];
-      });
-      setFeedHasMore(!!res.hasMore);
-      setFeedOffset((o) => o + (res.shares?.length || 0));
-    } catch (e) {
-      setToast(e.message || 'Could not load more');
-    }
-    setLoadingMore(false);
+      const r = await api(`/communities/invites/${invite.id}/${yes ? 'accept' : 'decline'}`, { method: 'POST' });
+      if (yes && r.communityId) { say(`You joined ${invite.community.name}`); reloadList(); onRoom(r.communityId); } else { say('Invitation declined'); reloadList(); }
+    } catch (e) { say(e.message || 'Could not answer that', 'error'); }
+    setBusy(null);
   };
 
-  /* ---------- reactions ---------- */
-
-  const react = async (targetType, targetId, emoji) => {
-    const key = `${targetType}:${targetId}`;
-    const before = social[key] || { counts: {}, mine: [], total: 0, comments: 0 };
-    const had = before.mine.includes(emoji);
-    // Optimistic: a reaction should feel instant. Reverted below if the
-    // server disagrees.
-    setSocial((s) => ({
-      ...s,
-      [key]: {
-        ...before,
-        mine: had ? before.mine.filter((m) => m !== emoji) : [...before.mine, emoji],
-        counts: { ...before.counts, [emoji]: Math.max(0, (before.counts[emoji] || 0) + (had ? -1 : 1)) },
-      },
-    }));
-    try {
-      await api('/community/reactions', {
-        method: 'POST',
-        body: JSON.stringify({ target_type: targetType, target_id: targetId, emoji }),
-      });
-    } catch (e) {
-      setSocial((s) => ({ ...s, [key]: before }));
-      setToast(e.message || 'Could not save that reaction');
-    }
-  };
-
-  /* ---------- share / copy ----------
-     These three actions existed before this redesign and are carried
-     forward deliberately: sharing is the only route into the feed, and
-     copying is what makes another member's session useful to you rather
-     than just visible. */
-
-  const reloadFeed = useCallback(async () => {
-    try {
-      const res = await loadShares(0);
-      setShares(res.shares || []);
-      setFeedHasMore(!!res.hasMore);
-      setFeedOffset(res.shares?.length || 0);
-    } catch { /* keep whatever is already on screen */ }
-  }, [loadShares]);
-
-  const copyShare = async (share) => {
-    try {
-      const res = await api(`/community/shares/${share.id}/copy`, {
-        method: 'POST',
-        body: JSON.stringify({
-          name: share.workoutName,
-          exercises: (share.payload || []).map((e) => ({ ...e, exercise_id: e.exercise_id || null })),
-        }),
-      });
-      // Say WHERE it went. "Added to your workouts" left people with no
-      // idea whether anything had happened, because the copy lands in the
-      // planner on a different screen -- which is why a working feature
-      // read as a dead button.
-      const n = res?.exerciseCount || 0;
-      setToast(`Saved to My Workout${n ? ` · ${n} ${n === 1 ? 'exercise' : 'exercises'}` : ''}`);
-    } catch (e) {
-      setToast(e.message || 'Could not copy that workout');
-    }
-  };
-
-  const unshare = async (share) => {
-    try {
-      await api(`/community/shares/${share.id}`, { method: 'DELETE' });
-      setToast('Removed from the feed');
-      reloadFeed();
-    } catch (e) {
-      setToast(e.message || 'Could not remove that share');
-    }
-  };
-
-  /* ---------- preferences ---------- */
-
-  const changeScope = async (next) => {
-    setScope(next);               // optimistic: the control must feel instant
-    try {
-      await api('/community/preferences', {
-        method: 'PUT', body: JSON.stringify({ feed_scope: next }),
-      });
-      // Both halves of the feed depend on scope, so both are refreshed.
-      overviewFetch.reload();
-      const res = await api(`/community/feed?limit=${FEED_PAGE}&offset=0&scope=${next}`);
-      setShares(res.shares || []);
-      setFeedHasMore(!!res.hasMore);
-      setFeedOffset(res.shares?.length || 0);
-    } catch (e) {
-      setToast(e.message || 'Could not change that');
-    }
-  };
-
-  const changePrVisibility = async (next) => {
-    const before = prVisibility;
-    setPrVisibility(next);
-    try {
-      await api('/community/preferences', {
-        method: 'PUT', body: JSON.stringify({ pr_visibility: next }),
-      });
-      setToast(next === 'everyone' ? 'Your records are visible to the gym'
-        : next === 'followers' ? 'Only your followers see your records'
-        : 'Your records are private');
-    } catch (e) {
-      setPrVisibility(before);
-      setToast(e.message || 'Could not change that');
-    }
-  };
-
-  /* ---------- membership ---------- */
-
-  const setJoined = async (enabled) => {
-    try {
-      await api('/community/membership', { method: 'PUT', body: JSON.stringify({ enabled }) });
-      membershipFetch.reload();
-      setToast(enabled ? 'You joined the community' : 'You left the community');
-    } catch (e) {
-      setToast(e.message || 'Could not update membership');
-    }
-  };
-
-  // One stray tap on a small corner button took a member out of their gym's
-  // community; everything else that removes something in the app asks first.
-  const leave = async () => {
-    const yes = await confirm({
-      title: `Leave ${gymName || 'this community'}?`,
-      body: 'You will drop off the leaderboard and stop seeing the feed. You can join again at any time.',
-      confirmLabel: 'Leave community',
-    });
-    if (yes) setJoined(false);
-  };
-
-  /* ---------- render ---------- */
-
-  if (membershipFetch.loading) return <PageSkeleton />;
-  if (membershipFetch.error) {
-    return <ErrorState error={membershipFetch.error} onRetry={membershipFetch.reload} />;
-  }
-
-  const gymName = overview?.gym?.name || membershipFetch.data?.gym?.name || 'Your Gym';
-
-  if (!available) {
-    return (
-      <div className="page-vivid pb-24">
-        <BackToCommunities nav={nav} />
-        <h1 className="font-black text-[24px] mb-2" style={{ color: 'var(--ink)' }}>Community</h1>
-        <div className="rounded-2xl p-5" style={{ background: 'var(--panel)', border: '1px solid var(--line)' }}>
-          <div className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>
-            This gym has no community
-          </div>
-          <div className="text-[12px] mt-1.5 leading-relaxed" style={{ color: 'var(--mute)' }}>
-            You train independently. Create a private community to train with friends.
-          </div>
-          <button
-            type="button"
-            onClick={() => nav('/app/client/community')}
-            className="mt-4 w-full rounded-full font-semibold text-[13px]"
-            style={{ minHeight: 46, background: 'var(--accent-grad)', color: 'var(--cta-ink)', boxShadow: 'var(--accent-grad-shadow)' }}
-          >
-            Your communities
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (!joined) {
-    return (
-      <div className="page-vivid pb-24">
-        <BackToCommunities nav={nav} />
-        <h1 className="font-black text-[24px]" style={{ color: 'var(--ink)' }}>{gymName}</h1>
-        <div className="card p-6 mt-4 text-center">
-          <Art name="people" size={148} eager className="empty-state-art mx-auto" />
-          <div className="t-card mt-1">Join your gym community</div>
-          <div className="t-sub mt-1.5 mx-auto" style={{ maxWidth: '34ch' }}>
-            See the leaderboard and celebrate members' records. Your workouts stay
-            private unless you share them.
-          </div>
-          <button
-            type="button"
-            onClick={() => setJoined(true)}
-            className="btn-primary btn-lg w-full mt-5"
-          >
-            Join community
-          </button>
-        </div>
-        {toast && <Toast message={toast} onDone={() => setToast('')} />}
-      </div>
-    );
-  }
-
-  const pulse = overview?.pulse;
-  const position = overview?.position;
-  const streaks = boardsFetch.data?.leaderboards?.streak || [];
-  const yourStreak = streaks.find((s) => s.clientId === you)?.value || 0;
-  const challenges = challengesFetch.data?.challenges || [];
-
+  if (list.loading && !list.data) return <PageSkeleton />;
+  if (list.error && !list.data) return <ErrorState error={list.error} onRetry={list.reload} />;
+  const invites = list.data?.invites || [];
+  const marked = params.get('invite');
+  const top = (right) => (
+    <>
+      <PageHeader title="Community" right={right} className="cm-head" />
+      {rooms.length > 0 && <Strip rooms={rooms} at={at} onPick={onRoom} onNew={() => setSolo('create')} />}
+      {tab === 'today' && invites.map((i) => <Invitation key={i.id} invite={i} busy={busy === i.id} marked={i.id === marked} onAnswer={answer} />)}
+    </>
+  );
   return (
-    <div className="page-vivid pb-24">
-      {confirmDialog}
-      {/* ── header ── */}
-      <header className="mb-4">
-        {/* The switcher, not a plain title: a member can belong to this gym
-            community AND several private ones, and the most damaging thing
-            this feature could do is leave someone unsure which one they are
-            looking at (or posting into). */}
-        <div className="flex items-start justify-between gap-3">
-          <CommunitySwitcher current={{ id: 'gym', name: gymName, type: 'gym' }} onNavigate={nav} />
-          <button
-            type="button"
-            onClick={leave}
-            className="text-[12px] rounded-lg px-3 shrink-0"
-            style={{ minHeight: 36, border: '1px solid var(--line)', color: 'var(--mute)' }}
-          >
-            Leave
-          </button>
-        </div>
-        {pulse && (
-          <div className="text-[12px] mt-1.5 px-1" style={{ color: 'var(--mute)' }}>
-            {fmt(pulse.members)} {pulse.members === 1 ? 'member' : 'members'}
-          </div>
-        )}
-
-        <CommunityMoment pulse={pulse} busiestWeekday={overview?.busiestWeekday} />
-      </header>
-
-      {/* ── section tabs ── */}
-      <div className="flex gap-1.5 mb-4 flex-wrap" role="tablist" aria-label="Community sections">
-        {[['community', 'Community'], ['leaderboard', 'Leaderboard'], ['activity', 'Activity'], ['members', 'Members']].map(([key, label]) => {
-          const on = tab === key;
-          return (
-            <button
-              key={key}
-              role="tab"
-              aria-selected={on}
-              onClick={() => setTab(key)}
-              className="flex-1 rounded-xl text-[12px] font-semibold transition-colors whitespace-nowrap"
-              style={{
-                minHeight: 40,
-                minWidth: 84,
-                background: on ? 'var(--accent-soft)' : 'transparent',
-                border: `1px solid ${on ? 'var(--accent)' : 'var(--line)'}`,
-                color: on ? 'var(--accent)' : 'var(--mute)',
-              }}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
-
-      {overviewFetch.loading && !overview && <PageSkeleton />}
-      {overviewFetch.error && (
-        <ErrorState error={overviewFetch.error} onRetry={overviewFetch.reload} />
-      )}
-
-      {/* On a wide screen the page becomes two columns rather than one
-          stretched phone layout. */}
-      <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_320px] xl:gap-5 xl:items-start">
-        <div className="space-y-4 min-w-0">
-          {tab === 'community' && (
-            <>
-              <CommunityPulse
-                pulse={pulse}
-                onOpenPRs={() => { setTab('activity'); setFilter('pr'); }}
-                onOpenMembers={() => setTab('members')}
-              />
-              <YourPosition position={position} streak={yourStreak} />
-              {position && (
-                <ConsistencyRing workouts={position.workouts} target={WEEKLY_TARGET} />
-              )}
-              {challenges.length > 0 && (
-                <div>
-                  <SectionTitle>Challenges</SectionTitle>
-                  <div className="space-y-2">
-                    {challenges.map((c) => <ChallengeCard key={c.id} challenge={c} />)}
-                  </div>
-                </div>
-              )}
-              <ActivityChart series={overview?.activity} todayKey={pulse?.week?.end} />
-              <YouVsYou trend={overview?.trend} />
-              <WeeklyRecap recap={overview?.recap} you={you} />
-
-              {/* Who sees YOUR records. Deliberately on the main tab
-                  rather than buried in settings: a member should meet the
-                  control in the same place they see their own activity
-                  being published. */}
-              <div className="rounded-2xl p-3.5" style={{ background: 'var(--panel)', border: '1px solid var(--line)' }}>
-                <SectionTitle>Your personal records</SectionTitle>
-                <div className="text-[12px] mb-2.5" style={{ color: 'var(--mute)' }}>
-                  Who sees a record when you set one.
-                </div>
-                <div className="flex gap-1.5" role="radiogroup" aria-label="Who can see your personal records">
-                  {[['everyone', 'Everyone'], ['followers', 'Followers'], ['nobody', 'Only me']].map(([key, label]) => {
-                    const on = prVisibility === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        role="radio"
-                        aria-checked={on}
-                        onClick={() => changePrVisibility(key)}
-                        className="flex-1 rounded-xl text-[12px] font-semibold"
-                        style={{
-                          minHeight: 40,
-                          background: on ? 'var(--accent-soft)' : 'transparent',
-                          border: `1px solid ${on ? 'var(--accent)' : 'var(--line)'}`,
-                          color: on ? 'var(--accent)' : 'var(--mute)',
-                        }}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </>
-          )}
-
-          {tab === 'leaderboard' && (
-            <>
-              <div className="flex gap-1.5" role="tablist" aria-label="Leaderboard period">
-                {[['day', 'Today'], ['week', 'This week'], ['month', 'This month']].map(([key, label]) => {
-                  const on = period === key;
-                  return (
-                    <button
-                      key={key}
-                      role="tab"
-                      aria-selected={on}
-                      onClick={() => setPeriod(key)}
-                      className="flex-1 rounded-lg text-[12px] font-semibold"
-                      style={{
-                        minHeight: 36,
-                        background: on ? 'var(--accent-soft)' : 'transparent',
-                        border: `1px solid ${on ? 'var(--accent)' : 'var(--line)'}`,
-                        color: on ? 'var(--accent)' : 'var(--mute)',
-                      }}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-              <Leaderboard
-                boards={boardsFetch.data?.leaderboards || {}}
-                metric={metric}
-                onMetricChange={setMetric}
-                period={period}
-                you={you}
-              />
-              <StreakBoard streaks={streaks} you={you} yourStreak={yourStreak} />
-            </>
-          )}
-
-          {tab === 'activity' && (
-            <>
-            {items.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShareOpen(true)}
-                className="w-full mb-2 rounded-xl text-[12.5px] font-semibold"
-                style={{ minHeight: 44, background: 'var(--accent-soft)', border: '1px solid var(--accent)', color: 'var(--accent)' }}
-              >
-                Share a workout
-              </button>
-            )}
-            <CommunityFeed
-              items={items}
-              social={social}
-              you={you}
-              onReact={react}
-              onOpenComments={setCommentTarget}
-              onShare={() => setShareOpen(true)}
-              onCopy={copyShare}
-              onUnshare={unshare}
-              filter={filter}
-              onFilterChange={setFilter}
-              hasMore={feedHasMore}
-              onLoadMore={loadMore}
-              loadingMore={loadingMore}
-              scope={scope}
-              onScopeChange={changeScope}
-              followingCount={followingCount}
-            />
-            </>
-          )}
-
-          {tab === 'members' && (
-            <CommunityMembers you={you} onSelect={setMemberSheet} onFollowChange={loadFollows} />
-          )}
-        </div>
-
-        {/* Desktop sidebar: context BESIDE the main column, never a second
-            copy of it. Streaks already render inside the Leaderboard tab
-            and the recap inside the Community tab, so each is shown here
-            only when the current tab is not already showing it ---
-            otherwise a wide screen displayed the same card twice. */}
-        <aside className="hidden xl:block space-y-4 min-w-0">
-          {tab !== 'leaderboard' && (
-            <StreakBoard streaks={streaks} you={you} yourStreak={yourStreak} />
-          )}
-          {tab !== 'community' && <WeeklyRecap recap={overview?.recap} you={you} />}
-        </aside>
-      </div>
-
-      {shareOpen && (
-        <ShareWorkoutSheet
-          onClose={() => setShareOpen(false)}
-          onShared={reloadFeed}
-          alreadyShared={new Set(shares.filter((sh) => sh.clientId === you).map((sh) => sh.workoutId))}
-          toast={setToast}
-        />
-      )}
-      {memberSheet && (
-        <MemberSheet
-          member={memberSheet}
-          isYou={memberSheet.clientId === you}
-          onClose={() => setMemberSheet(null)}
-        />
-      )}
-      {commentTarget && (
-        <CommentsSheet
-          target={commentTarget}
-          you={you}
-          onClose={() => { setCommentTarget(null); refreshSocial(items); }}
-          toast={setToast}
-        />
-      )}
-      {toast && <Toast message={toast} onDone={() => setToast('')} />}
+    <div className="cm pg">
+      {!at ? <>{top()}
+        <section className="card cm-hello">
+          <Art name="people" size={148} eager />
+          <h2>Train with friends</h2>
+          <p>Start a private group. Friends from any gym can join, and you can cheer, duel and plan sessions together.</p>
+          <button type="button" className="btn-primary btn-lg" onClick={() => setSolo('create')}>Create a group</button>
+          <button type="button" className="pg-link" onClick={() => setSolo('join')}>Join with a code</button>
+        </section></>
+        : here && !here.joined ? <>{top()}<Join gym={gym} say={say} onJoined={reloadList} /></>
+          : <Room key={at} room={room} top={top} tab={tab} setTab={setTab} me={user?.name} say={say} ask={ask} onRoom={onRoom} reloadList={reloadList} startInvite={state?.invite} onStarted={() => nav(pathname + search, { replace: true, state: null })} raise={at === 'gym' && isClient && !isIndependent ? () => setRaising(true) : null} />}
+      <Suspense fallback={null}>
+        {solo && <RoomContext.Provider value={newGroup}><GroupSheet key={solo.id} start={solo.way} open={solo.open} onClose={() => setSolo((s) => ({ ...s, open: false }))} /></RoomContext.Provider>}
+        {raising && <RaiseConcernSheet onClose={() => setRaising(false)} />}
+      </Suspense>
+      {dialog}
+      {toast && <Toast message={toast.message} tone={toast.tone} onDone={() => setToast(null)} />}
     </div>
   );
 }

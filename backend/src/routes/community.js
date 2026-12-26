@@ -6,7 +6,7 @@ import { rateLimit } from '../rateLimit.js';
 import { isIndependentOrg } from '../services/orgKind.js';
 import {
   getMembership, setMembership, getCommunitySettings,
-  leaderboards, feed, shareWorkout, unshareWorkout, copyWorkout,
+  leaderboards, feed, shareWorkout, shareableWorkouts, unshareWorkout, copyWorkout,
   resolveMembers,
 } from '../services/community.js';
 import {
@@ -19,6 +19,9 @@ import {
   commentCountsFor, activeChallenges, createChallenge, deleteChallenge,
 } from '../services/communitySocial.js';
 import { todayKey } from '../utils/time.js';
+import { gymScope, scopeKey } from '../services/communityScope.js';
+import { fail } from '../services/friendCommunities/core.js';
+import { mountTogether } from './communityTogether.js';
 
 export default function communityRoutes(db) {
   const r = Router();
@@ -188,6 +191,15 @@ export default function communityRoutes(db) {
     res.status(201).json({ ok: true, id: result.id, workoutName: result.workoutName });
   });
 
+  // What there is to share: every finished session, whatever made it.
+  // (/me/workouts lists only the ones a member built themselves, so someone
+  // on a trainer's program was told they had nothing.)
+  r.get('/shareable-workouts', async (req, res) => {
+    const client = await getClient(req, res);
+    if (!client) return;
+    res.json({ workouts: await shareableWorkouts(db, { clientId: client.id }) });
+  });
+
   r.delete('/shares/:id', writeLimit, async (req, res) => {
     const client = await getClient(req, res);
     if (!client) return;
@@ -260,7 +272,17 @@ export default function communityRoutes(db) {
     const period = ['day', 'week', 'month'].includes(req.query.period) ? req.query.period : 'week';
     const data = await communityOverview(db, { orgId: req.orgId, clientId, period, tz: req.tz });
     const org = await db.q1('SELECT name FROM organizations WHERE id = ?', [req.orgId]);
-    res.json({ gym: { id: req.orgId, name: org?.name || 'Your Gym' }, ...data });
+    // Who is asking and what is running travel with it, so the page is one
+    // answer rather than three that can disagree.
+    const challenges = data.available
+      ? await activeChallenges(db, { orgId: req.orgId, clientId, today: todayKey(req.tz) }) : [];
+    res.json({
+      gym: { id: req.orgId, name: org?.name || 'Your Gym' },
+      today: todayKey(req.tz),
+      you: clientId,
+      challenges: { active: challenges.map((c) => ({ ...c, status: 'active' })), upcoming: [], ended: [] },
+      ...data,
+    });
   });
 
   // ---- Members ----
@@ -549,6 +571,31 @@ export default function communityRoutes(db) {
     const removed = await deleteChallenge(db, { orgId: req.orgId, challengeId: req.params.id });
     if (!removed) return res.status(404).json({ error: 'Challenge not found' });
     res.json({ ok: true });
+  });
+
+  // ---- Cheers, planned sessions, duels ----
+  // Members only: these are things people do with each other, so there is no
+  // staff view of them.
+  mountTogether(r, db, {
+    base: '',
+    writeLimit,
+    room: async (req) => {
+      const client = req.user.role === 'CLIENT'
+        ? await db.q1('SELECT id FROM clients WHERE user_id = ? AND org_id = ?', [req.user.sub, req.orgId]) : null;
+      if (!client) fail(403, 'no_client_profile', 'This is available on member accounts');
+      const [membership, settings, org] = await Promise.all([
+        getMembership(db, client.id),
+        getCommunitySettings(db, req.orgId),
+        db.q1('SELECT name FROM organizations WHERE id = ?', [req.orgId]),
+      ]);
+      if (!settings.community_enabled) fail(403, 'disabled', 'Community is disabled by your gym');
+      if (!membership?.enabled) fail(403, 'not_joined', 'Join the community first');
+      const scope = gymScope(req.orgId);
+      return {
+        kind: 'gym', scope, key: scopeKey(scope), orgId: req.orgId, communityId: null,
+        name: org?.name || 'Your gym', link: '/app/client/community/gym', clientId: client.id, moderator: false,
+      };
+    },
   });
 
   return r;

@@ -5,7 +5,7 @@ const messages = () => import('./pages/trainer/Messages.jsx');
 const OWNER_TABS = [TAB['/app/trainer'], TAB['/app/trainer/clients'], () => import('./pages/trainer/Business.jsx'), messages,
   () => import('./pages/trainer/AttendanceHub.jsx'), () => import('./pages/jarvis/JarvisMode.jsx')];
 const TRAINER_TABS = [TAB['/app/trainer'], TAB['/app/trainer/clients'], messages];
-const CLIENT_TABS = [TAB['/app/client'], TAB['/app/client/nutrition'], TAB['/app/client/workout'], () => import('./pages/client/CommunityHub.jsx'), TAB['/app/client/progress']];
+const CLIENT_TABS = [TAB['/app/client'], TAB['/app/client/nutrition'], TAB['/app/client/workout'], () => import('./pages/client/Community.jsx'), TAB['/app/client/progress']];
 
 /** One tab at a time, each in its own idle moment. Not on Save-Data or 2G. */
 export function warmAll(loaders, { delay = 0 } = {}) {

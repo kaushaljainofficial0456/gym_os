@@ -529,7 +529,7 @@ export function Sheet({
               {onBack && <button type="button" className="chrome-btn btn-icon justify-center shrink-0" onClick={onBack} aria-label="Back"><GlyphSvg style={{ fontSize: 17 }}><path d="m15 18-6-6 6-6" /></GlyphSvg></button>}
               <div className="min-w-0 flex-1">
                 {title && <div className="font-grotesk font-bold text-[15px] leading-snug line-clamp-2 break-words" style={{ color: 'var(--ink)' }}>{title}</div>}
-                {sub && <div className="text-[12px] mt-0.5" style={{ color: 'var(--mute)' }}>{sub}</div>}
+                {sub && <div className="text-[12px] mt-0.5 break-words" style={{ color: 'var(--mute)' }}>{sub}</div>}
               </div>
               {onClose && (
                 <button className="chrome-btn btn-icon justify-center shrink-0" onClick={onClose} aria-label={closeLabel}>

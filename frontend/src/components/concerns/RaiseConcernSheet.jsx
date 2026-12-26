@@ -131,7 +131,7 @@ export default function RaiseConcernSheet({ onClose, onSent }) {
               onChange={(e) => setMessage(e.target.value)}
               rows={5}
               placeholder="e.g. The second treadmill from the left stops after a minute."
-              className="input w-full mt-2 rounded-xl p-3 text-[14px]"
+              className="input w-full mt-2 rounded-xl p-3 text-[16px]"
               style={{ resize: 'vertical', background: 'var(--panel)', border: '1px solid var(--line)', color: 'var(--ink)' }} />
             <div className="flex justify-between text-[12px] mt-1" style={{ color: trimmedLen > 0 && trimmedLen < min ? 'var(--warn)' : 'var(--faint)' }}>
               <span>{trimmedLen > 0 && trimmedLen < min ? `At least ${min} characters` : ' '}</span>

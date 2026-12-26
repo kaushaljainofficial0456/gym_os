@@ -39,6 +39,7 @@ export function auditLayout() {
   const boxy = (el) => {
     const s = css(el);
     if (s.display === 'inline') return false;
+    if (s.webkitBackgroundClip === 'text') return false; // the paint is the letters
     const painted = !/^(transparent|rgba\(\d+, \d+, \d+, 0\))$/.test(s.backgroundColor) || s.backgroundImage !== 'none';
     const lined = parseFloat(s.borderTopWidth) + parseFloat(s.borderBottomWidth) > 0 && parseFloat(s.borderLeftWidth) > 0;
     return painted || lined || s.boxShadow !== 'none';
@@ -177,6 +178,9 @@ export function auditLayout() {
     }
     for (const d of controls) {
       if (d === c || covers(d.el) || !near(c, d) || c.el.compareDocumentPosition(d.el) !== Node.DOCUMENT_POSITION_FOLLOWING) continue;
+      // A small button set into the corner of a card that is itself a button.
+      // Whether it covers the card's words is checked above.
+      if (css(d.el).position === 'absolute' && d.r.left >= c.r.left && d.r.right <= c.r.right && d.r.top >= c.r.top && d.r.bottom <= c.r.bottom && (d.r.right - d.r.left) * (d.r.bottom - d.r.top) < 0.3 * (c.r.right - c.r.left) * (c.r.bottom - c.r.top)) continue;
       const m = meet(c.r, d.r);
       if (m.w > 3 && m.h > 3) out.add(`${label(c.el)} lies on ${label(d.el)}`);
     }
@@ -206,7 +210,8 @@ export function auditLayout() {
     const b = bar.getBoundingClientRect();
     for (const c of root.querySelectorAll(CONTROL)) {
       if (!mine(c) || !shown(c)) continue;
-      const r = c.getBoundingClientRect();
+      const r = visiblePart(c, c.getBoundingClientRect());
+      if (!r) continue; // scrolled away inside its own wheel or list
       const m = meet(r, b);
       if (m.w > 2 && m.h > 4) out.add(`under the tab bar at the end of the page: ${label(c)}`);
     }

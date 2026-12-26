@@ -30,7 +30,7 @@ test('creating a community makes you its owner, and it starts private and empty'
   t.after(() => close());
 
   const created = await call('POST', '/api/communities', {
-    name: 'Beast Squad', description: 'Train hard. Stay consistent.', theme: 'ember', mark: '🔥',
+    name: 'Beast Squad', description: 'Train hard. Stay consistent.', theme: 'ember', mark: 'flame',
   }, 'rahul');
   assert.equal(created.status, 201);
 
