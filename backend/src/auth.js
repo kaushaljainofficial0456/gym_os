@@ -6,6 +6,7 @@ import { getDb, runWithOrg } from './db.js';
 import { getOrgTzCached, DEFAULT_TZ } from './utils/time.js';
 import { enforceSession, touchSession } from './services/demo/session.js';
 import { isMfaRequiredForRole } from './services/mfa/policy.js';
+import { touchActivity } from './services/platform/activity.js';
 
 // Suspending a gym (SUPER_ADMIN console -> POST /console/gyms/:id/suspend)
 // updated org_billing_state.status but nothing in the actual request path
@@ -565,6 +566,12 @@ export async function requireAuth(req, res, next) {
         return res.status(403).json({ error: 'This gym\'s account has been suspended. Contact support.' });
       }
     } catch { /* lookup failure must never itself block a login -- fail open, same as the tz lookup above */ }
+  }
+  // Last seen, for the Admin Console's People page. Real people only: not a
+  // demo visitor, an administrator, or a request this server made itself.
+  // Never awaited, never throws.
+  if (db && req.user.sub && !req.user.demo && !byServer && req.user.role !== 'SUPER_ADMIN') {
+    void touchActivity(db, { userId: req.user.sub, orgId: req.user.org || null, userAgent: req.headers['user-agent'] });
   }
   // Scope the authenticated org for the rest of this request (db.tx uses it to
   // engage PostgreSQL RLS). Must wrap next() so the ALS context covers downstream.

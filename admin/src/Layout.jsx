@@ -7,6 +7,7 @@ const GROUPS = [
   { label: 'Overview', items: [{ to: '/', label: 'Dashboard', end: true, icon: 'grid' }] },
   {
     label: 'Business', items: [
+      { to: '/people', label: 'People', icon: 'users' },
       { to: '/gyms', label: 'Gyms', icon: 'gyms' },
       // Sales, not operations: this is where a prospect's demo is approved
       // and the link handed over, so it sits with the other things that

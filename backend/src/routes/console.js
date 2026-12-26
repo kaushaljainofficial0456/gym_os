@@ -48,6 +48,7 @@ import { seedDemoTenant, findDemoOrg, listDemoOrgIds, DEMO_ORG_SLUG, DEMO_GYM_NA
 import { sendDemoLinkEmail } from '../services/demo/notify.js';
 import consoleCouponRoutes from './consoleCoupons.js';
 import consoleFollowupRoutes from './consoleFollowups.js';
+import consoleUserRoutes from './consoleUsers.js';
 import { disableMfa, revokeOtherSessions, checkSecondFactor, isEnrolled } from '../services/mfa/mfa.js';
 import { notifyMfaChange } from '../services/mfa/notify.js';
 import { securityEvent, SECURITY_EVENT } from '../services/securityEvents.js';
@@ -86,6 +87,8 @@ export default function consoleRoutes(db) {
   r.use('/coupons', consoleCouponRoutes(db, { writeAuditLog }));
   // ---- AI Communication: price book, gyms' usage and margin, caller numbers. ----
   r.use('/communication', consoleFollowupRoutes(db, { writeAuditLog }));
+  // ---- People: who signed up and who is using the app. ----
+  r.use('/users', consoleUserRoutes(db, { writeAuditLog }));
 
   // ---- dashboard: real aggregate KPIs, never fabricated -- an empty
   // platform shows zeros, not example numbers (spec: "NEVER hardcode... if
